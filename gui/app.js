@@ -3745,9 +3745,11 @@ function _persistSelection(project, pending) {
   return pending.promise;
 }
 
-function _flushSelection(project) {
-  const pending = _selectionSaves.get(project);
-  return pending ? _persistSelection(project, pending) : Promise.resolve();
+async function _flushSelection(project) {
+  // A later tray change may supersede an in-flight write while we wait.
+  while (_selectionSaves.has(project)) {
+    await _persistSelection(project, _selectionSaves.get(project));
+  }
 }
 
 let _exportRunningCount = 0;
@@ -5064,6 +5066,7 @@ function _projExportConfirm(names) {
 async function _projExportRun(names) {
   const t = toastSpinner(`Packing ${names.length === 1 ? `"${names[0]}"` : names.length + " projects"}…`);
   try {
+    await Promise.all([...new Set(names)].map(_flushSelection));
     const r = await projectFetch("/api/project/export", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ names }),

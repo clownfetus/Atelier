@@ -1297,14 +1297,13 @@ def _list_projects():
             # Project files are subfolder-mirrored by game_rel, so walk (not just listdir).
             for dirpath, _dirs, files in os.walk(path):
                 _dirs[:] = [d for d in _dirs if d not in ('.atelier', project_trash.DIRECTORY)]
+                asset_count += sum(1 for _ in _browse_mod.project_edits_in_folder(path, dirpath, files))
                 for fname in files:
-                    fp = os.path.join(dirpath, fname)
-                    mt = os.path.getmtime(fp)
-                    if mt > mtime:
-                        mtime = mt
-                    if fname.endswith(".png") or fname.endswith(".json"):
-                        asset_count += 1
-        except Exception:
+                    try:
+                        mtime = max(mtime, os.path.getmtime(os.path.join(dirpath, fname)))
+                    except OSError:
+                        continue
+        except OSError:
             pass
         if not mtime:
             try: mtime = os.path.getmtime(path)
