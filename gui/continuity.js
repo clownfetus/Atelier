@@ -10,13 +10,14 @@
   const visible = el => el?.isConnected && el.getClientRects().length;
   // Continue the first strip of a right-aligned illustration into the space
   // left by object-fit. The sampled colours lose detail with distance
-  // from the join, without enlarging or cropping the character.
+  // from the join. Trim only transparent notches in the source frame.
   function extendBanner(scene, image, extension) {
     const w = image.naturalWidth, h = image.naturalHeight;
     if (!w || !h) return;
     scene.style.setProperty('--art-ratio', w / h);
     const ctx = extension.getContext('2d');
     if (!ctx) return;
+    scene.classList.remove('has-extension');
     extension.hidden = true;
     const {width, height} = extension;
     // Nameplates can have a diagonal transparent cut. Read from the first
@@ -27,10 +28,26 @@
     try { pixels = ctx.getImageData(0, 0, width, height); }
     catch { return; }
     const {data} = pixels;
+    // Measure both sides independently. Use a straight join just beyond
+    // the deepest notch, including a pixel for the anti-aliased rim.
+    const inset = right => {
+      const cuts = [];
+      for (let y = 0; y < height; y++) {
+        let x = 0;
+        while (x <= width * .12 && data[4 * (y * width + (right ? width - x - 1 : x)) + 3] < 240) x++;
+        if (x <= width * .12) cuts.push(x);
+      }
+      if (cuts.length < height * .9) return 0;
+      const depth = Math.max(...cuts);
+      return depth ? depth + 1 : 0;
+    };
+    const left = inset(false), right = inset(true);
+    scene.style.setProperty('--cut-left', left / width);
+    scene.style.setProperty('--cut-right', right / width);
     const column = new Float32Array(height * 4);
     let count = 0;
     for (let y = 0; y < height; y++) {
-      const start = y * width * 4;
+      const start = (y * width + left + 3) * 4;
       for (let i = start; i < start + width * .48; i += 4) {
         if (data[i + 3] < 210) continue;
         column.set(data.subarray(i + 4, i + 8), y * 4);
@@ -54,6 +71,7 @@
       }
     }
     ctx.putImageData(pixels, 0, 0);
+    scene.classList.add('has-extension');
     extension.hidden = false;
   }
   // Read just the outer strips of the displayed artwork, ignoring transparent padding.
