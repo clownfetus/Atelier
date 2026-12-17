@@ -158,6 +158,7 @@
   }
   function closeDialog(restoreFocus = true) {
     if (!overlay.classList.contains('active')) return;
+    window.AtelierConflictCompare?.close();
     settleNorthStar();
     overlay.classList.remove('active');
     panel.removeAttribute('data-worklight');
@@ -398,9 +399,9 @@
       details.append(el('summary', heading + ' · ' + items.length));
     }
     const ul = el('ul');
-    for (const item of items) {
-      const row = el('li'); row.append(getContent(item)); ul.append(row);
-    }
+    items.forEach((item, index) => {
+      const row = el('li'); row.append(getContent(item, index)); ul.append(row);
+    });
     details.append(ul); parent.append(details);
   }
   const fileName = (path = '') => path.split(/[\\/]/).pop();
@@ -489,7 +490,7 @@
     }
     const solo = snapshot.included.length === 1 && !snapshot.excluded.length;
     list(solo ? '' : 'Included changes', snapshot.included, item => assetRow(item, linked?.has(item)), true, slip);
-    list('Excluded changes', snapshot.excluded, assetRow, true, slip);
+    list('Excluded changes', snapshot.excluded, item => assetRow(item), true, slip);
     current.slip = slip;
     body.append(slip);
   }
@@ -935,7 +936,20 @@
         (item.source === 'export' ? 'Built export · ' : '') + item.file + '\n' + item.reason)],
       ['Matching filenames in your mods folder', installWarning?.replacements || []],
     ];
-    for (const [heading, items] of installSections) list(heading, items, String, true);
+    installSections.forEach(([heading, items], conflict) => {
+      const compare = pending && conflict < (installWarning?.conflicts?.length || 0);
+      list(heading, items, compare ? (path, path_index) => {
+        if (!/\.uasset$/i.test(path) || /^(?:MI|M|SK|SM|A|BP|NS|PS)_/i.test(fileName(path))) return path;
+        const row = el('div', undefined, 'export-review-asset');
+        const action = el('button', 'Compare texture', 'btn');
+        action.type = 'button';
+        action.setAttribute('aria-label', 'Compare texture · ' + fileName(path));
+        action.onclick = () => window.AtelierConflictCompare.open(snapshot.project, heading, path,
+          {token:result.install_token, conflict, path_index});
+        row.append(el('span', path), action);
+        return row;
+      } : String, true);
+    });
     list('Skin Swapper checks that failed', result.problems || [], String, true);
     const reportSnapshot = {...snapshot, included, copyToMods: snapshot.copyToMods && !result.kept_export,
       excluded: [...snapshot.excluded, ...leftOut.map(item => ({...item, reason: 'Outside the Skin Swapper mesh export'}))]};

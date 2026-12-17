@@ -40,6 +40,61 @@ class ReviewWorkflows(unittest.TestCase):
             folder.mkdir(exist_ok=True, parents=True)
             page.screenshot(path=str(folder / (name + '.png')))
 
+    def test_compare_returns_to_the_same_pending_install_and_keeps_the_export(self):
+        from atelier import conflict_compare
+        from atelier.web import routes
+        from PIL import Image, ImageDraw
+        file = self.root/'T_Suit_D.png'
+        file.write_bytes(png())
+        self.addCleanup(file.unlink, missing_ok=True)
+        key = routes._install_path_key(self.root)
+        folder = self.root.parent.parent / 'mods'
+        folder.mkdir(exist_ok=True)
+        for side, colour in [('Other', '#275384'), ('New', '#724c78')]:
+            image = Image.new('RGBA',(256,256),'#303944')
+            drawing = ImageDraw.Draw(image)
+            drawing.ellipse((24,24,232,232), fill=colour)
+            drawing.rectangle((112,96,144,160),fill=(33,55,89,0))
+            image.save(folder/(side+'.png'))
+        images = conflict_compare.compare_pngs(folder/'Other.png', folder/'New.png')
+        review = {'result':{'ok':True,'pak_path':'New.pak'},'destination':routes._install_path_key(folder),
+                  'warning':{'conflicts':[dict(mod='Other.pak',paths=['Marvel/Content/Marvel/T_Suit_D.uasset'])]}}
+        routes._pending_installs[key] = review
+        self.addCleanup(routes._pending_installs.pop, key, None)
+        payload = routes._wait_for_install(review)
+        page = self.open_page()
+        page.wait_for_function('_captureExportReview().included.length === 1')
+        page.evaluate("""payload => {
+          const snapshot = _captureExportReview();
+          window.AtelierExportReview.open(snapshot, {refresh(){}, reveal(){},
+            decideInstall:(token,install) => api('/api/install_mod/confirm', {
+              method:'POST',body:JSON.stringify({token,install})})});
+          window.AtelierExportReview.finish(snapshot, payload);
+        }""",payload)
+        button = page.get_by_role('button', name='Compare texture', exact=False)
+        with patch.object(routes,'get_mods_folder',return_value=str(folder)), \
+                patch.object(conflict_compare,'selection',return_value=()), \
+                patch.object(conflict_compare,'compare',return_value=images):
+            button.click()
+            pair = page.locator('#conflict-compare')
+            expect(pair.get_by_role('status')).to_contain_text('pixels differ')
+            expect(pair.locator('img')).to_have_count(3)
+            page.wait_for_function("Array.from(document.querySelectorAll('#conflict-compare img')).every(i=>i.naturalWidth)")
+            self.save_proof(page,'compare')
+            src = pair.locator('img').first.get_attribute('src')
+            pair.get_by_role('checkbox').check()
+            self.assertNotEqual(src,pair.locator('img').first.get_attribute('src'))
+            page.set_viewport_size({'width':640,'height':480})
+            self.assertLessEqual(pair.locator('.ar-body').evaluate('n => n.scrollWidth - n.clientWidth'), 1)
+            self.save_proof(page,'compare-compact')
+            page.keyboard.press('Escape')
+            expect(pair).not_to_be_visible()
+            expect(button).to_be_focused()
+            self.assertIn(key,routes._pending_installs)
+            page.get_by_role('button',name='Keep export only').click()
+            expect(button).to_have_count(0)
+            self.assertNotIn(key,routes._pending_installs)
+
     def test_coverage_opens_exact_untouched_lobby_texture_without_importing(self):
         from test_form_coverage import BODY, TEX, ALT, MI, form
         from assembly_browser_checks import HOOK

@@ -55,6 +55,11 @@ Click **Compare** and drag the divider across the suit. Check the mask, webbing 
    - **Export and install** also copies the files to the mods folder you set in **Menu → Settings**. Click **Export and install** and wait for **Mod installed**.
 3. Click **Show exported files** to see the `.pak`, `.utoc` and `.ucas`. Keep all three together.
 
+If an installed mod also changes one of the four textures, choose **Compare
+texture** in the install warning. Check **Outgoing** against **Installed**.
+Choose **Keep export only** if you want to resolve the conflict before
+installing. Disable the other suit recolour before testing this one.
+
 ![Review mod showing the SpiderMan_Solar_Emerald filename, included edits and Export only destination](../../images/readme/first-recolour-review.png)
 
 ## 4. Test it in Marvel Rivals

@@ -276,6 +276,65 @@ class Install(unittest.TestCase):
         self.assertTrue(all(source.exists() for source in self.files))
         self.build.assert_called_once()
 
+    def test_compare_is_scoped_read_only_and_images_are_never_stored_in_job_results(self):
+        from atelier import conflict_compare
+        result = self.pending_result()
+        body = dict(token=result['install_token'], conflict=0, path_index=0,
+                    source='untrusted', destination='ignored', path='Fake.uasset')
+        with patch.object(conflict_compare, 'compare', return_value={'installed':'image'}) as compare:
+            with config.project_context(str(self.projects / 'B')):
+                with self.assertRaisesRegex(ValueError, 'no longer'):
+                    routes._compare_install(body)
+            with config.project_context(str(self.projects / 'A')):
+                for invalid in (dict(conflict=-1), dict(path_index=True), dict(conflict=1), dict(path_index='0')):
+                    with self.assertRaises(ValueError):
+                        routes._compare_install({**body, **invalid})
+                receipt = routes._compare_install(body)
+        self.assertEqual(set(receipt), {'ok', 'comparison_id'})
+        compare.assert_called_once()
+        left, right, key = compare.call_args.args
+        self.assertEqual(Path(left.files['.pak']), self.mods/'Other.pak')
+        self.assertEqual(Path(right.files['.utoc']), self.files[1])
+        self.assertEqual(key, ('package','game/marvel/mi_chest'))
+        response = lambda: request('/api/install_mod/comparison', {**receipt, **body})[1]
+        self.assertEqual(response()['installed'], 'image')
+        self.assertFalse(response()['ok'])
+        self.assertFalse((self.mods / self.files[0].name).exists())
+        self.assertTrue(self.decide(body['token'], install=False)['kept_export'])
+
+    def test_compare_rechecks_installed_and_exported_companions_even_during_read(self):
+        from atelier import conflict_compare
+        body = dict(token=self.pending_result()['install_token'], conflict=0, path_index=0)
+        with config.project_context(str(self.projects/'A')):
+            def change(*args):
+                (self.mods/'Other.ucas').write_bytes(b'Late payload')
+                return {'outgoing':'stale'}
+            with patch.object(conflict_compare, 'compare', side_effect=change) as compare:
+                with self.assertRaisesRegex(ValueError, 'changed'):
+                    routes._compare_install(body)
+                with self.assertRaisesRegex(ValueError, 'changed'):
+                    routes._compare_install(body)
+                compare.assert_called_once()
+            (self.mods/'Other.ucas').unlink()
+            self.files[2].write_bytes(b'New payload')
+            with self.assertRaisesRegex(ValueError, 'changed'):
+                routes._compare_install(body)
+        self.assertTrue(self.decide(body['token'], install=False)['kept_export'])
+
+    def test_compare_cannot_add_an_unreviewed_export_payload(self):
+        body = dict(token=self.pending_result()['install_token'], conflict=0, path_index=0)
+        self.files[0].with_name(self.files[0].stem+'_s1.ucas').write_bytes(b'Extra')
+        with config.project_context(str(self.projects/'A')), self.assertRaisesRegex(ValueError, 'changed'):
+            routes._compare_install(body)
+
+    def test_compare_rechecks_replaced_mod_even_when_package_list_is_the_same(self):
+        result = self.pending_result()
+        write_pak(self.mods / 'Other.pak', self.entries + ['Another.uasset'])
+        updated = self.decide(result['install_token'])
+        self.assertNotEqual(result['install_token'], updated['install_token'])
+        self.assertFalse((self.mods/self.files[0].name).exists())
+        self.assertTrue(self.decide(updated['install_token'], install=False)['kept_export'])
+
     def test_concurrent_approvals_publish_once(self):
         token = self.pending_result()['install_token']
         ready = Barrier(2, timeout=5)

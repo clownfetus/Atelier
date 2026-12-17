@@ -340,6 +340,20 @@ with an available name such as `MyRecolour_2`. You can edit it before confirming
 Atelier checks the name again before writing. This also works with Skin Swapper.
 Two mods with different filenames can still change the same game assets.
 
+When **Review install warnings** shows a shared texture path, choose
+**Compare texture**. **Installed** comes from the named mod on disk.
+**Outgoing** comes from the files Atelier just exported. Use **Show alpha**
+to inspect transparency. Amber on **Changed pixels** marks any colour or
+alpha difference, including colour under fully transparent pixels.
+
+Atelier compares readable 2D textures up to 8192 × 8192. Different sizes
+get separate previews without a difference map. Matching pixels at full
+size can still have different mip levels or metadata. The conflict stays
+visible because Atelier cannot predict which mod will load. Choose **Back
+to install review**, then **Keep export only** to leave installed files
+alone, or **Install anyway** to proceed. Earlier Activity receipts cannot
+reopen a live comparison.
+
 Open **Activity** to see progress, results and warnings, or cancel work before
 files are written to their final destination. Interrupted jobs are recorded
 when you reopen the app. Entries marked **This session** are temporary.

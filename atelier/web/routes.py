@@ -1929,7 +1929,10 @@ def _install_result(result, mod_name, out_dir, artifacts, destination, reviewed)
 
 
 def _wait_for_install(review):
+    from atelier import conflict_compare
     review['token'] = uuid.uuid4().hex
+    review['installed_versions'] = conflict_compare.installed_versions(review, _file_stamp)
+    review.pop('comparison', None)
     return {**review['result'], 'install_token': review['token'], 'install_warning': review['warning']}
 
 
@@ -1958,6 +1961,51 @@ def _review_built_install(result, mod_name, out_dir, destination, replacement_ch
             return _install_result(result, mod_name, out_dir, sources, destination, replacements)
     except (OSError, ValueError, RuntimeError) as error:
         return {**result, 'ok': False, 'built': True, 'error': str(error)}
+
+
+def _comparison_review(body):
+    review = _pending_installs.get(_install_path_key(get_import_root()))
+    if not review or body.get('token') != review['token']:
+        raise ValueError('This install review is no longer available.')
+    destination = get_mods_folder()
+    if not destination or _install_path_key(destination) != review['destination']:
+        raise ValueError('The mods folder changed. Review the export settings again.')
+    return review
+
+
+def _compare_install(body):
+    from atelier import conflict_compare
+    with key_lock('export-review-install'):
+        review = _comparison_review(body)
+        selection = conflict_compare.selection(review, body, _file_stamp)
+    images = conflict_compare.compare(*selection)
+    with key_lock('export-review-install'):
+        review = _comparison_review(body)
+        conflict_compare.selection(review, body, _file_stamp)
+        jobs.checkpoint()
+        comparison_id = uuid.uuid4().hex
+        # Never persist image data to Activity. Only the last pair lives until consumed.
+        review['comparison'] = (comparison_id, images)
+        return {'ok': True, 'comparison_id': comparison_id}
+
+
+@app.post('/api/install_mod/compare')
+def api_compare_install():
+    body = request.json or {}
+    return _submit_job('bulk-preview', 'Compare conflicting textures', lambda job: _compare_install(body))
+
+
+@app.post('/api/install_mod/comparison')
+def api_install_comparison():
+    body = request.json or {}
+    with key_lock('export-review-install'):
+        review = _comparison_review(body)
+        pair = review.get('comparison')
+        if not pair or pair[0] != body.get('comparison_id'):
+            raise ValueError('Open this texture comparison again.')
+        review.pop('comparison')
+        response.set_header('Cache-Control', 'no-store')
+        return {'ok': True, **pair[1]}
 
 
 @app.post('/api/install_mod/confirm')
@@ -1990,7 +2038,9 @@ def api_confirm_mod_install():
                     raise ValueError('The exported files changed. Export the mod again before installing.')
                 changed = {name for name, stamp in replacements.items() if stamp != review['replacements'].get(name)}
                 warning['replacements'] = sorted(changed | (replacements.keys() & set(review['warning']['replacements'])))
-                if any(warning.values()) and (changed or warning != review['warning']):
+                from atelier import conflict_compare
+                changed_mods = conflict_compare.installed_versions(review, _file_stamp) != review['installed_versions']
+                if any(warning.values()) and (changed or changed_mods or warning != review['warning']):
                     review.update(warning=warning, replacements=replacements)
                     return _wait_for_install(review)
                 result['install_warning'] = warning
