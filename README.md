@@ -159,7 +159,8 @@ To fix the original files in place, tick **Replace original mods after fixing**.
 | [**Complete User Guide**](docs/USER_GUIDE.md) | Full reference covering setup, appearance, undo/trash and every studio. |
 | [**First-run setup**](docs/USER_GUIDE.md#first-run-setup) · [**Linux setup**](docs/LINUX.md#install-and-update) | Game folder detection, AES/USMAP fallbacks, Windows & Linux installation and interface scaling. |
 | [**Replace a texture**](docs/tutorials/replace-a-texture.md) · [**Parameters**](docs/USER_GUIDE.md#material-parameters) · [**Replace a material**](docs/USER_GUIDE.md#replace-a-material) | Put a stripe pattern on Magik’s Soulsword, adjust material colours or swap a material. |
-| [**Hair textures**](docs/tutorials/hair-textures.md) | Identify the second UV layout for hair colour, shadow and shine. |
+| [**Swap hair**](docs/tutorials/hair-textures.md#swap-hair-from-another-costume) · [**Hair textures**](docs/tutorials/hair-textures.md) | Click hair in Model Studio to try a different cut, fine strands or outlines. Inspect the second UV layout for colour and shine. |
+| [**Place artwork**](docs/tutorials/replace-a-texture.md#place-artwork-on-one-part) · [**Linked colours**](docs/USER_GUIDE.md#linked-colours) | Position an editable PNG on a single area or change saved texture regions, material colours and effect points together. |
 | [**Profiles and patch checks**](docs/USER_GUIDE.md#build-two-variants) | Save two variants, check what each ZIP contains and review game updates. |
 | [**Model Studio & Showcase**](docs/USER_GUIDE.md#model-studio-and-showcase) | 3D inspection, lobby forms, Compare wipe, Showcase captures and replacing models. |
 | [**Blender setup**](docs/BLENDER.md#send-to-blender-or-export-a-portable-scene) · [**Edit a mesh**](docs/tutorials/edit-a-mesh-in-blender.md) | Set up Blender, move Magik’s Soulsword and export the edited mesh from Atelier. |

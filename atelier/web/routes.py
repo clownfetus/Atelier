@@ -243,6 +243,20 @@ def _submit_job(kind, label, work, on_finish=None):
     return {"ok": True, "job_id": job["id"], "job": job}
 
 
+@app.post('/api/project/artwork/<action:re:open|preview|apply>')
+def api_artwork(action):
+    from atelier import artwork
+    body = request.json or {}
+    if action == 'apply':
+        return _submit_job('bulk-save', 'Save artwork', lambda job: artwork.review(body, apply=True))
+    # Only the final save belongs in activity history. Previews include private PNGs.
+    response.set_header('Cache-Control', 'no-store')
+    try:
+        return artwork.open_surface(body) if action == 'open' else artwork.review(body)
+    except (ValueError, RuntimeError, OSError) as error:
+        return {'ok': False, 'error': str(error)}
+
+
 @app.get('/api/project/linked_colours')
 def api_linked_colours():
     from atelier import linked_colours
@@ -1516,7 +1530,7 @@ def _build_project_zip_reserved(names):
     whole. Nothing on disk is touched — export is a copy, not a move. Raises ValueError naming the
     offender when a name is not a project sitting in PROJECTS_ROOT."""
     import zipfile
-    from atelier import view_references
+    from atelier import artwork, view_references
     dirs = []
     for name in names:
         d = _safe_project_dir(name)
@@ -1550,6 +1564,9 @@ def _build_project_zip_reserved(names):
                 _subdirs[:] = [part for part in _subdirs if part != project_trash.DIRECTORY]
                 if root == os.path.join(d, '.atelier'):
                     _subdirs[:] = [part for part in _subdirs if part != view_references.FOLDER]
+                if os.path.dirname(root) == os.path.join(d, '.atelier', 'artwork'):
+                    _subdirs.clear()
+                    files = artwork.archive_files(d, root)
                 if root == image_store:
                     # The private store also holds images kept solely for local Undo.
                     live = _custom_tex.stored_images(_project_meta.get_asset_opts(d).values())

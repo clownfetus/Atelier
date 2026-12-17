@@ -8,7 +8,7 @@ function button(text, action) {
   return el;
 }
 
-function sectionsFor(root, materialSet, base) {
+export function sectionsFor(root, materialSet, base, readPixels=true) {
   const materials = new Set(), sections=[];
   root.traverse(mesh=>{
     if (!mesh.isMesh) return;
@@ -19,7 +19,7 @@ function sectionsFor(root, materialSet, base) {
     for (const group of groups) {
       const current=slots[group.materialIndex], map=current?.map;
       if (!current || (!materialSet.has(current) && map!==base)) continue;
-      if (!map || !map.image || map.isCompressedTexture || map.isDataTexture || map.channel!==base.channel
+      if (!map || !map.image || (readPixels && (map.isCompressedTexture || map.isDataTexture)) || map.channel!==base.channel
         || map.flipY!==base.flipY || map.image.width!==base.image.width || map.image.height!==base.image.height
         || map.mapping!==THREE.UVMapping || map.rotation!==0 || map.offset.x!==0 || map.offset.y!==0
         || map.repeat.x!==1 || map.repeat.y!==1 || !map.matrixAutoUpdate)

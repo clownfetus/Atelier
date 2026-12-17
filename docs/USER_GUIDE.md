@@ -587,6 +587,9 @@ edit again afterwards.
 
 ### Replace a texture with your own image
 
+For a logo or pattern on one area, click a material in Model Studio and
+choose **Place artwork…**. [Position, review and remove a PNG layer](tutorials/replace-a-texture.md#place-artwork-on-one-part).
+
 Try it on Magik’s Soulsword with the sample striped PNG. You can compare the blade with the original in Model Studio. [Replace a texture with your own image](tutorials/replace-a-texture.md)
 
 In the **Library**, find the game texture you want to replace. Right-click it

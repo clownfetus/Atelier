@@ -21,6 +21,32 @@ The `_D` at the end of the name marks the diffuse texture. This is the one that 
 
 A replacement is saved as your project’s image, not as a reversible Colour regions recipe. For a colour-only edit on an eligible costume, try [Recolour your first costume](first-recolour.md) instead.
 
+## Place artwork on one part
+
+For a small logo or pattern, you can place a transparent PNG on the model.
+Use a texture with a separate UV island, a continuous patch of the image
+used by that part. If both sides of a costume use the same pixels, pick a
+different area or use the full texture workflow below.
+
+1. In **Model Studio**, select the material and choose **Place artwork…**.
+   Click the point on the model where the centre of the image should go.
+2. Choose or drop a PNG (up to 8 MB). The lit patch on the UV map shows
+   where the artwork can land. Drag on the map or click within the same area
+   on the model. Use the arrow keys to move one pixel, or hold Shift for ten.
+3. Adjust **Width**, **Angle** and **Opacity**. Turn the model to inspect the
+   edges. **Review artwork** checks the original resolution and shows the
+   result. **Back** lets you adjust it. **Cancel artwork** discards the draft.
+4. **Save artwork** adds the texture to the tray. To move it later, choose
+   **Place artwork…** on the same area. **Review removal → Remove layer**
+   brings back the previous texture.
+
+Each supported diffuse texture has one editable layer. Use a single 8-bit PNG
+up to 4096 × 4096 for both images. The texture's alpha stays intact. Atelier
+checks the loaded model for overlapping UVs. Another form or costume can still
+use the same texture. Check those separately before exporting. A project ZIP
+includes the active artwork and any previous project image needed to edit it.
+The game mod only needs the baked texture.
+
 ## Replace the image and check it on the model
 
 1. Right-click the same texture card again and choose **Replace with Image**.

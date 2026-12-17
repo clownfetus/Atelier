@@ -24,6 +24,7 @@ import { createStudioSelection } from './viewport-session.js';
 import { createViewportRecolour } from './viewport-recolour.js';
 import { bindModelMenu } from './viewport-model-menu.js';
 import { createAreaRecolourProof } from './viewport-area-recolour.js';
+import { createArtwork } from './viewport-artwork.js';
 import { createNativeRegions } from './viewport-native-regions.js';
 import { createSkinVfxEditor } from './skin-vfx.js';
 import { skinVfxTarget } from './skin-vfx-data.js';
@@ -113,20 +114,24 @@ const recolour = createViewportRecolour({
   applied:(texture, ver) => Promise.all(Object.entries(matData).filter(([, info]) => info.texture_roles?.basecolor === texture)
     .map(([name, info]) => { info.tex_ver = {...info.tex_ver, [texture]:ver}; return applyMatTexture(name, texture, 'map', ver); })),
 });
-// Trial only; the normal app does not expose area recolouring or save its results.
+const areaTools = {
+  ready:()=>!modelLoading && !materialTask && !hasPendingEdits() && !recolour.pending() && !recolour.picking(),
+  project:()=>viewportProject,
+  source:hit=>{
+    const info=matData[hit.name], base=baselineMaps.get(hit.name), rel=info?.texture_roles?.basecolor;
+    if (!rel || !base || !verifiedBinding(info) || info.preview_hidden || info.preview_game_rel) return null;
+    const materialSet=new Set(Object.entries(matData).filter(([, data])=>assetKey(data.texture_roles?.basecolor)===assetKey(rel))
+      .flatMap(([name])=>matsByName[name] || []));
+    return {base,root:modelRoot,materialSet};
+  },
+  invalidate:invalidateFrame,
+  retireTexture:tex=>inspection?.retireTexture ? inspection.retireTexture(tex) : tex.dispose(),
+  saved:()=>{ recolour.discard(); reloadMaterials(); void window.loadSidebar?.(); },
+};
+const artwork = createArtwork(areaTools);
+// The original read-only area recolour experiment stays separate.
 const areaProof = new URLSearchParams(location.search).get('uv-area-preview') === '1'
-  ? createAreaRecolourProof({
-      ready:()=>!modelLoading && !materialTask && !saving && !hasPendingEdits() && !recolour.pending() && !recolour.picking(),
-      source:hit=>{
-        const info=matData[hit.name], base=baselineMaps.get(hit.name), rel=info?.texture_roles?.basecolor;
-        if (!rel || !base || !verifiedBinding(info) || info.preview_hidden || info.preview_game_rel) return null;
-        const materialSet=new Set(Object.entries(matData).filter(([, data])=>data.texture_roles?.basecolor===rel)
-          .flatMap(([name])=>matsByName[name] || []));
-        return {base,root:modelRoot,materialSet};
-      },
-      invalidate:invalidateFrame,
-      retireTexture:tex=>inspection?.retireTexture ? inspection.retireTexture(tex) : tex.dispose(),
-    }) : null;
+  ? createAreaRecolourProof(areaTools) : null;
 const nativeRegions = createNativeRegions({
   scope:() => generation + ':' + materialGeneration,
   sourceReady:(name, info) => matData[name] === info && !!baselineMaps.get(name)
@@ -560,8 +565,8 @@ function init() {
     beginGalleryLoad,
     fetch:(url, options) => materialFetch(url, options), texture:materialTexture, url:projectUrl, hex:linToHex,
     tintOriginal, textureRoles, applySurface, pickMaterial, label:materialLabel, notify:note, resize:onResize,
-    pickingArea:() => areaProof?.picking(),
-    pickArea:hit => areaProof?.pick(hit),
+    pickingArea:() => artwork.active() || areaProof?.picking(),
+    pickArea:hit => artwork.active() ? artwork.pick(hit) : areaProof?.pick(hit),
     pickingColour:() => recolour.picking(),
     pickColour:hit => recolour.handlePick({materialName: hit.name, u: hit.uv?.x, v: hit.uv?.y}),
     cancelPickColour:() => recolour.cancelPick(),
@@ -838,6 +843,7 @@ function setViewportLoaderState(state) {
 }
 
 function clearModel() {
+  artwork.unmount();
   areaProof?.unmount();
   selection.clear();
   window.AtelierMotion?.viewportPoster?.end();
@@ -2144,6 +2150,7 @@ function materialChipColor(name, data) {
 }
 
 function buildPanel() {
+  artwork.unmount();
   areaProof?.unmount();
   const list = $('viewport-mat-list');
   list.replaceChildren();
@@ -2414,6 +2421,12 @@ function buildMaterialInspector(names = Object.keys(matData)) {
   }
   if (areaProof && textureTarget?.texture_roles?.basecolor && verifiedBinding(textureTarget) && baselineMaps.get(name))
     editor.append(areaProof.section(name, !idRegions ? recolourSection : idRegions.node, recolourFooter));
+  if (!areaProof && recolour.eligible(textureTarget) && verifiedBinding(textureTarget)
+      && !textureTarget.preview_game_rel && !textureTarget.preview_hidden && !textureTarget.hidden
+      && !textureTarget.shared_slots?.length
+      && boundTextures(textureTarget).some(t => !t.custom && t.game_rel === textureTarget.texture_roles.basecolor)) {
+    editor.append(artwork.section(name, textureTarget.texture_roles.basecolor, idRegions?.node || recolourSection, recolourFooter));
+  }
   const primary = info.baseIdx >= 0 ? info.baseIdx : colors.findIndex(color=>/^Region\s+\d+\s*-\s*ColorA$/i.test(color.name));
   const common = new Set([primary,info.emiIdx].filter(index=>index >= 0 && !idRegions?.indices.has(index)));
   const extra = colors.filter((_, index) => !common.has(index) && !idRegions?.indices.has(index));
@@ -3158,6 +3171,7 @@ window.addEventListener('keydown', e => {
   }
   if (e.key === 'Escape') {
     e.preventDefault();
+    if (artwork.active()) { artwork.cancel(); return; }
     if (areaProof?.active()) { areaProof.clear(true); return; }
     if (recolour.picking()) { recolour.cancelPick(); return; }
     const menu = document.querySelector('#viewport-box .vp-menu[open]');
@@ -3181,11 +3195,12 @@ window.addEventListener('pagehide', () => {
 });
 
 function hasPendingEdits() {
-  return saving || visibilityBusy.size > 0 || Object.values(edited).some(params => Object.keys(params).length);
+  return saving || artwork.active() || visibilityBusy.size > 0 || Object.values(edited).some(params => Object.keys(params).length);
 }
 
 function focusPendingEdits() {
   if (!hasPendingEdits()) return;
+  if (artwork.active()) { artwork.focus(); return; }
   $('viewport-overlay').classList.add('active');
   const status = $('viewport-status');
   note(saving || visibilityBusy.size ? 'Preview save in progress. Wait for it to finish before exporting.'
