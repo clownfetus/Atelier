@@ -20,7 +20,7 @@ def run_trust_checks(page, context, url, report, checks):
 window.__trustViewport={seed(){generation++;viewportProject=atelierProject();edited={Body:{Tint:[1,0,0,1]}};},clear(){edited={};},dirty:()=>Object.keys(edited).length,canLeave};
 """))
     try:
-        tab.goto(url);tab.wait_for_function("atelierProject()==='Smoke A' && document.querySelectorAll('.sb-item').length===2")
+        tab.goto(url);tab.wait_for_function("window.atelierProject?.()==='Smoke A' && document.querySelectorAll('.sb-item').length===2")
         tab.locator('.sb-item .sb-clear').first.click()
         tab.locator('#atelier-confirm-ok').click()
         undo=tab.locator('#toast-area .toast-undo');undo.wait_for()
