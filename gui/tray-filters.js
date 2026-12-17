@@ -435,14 +435,18 @@
     if (toggle) {
       const panels = [document.getElementById('tray-controls'), document.getElementById('tray-filename')];
       const shortWindow = matchMedia('(max-height: 500px)');
-      const setExpanded = expanded => {
+      const setExpanded = (expanded, animate = false) => {
         if (!expanded && panels.some(panel => panel.contains(document.activeElement))) toggle.focus();
         toggle.setAttribute('aria-expanded', String(expanded));
         toggle.title = expanded ? 'Collapse tray controls' : 'Expand tray controls';
         for (const panel of panels) panel.hidden = !expanded;
+        if (expanded && animate && window.AtelierMotion?.unfold) {
+          const tools = document.querySelector('#tray-controls .mod-tray-tools');
+          if (tools) window.AtelierMotion.unfold(tools, 'top', 220);
+        }
       };
-      const useDefault = () => setExpanded(!shortWindow.matches);
-      toggle.addEventListener('click', () => setExpanded(toggle.getAttribute('aria-expanded') !== 'true'));
+      const useDefault = () => setExpanded(!shortWindow.matches, false);
+      toggle.addEventListener('click', () => setExpanded(toggle.getAttribute('aria-expanded') !== 'true', true));
       shortWindow.addEventListener('change', useDefault);
       useDefault();
     }

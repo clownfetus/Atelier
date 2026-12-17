@@ -6,7 +6,9 @@
   gap: 12px;
   padding: 9px 16px;
   border-bottom: 1px solid color-mix(in srgb, var(--status-warning) 35%, var(--border));
+  border-bottom-color: color-mix(in oklch, var(--status-warning) 35%, var(--border));
   background: color-mix(in srgb, var(--status-warning) 9%, var(--bg));
+  background: color-mix(in oklch, var(--status-warning) 9%, var(--bg));
   color: var(--text);
   font-size: var(--studio-text-detail);
 }
@@ -163,7 +165,9 @@
 }
 .ar-summary.is-shared {
   border-color: color-mix(in srgb, var(--status-warning) 48%, var(--border));
+  border-color: color-mix(in oklch, var(--status-warning) 48%, var(--border));
   background: color-mix(in srgb, var(--status-warning) 8%, var(--bg));
+  background: color-mix(in oklch, var(--status-warning) 8%, var(--bg));
 }
 .ar-section h3 {
   margin: 0 0 8px;

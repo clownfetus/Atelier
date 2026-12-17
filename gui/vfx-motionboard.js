@@ -135,6 +135,7 @@
       for (const option of compactNav.querySelectorAll('button')) option.setAttribute('aria-pressed', String(option === button));
       workspace.scrollTop = 0;
     });
+    let channelDetent;
     const compareDetent = window.AtelierMotion?.detent?.attach?.(root.querySelector('.mb-compare'), 'button');
     // Do not replay disclosures when the editor hydrates or a slider updates.
     for (const details of root.querySelectorAll('.mb-details')) {
@@ -215,6 +216,7 @@
         channel.replaceChildren(...names.map((name, c) => {
           const option = make('option', name); option.value = c; return option;
         }));
+        channelDetent?.destroy();
         pills.replaceChildren(...names.map((name, c) => {
           const btn = make('button', null, 'mb-channel-pill'); btn.type = 'button'; btn.dataset.mbChannelPill = String(c);
           const dot = make('span', null, 'mb-channel-dot');
@@ -223,6 +225,7 @@
           btn.addEventListener('click', () => choose(state.selected, state.point, c));
           return btn;
         }));
+        channelDetent = window.AtelierMotion?.detent?.attach?.(pills, 'button');
       }
       channel.value = String(state.channel);
       for (const btn of pills.querySelectorAll('.mb-channel-pill')) btn.setAttribute('aria-pressed', String(Number(btn.dataset.mbChannelPill) === state.channel));
@@ -712,7 +715,7 @@
       },
       destroy() {
         if (drag && !drag.scrub) callbacks.endPoint?.();
-        disposed = true; remember(); cancelAnimationFrame(raf); compareDetent?.destroy?.();
+        disposed = true; remember(); cancelAnimationFrame(raf); compareDetent?.destroy?.(); channelDetent?.destroy();
         abort.abort(); rowAbort.abort(); resize.disconnect(); visibility.disconnect(); theme.disconnect(); rows.clear(); root.remove();
       },
     };

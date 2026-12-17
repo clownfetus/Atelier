@@ -177,8 +177,7 @@
     let top = rect.top - cardH - gap;
     if (top < pad) top = rect.bottom + gap;
     top = Math.max(pad, Math.min(window.innerHeight - cardH - pad, top));
-    card.style.left = Math.round(left) + 'px';
-    card.style.top = Math.round(top) + 'px';
+    card.style.transform = 'translate3d(' + Math.round(left) + 'px, ' + Math.round(top) + 'px, 0)';
   }
 
   function hideHoverCard() {
@@ -271,6 +270,7 @@
 
     card.hidden = false;
     positionHoverCard(card, anchor);
+    if (!card.hidden && window.AtelierMotionPolicy?.mode() === 'full') window.AtelierMotion?.unfold?.(card, 'top', 200);
   }
 
   function attachHoverCard(el, getInfo) {

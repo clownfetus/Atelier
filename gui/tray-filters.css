@@ -44,7 +44,9 @@
   color: var(--muted);
   border-radius: var(--studio-shape-xs);
   padding: 2px 7px;
-  font: var(--studio-type-micro);
+  font-family: var(--studio-font);
+  font-size: var(--studio-text-micro);
+  line-height: 1.4;
   font-weight: 500;
   cursor: pointer;
   transition: background-color var(--studio-motion-fast) var(--studio-easing),

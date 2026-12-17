@@ -7,7 +7,7 @@
   gap: 24px;
   min-height: 176px;
   padding: 16px;
-  border-radius: var(--studio-shape-sm, 8px);
+  border-radius: var(--studio-shape-medium);
   background: var(--bg);
 }
 .motion-preview-stage figure {

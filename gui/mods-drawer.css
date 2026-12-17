@@ -45,6 +45,13 @@
   box-shadow: 0 0 0 2px var(--bg);
 }
 .mods-clean-dot[hidden] { display: none; }
+#mods-drawer-btn:has(.mods-clean-dot:not([hidden])) {
+  border-color: color-mix(in srgb, var(--status-warning) 55%, var(--border));
+  border-color: color-mix(in oklch, var(--status-warning) 55%, var(--border));
+  background: color-mix(in srgb, var(--status-warning) 10%, var(--bg));
+  background: color-mix(in oklch, var(--status-warning) 10%, var(--bg));
+  color: var(--text);
+}
 
 #mods-drawer-panel {
   position: fixed;
@@ -135,7 +142,9 @@
   padding: 8px 10px;
   border-radius: var(--studio-shape-small);
   border: 1px solid color-mix(in srgb, var(--status-warning) 45%, var(--border));
+  border-color: color-mix(in oklch, var(--status-warning) 45%, var(--border));
   background: color-mix(in srgb, var(--status-warning) 10%, var(--bg));
+  background: color-mix(in oklch, var(--status-warning) 10%, var(--bg));
   color: var(--status-warning-text, var(--text));
   font-size: var(--studio-text-detail);
   line-height: 1.4;
@@ -156,7 +165,9 @@
 .md-sandbox[hidden] { display: none; }
 .md-sandbox.is-active {
   border-color: color-mix(in srgb, var(--status-warning) 55%, var(--border));
+  border-color: color-mix(in oklch, var(--status-warning) 55%, var(--border));
   background: color-mix(in srgb, var(--status-warning) 9%, var(--bg));
+  background: color-mix(in oklch, var(--status-warning) 9%, var(--bg));
 }
 .md-sandbox-copy {
   display: grid;
