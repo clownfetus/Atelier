@@ -219,8 +219,31 @@ class ReviewWorkflows(unittest.TestCase):
         page.route('**/api/assembly_thumbnail?*', lambda r: r.fulfill(body=png(),content_type='image/png'))
         page.wait_for_function('_captureExportReview().included.length === 1')
         with patch('atelier.handlers.costume_textures.find', side_effect=[form(),form(ALT, True, slotIndex=0)]):
-            page.evaluate('doInstallMod()')
+            # A watcher refresh can overlap opening Review mod. Hold the real
+            # response until coverage has read the bindings for both forms.
+            page.evaluate("""async () => {
+              const fetchData = api;
+              const gate = new Promise(resolve => { window.releaseTray = resolve; });
+              api = async (...args) => {
+                const result = await fetchData(...args);
+                if (args[0] === '/api/imported') await gate;
+                return result;
+              };
+              window.trayRead = loadSidebar();
+              await doInstallMod();
+              window.openedReview = _captureExportReview();
+              const run = AtelierJobs.run;
+              AtelierJobs.run = async function (url, ...args) {
+                const result = await run.call(this, url, ...args);
+                if (url === '/api/project/coverage') window.formsReady = true;
+                return result;
+              };
+            }""")
             page.locator('#export-review-coverage summary').first.click()
+            page.wait_for_function('window.formsReady')
+            self.assertFalse(page.evaluate('_exportReviewCurrent(openedReview)'))
+            page.evaluate('releaseTray(); trayRead')
+            self.assertTrue(page.evaluate('_exportReviewCurrent(openedReview)'))
             grid = page.get_by_role('table',name='Costume coverage')
             expect(grid).to_contain_text('Separate')
             expect(grid).to_contain_text('Untouched')
@@ -234,6 +257,15 @@ class ReviewWorkflows(unittest.TestCase):
             expect(page.locator('.assembly-texture-path')).to_have_text(ALT)
             self.save_proof(page, 'coverage-open')
             self.assertEqual([item['game_rel'] for item in routes.all_imported()], [TEX])
+        # Only an identical, successful read may preserve the review.
+        page.route('**/api/imported', lambda r: r.fulfill(status=503, json={'ok':False}), times=1)
+        page.evaluate('loadSidebar()')
+        self.assertFalse(page.evaluate('_exportReviewCurrent(openedReview)'))
+        page.evaluate('loadSidebar()')
+        self.assertTrue(page.evaluate('_exportReviewCurrent(openedReview)'))
+        file.write_bytes(png(width=64))
+        page.evaluate('loadSidebar()')
+        self.assertFalse(page.evaluate('_exportReviewCurrent(openedReview)'))
 
     def test_profile_matrix_uses_effective_exact_paths_and_preserves_review(self):
         from atelier import project_meta

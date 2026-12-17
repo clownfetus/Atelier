@@ -3119,7 +3119,7 @@ document.getElementById("usmap-update-dismiss").addEventListener("click", () => 
 
 // ── sidebar / export ──────────────────────────────────────────────────────────
 let _sidebarRequest = 0, _sidebarReadProject = null, _sidebarUnavailable = null;
-let _sidebarSettled = 0;
+let _sidebarSettled = 0, _sidebarRefresh = null;
 function projectAssetsReady(project) {
   return project === _activeProjectName && project === _sidebarReadProject;
 }
@@ -3129,7 +3129,12 @@ async function _readSidebarItems(project) {
   return Array.isArray(data) ? data : null;
 }
 
-async function loadSidebar() {
+function loadSidebar() {
+  _sidebarRefresh = _loadSidebar();
+  return _sidebarRefresh;
+}
+
+async function _loadSidebar() {
   const requestId = ++_sidebarRequest, project = _activeProjectName;
   window.AtelierEmptyAssetsUI?.begin();
   const data = await _readSidebarItems(project);
@@ -3171,7 +3176,7 @@ function refreshSidebarEntry(game_rel, name, skin_id, imported) {
     window.AtelierPolish?.fly(game_rel);
     return Promise.resolve(sidebarData[imported.token]);
   }
-  return _readSidebarItems(project).then(data => {
+  _sidebarRefresh = _readSidebarItems(project).then(data => {
     if (!data || project !== _activeProjectName) return;
     if (requestId !== _sidebarRequest) return data.find(item=>item.game_rel===game_rel);
     _sidebarSettled = requestId;
@@ -3187,6 +3192,7 @@ function refreshSidebarEntry(game_rel, name, skin_id, imported) {
     window.AtelierPolish?.fly(game_rel);
     return data.find(item=>item.game_rel===game_rel);
   });
+  return _sidebarRefresh;
 }
 
 function sbSubLabel(item) {
@@ -3906,9 +3912,6 @@ function _captureExportReview() {
   // Compare the editable filename separately so a rename cannot refresh stale edits or settings.
   const fingerprint = JSON.stringify({
     project: _activeProjectName, modsPath,
-    // A file watcher refresh can return the same verified edits. Its request
-    // number alone must not invalidate an otherwise identical selection.
-    pending: _sidebarRequest !== _sidebarSettled,
     items: items.sort((a,b) => String(a.game_rel).localeCompare(String(b.game_rel))),
   });
   return Object.freeze({project: _activeProjectName, modName, included: Object.freeze(included),
@@ -3917,6 +3920,8 @@ function _captureExportReview() {
 }
 
 function _exportReviewCurrent(snapshot) {
+  // A pending or failed read blocks export. Once it succeeds, compare the
+  // actual edits even if the review opened while the watcher was reading.
   const current = _captureExportReview();
   return _sidebarRequest === _sidebarSettled &&
     snapshot.fingerprint === current.fingerprint && snapshot.modName === current.modName;
@@ -4165,10 +4170,16 @@ async function doInstallMod({linkedFrom, returnToActivity} = {}) {
     includeLinkedTextures: _includeLinkedTextures,
     batchExport: reviewed => _runBatchProfileExport(reviewed),
     compareProfiles: _compareProfiles,
-    coverage: (skin, onUpdate) => window.AtelierJobs.run('/api/project/coverage', {
-      method:'POST', project:snapshot.project, headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({skin_id:skin}), onUpdate,
-    }),
+    coverage: async (skin, onUpdate) => {
+      const result = await window.AtelierJobs.run('/api/project/coverage', {
+        method:'POST', project:snapshot.project, headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({skin_id:skin}), onUpdate,
+      });
+      // An identical tray refresh can finish after the read-only binding check.
+      // Let it settle before the coverage table checks the review again.
+      if (result?.ok && _sidebarRequest !== _sidebarSettled) await _sidebarRefresh;
+      return result;
+    },
     reviewCurrent: _exportReviewCurrent,
     refresh: doInstallMod, settings: openPaths,
     locateTexture: item => locateExportTexture(snapshot.project, item),
