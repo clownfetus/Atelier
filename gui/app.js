@@ -684,7 +684,6 @@ async function renderGrid(focusPath = null, direction = 'forward', savedPosition
       const bannerReady = renderLibraryBanner(path);
       const category = path.split('/').reverse().map(part=>folderIconCls(part)).find(cls=>cls!=='folder-icon') || 'folder-icon';
       document.getElementById('library-category-line').className = 'card-icon ' + category;
-      window.AtelierVisualAssets?.renderCategoryBanner(path, category, _pathLabels);
       window.AtelierRoster?.show(!path, selectedPath=>pushNav({path:selectedPath}), {
         openSkin: openRosterSkin,
         continue:(item,kind)=>kind==='studio'&&item.skin_id?window.AtelierViewport?.open(item.skin_id,item.skin_name):handleImportedFileAction({...item,file_type:kind==='studio'?item.file_type:kind}),

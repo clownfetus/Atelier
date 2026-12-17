@@ -154,10 +154,7 @@ export function createSkinVfxEditor(fetchAssets, invalidate = () => {}) {
     renderSelection();
     const effect = entry();
     control('entry').hidden = !effect;
-    const empty = control('empty');
-    empty.hidden = !!effect;
-    if (effect) empty.removeAttribute('data-empty-art');
-    else empty.dataset.emptyArt = 'skin-vfx';
+    control('empty').hidden = !!effect;
     if (effect) {
       entryName.value = effect.name;
       showSystem();

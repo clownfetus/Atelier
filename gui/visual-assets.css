@@ -1,60 +1,4 @@
-/* Shipped visual assets aligned with Atelier DESIGN.md v2.1:
-   category folder banners, theme preset strips, patch-radar clear layout and lazy SVG diagrams. */
-
-/* ── Category folder header banner (hidden on Home and Hero/Skin views) ── */
-#library-category-banner {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: 0 16px 8px;
-  min-height: 76px;
-  padding: 12px 18px;
-  border-radius: var(--studio-shape-medium);
-  border: 1px solid var(--border);
-  background: var(--library-panel, var(--bg2));
-  overflow: hidden;
-  flex-shrink: 0;
-}
-
-#library-category-banner[hidden] {
-  display: none;
-}
-
-.at-cat-banner-copy {
-  position: relative;
-  z-index: 1;
-  max-width: 56%;
-  display: grid;
-  gap: 2px;
-}
-
-.at-cat-banner-kicker {
-  font-size: var(--studio-text-micro);
-  font-weight: 600;
-  color: var(--muted);
-}
-
-.at-cat-banner-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.at-cat-banner-art {
-  position: absolute;
-  inset: 0 0 0 auto;
-  height: 100%;
-  width: auto;
-  max-width: 68%;
-  object-fit: cover;
-  object-position: right center;
-  pointer-events: none;
-  user-select: none;
-}
+/* Theme preset preview strips and collapsible theme-adaptive SVG reference diagrams. */
 
 /* ── Theme preset miniature strips (above the 4 palette swatches) ── */
 .theme-preview-art {
@@ -67,16 +11,6 @@
   background-size: cover;
   background-position: center;
   flex: none;
-}
-
-/* ── Patch radar clear state layout ── */
-.pr-card-clear {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: 8px;
-  padding: 16px;
 }
 
 /* ── Collapsible theme-aware reference diagrams ── */
@@ -128,7 +62,6 @@
 }
 
 @media (forced-colors: active) {
-  .at-cat-banner-art,
   .theme-preview-art {
     display: none;
   }

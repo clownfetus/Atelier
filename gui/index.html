@@ -184,7 +184,6 @@
     <div id="startup-splash" role="status"><img src="/static/brand/atelier-mark.svg" alt=""><span id="startup-label">Opening your library…</span><progress id="startup-progress" aria-label="Container indexing"></progress></div>
 
     <section id="library-hero" aria-label="Current character" hidden></section>
-    <section id="library-category-banner" aria-hidden="true" hidden></section>
     <section id="continue-ribbon" aria-label="Continue editing" hidden></section>
     <div class="library-controls" role="group" aria-label="Library view controls">
       <div class="library-filter-group" role="group" aria-label="Filter assets">
@@ -586,7 +585,7 @@
           <button id="assembly-material-browse" type="button" aria-expanded="false" aria-controls="viewport-material-search viewport-mat-list" hidden>Browse materials <i data-lucide="chevron-down" size="16" aria-hidden="true"></i></button>
           <label class="vp-material-search"><i data-lucide="search" size="16"></i><input id="viewport-material-search" type="search" placeholder="Find a material" aria-label="Find a material"></label>
           <div id="viewport-mat-list" role="group" aria-label="Choose a material"></div>
-          <div id="viewport-material-empty" data-empty-art="select-part"><i data-lucide="mouse-pointer-2" size="25"></i><h3>Select a part to edit</h3><p>Click the model or choose a material above. Its controls will appear here.</p></div>
+          <div id="viewport-material-empty"><i data-lucide="mouse-pointer-2" size="25"></i><h3>Select a part to edit</h3><p>Click the model or choose a material above. Its controls will appear here.</p></div>
           <div id="viewport-material-editor" hidden></div>
           <details id="viewport-guided-advanced" hidden>
             <summary>Advanced <span>Materials and shader controls</span></summary>
@@ -1393,7 +1392,7 @@
 <script src="/static/motion/motion-preview.js"></script>
 <script src="/static/vfx-motionboard-data.js"></script>
 <script src="/static/vfx-motionboard.js"></script>
-<script src="/static/category-banners.js"></script>
+<script src="/static/reference-diagrams.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/curve-vfx-editors.js"></script>
 <script src="/static/setup-settings.js"></script>
