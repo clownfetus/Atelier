@@ -1,4 +1,4 @@
-"""Opt-in, local axe-core reporting for the two audited browser fixture states."""
+"""Opt-in, local axe-core reporting for Assembly and three Review mod states."""
 import json
 from pathlib import Path
 
@@ -8,6 +8,22 @@ SCOPES = {
     'assembly-inspector': '#viewport-materials',
     'review-mod': '#export-review-overlay',
 }
+
+
+def collect_scoped_audits(report):
+    """Read exactly the expected reports, so a missing state fails the run."""
+    audits, manual = [], []
+    for state in ('assembly-inspector', 'review-mod', 'review-mod-links', 'review-mod-receipt'):
+        for theme in ('dark', 'light'):
+            path = report / f'axe-{state}-{theme}.json'
+            audit = json.loads(path.read_text(encoding='utf-8'))
+            assert f"{audit['state']}-{audit['theme']}" == f'{state}-{theme}', path
+            audits.append(audit)
+            for rule in audit['manualReview']:
+                for node in rule['nodes']:
+                    manual.append({'report': path.name, 'rule': rule['id'], **node})
+    (report/'manual-review.json').write_text(json.dumps(manual, indent=2), encoding='utf-8')
+    return audits
 
 
 def assert_audit_dependency():

@@ -218,8 +218,8 @@ def main():
                     from export_review_checks import run_export_review_checks
                     run_assembly_checks(context, url, report, checks, audit_only=True)
                     run_export_review_checks(None, context, url, report, checks, audit_only=True)
-                    audits = [json.loads((report / f'axe-{state}-{theme}.json').read_text(encoding='utf-8'))
-                              for state in ('assembly-inspector','review-mod') for theme in ('dark','light')]
+                    from scoped_a11y_checks import collect_scoped_audits
+                    audits = collect_scoped_audits(report)
                     (report / 'results.json').write_text(json.dumps({'reports': checks, 'page_errors': errors,
                                                                       'audits': audits}, indent=2), encoding='utf-8')
                     for check in checks:
