@@ -11,6 +11,8 @@ Read this Markdown and its references in any agent that can access them. Client-
 
 ## Check whether the skill is current
 
+- The repository's three pillar skills are authoritative. Installed copies are snapshots, not separate policy. If a host cannot open a repo-relative reference, resolve its repository path at the exact source commit and open the corresponding [official Atelier repository](https://github.com/clownfetus/Atelier/) file. Do not use a different revision as evidence or assume a link opened.
+
 - For work that depends on current Atelier behaviour, identify this copy's source commit in `source-manifest.json` (ZIP) or Git `HEAD` (checkout). Resolve the [official upstream main commit](https://github.com/clownfetus/Atelier/commits/main/) using read-only Git or GitHub access. Compare the relevant skill, references and owning source, not just the commit numbers. For a named release or candidate, use that exact source instead of latest `main`.
 - If a difference changes the task, say which guidance is stale and use the relevant verified source. Propose a replacement pack or maintainer correction; never silently overwrite the installed copy. A check does not install skills, push changes, merge, or publish a patch.
 - If you cannot reach upstream or identify either revision, say that freshness is unverified. Use the supplied copy as a reference only; do not present it as current.
@@ -24,7 +26,7 @@ Read this Markdown and its references in any agent that can access them. Client-
 
 5. For changed UI, apply the [combined interface, motion and accessibility review](references/design.md#combined-review) before treating the design as ready. Test the same task on base and candidate where possible: source review establishes intent, runtime checks establish behaviour, and neither substitutes for the other. Send release-gate evidence to Release Verification.
 
-6. For brand or state motion, compare against the [executable North Star and its acceptance criteria](../../../docs/north-star/README.md). Run `python tests/browser_smoke.py --north-star-only --report-dir <folder>`. The header's deliberate replay and a fresh, clean export can use the original assembly; reopened receipts, failures, and reduced motion must settle without replay. Existing dock geometry and safe recovery actions outrank decoration.
+6. For brand or state motion, compare against the [executable North Star and its acceptance criteria](../../../docs/north-star/README.md). Run `python tests/browser_smoke.py --north-star-only --report-dir <folder>`. The header's deliberate replay and a fresh, clean export can use the original assembly; reopened receipts, failures, and reduced motion must settle without replay. Existing dock geometry and safe recovery actions outrank decoration. The original interactive sheet governs Atelier's art and choreography. Use other design systems only for usability or comparison; they must not override Atelier's identity or redesign an existing workflow. Use the tagged or candidate app as the behaviour baseline; compare a fresh success, warning/skips and failure, with functional text and focus intact in Full, Calm and Off.
 
 ## Hard rules
 

@@ -1,5 +1,7 @@
 # Specialist method for Hero Audit
 
+For a reported defect, inspect the exact requested hero, costume, Colour ID and Gameplay/Lobby form. Expand only to affected shared assets or a useful control. A full sweep of selectable costumes and Colour IDs is for a requested full audit or new-hero release parity; do not order it for one attachment, material or pose report. Retake only affected forms and report coverage gaps.
+
 Use the bundled, reviewed capture scripts under [hero-audit](hero-audit/). They record evidence through Model Studio with a dedicated source-mode server. Resolve the exact checkout and set up the [development runtime](../../../../docs/DEVELOPMENT.md#recreate-the-environment), including Playwright, hardware WebGL and native tools configured with the permitted local game build. Start the documented [source browser runner](../../../../docs/DEVELOPMENT.md#run-from-source) on a loopback port and a dedicated data directory outside AppData. Use a development test-mods folder. Run one source instance and one browser per audit directory. Use the project venv Python (`.venv/Scripts/python.exe` on Windows, `.venv/bin/python` on Linux); `capture.py` and `checkpoint_capture.py` default `--channel` to `msedge` on Windows and `chromium` on Linux (override only when needed).
 
 Run these from the repository root, using an absolute `AUDIT_DATA` already used to launch the audit server, a writable `REPORTS` destination and your actual loopback port. Read each helper's `--help` for the supported flags.

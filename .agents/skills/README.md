@@ -25,4 +25,6 @@
 
 ## Keep your copy current
 
+The three `SKILL.md` files in this directory are the canonical entry points. Private and standalone installs should be refreshed together from a verified source commit, keeping their provenance. Legacy aliases should direct people to the corresponding pillar instead of maintaining alternate instructions. Compare against the [executable North Star](../../docs/north-star/README.md) for branding and motion.
+
 Check upstream when the task depends on current behaviour. For older releases, use the matching source revision instead of latest main. See [how to export the three skills](../../docs/ATELIER_AGENT_WORKFLOW.md#export-the-three-skills) for verified standalone imports and the combined pack.

@@ -9,6 +9,8 @@ Read this Markdown and its references in any agent that can access them. Client-
 
 ## Check whether the skill is current
 
+- The repository's three pillar skills are authoritative. Installed copies are snapshots, not separate policy. If a host cannot open a repo-relative reference, resolve its repository path at the exact source commit and open the corresponding [official Atelier repository](https://github.com/clownfetus/Atelier/) file. Do not use a different revision as evidence or assume a link opened.
+
 - For work that depends on current Atelier behaviour, identify this copy's source commit in `source-manifest.json` (ZIP) or Git `HEAD` (checkout). Resolve the [official upstream main commit](https://github.com/clownfetus/Atelier/commits/main/) using read-only Git or GitHub access. Compare the relevant skill, references and owning source, not just the commit numbers. For a named release or candidate, use that exact source instead of latest `main`.
 - If a difference changes the task, say which guidance is stale and use the relevant verified source. Propose a replacement pack or maintainer correction; never silently overwrite the installed copy. A check does not install skills, push changes, merge, or publish a patch.
 - If you cannot reach upstream or identify either revision, say that freshness is unverified. Use the supplied copy as a reference only; do not present it as current.
@@ -25,6 +27,7 @@ For a consolidated dependency and UI patch, classify the changes by risk before 
 ## Hard rules
 
 - Status and verification requests are strictly read-only — never dispatch `release.yml`, publish a draft, or mutate releases unless explicitly authorised.
+- A skill-only PR is not a patch release. If a maintainer requests a merge without a patch, verify the live release triggers and the exact diff before merging. At present, a successful push Checks run on main can queue Release Atelier. Test the PR head normally; use the documented GitHub Actions skip marker on the final squash commit only if the maintainer has authorised that no-patch merge and repository policy allows it. Verify main, Actions and the latest published tag afterwards. Do not dispatch release workflows, push a version tag or alter branch protection. If the no-patch path is unproven, leave the PR open.
 - Never equate `gh run view`'s `headSha` or a post-release `sync-changelog` commit with the built source SHA.
 - Never treat a green workflow as a published release without checking `verify_only`, `isDraft`, and superseded/no-op prepare outputs.
 - Never treat the synthetic-baseline native updater handoff as proof of a real previous-version Windows upgrade (require delta or installer lifecycle matrix evidence).
