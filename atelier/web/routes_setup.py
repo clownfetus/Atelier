@@ -321,10 +321,7 @@ def register(app, R):
             _idx._INDEX = None  # force re-index with new path
             R.import_server.reset()
 
-            with R._pak_thumb_mod._toc_lock:  R._pak_thumb_mod._toc_cache.clear()
-            with R._pak_thumb_mod._gr_map_lock: R._pak_thumb_mod._gr_to_cont.clear()
-            R._pak_thumb_mod._gr_map_ready = False
-            R._pak_thumb_mod.start_warmup()
+            R._mesh_toc.clear_toc_cache()
 
             if usmap_path and os.path.exists(usmap_path):
                 R._c.USMAP = usmap_path

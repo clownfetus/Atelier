@@ -6,6 +6,7 @@
   const mounts = new Set();
   const activeProject = () => window.atelierProject?.() || '';
   let visibleProject = '';
+  let projectRevision = 0;
 
   function normalizeHex(value) {
     const clean = String(value || '').trim().toLowerCase();
@@ -93,8 +94,10 @@
         body: JSON.stringify({ palette: next }),
       }, project);
       state.colours = await readPalette(response);
+      return true;
     } catch (_) {
-      if (project === activeProject()) window.toast?.('Could not save the project palette.', 'error');
+      if (project === activeProject() && projects.get(project) === state) window.toast?.('Could not save the project palette.', 'error');
+      return false;
     } finally {
       state.saving = false;
       if (project === activeProject()) renderAll();
@@ -117,8 +120,7 @@
     save([...colours, clean], project, state);
   }
 
-  function addMany(hexList) {
-    const project = activeProject(), state = projects.get(project);
+  async function addMany(hexList, project, state, current) {
     if (!state?.colours || state.saving) return 0;
     const existing = new Set(state.colours);
     const fresh = [];
@@ -133,7 +135,8 @@
       window.toast?.(state.colours.length >= 16 ? 'Project palette holds up to 16 colours' : 'Those costume colours are already in the project palette', 'info', 2600);
       return 0;
     }
-    save([...state.colours, ...fresh], project, state);
+    const saved = await save([...state.colours, ...fresh], project, state);
+    if (!saved || !current() || !fresh.every(hex => state.colours.includes(hex))) return 0;
     window.toast?.(`Added ${fresh.length} costume colour${fresh.length === 1 ? '' : 's'} to project palette`, 'success', 2600);
     return fresh.length;
   }
@@ -158,8 +161,14 @@
       const urls = [...new Set(sources.filter(Boolean))];
       const img = new Image();
       img.decoding = 'async';
+      const timeout = setTimeout(() => finish([]), 15000);
+      function finish(colours) {
+        clearTimeout(timeout);
+        img.onload = img.onerror = null;
+        resolve(colours);
+      }
       const next = () => {
-        if (!urls.length) { resolve([]); return; }
+        if (!urls.length) { finish([]); return; }
         img.src = urls.shift();
       };
       img.onload = () => {
@@ -172,7 +181,7 @@
             if (single) colours = [single];
           }
         } catch (_) {}
-        if (colours.length) resolve(colours);
+        if (colours.length) finish(colours);
         else next();
       };
       img.onerror = next;
@@ -287,22 +296,36 @@
 
     const actions = document.createElement('div');
     actions.className = 'project-palette-actions';
-    const sources = artworkSourcesFor(getArtworkPath?.());
+    const artwork = getArtworkPath?.();
+    const sources = artworkSourcesFor(artwork);
     if (sources.length) {
       const sampleBtn = document.createElement('button');
       sampleBtn.type = 'button';
       sampleBtn.className = 'btn project-palette-sample';
-      sampleBtn.textContent = 'Sample costume art';
+      sampleBtn.textContent = state?.sampling ? 'Sampling…' : 'Sample costume art';
       sampleBtn.title = 'Extract colours from this costume’s artwork into the project palette';
-      sampleBtn.disabled = !!state?.error || !state?.colours || state.saving;
+      sampleBtn.disabled = !!state?.error || !state?.colours || state.saving || !!state.sampling;
       sampleBtn.addEventListener('click', async () => {
-        if (sampleBtn.disabled) return;
-        sampleBtn.disabled = true;
-        const sampled = await sampleFromArtwork(sources);
-        if (sampled.length) addMany(sampled);
-        else {
-          window.toast?.('No costume artwork available to sample right now', 'info', 2500);
-          renderAll();
+        if (sampleBtn.disabled || state.sampling || project !== activeProject()) return;
+        const revision = projectRevision;
+        const request = state.sampling = Symbol();
+        const current = () => revision === projectRevision && state.sampling === request &&
+          project === activeProject() && projects.get(project) === state && mounts.has(entry) &&
+          host.isConnected && getArtworkPath?.() === artwork;
+        renderAll();
+        try {
+          const sampled = await sampleFromArtwork(sources);
+          if (!current()) return;
+          if (sampled.length) await addMany(sampled, project, state, current);
+          else window.toast?.('No costume artwork available to sample right now', 'info', 2500);
+        } catch (_) {
+          if (current()) window.toast?.('Could not sample the costume art. Try again.', 'error');
+        } finally {
+          if (state.sampling === request) state.sampling = null;
+          if (project === activeProject() && projects.get(project) === state) {
+            renderAll();
+            if (document.activeElement === document.body) host.querySelector('.project-palette-sample')?.focus({preventScroll: true});
+          }
         }
       });
       actions.append(sampleBtn);
@@ -416,6 +439,7 @@
   window.addEventListener('atelier:project-assets', event => {
     const project = event.detail?.project || '';
     if (project === visibleProject) return;
+    ++projectRevision;
     if (!projects.get(visibleProject)?.saving) projects.delete(visibleProject);
     visibleProject = project;
     renderAll();

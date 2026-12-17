@@ -41,6 +41,53 @@ def decoded_blob(sections, **options):
 
 
 class BoneIndices(unittest.TestCase):
+    def test_reuse_fixed_skin_rows_requires_the_same_section_and_palette(self):
+        from atelier.handlers.mesh_skin import copy_skin_rows
+        sections = [section(274), section(24, 1)]
+        model, lod, metadata = decoded_blob(sections)
+        lod['sections'] = metadata
+        model.section_bonemap = lambda s: s['bonemap']
+        raw = copy_skin_rows(model, lod, sections)
+        self.assertEqual(raw.metadata, (0, 8, 48, 6, 1, 0, 0))
+        reopened, after, _ = decoded_blob(sections, skin=raw)
+        self.assertEqual(bytes(model.uexp), bytes(reopened.uexp))
+        sections[1]['skin_source'] = [0, 4, 5]
+        with self.assertRaisesRegex(ValueError, 'same original section'):
+            copy_skin_rows(model, lod, sections)
+
+    def test_variable_skin_copies_the_ninth_and_later_influences_and_rebases_offsets(self):
+        from atelier.handlers.mesh_skin import copy_skin_rows, SkinRows
+        source = section(32)
+        # Three variable rows with 12, 1 and 2 influences. Third output vertex reuses the first.
+        first = bytes(range(12)) + bytes([21]*11 + [24])
+        second = bytes([2, 255])
+        third = bytes([3, 4, 88, 167])
+        lookup = struct.pack('<3I', 12, 24*256+1, 26*256+2)
+        skin = SkinRows((1, 12, 15, 3, 0, 0, 3), first+second+third, lookup)
+        model, lod, metadata = decoded_blob([source], skin=skin)
+        lod['sections'] = metadata
+        model.section_bonemap = lambda s: s['bonemap']
+        source['skin_source'] = [0, 2, 0]
+        remapped = copy_skin_rows(model, lod, [source])
+        self.assertEqual(remapped.metadata, (1, 12, 26, 3, 0, 0, 3))
+        self.assertEqual(remapped.weights, first+third+first)
+        self.assertEqual(remapped.lookup, struct.pack('<3I', 12, 24*256+2, 28*256+12))
+        reopened, after, _ = decoded_blob([source], skin=remapped)
+        indices, weights = reopened.skin_weights(after, all_influences=True)
+        np.testing.assert_array_equal(indices[0], np.arange(12))
+        self.assertAlmostEqual(float(weights[0, 11]), 24/255)
+        self.assertEqual(reopened.skin_weights(after)[0].shape, (3,8))
+        self.assertEqual(after['max_bone_influences'], 12)
+        self.assertEqual(after['lookup_cnt'], 3)
+        streamed = types.SimpleNamespace(uexp=bytearray(192))
+        struct.pack_into('<I', streamed.uexp, 0, len(model.uexp))
+        lod['layout']['size_offset'] = 0
+        mesh.Mesh._patch_mirror(streamed, lod, len(model.uexp), len(reopened.uexp), 3, 3, 3, 3, skin=remapped)
+        header, _ = meshsurvey._read_availability(streamed.uexp, 8, False, len(streamed.uexp))
+        self.assertEqual(header['num_lookup_verts'], 3)
+        self.assertEqual(header['num_bones'], 26)
+        self.assertIn(after['tail_off'], meshsurvey._tail_candidates(header))
+
     def test_palettes_crossing_the_byte_boundary_preserve_local_indices_and_weight_bytes(self):
         for size in (256, 257, 274, 65536):
             with self.subTest(palette=size):

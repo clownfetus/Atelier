@@ -6,6 +6,8 @@
  *   4. One-click pose stress-test cycle
  */
 
+import { unweightedCount } from './viewport-weights.js';
+
 export function analyseMeshObjects(objects = []) {
   let triangles = 0;
   let vertices = 0;
@@ -30,15 +32,7 @@ export function analyseMeshObjects(objects = []) {
       const weights = geo.attributes?.skinWeight;
       if (node.isSkinnedMesh && weights && weights.itemSize >= 4) {
         skinnedMeshes++;
-        const weightSets = [weights];
-        if (geo.attributes.joints_1 && geo.attributes.weights_1) weightSets.push(geo.attributes.weights_1);
-        for (let i = 0; i < weights.count; i++) {
-          let sum = 0;
-          for (const set of weightSets) {
-            for (let component = 0; component < 4; component++) sum += set.getComponent(i, component);
-          }
-          if (sum < 0.01) unweighted++;
-        }
+        unweighted += unweightedCount(geo.attributes);
       }
     });
     bones += seenBones.size;
@@ -236,21 +230,44 @@ export async function createMeshQa({ THREE, GLTFLoader, modelRoot, objects, prim
       onChanged?.();
       return false;
     }
-    const opts = [...(selectEl?.options || [])].filter(o => o.value);
+    const opts = [...(selectEl?.options || [])].filter(o => o.value && !o.disabled);
     if (!opts.length) {
       notify?.('No compatible poses available for stress testing.', 'warning');
       return false;
     }
     const nonIdle = opts.filter(o => !/idle/i.test(o.textContent || ''));
     const pool = nonIdle.length ? nonIdle.slice(0, 6) : opts.slice(0, 4);
+    let waiting = 0, requested = '';
+    const unavailable = () => {
+      stopStress();
+      notify?.('The selected pose could not be loaded. Choose another pose to try again.', 'warning');
+      onChanged?.();
+    };
     const step = () => {
-      if (pool.length > 1) {
-        const chosen = pool[stressStep % pool.length];
-        if (selectEl.value !== chosen.value) {
-          selectEl.value = chosen.value;
-          selectEl.dispatchEvent(new Event('change'));
-        }
-      } else if (scrubEl && !scrubEl.closest('[hidden]')) {
+      if (!stressTimer) return;
+      // The animation controller disables selection while discovering or decoding.
+      // The scrubber only becomes available once a playable clip is bound.
+      if (selectEl.disabled) {
+        if (++waiting >= 10) unavailable();
+        return;
+      }
+      waiting = 0;
+      if (requested && selectEl.value !== requested) {
+        stopStress(); // A manual selection wins.
+        onChanged?.();
+        return;
+      }
+      const chosen = pool[stressStep % pool.length];
+      if (selectEl.value !== chosen.value || (!requested && scrubEl?.closest('[hidden]'))) {
+        selectEl.value = chosen.value;
+        if (selectEl.value !== chosen.value) return unavailable();
+        requested = chosen.value;
+        selectEl.dispatchEvent(new Event('change'));
+        if (selectEl.disabled) return;
+      }
+      requested = chosen.value;
+      if (!scrubEl || scrubEl.closest('[hidden]')) return unavailable();
+      if (pool.length === 1) {
         const max = Number(scrubEl.max) || 1;
         const frac = [0, 0.25, 0.5, 0.75][stressStep % 4];
         scrubEl.value = String((max * frac).toFixed(3));
@@ -258,10 +275,10 @@ export async function createMeshQa({ THREE, GLTFLoader, modelRoot, objects, prim
       }
       stressStep++;
     };
-    step();
     stressTimer = setInterval(step, 1800);
+    step();
     onChanged?.();
-    return true;
+    return !!stressTimer;
   }
 
   function clearAll() {

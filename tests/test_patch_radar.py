@@ -12,7 +12,7 @@ from wsgiref.util import setup_testing_defaults
 data = tempfile.TemporaryDirectory(prefix="atelier-patch-radar-")
 os.environ["ATELIER_DATA_DIR"] = data.name
 
-from atelier import config, patch_radar
+from atelier import config, patch_radar, project_meta
 from atelier.web import routes
 
 
@@ -84,6 +84,44 @@ class PatchRadarTests(unittest.TestCase):
 
 
 class PatchRadarRouteTests(unittest.TestCase):
+    def test_subset_skipped_and_batch_excluded_paths_keep_previous_fingerprints(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            project = root/'Project'
+            first, second = 'A/T_Same', 'B/T_Same'
+            lookup = {}
+            for gr, name in ((first, 'first.utoc'), (second, 'second.utoc')):
+                image = project/(gr+'.png')
+                image.parent.mkdir(parents=True)
+                image.write_bytes(b'fixture')
+                (root/name).write_bytes(b'initial')
+                lookup[gr.lower()+'.uasset'] = (gr+'.uasset', name, 'Marvel/Content/Marvel/')
+
+            def build(name, textures, materials, output, **kwargs):
+                pak = Path(output)/(name+'.pak')
+                pak.parent.mkdir(parents=True, exist_ok=True)
+                pak.write_bytes(b'package')
+                return dict(ok=True, pak=str(pak), applied=['tex T_Same'], applied_paths=[first],
+                            artifacts=[str(pak)], skipped=['T_Same failed'] if second in textures else [])
+
+            with config.project_context(str(project)), patch.object(config, 'PAKS', tmp), \
+                    patch('atelier.index.index_lookup', return_value=lookup), \
+                    patch.object(routes, 'ASSETS_MODS', str(root/'output')), patch.object(routes, 'build_mod', build):
+                items = [first, second]
+                patch_radar.record_baseline(project, items)
+                (root/'second.utoc').write_bytes(b'new patch')
+                for profile in ('Red', 'Blue'):
+                    project_meta.save_profile(str(project), profile, [second])
+                for handler, selection in ((routes._install_mod_payload, [first]), (routes._install_mod_payload, items),
+                                           (routes._batch_export_payload, items)):
+                    result = handler(dict(items=selection, mod_name='Test'))
+                    self.assertTrue(result['ok'], result)
+                    self.assertEqual(result['applied_paths'], [first])
+                    report = patch_radar.scan_project(project, items+['C/T_New'])
+                    self.assertEqual([row['game_rel'] for row in report['changed']], [second])
+                    self.assertEqual(report['untracked'], ['C/T_New'])
+                    self.assertEqual(report['unchanged_count'], 1)
+
     def call(self, path, method="GET"):
         env = {}
         setup_testing_defaults(env)

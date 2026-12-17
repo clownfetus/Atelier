@@ -68,6 +68,7 @@ export function createViewportAnimation(api) {
   let titlePoll = null;
   const poses = new Map();
   const verifiedIdles = new Map();
+  const automaticIdles = new Map();
 
   function formatTime(t, total) {
     return `${t.toFixed(1)}s / ${total.toFixed(1)}s`;
@@ -214,8 +215,6 @@ export function createViewportAnimation(api) {
       }
       if (stamp !== generation) return;
       loaded = selected;
-      const chosen = entries.find(e => e.game_rel === selected);
-      if (!selected.startsWith('embedded:') && chosen?.is_idle !== false) verifiedIdles.set(meshRel, selected);
       api.frame();
     } catch (error) {
       if (stamp === generation) {
@@ -321,16 +320,27 @@ export function createViewportAnimation(api) {
     sync();
     if (needsTitles) pollTitles(url, stamp);
     // Auto-play only standing idles on open so emotes or combat clips never jump unexpectedly.
-    const idleEntries = entries.filter(entry => entry.is_idle !== false);
-    if (!idleEntries.length) return;
+    const choices = entries.filter(entry => entry.is_idle !== false)
+      .sort((a, b) => Number(!!b.is_lobby_idle) - Number(!!a.is_lobby_idle));
+    if (!choices.length) return;
+    // Cache only automatic compatibility results. A manually chosen pose is
+    // local to this view, and a newly available Lobby clip gets a fresh try.
+    const first = choices[0].game_rel;
+    const verified = automaticIdles.get(gameRel);
+    if (verified?.first === first) {
+      const index = choices.findIndex(entry => entry.game_rel === verified.clip);
+      if (index > 0) choices.unshift(...choices.splice(index, 1));
+    }
     let failure;
-    const verified = verifiedIdles.get(gameRel);
-    const choices = verified ? [...idleEntries.filter(entry=>entry.game_rel===verified), ...idleEntries.filter(entry=>entry.game_rel!==verified)] : idleEntries;
     for (const entry of choices) {
       select.value = entry.game_rel;
       failure = await play({quiet:true});
-      if (stamp !== generation || !failure) return;
-      if (!/skeleton is incompatible|Additive clips require/i.test(failure.message)) break;
+      if (stamp !== generation || meshRel !== gameRel) return;
+      if (!failure) {
+        if (loaded === entry.game_rel) automaticIdles.set(gameRel, {first, clip:loaded});
+        return;
+      }
+      if (!/skeleton is incompatible|Additive clips require|no matching bones/i.test(failure.message)) break;
     }
     if (failure) api.notify(`Standing idle unavailable: ${failure.message}`, 'warning');
   }
@@ -349,6 +359,25 @@ export function createViewportAnimation(api) {
     register,
     discover,
     seek,
+    snapshot: () => ({clip:loaded || '', time:currentTime || 0,
+      label:loaded ? $('viewport-animation').selectedOptions[0]?.text || loaded.split('/').at(-1) : 'Rest pose'}),
+    async restorePose({clip, time}) {
+      if (loading || discovering) return false;
+      const select = $('viewport-animation');
+      if (!clip) {
+        restore(); loaded = selected = select.value = ''; sync();
+        return true;
+      }
+      if (!Array.from(select.options).some(option => option.value === clip)) return false;
+      if (loaded !== clip || !mixers.length) {
+        select.value = clip;
+        const failure = await play({quiet:true});
+        if (failure || loaded !== clip || !mixers.length) return false;
+      }
+      seek(time);
+      playing = false; sync();
+      return time <= clipDuration + .001;
+    },
     loading: () => loading || discovering,
     playing: () => playing && mixers.length > 0,
     update: delta => {

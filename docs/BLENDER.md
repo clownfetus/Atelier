@@ -2,6 +2,8 @@
 
 ## Send to Blender or export a portable scene
 
+If you started in **Recolour costume**, choose **Assembly** first. This reveals the **Model** menu actions for Live Bridge and portable export.
+
 ### Send a model into an open Blender scene
 
 1. Open a costume in Model Studio. In the **Model** menu, open
@@ -21,7 +23,7 @@ update. Atelier prompts for the newer copy if Blender is running an older one.
 
 ### Save a portable scene
 
-Set the Blender executable under **Menu → Settings → Paths**. In Model Studio,
+Set the Blender executable under **Menu → Settings → Paths & keys**. In Model Studio,
 choose **Model → Export portable .blend** to save and open a standalone scene
 with packed textures and connected materials. You can use this export with
 Blender alone. Both scene workflows preserve the deformation rig for modelling
@@ -73,11 +75,11 @@ scene selector to return to the original Atelier scene.
 
 For a first mesh edit, move Magik’s Soulsword in Blender and export the weapon from Atelier. [Edit a mesh in Blender](tutorials/edit-a-mesh-in-blender.md)
 
-Set the Blender executable under **Paths**, then right-click an installed
+Set the Blender executable under **Menu → Settings → Paths & keys**, then right-click an installed
 `SK_*` mesh and choose **Edit in Blender**. Save your changes to the project
 `.blend` to use them when building the mod. **Open in Blender** reopens the
 saved project file.
-Choose **Menu → Settings → Behavior → Add model textures to the project when
+Choose **Menu → Settings → Behaviour & motion → Add model textures to the project when
 opening in Blender** before extracting. With the switch on (the default), linked
 project textures can be painted and included in the mod. Save painted images in
 Blender with **Image → Save All Images** as well as saving the `.blend`. With the
@@ -739,9 +741,9 @@ Numbers below are the **513 body meshes (514 records, 100% coverage)**.
 
 | | meshes | share |
 |---|---|---|
-| **Editable today** | **262** | **51.0%** |
+| **Editable at the time of the survey** | **262** | **51.0%** |
 | ~~Blocked~~ **Now decoded**: `bVariableBonesPerVertex` (§5.3b) | 226 | 44.0% |
-| Blocked: half-precision UVs | 33 | 6.4% |
+| Half-precision UVs (now decoded) | 33 | 6.4% |
 | Blocked: high-precision tangents | 6 | 1.2% |
 | Blocked: cloth | 4 | 0.8% |
 | Blocked: 16-bit bone index | 3 | 0.6% |
@@ -773,10 +775,9 @@ many weights. Measured across 12 such LODs the mean is **3.24 influences per ver
 above 8 influences would be dropped and renormalised, and the glTF round-trip already caps
 at 8 anyway.
 
-**Index-width promotion (§5.3) is not a corner case — it is a wall.** The largest 16-bit
-LODs in the game sit at **65,479 / 65,465 / 65,406** vertices against the 65,536 ceiling.
-That is 57 vertices of headroom. Those meshes cannot absorb *any* vertex-adding edit
-without promotion, and 152 meshes (29.6%) are close enough to matter.
+**Index width (§5.3).** The largest 16-bit LODs in this survey contain
+65,479, 65,465 and 65,406 vertices. The first has room for another 57 vertices
+before a rebuild needs 32-bit indices.
 
 **Morphs matter more than the reference mesh suggested — 78.8%.** Magik's 22 body
 correctives made morph loss look like a minor cosmetic cost. Four out of five characters
@@ -926,13 +927,13 @@ CUE4Parse reader `AtelierNative morph-check` checks native binary output.
 These checks establish data integrity; modified facial silhouettes still need
 animation review in the game.
 
-### 5.3 Index-width promotion on growth — **29.6% of characters, do this first**
-`rebuild_lod_buffers` picks 16-bit indices when a LOD fits under 65,536 vertices and raises
-if a forced 16-bit LOD would overflow. It does **not** yet promote an existing 16-bit LOD to
-32-bit. LOD2 of the reference mesh is the mild exposure: 45,281 vanilla, 57,047 in one test.
-The survey found the severe one — real 16-bit LODs at **65,479 vertices, 57 short of the
-ceiling** (§4b). Promotion changes the payload size and the `DataTypeSize` byte, both
-already handled by the existing resize path, but it is unimplemented and untested.
+### 5.3 Index-width promotion on growth
+
+With automatic stride selection, `rebuild_lod_buffers` writes 16-bit indices
+through **65,536 vertices** (highest index 65,535). At 65,537 vertices it
+writes 32-bit indices. Forcing a 16-bit stride beyond the limit raises an
+error. The buffer test checks both sides of the boundary and the last index.
+Check the rebuilt model in motion in the game as well.
 
 ### 5.3b `bVariableBonesPerVertex` — **done**
 `Mesh.skin_weights()` now decodes it: a per-vertex `LookupData[i]` (uint32) gives
@@ -970,10 +971,13 @@ blob containing `FSkeletalMeshVertexClothBuffer` — worse, cloth sections are *
 `bm`-relative offset (§2.2). Detection now exists via `meshsurvey.probe`, which the
 preflight refuses on. Preserving cloth through a rebuild is not worth building.
 
-### 5.5 Unhandled format variants
-Each raises rather than guessing. Survey share of body meshes in brackets:
-- `bUseFullPrecisionUVs == 0` (half-precision UVs) **[6.4%]** — `NotImplementedError` in
-  `Mesh.uvs`.
+### 5.5 Format variants
+
+`Mesh.uvs` reads half-precision UVs when `bUseFullPrecisionUVs == 0`
+(6.4% in this survey). A buffer fixture decoded `0.125` and `0.75`.
+The rebuilder writes full-precision UVs. Inspect seams and animated surfaces
+after rebuilding. Remaining constraints include the following.
+
 - `FSkinWeightProfilesData` non-empty **[0 of 514 — never occurs]** —
   `NotImplementedError` in `_locate_tail`. Keep the guard, never implement it.
 - `bUse16BitBoneWeight` **[0.2%]** — decoded for previews and refused for rebuilds.

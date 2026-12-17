@@ -484,8 +484,11 @@ playback. Packaged viewer files must match the source used by the checks.
 Standing idle candidates come from the local pak index. Playback checks the mesh's
 bone hierarchy and converts motion through the mesh's actual exported bind matrices.
 Unmatched accessory bones retain their bind offsets and follow their parent. It supports
-pause and Rest pose, starts the first compatible standing idle on repeat, cancels stale
-loads, and stops when the viewer closes. Camera rotation happens only during a
+pause and Rest pose. Both forms prefer a compatible full-body Lobby idle,
+including recognised costume hover clips. The viewer remembers a compatible
+fallback while its first candidate stays the same. Manual pose selection
+does not change that default. Stale loads are cancelled and playback stops
+when the viewer closes. Camera rotation happens only during a
 turntable capture. Poster PNG and 48-frame WebP downloads include a mod name and
 palette; capture restores camera, controls and playback, and can be cancelled.
 The preview retains the mesh exporter's unit bone scales and does not simulate

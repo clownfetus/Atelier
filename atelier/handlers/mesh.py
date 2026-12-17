@@ -607,11 +607,11 @@ class Mesh:
     def _locate_index_buffer(self, lod):
         """The index buffer sits immediately before the position buffer, so its payload
         start is derivable rather than searched for. Index width is per-LOD: a decimated
-        LOD that fits under 65536 vertices is cooked with 16-bit indices, so the stride
+        LOD with at most 65536 vertices is cooked with 16-bit indices, so the stride
         must be probed, not assumed. Both candidates are confirmed against the buffer's
         own 11-byte header (`01 00 <size>`, u32 ElementSize, u32 Count)."""
         blob = self._blob(lod)
-        n_idx = sum(s["num_tris"] for s in lod["sections"]) * 3
+        n_idx = (sum(s["num_tris"] for s in lod["sections"]) + lod.get('split_tris', 0)) * 3
         hdr = lod["pos_off"] - POS_HEADER
         lod["n_indices"] = n_idx
         for stride in (4, 2):
@@ -724,7 +724,7 @@ class Mesh:
         bgra = np.frombuffer(self._blob(lod), np.uint8, n * 4, lod["col_off"]).reshape(n, 4)
         return bgra[:, [2, 1, 0, 3]].astype(np.float32) / 255.0
 
-    def skin_weights(self, lod):
+    def skin_weights(self, lod, *, all_influences=False):
         """(bone_idx[N,8] section-local, weight[N,8] in [0,1]). FSkinWeightInfo is
         Struct-of-Arrays per vertex -- BoneIndex[N] THEN BoneWeight[N], not interleaved
         pairs (confirmed: interleaved gave weight sums far from 255 and out-of-BoneMap-
@@ -741,7 +741,8 @@ class Mesh:
         at 8 (export_all_influences/export_influence_nb=8, see docs/BLENDER.md S3.7) and the
         writer always emits a fixed-8 buffer regardless of source format (see
         rebuild_lod_buffers) -- a legal re-encoding of the same data, lossy only on the
-        thin tail past 8 influences (mean measured at 3.24/vertex)."""
+        thin tail past 8 influences (mean measured at 3.24/vertex). The optional
+        all_influences mode retains the full palette for component classification."""
         n = lod["num_verts"]
         index_size = 2 if lod.get('bone_index_16') else 1
         weight_size = 2 if lod.get('bone_weight_16') else 1
@@ -782,23 +783,29 @@ class Mesh:
         if np.any(cnts > lod['max_bone_influences']) or np.any(offs + cnts*(index_size+weight_size) > size):
             raise ValueError('Skin-weight lookup exceeds the influence buffer')
 
-        idx = np.zeros((n, 8), np.uint16)
-        wgt = np.zeros((n, 8), np.float32)
-        for i in range(n):
-            c, o = int(cnts[i]), int(offs[i])
-            if c == 0:
+        width = max(8, int(cnts.max())) if all_influences else 8
+        idx = np.zeros((n, width), np.uint16)
+        wgt = np.zeros((n, width), np.float32)
+        # A single gather per width also keeps large variable-weight bodies
+        # responsive when comparing the LODs of two different costumes.
+        raw = np.frombuffer(blob, 'u1', size, start)
+        for count in np.unique(cnts):
+            if not count:
                 continue
-            bi = np.frombuffer(blob, index_type, c, start+o)
-            bw = np.frombuffer(blob, weight_type, c, start+o+c*index_size)
-            if c > 8:
-                order = np.argsort(-bw.astype(np.int64), kind='stable')[:8]
-                bi, bw = bi[order], bw[order].astype(np.float32)
-                total = float(bw.sum())
-                bw = bw/total if total else bw
-                c = 8
+            rows = np.flatnonzero(cnts == count)
+            byte = offs[rows, None]
+            bi = raw[byte + np.arange(count * index_size)].view(index_type)
+            bw = raw[byte + count * index_size + np.arange(count * weight_size)].view(weight_type)
+            if count > width:
+                order = np.argsort(-bw.astype(np.int64), axis=1, kind='stable')[:, :width]
+                bi = np.take_along_axis(bi, order, axis=1)
+                bw = np.take_along_axis(bw, order, axis=1).astype('f4')
+                total = bw.sum(axis=1, keepdims=True)
+                bw /= np.maximum(total, 1)
             else:
-                bw = bw.astype(np.float32)/maximum
-            idx[i, :c], wgt[i, :c] = bi, bw
+                bw = bw.astype('f4') / maximum
+            idx[rows, :bi.shape[1]] = bi
+            wgt[rows, :bw.shape[1]] = bw
         return idx, wgt
 
     def section_bonemap(self, sec):
@@ -807,7 +814,7 @@ class Mesh:
 
     # ── general rebuild (vertex add/remove/move, any section, fixed BoneMaps) ──────
 
-    def rebuild_lod(self, lod_index, sections_in, *, keep_morphs=True):
+    def rebuild_lod(self, lod_index, sections_in, *, keep_morphs=True, copy_skin=False, split_palettes=()):
         """Replace one LOD's geometry entirely. `sections_in` is the FULL per-section-
         local data for EVERY section in this LOD, edited or not, in original section
         order -- see rebuild_lod_buffers for the per-section dict shape and the fixed-
@@ -817,12 +824,23 @@ class Mesh:
         do. Only the LOD's blob resizes -- in .ubulk for a streamed LOD (DataResourceMap
         sizes/offsets cascade to later entries) or in-place in .uexp for an inline LOD
         (export SerialSize + package BulkDataStartOffset shift; only valid because
-        SkeletalMesh is confirmed the LAST export, so nothing else needs to move)."""
+        SkeletalMesh is confirmed the LAST export, so nothing else needs to move).
+        For verified hair layers, each extra section uses a specified original
+        palette. The caller must append the matching section and material
+        records after every detail level has been rebuilt."""
         lod = self.lods[lod_index]
         if lod.get('bone_weight_16'):
             raise NotImplementedError('16-bit bone weights can be previewed but cannot yet be rebuilt safely')
         orig_sections = lod["sections"]
-        if len(sections_in) != len(orig_sections):
+        source = lod
+        if split_palettes:
+            slots = [s['mat'] for s in sections_in[len(orig_sections):]]
+            if (not copy_skin or len(slots) != len(split_palettes)
+                    or slots != sorted(set(slots)) or slots[0] < len(self.materials)
+                    or any(not 0 <= index < len(orig_sections) for index in split_palettes)):
+                raise ValueError('Each split section needs a valid source palette and a dedicated material.')
+            source = dict(lod, sections=[*orig_sections, *(orig_sections[i] for i in split_palettes)])
+        if len(sections_in) != len(source['sections']):
             raise ValueError("section count must match the original (BoneMaps/section "
                             "table are never resized -- see rebuild_lod_buffers)")
         for si, osec in zip(sections_in, orig_sections):
@@ -830,13 +848,17 @@ class Mesh:
                 raise ValueError("section order/materials must match the original")
         bone_index_16 = bool(lod.get('bone_index_16')) or any(
             len(section['bonemap']) > 256 for section in sections_in)
+        skin = None
+        if copy_skin:
+            from atelier.handlers.mesh_skin import copy_skin_rows
+            skin = copy_skin_rows(self, source, sections_in)
 
         morph_tail=lod.get('tail_morph',struct.pack('<i',0));morph_count=morph_vertices=0;mode='none'
         if lod.get('had_morphs'):
             from atelier.handlers import morph
             original=morph.decode(morph_tail[4:],lod['num_verts'])
             if keep_morphs and original['targets']:
-                packed,targets,identity=morph.remap(self,lod,sections_in,original)
+                packed,targets,identity=morph.remap(self,source,sections_in,original)
                 morph_tail=struct.pack('<i',1)+packed
                 morph_count=len(targets);morph_vertices=sum(len(target['indices']) for target in targets)
                 mode='preserved' if identity else 'transferred'
@@ -846,7 +868,7 @@ class Mesh:
                 if original['targets']:morph.patch_metadata(self,lod,[],sum(len(section['positions']) for section in sections_in))
         new_blob, new_secs, total_nv, idx_stride, n_idx = rebuild_lod_buffers(
             sections_in, lod["tail_prefix"], lod["tail_suffix"], morph_tail=morph_tail,
-            bone_index_16=bone_index_16)
+            bone_index_16=bone_index_16, skin=skin)
 
         blob_start = lod["idx_off"] - 11      # index buffer's own strip+dts+bulk header
         old_nv, old_n_idx = lod["num_verts"], lod["n_indices"]
@@ -864,7 +886,7 @@ class Mesh:
                 (o,) = struct.unpack_from("<q", self.uasset, later["rec_off"] + 4)
                 struct.pack_into("<q", self.uasset, later["rec_off"] + 4, o + delta)
             self._patch_mirror(lod, old_size, len(new_blob), old_n_idx, n_idx, old_nv, total_nv,
-                               bone_index_16=bone_index_16)
+                               bone_index_16=bone_index_16, skin=skin)
         else:
             old_size = self._lod_blob_end(lod_index,lod) - blob_start
             self.uexp[blob_start:blob_start + old_size] = new_blob
@@ -888,6 +910,8 @@ class Mesh:
             struct.pack_into("<q", self.uasset, self._bulk_start_off, old_bd + delta)
 
         for osec, ns in zip(orig_sections, new_secs):
+            if skin:
+                ns['max_infl'] = osec['max_infl']
             struct.pack_into("<I", self.uexp, osec["tris_off"], ns["num_tris"])
             struct.pack_into("<I", self.uexp, osec["base_index_off"], ns["base_index"])
             struct.pack_into("<I", self.uexp, osec["base_vertex_off"], ns["base_vertex"])
@@ -899,19 +923,24 @@ class Mesh:
 
         lod["num_verts"], lod["n_indices"], lod["idx_stride"] = total_nv, n_idx, idx_stride
         if lod.get('layout'):lod['layout'].update(num_verts=total_nv,n_indices=n_idx,idx_stride=idx_stride)
+        extension = {}
+        if split_palettes:
+            appended = new_secs[len(orig_sections):]
+            lod['split_tris'] = sum(row['num_tris'] for row in appended)
+            extension['splits'] = [dict(row, source=i, max_infl=orig_sections[i]['max_infl'])
+                                   for i, row in zip(split_palettes, appended, strict=True)]
         self._reindex_after_resize()
-        return {"total_nv": total_nv, "idx_stride": idx_stride, "n_idx": n_idx,
+        return {**extension, "total_nv": total_nv, "idx_stride": idx_stride, "n_idx": n_idx,
                 'morph_targets':morph_count,'morph_vertices':morph_vertices,'morph_mode':mode,
                 'repaired_weight_vertices':sum(section.get('weights_repaired',0) for section in sections_in)}
 
     def _patch_mirror(self, lod, old_size, new_size, old_n_idx, new_n_idx, old_nv, new_nv,
-                      *, bone_index_16=False):
+                      *, bone_index_16=False, skin=None):
         """Update the streamed LOD's size and availability metadata to match its new
         buffers, including the independent bone index and bone weight precision flags."""
         record=lod.get('layout')
         if record:
-            # The rebuilder writes full-precision UVs and fixed eight-influence
-            # weights. Copy that exact metadata into SerializeAvailabilityInfo;
+            # Copy the exact output metadata into SerializeAvailabilityInfo;
             # replacing matching integers corrupts fields when counts coincide
             # and misses a source that used four or variable influences.
             size_offset=record['size_offset']
@@ -923,9 +952,10 @@ class Mesh:
         if struct.unpack_from('<I',self.uexp,size_offset)[0]!=old_size:
             raise ValueError('Streamed LOD size metadata changed during rebuild')
         struct.pack_into('<I',self.uexp,size_offset,new_size)
+        weights = skin.metadata if skin else (0, 8, new_nv*8, new_nv, int(bone_index_16), 0, 0)
         struct.pack_into('<B16I',self.uexp,size_offset+8,2 if new_nv<=65536 else 4,new_n_idx,
             lod['num_tex_coords'],new_nv,1,0,12,new_nv,4,new_nv if lod['col_off'] is not None else 0,
-            0,8,new_nv*8,new_nv,int(bone_index_16),0,0)
+            *weights)
 
     def _reindex_after_resize(self):
         """Re-locate every LOD's buffer offsets after a blob splice -- a resized LOD can
@@ -1152,7 +1182,7 @@ def map_to_fixed_bonemap(global_idx, weight, bonemap, section_label=""):
 
 
 def rebuild_lod_buffers(sections_in, tail_prefix=b"", tail_suffix=b"", idx_stride=None, *,
-                        morph_tail=None, bone_index_16=False):
+                        morph_tail=None, bone_index_16=False, skin=None):
     """Build a complete LOD blob + section metadata from PER-SECTION-LOCAL vertex data --
     each section owns its own vertex arrays (indices 0..Ni-1), not a shared cross-section
     pool. This matches how real glTF exporters (Blender included) actually emit a multi-
@@ -1181,7 +1211,7 @@ def rebuild_lod_buffers(sections_in, tail_prefix=b"", tail_suffix=b"", idx_strid
     existing section records (see Mesh.rebuild_lod). Vertex ADD/REMOVE/MOVE is fully
     supported under this constraint -- only reweighting onto a genuinely new bone is not.
 
-    idx_stride: force 4 or 2; None picks 2 when the rebuilt vertex count fits (<65536), else 4.
+    idx_stride: force 4 or 2; None picks 2 when the rebuilt vertex count fits (<=65536), else 4.
     bone_index_16: retain the source's 16-bit bone indices even for a small palette.
     Palettes larger than 256 entries automatically use 16-bit indices for the entire
     LOD. Bone weights remain 8-bit, with eight influences per vertex.
@@ -1202,7 +1232,6 @@ def rebuild_lod_buffers(sections_in, tail_prefix=b"", tail_suffix=b"", idx_strid
         pos = np.asarray(si["positions"], "f4")
         normal = np.asarray(si["normal"], "f4"); tangent = np.asarray(si["tangent"], "f4")
         tan_w = np.asarray(si["tan_w"], "f4"); uv = np.asarray(si["uv"], "f4")
-        gidx = np.asarray(si["global_idx"], np.uint16); w = np.asarray(si["weight"], "f4")
         tris = np.asarray(si["triangles"], np.uint32)
         n_verts, n_tris = len(pos), len(tris)
 
@@ -1213,19 +1242,18 @@ def rebuild_lod_buffers(sections_in, tail_prefix=b"", tail_suffix=b"", idx_strid
         tan_full = encode_packed_normal(
             np.concatenate([tangent, np.ones((n_verts, 1), "f4")], 1))
         nrm_full = encode_packed_normal(np.concatenate([normal, tan_w[:, None]], 1))
-        local_idx = map_to_fixed_bonemap(gidx, w, bonemap, section_label=f"mat{mat}")
-        qw = quantize_weights(w)
-        # FSkinWeightInfo stores all indices, then all weights, PER VERTEX.
-        # The index and weight precision are independent: 16-bit indices with
-        # 8-bit weights occupy 24 bytes per vertex, not 16 or 32.
-        index_bytes = local_idx.astype(bone_index_type).view(np.uint8).reshape(n_verts, bone_index_bytes)
-        sw_bytes = np.concatenate([index_bytes, qw], axis=1)
+        if skin is None:
+            gidx = np.asarray(si["global_idx"], np.uint16); w = np.asarray(si["weight"], "f4")
+            local_idx = map_to_fixed_bonemap(gidx, w, bonemap, section_label=f"mat{mat}")
+            qw = quantize_weights(w)
+            # FSkinWeightInfo stores all indices, then all weights, PER VERTEX.
+            index_bytes = local_idx.astype(bone_index_type).view(np.uint8).reshape(n_verts, bone_index_bytes)
+            all_sw.append(np.concatenate([index_bytes, qw], axis=1))
 
         all_pos.append(pos)
         all_tan8.append(np.concatenate([tan_full, nrm_full], axis=1))
         all_uv.append(uv)
         if has_color: all_col.append(np.asarray(si["color"], "f4"))
-        all_sw.append(sw_bytes)
         all_idx.append(tris + base_vertex)
 
         sections.append({"mat": mat, "base_vertex": base_vertex, "num_verts": n_verts,
@@ -1234,7 +1262,7 @@ def rebuild_lod_buffers(sections_in, tail_prefix=b"", tail_suffix=b"", idx_strid
         base_vertex += n_verts; base_index += n_tris * 3
 
     pos = np.concatenate(all_pos); tan8 = np.concatenate(all_tan8)
-    uvs = np.concatenate(all_uv); skin_weights = np.concatenate(all_sw)
+    uvs = np.concatenate(all_uv)
     col = np.concatenate(all_col) if has_color else None
     idx = np.concatenate(all_idx)
     total_nv = base_vertex
@@ -1256,10 +1284,15 @@ def rebuild_lod_buffers(sections_in, tail_prefix=b"", tail_suffix=b"", idx_strid
     o += struct.pack("<IIII", ntc, total_nv, 1, 0)                    # fullPrecUV=1, hiPrecTangent=0
     o += bulk(8, tan8.astype(np.uint8).tobytes())
     o += bulk(8, uvs.astype("<f4").tobytes())
-    o += b"\x01\x00"
-    o += struct.pack("<IIIIII", 0, 8, total_nv * 8, total_nv, int(bone_index_16), 0)
-    o += bulk(1, skin_weights.tobytes())
-    o += b"\x01\x00" + struct.pack("<I", 0) + bulk(4, b"")            # empty lookup buffer
+    if skin is not None:
+        if skin.metadata[3] != total_nv:
+            raise ValueError('Skin-weight vertex count does not match the mesh.')
+        o += skin.encode()
+    else:
+        o += b"\x01\x00"
+        o += struct.pack("<IIIIII", 0, 8, total_nv * 8, total_nv, int(bone_index_16), 0)
+        o += bulk(1, np.concatenate(all_sw).tobytes())
+        o += b"\x01\x00" + struct.pack("<I", 0) + bulk(4, b"")            # empty lookup buffer
     o += b"\x01\x00" + struct.pack("<II", 4, total_nv if has_color else 0)
     if has_color:
         bgra = col[:, [2, 1, 0, 3]] * 255.0

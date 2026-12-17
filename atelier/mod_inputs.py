@@ -103,6 +103,40 @@ def grouped_files(items):
         yield stem, suffix, name, path
 
 
+def replacement_names(destination, names):
+    """Include same-stem payloads in a filename review, even for loose audio."""
+    names = list(names)
+    stems = {name[:-4].casefold() for name in names if name.lower().endswith('.pak')}
+    if not stems or not os.path.isdir(destination):
+        return names
+    seen = {os.path.normcase(name) for name in names}
+    for stem, suffix, name, _ in grouped_files((name, None) for name in os.listdir(destination)):
+        if (stem in stems and (suffix in ('.utoc', '.sig') or suffix.endswith('.ucas'))
+                and os.path.normcase(name) not in seen):
+            names.append(name)
+    return names
+
+
+def publish_mod(artifacts, destination, *, before_replace=None, install=False):
+    """Replace a reviewed mod as a set, including obsolete loose-PAK companions."""
+    names = [os.path.basename(path) for path in artifacts]
+    with publication_scope(destination, mod_targets=names if install else None):
+        obsolete = [name for name in replacement_names(destination, names) if name not in names]
+        if obsolete and (before_replace is None or any(
+                name.lower().endswith('.sig') or not _regular_file(os.lstat(os.path.join(destination, name)))
+                for name in obsolete)):
+            raise ValueError('Existing mod companions need a separate filename. Choose Keep both or a new name.')
+
+        def verify():
+            if before_replace is not None:
+                before_replace()
+            if set(replacement_names(destination, names)) != set(names + obsolete):
+                raise ValueError('The companion files changed. Review the filename again.')
+
+        return publish_files(artifacts, destination, remove_names=obsolete, before_replace=verify,
+                             recover_mod_only=install)
+
+
 def _packages(items, archive=None, prefix=''):
     groups = {}
     for key, suffix, name, path in grouped_files(items):

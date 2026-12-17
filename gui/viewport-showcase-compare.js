@@ -59,14 +59,6 @@ export function createShowcaseDuo({
     savedPositions.clear();
   }
 
-  function disposeMaterial(m) {
-    if (!m) return;
-    for (const key of ['map', 'emissiveMap', 'alphaMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) {
-      if (m[key] && !comparisonTextures) m[key].dispose?.();
-    }
-    m.dispose?.();
-  }
-
   function disposeScene(root, { disposeMaps = false } = {}) {
     if (!root) return;
     const mats = new Set();

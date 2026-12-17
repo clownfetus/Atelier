@@ -315,7 +315,7 @@ export function createViewportRecolour(api) {
       : draft ? (preview?.draft === draft ? 'preview' : 'draft')
       : saved?.recipe ? 'saved' : saved?.edited ? 'edited' : saved ? 'original' : '';
     previewLabel.dataset.state = state;
-    const label = {preview:'Preview only', draft:'Unsaved', saved:'Applied to project', failed:'Failed',
+    const label = {preview:api.guided?.() ? '' : 'Preview only', draft:'Unsaved', saved:'Applied to project', failed:api.guided?.() ? '' : 'Failed',
       saving:'Saving recolour…', edited:'Edited texture', original:'Original texture'}[state] || '';
     if (controls.undo) {
       controls.undo.hidden = !draft;
@@ -491,7 +491,7 @@ export function createViewportRecolour(api) {
     } catch (error) {
       if (current() && !saved && drafts.get(name) === draft) {
         saveFailure = {key, draft, message:error.message};
-        panel.status.textContent = error.message;
+        panel.status.textContent = api.guided?.() ? '' : error.message;
       }
     } finally {
       stopWorking();
@@ -500,7 +500,10 @@ export function createViewportRecolour(api) {
         panel.apply.disabled = !drafts.has(name);
         refreshPreviewLabel();
       }
-      if (completed && current()) savePulse = {key, name, at:performance.now()};
+      if (completed && current() && !drafts.has(name) && stateKey(textureOf(info)) === key) {
+        savePulse = {key, name, at:performance.now()};
+        api.confirmed?.(name, textureOf(info));
+      }
       if (saved && panel?.key === key) api.rebuild();
     }
   }
@@ -655,11 +658,20 @@ export function createViewportRecolour(api) {
       });
       tabs.append(tab);
     }
-    box.append(tabs);
-    if (activeTab === 'regions' && api.sourceReady?.(name, texture)) title.dataset.colourRegionsTarget = '';
+    const guided = api.guided?.();
+    if (guided) title.replaceWith(tabs);
+    else box.append(tabs);
+    if (activeTab === 'regions' && api.sourceReady?.(name, texture)) {
+      const target = guided ? tabs.querySelector('[aria-selected=true]') : title;
+      target.dataset.colourRegionsTarget = '';
+    }
     const source = document.createElement('p'); source.className = 'vp-inspector-hint';
     const surface = api.label?.(name) || name;
-    source.textContent = activeTab === 'regions' ? surface + ' · Pick a colour to change.' : surface + ' · Changes the entire texture.';
+    const uses = (api.texturePaths?.() || []).filter(path => path === texture).length;
+    const hint = activeTab === 'regions' ? 'Pick a colour to change.' : 'Changes the entire texture.';
+    source.textContent = (guided ? '' : surface + ' · ') + hint;
+    if (uses > 1) source.textContent += ` Shared by ${uses} material slots on this model.`;
+    if (guided) box.prepend(texturePath(texture));
     box.append(source);
     box.addEventListener('focusout', event => {
       if (box.contains(event.relatedTarget)) return;
@@ -688,6 +700,7 @@ export function createViewportRecolour(api) {
     let pickBtn = null;
     const actions = document.createElement('div'); actions.className = 'vp-recolour-actions';
     const applyButton = iconButton('vp-recolour-apply', 'check', 'Apply recolour'); applyButton.disabled = savingKeys.has(key) || !drafts.has(name);
+    if (guided) applyButton.setAttribute('aria-describedby', 'viewport-recolour-error');
     const undo = document.createElement('button');
     undo.type = 'button'; undo.className = 'vp-recolour-undo'; undo.textContent = 'Undo';
     undo.title = 'Undo the last unsaved recolour change (Ctrl+Z)';
@@ -1029,8 +1042,10 @@ export function createViewportRecolour(api) {
     const toneHeading = document.createElement('summary'); toneHeading.textContent = 'Tone curve';
     toneHeading.append(icon('chevron-right'));
     tone.append(toneHeading, curveEditor(curve, curveView, points => { curve = points; onCurveChange(); }));
-    if (footer) box.append(texturePath(texture));
+    if (footer && !guided) box.append(texturePath(texture));
     box.append(tone);
+    const recolourDiagram = window.AtelierVisualAssets?.createDiagramDisclosure?.('recolour-modes', 'How recolour modes work');
+    if (recolourDiagram) box.append(recolourDiagram);
     dockActions(drafts.has(name) || savingKeys.has(key));
     panel = controls;
     sourceLoaded(name, texture);
@@ -1043,7 +1058,7 @@ export function createViewportRecolour(api) {
     });
 
     if (saveFailure?.key === key && saveFailure.draft === currentDraft) {
-      status.textContent = saveFailure.message;
+      status.textContent = guided ? '' : saveFailure.message;
     } else if (transientNote?.name === name) {
       status.textContent = transientNote.text;
       transientNote = null;
@@ -1056,14 +1071,15 @@ export function createViewportRecolour(api) {
   }
 
   const editStatus = (name, key) => {
-    if (savingKeys.has(key) && (!drafts.has(name) || savingKeys.get(key) === drafts.get(name))) return 'Saving…';
+    if (savingKeys.has(key) && (!drafts.has(name) || savingKeys.get(key) === drafts.get(name))) return 'saving';
     if (drafts.has(name) && panel?.key === key) {
-      if (saveFailure?.key === key) return 'Not saved';
-      return preview?.draft === drafts.get(name) ? 'Preview only' : 'Unsaved';
+      if (saveFailure?.key === key) return 'failed';
+      return preview?.draft === drafts.get(name) ? 'preview' : 'draft';
     }
-    return states.get(key)?.recipe ? 'Applied to project' : '';
+    return states.get(key)?.recipe ? 'saved' : '';
   };
   return {section, discard, eligible, signalStatus:(name, texture) => editStatus(name, stateKey(texture)), sourceLoaded, previewing:() => preview?.name || null, picking:() => !!pickingTarget,
     draftStatus:() => panel && (drafts.has(panel.name) || savingKeys.has(panel.key)) ? editStatus(panel.name, panel.key) : '',
+    failure:() => panel && saveFailure?.key === panel.key && saveFailure.draft === drafts.get(panel.name) ? saveFailure.message : '',
     pending:() => drafts.size > 0 || savingKeys.size > 0, handlePick, cancelPick};
 }

@@ -422,6 +422,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       const wantState = playing ? 'playing' : 'paused';
       if (btn.dataset.playState !== wantState) {
         btn.dataset.playState = wantState;
+        dlg.querySelector('.as-wave-card')?.classList.toggle('is-playing', playing);
         btn.innerHTML = playing ? `${PAUSE_SVG}<span>Pause</span>` : `${PLAY_SVG}<span>Play</span>`;
       }
       btn.disabled = !activeAudioUrl();

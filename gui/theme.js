@@ -208,10 +208,21 @@
     if (finishPicker) finishPicker.value = finish;
     renderSaved();
     document.querySelectorAll('[data-theme-preset]').forEach(button => {
-      button.setAttribute('aria-pressed', String(button.dataset.themePreset === appearance.preset));
+      const preset = button.dataset.themePreset;
+      button.setAttribute('aria-pressed', String(preset === appearance.preset));
+      if (palettes[preset]) {
+        let strip = button.querySelector('.theme-preview-art');
+        if (!strip) {
+          strip = document.createElement('span');
+          strip.className = 'theme-preview-art';
+          strip.setAttribute('aria-hidden', 'true');
+          button.prepend(strip);
+        }
+        strip.style.backgroundImage = `url('/static/brand/themes/${preset}-${mode}.webp')`;
+      }
       const swatches = button.querySelector('.theme-swatches');
       if (!swatches) return;
-      const preview = palette(button.dataset.themePreset, mode);
+      const preview = palette(preset, mode);
       swatches.replaceChildren(...colors.map(key => {
         const dot = document.createElement('i'); dot.style.backgroundColor = preview[key]; return dot;
       }));

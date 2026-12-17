@@ -790,7 +790,7 @@ class StageAudit(unittest.TestCase):
             self.assertIn(finding, str(caught.exception))
 
     def test_packed_inventory_checks_every_form_and_rejects_vanilla_overrides(self):
-        from atelier.handlers.container_merge import serialize_dir_index
+        from fake_paks import serialize_dir_index
         from fake_paks import write
         other = entry(sculpt=1)
         expected = {"Marvel/Content/Marvel/" + e[key] + ".uasset" for e in (self.e, other)

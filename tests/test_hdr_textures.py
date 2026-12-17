@@ -61,6 +61,71 @@ class HDRTextures(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
 
+    def edited_cube(self):
+        from atelier import config
+        from atelier.handlers import texture
+        root = self.root/'project'
+        root.mkdir()
+        original = H.from_float_faces(pixels(16), 3)
+        edited = H.from_float_faces(pixels(16)*.2, 3)
+        base, doc = template(self.root, original)
+        self.enterContext(config.project_context(str(root)))
+        self.enterContext(patch.object(texture, 'ensure_work_base', return_value=base))
+        self.enterContext(patch.object(H, 'document', return_value=doc))
+        gr = 'Fixtures/T_Cube'
+        H.replace_project(gr, 'Edited.dds', H.write_dds(edited))
+        return root, gr, base, original, edited
+
+    def test_revert_restores_the_exported_cube_and_preview_together(self):
+        from atelier.handlers import projectedit, texture
+        root, gr, base, original, _ = self.edited_cube()
+        self.assertTrue(projectedit.revert(gr)['ok'])
+        self.assertEqual((root/(gr+'.dds')).read_bytes(), H.write_dds(original))
+        self.assertEqual((root/(gr+'.png')).read_bytes(), H.preview_png(original, self.root/'preview'))
+        with patch.object(texture, 'pak_game_path', return_value=gr), patch.object(H, 'inject') as inject:
+            H.stage(str(self.root/'output'), gr, base, str(root/gr), {})
+            self.assertEqual(inject.call_args.args[2], original)
+
+    def test_revert_checks_both_files_before_overwriting_either(self):
+        from atelier.handlers import projectedit, texture
+        root, gr, _, _, _ = self.edited_cube()
+        decode = texture.decode_to_png
+        for ext in ('.dds', '.png'):
+            other = root/(gr+('.png' if ext == '.dds' else '.dds'))
+            before = other.read_bytes()
+            def changed(*args):
+                (root/(gr+ext)).write_bytes(b'new edit')
+                return decode(*args)
+            with patch.object(texture, 'decode_to_png', changed), self.assertRaisesRegex(RuntimeError, 'changed'):
+                projectedit.revert(gr)
+            self.assertEqual(other.read_bytes(), before)
+            self.assertEqual((root/(gr+ext)).read_bytes(), b'new edit')
+
+    def test_reimport_and_restore_keep_the_matching_hdr_pair(self):
+        from atelier import project_trash as trash
+        from atelier.handlers import texture
+        root, gr, base, _, edited = self.edited_cube()
+        entry = trash.remove(root, [gr])['entry']
+        self.assertFalse((root/(gr+'.dds')).exists())
+        self.assertFalse((root/(gr+'.png')).exists())
+        texture.decode_png(str(root/gr), base)
+        self.assertEqual(trash.restore(root, entry)['conflicts'], [gr])
+        trash.remove(root, [gr])
+        self.assertTrue(trash.restore(root, entry)['ok'])
+        self.assertEqual((root/(gr+'.dds')).read_bytes(), H.write_dds(edited))
+        self.assertEqual((root/(gr+'.png')).read_bytes(), H.preview_png(edited, self.root/'preview'))
+
+    def test_kept_entry_with_a_missing_dds_never_restores_only_the_preview(self):
+        from atelier import project_trash as trash
+        root, gr, _, _, _ = self.edited_cube()
+        entry = trash.remove(root, [gr])['entry']
+        folder = root/trash.DIRECTORY/entry
+        manifest = folder/'manifest.json'
+        manifest.write_text(json.dumps({**json.loads(manifest.read_text()), 'state': 'kept'}))
+        (folder/'files'/(gr+'.dds')).unlink()
+        self.assertEqual(trash.restore(root, entry)['conflicts'], [gr])
+        self.assertFalse((root/(gr+'.png')).exists())
+
     def test_dds_retains_every_hdr_face_and_authored_mip(self):
         cube = H.from_float_faces(pixels(), 4)
         actual = H.read_dds(H.write_dds(cube))

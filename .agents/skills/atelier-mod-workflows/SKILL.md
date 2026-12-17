@@ -20,7 +20,7 @@ Read this Markdown and its references in any agent that can access them. Client-
 | Need | Runner | Reference |
 | --- | --- | --- |
 | Exact whole-texture colour edit or read-only original material inspection in an approved scratch instance | Local MCP stdio (source-only) | [Setup and tool contract](../../../docs/ATELIER_MCP.md) |
-| Regions, curves, HDR/image replacement, material edits, Blender, VFX, audio, Repatch, or Skin Swapper | Desktop UI workflow | [Surface register](references/surfaces.md) |
+| Regions, linked colours, artwork placement, hair swaps, private textures, curves, HDR, material edits, Blender, VFX, audio, Repatch or Skin Swapper | Desktop UI workflow | [Surface register](references/surfaces.md) |
 | Exact costume, form, attachment, or material parity; full roster only when in scope | Hero Audit scripts | [Hero Audit guide](references/hero-audit.md) |
 
 ## Workflow

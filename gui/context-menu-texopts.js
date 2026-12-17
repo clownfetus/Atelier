@@ -324,8 +324,9 @@ function _ctxItemsCard(card) {
   if (card.game_rel && ['texture', 'material', 'mesh', 'vfx'].includes(card.file_type)) {
     items.push({icon: 'compass', label: 'Where is this used…', action: () => window.AtelierAssetRefs?.openUsage(card.game_rel, document.activeElement)});
   }
+  if (isColourId(card)) items.push({ icon: "link-2", label: "Open linked material", action: () => handleAssetClick(card) });
   if (!card.imported) {
-    if (card.file_type !== 'mesh') items.push({ icon: "download", label: "Edit this asset", action: () => handleAssetClick({ imported: card.imported, token: card.token, file_type: card.file_type, name: card.label, rel_path: card.rel_path, game_rel: card.game_rel }) });
+    if (card.file_type !== 'mesh' && !isColourId(card)) items.push({ icon: "download", label: "Edit this asset", action: () => handleAssetClick({ imported: card.imported, token: card.token, file_type: card.file_type, name: card.label, rel_path: card.rel_path, game_rel: card.game_rel }) });
     if (card.file_type === "mesh" && card.game_rel)
       items.push({icon:'plus',label:'Add to edit list',action:()=>window.AtelierMeshEdit?.add({game_rel:card.game_rel,name:card.label})});
     if (card.file_type === "mesh" && card.game_rel)

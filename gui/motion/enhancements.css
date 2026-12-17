@@ -251,7 +251,8 @@
 /* ═══════════════════════════════════════════════════════════════════════════
    02 · Gait-Matched Studio Physics (Register Flash & Elastic Swatch Arc)
    ═══════════════════════════════════════════════════════════════════════════ */
-.at-register-host {
+/* Give static hosts a containing block without moving positioned artwork into the layout. */
+:where(.at-register-host) {
   position: relative;
 }
 .at-register-flash {
@@ -335,6 +336,14 @@
 }
 #viewport-inspect-tools .vp-segment.at-detent-host.is-detent-active .at-detent-plate {
   background: var(--acc);
+}
+.assembly-sidebar-tabs.at-detent-host.is-detent-active .at-detent-plate {
+  background: var(--vp-selected);
+}
+#mb-channel-pills.at-detent-host.is-detent-active .at-detent-plate {
+  border: 1px solid var(--acc);
+  border-radius: var(--studio-shape-xs);
+  background: var(--md-sys-color-primary-container);
 }
 .mb-compare.at-detent-host.is-detent-active .at-detent-plate {
   background: var(--md-sys-color-primary-container);

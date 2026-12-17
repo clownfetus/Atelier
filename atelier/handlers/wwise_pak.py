@@ -117,31 +117,6 @@ def _decode_encoded_entry(encoded: bytes, offset: int) -> dict:
     }
 
 
-def _read_unencoded_entry(buf: bytes, off: int) -> dict:
-    """Read a full non-encoded FPakEntry record (used for entries with negative directory offsets)."""
-    data_offset, comp_size, uncomp_size, comp_method = struct.unpack_from("<QQQI", buf, off)
-    pos = off + 28 + 20  # skip 20-byte SHA1 hash
-    blocks = []
-    if comp_method != 0:
-        (n_blocks,) = struct.unpack_from("<I", buf, pos)
-        pos += 4
-        for _ in range(n_blocks):
-            b_start, b_end = struct.unpack_from("<QQ", buf, pos)
-            blocks.append((b_start, b_end))
-            pos += 16
-    flags_byte = buf[pos]
-    (comp_block_size,) = struct.unpack_from("<I", buf, pos + 1)
-    return {
-        "offset": data_offset,
-        "uncomp_size": uncomp_size,
-        "comp_size": comp_size,
-        "comp_method": comp_method,
-        "encrypted": bool(flags_byte & 1),
-        "comp_block_size": comp_block_size,
-        "blocks": blocks,
-    }
-
-
 def _entry_header_size(version: int, comp_method: int, blocks_count: int) -> int:
     # Inline FPakEntry stored right before each file payload in v8–v11:
     # Offset(8=0) + Size(8) + UncompSize(8) + Method(4) + Hash(20) + [Blocks] + Flags(1) + CompBlockSize(4)
@@ -197,8 +172,7 @@ class PakReader:
 
         enc_size = reader.i32()
         self._encoded = reader.take(enc_size) if enc_size > 0 else b""
-        unenc_count = reader.i32()
-        self._unencoded_blob = data[reader.at:] if unenc_count > 0 else b""
+        reader.i32()  # Validate the unencoded count. read_file rejects negative offsets.
 
         self.entries: dict[str, int] = {}
         if dir_size > 0:

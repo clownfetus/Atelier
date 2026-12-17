@@ -1,11 +1,11 @@
 -r requirements.txt
-playwright==1.64.0
-pyee==14.0.0
+playwright==1.66.0
+pyee==16.1.0
 greenlet==3.5.6
 pyinstaller==6.22.3
-pyinstaller-hooks-contrib==2026.8
+pyinstaller-hooks-contrib==2026.11
 altgraph==0.17.5
-packaging==26.3
+packaging==26.4
 pefile==2024.8.26; sys_platform == "win32"
 pywin32-ctypes==0.2.3; sys_platform == "win32"
-setuptools==84.0.0
+setuptools==84.2.1

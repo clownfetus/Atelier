@@ -1,7 +1,12 @@
-// Shared still backdrop for explicit Showcase views and their exported images: a neutral gradient,
-// with a quiet centre that separates the model from the frame without changing its materials.
+// Shared still backdrop for explicit Showcase views and their exported images: a neutral gradient
+// or optional studio backdrop image, without changing the model's materials.
 (() => {
   'use strict';
+  function drawCover(context, img, width, height) {
+    const scale = Math.max(width / img.naturalWidth, height / img.naturalHeight);
+    const dw = img.naturalWidth * scale, dh = img.naturalHeight * scale;
+    context.drawImage(img, (width - dw) / 2, (height - dh) / 2, dw, dh);
+  }
   function tintMask(image, width, height, fill) {
     const buffer = document.createElement('canvas');
     buffer.width = Math.max(1, Math.round(width));
@@ -20,6 +25,10 @@
     ground.addColorStop(0,'#323c4a');ground.addColorStop(.48,'#1d2632');ground.addColorStop(1,'#10151c');
     context.fillStyle=ground;context.fillRect(0,0,width,height);
     const mode=options&&typeof options==='object'?options.mode:'';
+    const studioImg = options?.studioImage;
+    if (studioImg) {
+      drawCover(context, studioImg, width, height);
+    }
     if(mode==='story'&&options.art&&options.art.naturalWidth){
       const img=options.art,scale=Math.max(width/img.naturalWidth,height/img.naturalHeight);
       const dw=img.naturalWidth*scale,dh=img.naturalHeight*scale;

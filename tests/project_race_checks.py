@@ -3,10 +3,95 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 
 def run_project_race_checks(context, url, report, checks):
+    _palette_sampling(context, checks)
+    _selection_archive(context, url, checks)
     _dock_project_switch(context, url, checks)
     _selection_rename(context, url, checks)
     _tray_read_failure(context, url, checks)
     _theme_review_lifecycle(context, url, checks)
+
+
+def _palette_sampling(context, checks):
+    from pathlib import Path
+    for case in ('switch', 'away-and-back', 'duplicate', 'failure', 'saved'):
+        page = context.new_page()
+        try:
+            page.set_content('<main></main>')
+            page.evaluate("""kind => {
+              window.active = 'A';
+              window.atelierProject = () => active;
+              window.AtelierCatalogueArt = {describe: () => ({char_id: '1046', skin_id:'1046302'})};
+              window.AtelierPolish = {samplePalette: () => ['#aa1122']};
+              window.Image = class {set src(url){window.finishArt = () => this.onload()}};
+              window.events = [];
+              window.toast = (msg,style) => events.push(style);
+              window.atelierFetch = async (url, options, project) => {
+                if (options.method !== 'POST')
+                  return Response.json({ok:true,palette: kind === 'duplicate' ? ['#aa1122'] : []});
+                events.push('posted to ' + project);
+                const palette = JSON.parse(options.body).palette;
+                return kind === 'failure' ? Response.json({ok:false}, {status:500}) : Response.json({ok:true,palette});
+              };
+              window.selectProject = name => {
+                window.active = name;
+                window.dispatchEvent(new CustomEvent('atelier:project-assets',{detail:{project:name}}));
+              };
+            }""", case)
+            page.add_script_tag(path=str(Path(__file__).resolve().parents[1]/'gui/project-palette.js'))
+            page.evaluate("""async () => {
+              selectProject('A');
+              AtelierProjectPalette.mount(document.querySelector('main'), {getArtworkPath: () => 'Characters/1046/1046302'});
+              await AtelierProjectPalette.load();
+            }""")
+            page.get_by_role('button', name='Sample costume art').click()
+            if case in ('switch', 'away-and-back'):
+                page.evaluate("async () => { selectProject('B'); await AtelierProjectPalette.load(); }")
+            if case == 'away-and-back':
+                page.evaluate("async () => { selectProject('A'); await AtelierProjectPalette.load(); }")
+            page.evaluate('finishArt()')
+            page.wait_for_function("!document.querySelector('.project-palette-sample').disabled")
+            events = page.evaluate('events')
+            expected = {'duplicate': ['info'], 'failure': ['posted to A', 'error'], 'saved': ['posted to A', 'success']}
+            assert events == expected.get(case, []), (case, events)
+        finally:
+            page.close()
+    checks.append('Artwork samples stay with the requesting project, wait for a saved palette and recover after duplicates')
+
+
+def _selection_archive(context, url, checks):
+    from pathlib import Path
+    import tempfile
+    import zipfile
+    from atelier import config, project_meta
+    page = context.new_page()
+    downloads = []
+    page.on('download', lambda event: downloads.append(event))
+    try:
+        page.goto(url)
+        page.wait_for_selector('#grid-area .card')
+        name = page.evaluate('atelierProject()')
+        project = Path(config.PROJECTS_ROOT, name)
+        previous = project_meta.get_deselected(project)
+        page.route('**/api/project/asset_selection', lambda route: route.fulfill(json={'ok': False, 'error': 'Fixture failure'}))
+        try:
+            page.evaluate("""async () => {
+              sidebarData={item:{game_rel:'Fixture/T_Archive',selected:false}};
+              saveSelection();
+              await _projExportRun([atelierProject()]);
+            }""")
+            assert not downloads
+            assert project_meta.get_deselected(project) == previous
+            page.unroute('**/api/project/asset_selection')
+            with page.expect_download() as download:
+                page.evaluate('_projExportRun([atelierProject()])')
+            with tempfile.TemporaryDirectory() as folder, zipfile.ZipFile(download.value.path()) as archive:
+                archive.extract('.atelier/project.json', folder)
+                assert project_meta.get_deselected(folder) == {'Fixture/T_Archive'}
+        finally:
+            project_meta.set_deselected(project, previous)
+    finally:
+        page.close()
+    checks.append('Project ZIP stops on a failed selection write and the retried download contains the latest tray selection')
 
 
 def _dock_project_switch(context, url, checks):

@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { authoredMeshClip } from './viewport-animation.js';
 
-export async function showMeshFit({ host, scrub, readout, motion, rest, project, path, token, signal, preserved, materials = [] }) {
+export async function showMeshFit({ host, scrub, readout, motion, rest, project, path, token, signal, preserved, materials = [], focusHair = false }) {
   const loader = new GLTFLoader();
   loader.setRequestHeader({'X-Atelier-Project':encodeURIComponent(project)});
   const renderer = new THREE.WebGLRenderer({antialias:true});
@@ -14,7 +14,7 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
   host.append(renderer.domElement);
   const camera = new THREE.PerspectiveCamera(34, 1, .001, 200);
   const controls = new OrbitControls(camera,renderer.domElement);
-  renderer.domElement.title='Drag to orbit both views; scroll to zoom.';
+  if (!focusHair) renderer.domElement.title='Drag to orbit both views; scroll to zoom.';
   controls.enablePan = false;
   const clay = new THREE.MeshStandardMaterial({color:0xb5bec9,roughness:.85,side:THREE.DoubleSide});
   const retained = new THREE.MeshStandardMaterial({color:0x73b7a6,roughness:.85,side:THREE.DoubleSide});
@@ -63,6 +63,7 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
   signal.addEventListener('abort',dispose,{once:true});
   function setTime(value){
     if(disposed || !duration)return;
+    rest.disabled=false;
     for(const mixer of mixers)mixer.setTime(value);
     scrub.value=String(value);
     readout.textContent=value.toFixed(2)+'s / '+duration.toFixed(2)+'s';
@@ -110,6 +111,13 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
       return scene;
     });
     if(bounds.isEmpty())throw Error('No visible geometry was found for comparison.');
+    if (focusHair) {
+      const hair = new THREE.Box3(), surfaces = new Set(donorSurfaces.values());
+      roots[1].traverse(node=>{
+        if (node.isMesh && surfaces.has(node.material)) hair.expandByObject(node,true);
+      });
+      if (!hair.isEmpty() && hair.getSize(new THREE.Vector3()).length()>0) bounds.copy(hair).expandByScalar(.075);
+    }
     bounds.getCenter(controls.target);
     const size=bounds.getSize(new THREE.Vector3()).length();
     camera.near=Math.max(.0001,size/1000);camera.far=Math.max(10,size*100);
@@ -121,8 +129,8 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
     const bound=await fetchJson('/api/idle_animations?game_rel='+encodeURIComponent(path))
       .then(async list=>{
         if(!list.ok)return false;
-        const ordered=[...(list.animations||[])].sort((a,b)=>Number(/lobby_stand_idle/i.test(b.game_rel))-Number(/lobby_stand_idle/i.test(a.game_rel)));
-        for(const entry of ordered.slice(0,4)){
+        // Use the same rig-aware Lobby order as the main viewer.
+        for(const entry of (list.animations || []).slice(0,4)){
           const data=await fetchJson('/api/idle_animation',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({game_rel:path,animation_rel:entry.game_rel})});
           if(disposed)return false;
           if(!data.ok || !(data.duration>0))continue;
@@ -135,9 +143,10 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
             return mixer;
           });
           scrub.max=String(duration);scrub.disabled=false;scrub.oninput=()=>setTime(Number(scrub.value));
-          rest.hidden=false;
+          rest.hidden=false;rest.disabled=focusHair;
           rest.onclick=()=>{
             for(const mixer of mixers)mixer.stopAllAction();
+            if(focusHair){ scrub.value='0'; rest.disabled=true; scrub.focus(); }
             readout.textContent='Rest pose';draw();
             scrub.oninput=()=>{
               mixers.forEach((m,i)=>m.clipAction(clips[i]).reset().play());
@@ -145,7 +154,8 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
               setTime(Number(scrub.value));
             };
           };
-          setTime(Math.min(1.6,duration*.5));
+          if (!focusHair) setTime(Math.min(1.6,duration*.5));
+          else scrub.value='0';
           motion.textContent='Motion: '+(entry.label || 'game idle')+' loaded. Scrub to check for stretching or detached parts.';
           return true;
         }

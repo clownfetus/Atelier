@@ -26,14 +26,27 @@ def revert(game_rel):
         target = next((p for p in (base+extension, config.project_base_legacy(game_rel)+extension)
                        if os.path.isfile(p)), base+extension)
         before = digest(target)
+        changes = []
         with tempfile.TemporaryDirectory(prefix='atelier-revert-') as temporary:
             source = Path(temporary)/('original'+extension)
             jobs.progress('Reading the original asset…')
             if kind == 'texture':
+                from atelier.handlers import hdr_texture
                 from atelier.handlers.texture import ensure_work_base, decode_to_png
+                dds = Path(target).with_suffix('.dds')
+                dds_before = digest(dds)
                 original = ensure_work_base(game_rel)
                 decoded = decode_to_png(str(source.with_suffix('')), original) if original else None
                 if not decoded: raise RuntimeError('Could not decode the original texture; your edit is unchanged')
+                # An authored DDS wins over the preview on export. An ordinary
+                # PNG-only edit must stay PNG-only even when decoding used DDS.
+                cube = hdr_texture.project_info(source.with_suffix(''))
+                if original and hdr_texture.candidate(original) and not cube:
+                    raise RuntimeError('Could not restore the original HDR cubemap. Your edit is unchanged.')
+                if dds_before is not None or cube:
+                    restored = source.with_suffix('.dds')
+                    changes.append({'path': os.path.relpath(dds, root), 'before': dds_before,
+                                    **({'source': str(restored)} if restored.is_file() else {'remove': True})})
             elif kind in ('world', 'text'):
                 atomic_json(str(source), {kind+'_edits': {}})
             elif kind == 'widget':
@@ -53,7 +66,8 @@ def revert(game_rel):
                 json.loads(source.read_text(encoding='utf-8-sig'))
             else: raise ValueError('This asset type cannot be restored')
             jobs.checkpoint(); jobs.begin_publication('Restoring the original content…')
-            publish_project_files(root, [{'path':os.path.relpath(target,root), 'before':before, 'source':str(source)}])
+            changes.append({'path': os.path.relpath(target, root), 'before': before, 'source': str(source)})
+            publish_project_files(root, changes)
         result = {'ok':True, 'game_rel':game_rel}
     # Export overrides also change the original appearance. Selection is separate and preserved.
     project_meta.forget_asset(root, game_rel)

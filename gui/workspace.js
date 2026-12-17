@@ -182,7 +182,15 @@
     const image=document.createElement('img');image.alt='';image.loading='lazy';image.src=item.avatar || item.thumbnail || '/api/catalogue/hero/'+encodeURIComponent(item.path.split('/').pop())+'/avatar';
     image.onerror=()=>image.hidden=true;button.append(image,document.createTextNode(item.name));
     button.dataset.path=item.path;
-    button.onclick=()=>{window.AtelierRoster?.hideHoverCard?.();selectedHero=item.path;choiceError='';render();};
+    button.onclick=()=>{
+      window.AtelierRoster?.hideHoverCard?.();
+      const changed=selectedHero!==item.path;
+      selectedHero=item.path;
+      choiceError='';
+      render();
+      const list=$('workspace-costumes');
+      if(changed && list?.childElementCount) window.AtelierMotion?.unfold?.(list, 'top', 220);
+    };
     const cid=item.path?.split('/').pop()||'';
     const costumeCount=item.skins?.length||0;
     window.AtelierRoster?.attachHoverCard?.(button,()=>({

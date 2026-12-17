@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -132,6 +133,26 @@ class AddedAssets(unittest.TestCase):
         with patch.object(asset_cache, 'by_name', return_value='Vanilla/Textures/T_Custom'):
             self.assertEqual(B.all_imported()[0]['game_rel'], 'T_Custom')
             self.assertEqual(B.game_rel_from_token(result['token']), 'T_Custom')
+            self.assertFalse(B._imported_exists('Vanilla/Textures/T_Custom', '.png'))
+
+    def test_namesakes_are_independent_through_delete_and_undo(self):
+        outer = self.add(folder='')['game_rel']
+        inner = self.add(folder='Subfolder')['game_rel']
+        for index, gr in enumerate((outer, inner)):
+            Path(C.project_base(gr) + '.png').write_bytes(image_bytes((index, 33, 66, 255)))
+        paths = (outer, inner)
+        before = {p: p.read_bytes() for gr in paths for p in project_trash._files(self.project, gr)}
+        for requested in ([inner], [outer], [outer, inner], [inner, outer, inner]):
+            with self.subTest(requested=requested):
+                removed = project_trash.remove(self.project, requested)
+                self.assertEqual(removed['deleted'], len(set(requested)))
+                self.assertEqual({row['game_rel'] for row in B.all_imported()}, set(paths) - set(requested))
+                for gr in paths:
+                    self.assertEqual(B._imported_exists(gr, '.png'), gr not in requested)
+                restored = project_trash.restore(self.project, removed['entry'])
+                self.assertTrue(restored['ok'], restored)
+                self.assertEqual({p: p.read_bytes() for p in before}, before)
+                self.assertEqual({row['game_rel'] for row in B.all_imported()}, set(paths))
 
     def test_images_use_a_template_and_remain_editable_and_exportable(self):
         template = self.source('texture'); image = self.root / 'My paint.png'; image.write_bytes(image_bytes())
@@ -146,6 +167,51 @@ class AddedAssets(unittest.TestCase):
         self.assertEqual(output.with_suffix('.ubulk').read_bytes(), changed)
         self.assertEqual(json.loads(output.read_text())['Exports'][0]['ObjectName'], 'T_Paint')
         self.assertTrue(any(call[0] == 'inject_texture' and 'compiled' in call[1] for call in self.tool.calls))
+
+    def test_skipped_texture_and_its_lq_copy_never_reach_the_packer(self):
+        failed, good = (self.add(name=name)['game_rel'] for name in ('Failed', 'Good'))
+        def validate(args):
+            if args[0] == 'to_json' and Path(args[1]).name == 'T_Failed.uasset':
+                return SimpleNamespace(returncode=1, stderr='Invalid tail', stdout='')
+            return self.tool(args)
+        members = []
+        def pack(args):
+            if args[0] != 'create_mod_iostore':
+                return self.tool(args)
+            stage = Path(args[2])
+            members.extend(p.relative_to(stage).as_posix() for p in stage.rglob('*') if p.is_file())
+            for ext in ('.pak', '.utoc', '.ucas'):
+                Path(args[1]+ext).write_bytes(b'fixture')
+            return SimpleNamespace(returncode=0)
+        def twin(stage, gr, source):
+            twin_path = Path(stage)/'Marvel_LQ'/(gr+'.uasset')
+            twin_path.parent.mkdir(parents=True)
+            shutil.copyfile(source, twin_path)
+            if gr == failed:
+                raise OSError('Could not finish LQ copy')
+            return True
+        for failure in ('validation', 'twin'):
+            members.clear()
+            with self.subTest(failure=failure), patch.object(T, 'uat', pack), \
+                    patch.object(T, 'stage_lq_twin', twin), patch.object(CT, 'uat', validate if failure == 'validation' else self.tool):
+                result = T.build_mod('Demo', [failed, good], [], str(self.root/'output'),
+                                     asset_opts={gr: {'lq_twin': True} for gr in (failed, good)})
+                self.assertTrue(result['ok'], result)
+                self.assertIn('T_Failed', result['skipped'][0])
+                self.assertEqual(result['applied_paths'], [good])
+                self.assertEqual(set(members), {'Marvel_LQ/'+good+'.uasset'} |
+                                 {'Marvel/Content/Marvel/'+good+ext for ext in ('.uasset', '.uexp', '.ubulk')})
+
+    def test_native_failure_after_writing_does_not_publish(self):
+        gr = self.add()['game_rel']
+        def broken(args):
+            self.tool(args)
+            return SimpleNamespace(returncode=1, stderr='Injection failed', stdout='')
+        with patch.object(T, 'uat', broken):
+            result = T.build_mod('Demo', [gr], [], str(self.root/'out'))
+        self.assertFalse(result['ok'])
+        self.assertIn('Injection failed', result['error'])
+        self.assertFalse((self.root/'out').exists())
 
     def test_material_and_mesh_stage_through_normal_exporters(self):
         material = self.add('material')['game_rel']; model = self.add('mesh')['game_rel']

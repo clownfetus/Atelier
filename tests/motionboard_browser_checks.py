@@ -90,6 +90,14 @@ def run_motionboard_checks(page, context, url, report, checks):
             tab.wait_for_selector('#vfx-overlay.has-motionboard .mb-track')
             assert tab.locator('.mb-track').count()==6
             assert not Path(C.project_base(ASSET,str(project))+'.json').exists()
+            with tab.expect_response('**/brand/particles/arcane-ring.png') as sprite:
+                tab.locator('#mb-arrangement').select_option('ribbon')
+            assert sprite.value.ok
+            tab.locator('#mb-sprite').select_option('dots')
+            tab.locator('#mb-arrangement').select_option('burst')
+            tab.locator('#mb-sprite').select_option('auto')
+            assert not Path(C.project_base(ASSET,str(project))+'.json').exists()
+            checks.append('Ribbon loads the selected preview art without editing the effect')
             assert tab.locator('#mb-map-color').input_value()=='1,2'
             assert tab.locator('#mb-map-opacity').input_value()=='3'
             assert tab.locator('#mb-map-scale').input_value()=='4'

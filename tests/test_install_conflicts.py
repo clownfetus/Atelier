@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 data = tempfile.TemporaryDirectory(prefix='atelier-install-conflicts-')
 os.environ['ATELIER_DATA_DIR'] = data.name
 from atelier import config, legacy_pak
-from atelier.handlers.container_merge import serialize_dir_index
+from fake_paks import serialize_dir_index
 from atelier.web import routes
 from fake_paks import write as write_toc
 
@@ -276,6 +276,65 @@ class Install(unittest.TestCase):
         self.assertTrue(all(source.exists() for source in self.files))
         self.build.assert_called_once()
 
+    def test_compare_is_scoped_read_only_and_images_are_never_stored_in_job_results(self):
+        from atelier import conflict_compare
+        result = self.pending_result()
+        body = dict(token=result['install_token'], conflict=0, path_index=0,
+                    source='untrusted', destination='ignored', path='Fake.uasset')
+        with patch.object(conflict_compare, 'compare', return_value={'installed':'image'}) as compare:
+            with config.project_context(str(self.projects / 'B')):
+                with self.assertRaisesRegex(ValueError, 'no longer'):
+                    routes._compare_install(body)
+            with config.project_context(str(self.projects / 'A')):
+                for invalid in (dict(conflict=-1), dict(path_index=True), dict(conflict=1), dict(path_index='0')):
+                    with self.assertRaises(ValueError):
+                        routes._compare_install({**body, **invalid})
+                receipt = routes._compare_install(body)
+        self.assertEqual(set(receipt), {'ok', 'comparison_id'})
+        compare.assert_called_once()
+        left, right, key = compare.call_args.args
+        self.assertEqual(Path(left.files['.pak']), (self.mods/'Other.pak').resolve())
+        self.assertEqual(Path(right.files['.utoc']), self.files[1].resolve())
+        self.assertEqual(key, ('package','game/marvel/mi_chest'))
+        response = lambda: request('/api/install_mod/comparison', {**receipt, **body})[1]
+        self.assertEqual(response()['installed'], 'image')
+        self.assertFalse(response()['ok'])
+        self.assertFalse((self.mods / self.files[0].name).exists())
+        self.assertTrue(self.decide(body['token'], install=False)['kept_export'])
+
+    def test_compare_rechecks_installed_and_exported_companions_even_during_read(self):
+        from atelier import conflict_compare
+        body = dict(token=self.pending_result()['install_token'], conflict=0, path_index=0)
+        with config.project_context(str(self.projects/'A')):
+            def change(*args):
+                (self.mods/'Other.ucas').write_bytes(b'Late payload')
+                return {'outgoing':'stale'}
+            with patch.object(conflict_compare, 'compare', side_effect=change) as compare:
+                with self.assertRaisesRegex(ValueError, 'changed'):
+                    routes._compare_install(body)
+                with self.assertRaisesRegex(ValueError, 'changed'):
+                    routes._compare_install(body)
+                compare.assert_called_once()
+            (self.mods/'Other.ucas').unlink()
+            self.files[2].write_bytes(b'New payload')
+            with self.assertRaisesRegex(ValueError, 'changed'):
+                routes._compare_install(body)
+        self.assertTrue(self.decide(body['token'], install=False)['kept_export'])
+
+    def test_compare_cannot_add_an_unreviewed_export_payload(self):
+        body = dict(token=self.pending_result()['install_token'], conflict=0, path_index=0)
+        self.files[0].with_name(self.files[0].stem+'_s1.ucas').write_bytes(b'Extra')
+        with config.project_context(str(self.projects/'A')), self.assertRaisesRegex(ValueError, 'changed'):
+            routes._compare_install(body)
+
+    def test_compare_rechecks_replaced_mod_even_when_package_list_is_the_same(self):
+        result = self.pending_result()
+        write_pak(self.mods / 'Other.pak', self.entries + ['Another.uasset'])
+        updated = self.decide(result['install_token'])
+        self.assertNotEqual(result['install_token'], updated['install_token'])
+        self.assertFalse((self.mods/self.files[0].name).exists())
+        self.assertTrue(self.decide(updated['install_token'], install=False)['kept_export'])
+
     def test_concurrent_approvals_publish_once(self):
         token = self.pending_result()['install_token']
         ready = Barrier(2, timeout=5)
@@ -334,6 +393,65 @@ class Install(unittest.TestCase):
         self.assertTrue(result['ok'], result)
         self.assertIn('installed_dir', result)
         self.assertNotIn('install_token', result)
+
+    def test_reviewed_audio_only_export_replaces_the_entire_visual_set(self):
+        from atelier.handlers import audio, texture, wwise_pak
+        stem = 'Demo_9999999_P'
+        clip = 'Audio/Streams/123'
+        meta = self.projects/'A'/(clip+'.audio.json')
+        meta.parent.mkdir(parents=True)
+        meta.write_text('{}')
+        write_iostore(self.mods/stem, self.entries)
+        for folder in (self.mods, self.export):
+            (folder/(stem+'_s1.ucas')).write_bytes(b'old partition')
+            write_iostore(folder/(stem+'_s2'), self.entries)
+            write_iostore(folder/'Other', ['Unrelated.uasset'])
+            (folder/'Other.ucas').write_bytes(b'other')
+        def build(items, destination):
+            pak = wwise_pak.write_loose_pak(destination, {'Marvel/Content/WwiseAudio/123.wem': b'synthetic'})
+            return {'ok': True, 'pak': str(pak), 'applied': ['audio:123'], 'applied_paths': items, 'skipped': []}
+        with patch.object(audio, 'build_audio_pak', build), patch.object(routes, 'build_mod', texture.build_mod):
+            _, preflight = request('/api/check_mod_conflict', query='mod_name=Demo&copy_to_mods=1')
+            self.assertEqual(set(preflight['companions']), {stem+ext for ext in ('.utoc', '.ucas', '_s1.ucas')})
+            result = self.build_request(items=[clip], export_check=preflight['export_check'],
+                                        replacement_check=preflight['replacement_check'])
+            self.assertTrue(result['ok'], result)
+            self.assertIn('installed_dir', result)
+            self.assertEqual(len(result['artifacts']), 1)
+            for folder in (self.export, self.mods):
+                for ext in ('.utoc', '.ucas', '_s1.ucas'):
+                    self.assertFalse((folder/(stem+ext)).exists())
+                self.assertTrue((folder/(stem+'_s2.ucas')).exists())
+                self.assertEqual((folder/'Other.ucas').read_bytes(), b'other')
+                self.assertEqual(wwise_pak.PakReader(folder/(stem+'.pak')).read_file('Marvel/Content/WwiseAudio/123.wem'),
+                                 b'synthetic')
+
+    def test_unreviewed_or_changed_companions_are_never_removed(self):
+        from atelier.mod_inputs import publish_mod
+        pak, toc, payload = self.files
+        existing = write_iostore(self.mods/pak.stem, self.entries)
+        with self.assertRaisesRegex(ValueError, 'separate filename'):
+            publish_mod([pak], self.mods)
+        reviewed = routes._replacement_stamps(str(self.mods), [pak.name])
+        existing[2].write_bytes(b'later changes')
+        result = routes._install_to_mods('Demo', str(self.export), [pak], destination=str(self.mods), reviewed=reviewed)
+        self.assertFalse(result[0])
+        self.assertEqual(existing[2].read_bytes(), b'later changes')
+        self.assertTrue(existing[1].exists())
+
+    def test_audio_replacement_rolls_back_all_old_files_on_a_locked_payload(self):
+        from atelier.mod_inputs import publish_mod
+        pak = self.files[0]
+        old = write_iostore(self.mods/pak.stem, ['Old.uasset'])
+        before = {path: path.read_bytes() for path in old}
+        remove = os.remove
+        def locked(path, *args, **kwargs):
+            if Path(path) == old[2]:
+                raise PermissionError('locked')
+            return remove(path, *args, **kwargs)
+        with patch.object(os, 'remove', locked), self.assertRaisesRegex(PermissionError, 'locked'):
+            publish_mod([pak], self.mods, before_replace=lambda: None)
+        self.assertEqual(before, {path: path.read_bytes() for path in old})
 
     def test_keep_both_searches_relevant_folders_and_companions_without_writes(self):
         self.mods.mkdir()
@@ -503,13 +621,13 @@ class Install(unittest.TestCase):
 
     def test_late_install_collision_requires_another_review(self):
         late = self.mods / self.files[0].name
-        publish = routes.publish_files
+        publish = routes.publish_mod
 
         def racing_publish(*args, **kwargs):
             late.write_bytes(b'appeared after scanning')
             return publish(*args, **kwargs)
 
-        with patch.object(routes, 'publish_files', racing_publish):
+        with patch.object(routes, 'publish_mod', racing_publish):
             result = self.build_request()
         self.assertFalse(result['ok'])
         self.assertTrue(result['built'])

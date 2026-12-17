@@ -6,6 +6,7 @@ import { createGalleryStage } from './viewport-gallery-stage.js';
 import { drawShareCardTrim } from './viewport-share-card.js';
 import { verifiedBinding } from './assembly-data.js';
 import { materialProofRows, materialProofSnapshot } from './viewport-proof.js';
+import { createSavedLooks } from './viewport-saved-looks.js';
 import { isHairSlot, hasShadowUV, characterSurfaceDetails, applyPreviewOrm, eyeShadowLayer, previewOpacityMap, previewEffects, translucentTextureSlot, loadYggrootRuneAtlas, hairShadowSources, preparePreviewTexture, repairCollapsedPreviewNormals, addLunaEyeAtlasUV } from './viewport-materials.js';
 
 const $ = id => document.getElementById(id);
@@ -310,8 +311,9 @@ export function createViewportInspection(api) {
   });
   const toonGradient=new THREE.DataTexture(new Uint8Array([0,90,180,255]),4,1,THREE.RedFormat);
   toonGradient.minFilter=toonGradient.magFilter=THREE.NearestFilter;toonGradient.needsUpdate=true;
+  const STUDIO_SHOWCASE_MODES=['cyclorama','atelier-dark','blueprint','halftone','gallery-plinth','paper-studio'];
   // The default backdrop is the mode's own; plain colour and transparent replace the art.
-  const showcaseArt=()=>showcaseMode&&['gradient','emblem','story'].includes($('viewport-backdrop').value);
+  const showcaseArt=()=>showcaseMode&&['gradient','emblem','story',...STUDIO_SHOWCASE_MODES].includes($('viewport-backdrop').value);
   let showcaseAssets={hero:'',emblem:null,art:null,signature:null,token:0};
   function activeHeroId(){
     const ctx=api.context?.()||{};
@@ -344,8 +346,22 @@ export function createViewportInspection(api) {
     ],img=>redeem('art',img));
     loadOptionalArt(['/api/catalogue/hero/'+enc(hero)+'/signature'],img=>redeem('signature',img));
   }
+  const studioImages=new Map();
+  function studioBackdrop(mode){
+    if(!studioImages.has(mode)){
+      const entry={image:null};
+      studioImages.set(mode,entry);
+      entry.loaded=new Promise(resolve=>loadOptionalArt(['/static/brand/backdrops/'+mode+'.webp'],image=>{
+        entry.image=image;
+        resolve(image);
+        if(image && showcaseMode && $('viewport-backdrop').value===mode) drawShowcase();
+      }));
+    }
+    return studioImages.get(mode);
+  }
   function showcaseDrawOptions(){
     const mode=$('viewport-backdrop').value;
+    if(STUDIO_SHOWCASE_MODES.includes(mode))return {mode,studioImage:studioBackdrop(mode).image};
     if(mode!=='emblem'&&mode!=='story')return undefined;
     ensureShowcaseAssets();
     return {mode,emblem:showcaseAssets.emblem,art:showcaseAssets.art,signature:showcaseAssets.signature};
@@ -362,8 +378,9 @@ export function createViewportInspection(api) {
     $('viewport-stage').classList.toggle('vp-showcase',showcaseMode);showcaseBackdrop?.remove();showcaseBackdrop=null;
     const select=$('viewport-backdrop');
     select.options[0].textContent=showcaseMode?'Showcase art':'Studio';
-    for(const opt of select.options){if(opt.value==='emblem'||opt.value==='story')opt.hidden=!showcaseMode;}
-    if(!showcaseMode&&(select.value==='emblem'||select.value==='story')){select.value='gradient';backdrop();}
+    const showcaseOnly=new Set(['emblem','story',...STUDIO_SHOWCASE_MODES]);
+    for(const opt of select.options){if(showcaseOnly.has(opt.value))opt.hidden=!showcaseMode;}
+    if(!showcaseMode&&showcaseOnly.has(select.value)){select.value='gradient';backdrop();}
     const lightSelect=$('viewport-lighting');
     for(const opt of lightSelect.options){if(opt.value==='dramatic'||opt.value==='warm')opt.hidden=!showcaseMode;}
     if(!showcaseMode&&(lighting==='dramatic'||lighting==='warm')){lightSelect.value='studio';applyLighting('studio');}
@@ -1096,6 +1113,65 @@ export function createViewportInspection(api) {
     return output;
   }
 
+  const savedLooks = api.references && createSavedLooks({
+    ...api.references, objects:api.objects, meshPath:api.meshPath, materials:api.materials,
+    notify:api.notify,
+    capture() {
+      if (capture || !api.ready() || bounds().isEmpty()) throw Error('Wait for the model to finish loading.');
+      if (comparison !== 'edited' || regions || showcaseMode || uvOpen) {
+        throw Error('Open the Edited view and close Regions, UV X-Ray or Showcase to compare looks.');
+      }
+      finishCamera();
+      renderPass();
+      const source = renderer.domElement, scale = Math.min(1, 1280/Math.max(source.width,source.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(source.width*scale); canvas.height = Math.round(source.height*scale);
+      if (!canvas.width || !canvas.height) throw Error('Show the model before saving a look.');
+      const ctx = canvas.getContext('2d');
+      drawCaptureBackdrop(ctx, canvas.width, canvas.height);
+      ctx.drawImage(source,0,0,canvas.width,canvas.height);
+      invalidate();
+      return {image:canvas.toDataURL('image/png'), state:{
+        camera:{position:camera.position.toArray(), target:controls.target.toArray(), up:camera.up.toArray(),
+          aspect:camera.aspect, zoom:camera.zoom, view},
+        lighting, backdrop:$('viewport-backdrop').value, colour:$('viewport-backdrop-color').value,
+        bloom:$('viewport-bloom').getAttribute('aria-pressed') === 'true', grid:grid.visible, wireframe,
+        floor:$('viewport-floor-style')?.value,
+      }};
+    },
+    restore(state) {
+      const valid = (id,value) => [...$(id).options].some(option => option.value === value);
+      if (!valid('viewport-lighting',state.lighting) || !valid('viewport-backdrop',state.backdrop)) {
+        throw Error('This lighting or backdrop is no longer available.');
+      }
+      finishCamera(false);
+      fitOnResize = false;
+      const saved = state.camera;
+      const damping = controls.enableDamping;
+      controls.enableDamping = false; controls.update();
+      camera.position.fromArray(saved.position); camera.up.fromArray(saved.up);
+      controls.target.fromArray(saved.target);
+      camera.zoom = saved.zoom; camera.updateProjectionMatrix(); controls.update();
+      controls.enableDamping = damping;
+      view = valid('viewport-view',saved.view) ? saved.view : 'custom';
+      $('viewport-view').value = view;
+      $('viewport-lighting').value = state.lighting;
+      applyLighting(state.lighting);
+      $('viewport-backdrop').value = state.backdrop;
+      if (/^#[\da-f]{6}$/i.test(state.colour)) $('viewport-backdrop-color').value = state.colour;
+      if (gameBackdrop()) gameGrid = !!state.grid;
+      else showGrid = !!state.grid;
+      if ($('viewport-floor-style') && valid('viewport-floor-style',state.floor)) {
+        $('viewport-floor-style').value = state.floor;
+        grid.userData.setMode?.(state.floor);
+      }
+      if (!!state.bloom !== ($('viewport-bloom').getAttribute('aria-pressed') === 'true')) $('viewport-bloom').click();
+      wireframe = !!state.wireframe;
+      $('viewport-wireframe').setAttribute('aria-pressed',String(wireframe));
+      backdrop(); refresh(); invalidate();
+    },
+  });
+
   function frameDirection(vec) {
     const parts = worldBoxes();
     const box = parts.reduce((acc, part) => acc.union(part), new THREE.Box3());
@@ -1323,6 +1399,12 @@ export function createViewportInspection(api) {
     controls.enabled = false; clearHover();
     handoff.progress(`Capturing ${turntable ? 'turntable' : shareCard ? 'share card' : 'poster'}…`);
     try {
+      const backdropMode = $('viewport-backdrop').value;
+      if (showcaseMode && STUDIO_SHOWCASE_MODES.includes(backdropMode)) {
+        const image = await studioBackdrop(backdropMode).loaded;
+        controller.signal.throwIfAborted();
+        if (!image) throw new Error('The selected backdrop could not load. Choose another backdrop and try again.');
+      }
       const width = turntable ? 720 : 1400;
       renderer.setPixelRatio(1); renderer.setSize(width,width,false); camera.aspect = 1; camera.updateProjectionMatrix(); frame(true);
       const offset = camera.position.clone().sub(controls.target);
@@ -1507,6 +1589,7 @@ export function createViewportInspection(api) {
     originalPromise = regionPromise = null; regions = false; updateRegions(); setComparison('edited'); clearHover();
   }
   function reset() {
+    savedLooks?.close();
     related = null;
     meshQa?.clearAll();
     showcaseDuo?.clear();
@@ -1528,7 +1611,7 @@ export function createViewportInspection(api) {
     $('viewport-overlay').classList.add('active');
     requestAnimationFrame(() => { if ($('viewport-overlay').classList.contains('active')) renderer.domElement.focus({preventScroll:true}); });
   }
-  function closed() { pinnedProof = null; syncComparisonChrome(); gameStage.use(''); clearUV(); meshQa?.clearAll(); showcaseDuo?.clear(); capture?.abort(); handoffs.reset(); finishCamera(false); if (opener?.isConnected) opener.focus({preventScroll:true}); }
+  function closed() { savedLooks?.close(); pinnedProof = null; syncComparisonChrome(); gameStage.use(''); clearUV(); meshQa?.clearAll(); showcaseDuo?.clear(); capture?.abort(); handoffs.reset(); finishCamera(false); if (opener?.isConnected) opener.focus({preventScroll:true}); }
   function keydown(event) {
     if (event.defaultPrevented || document.querySelector('#material-overlay.active')) return;
     if (event.key === 'Tab') {

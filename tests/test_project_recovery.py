@@ -48,6 +48,40 @@ class Recovery(unittest.TestCase):
         with patch.object(texture,'ensure_work_base',return_value=None),self.assertRaises(RuntimeError):P.revert(self.gr)
         self.assertEqual(self.path.read_bytes(),before);self.assertTrue(PM.get_asset_opts(str(self.root),self.gr)['blank'])
 
+    def test_ordinary_png_revert_does_not_promote_a_decoder_cache_or_keep_an_old_dds(self):
+        dds = self.path.with_suffix('.dds')
+        def decode(base, original):
+            self.full.save(base+'.png')
+            if not dds.exists():
+                Path(base+'.dds').write_bytes(b'decode cache')
+            return base+'.png'
+        with patch.object(texture, 'ensure_work_base', return_value='source'), patch.object(texture, 'decode_to_png', decode):
+            P.revert(self.gr)
+            self.assertFalse(dds.exists())
+            dds.write_bytes(b'authored DDS')
+            P.revert(self.gr)
+            self.assertFalse(dds.exists())
+
+    def test_restore_rolls_back_the_dds_if_publishing_the_preview_fails(self):
+        from atelier import storage
+        dds = self.path.with_suffix('.dds')
+        dds.write_bytes(b'authored DDS')
+        before = self.path.read_bytes()
+        def decode(base, original):
+            self.full.save(base+'.png')
+            return base+'.png'
+        save = storage._atomic_bytes
+        def fail_once(path, payload):
+            if Path(path) == self.path and payload != before:
+                raise OSError('file locked')
+            save(path, payload)
+        with patch.object(texture, 'ensure_work_base', return_value='source'), patch.object(texture, 'decode_to_png', decode), \
+                patch.object(storage, '_atomic_bytes', fail_once), self.assertRaisesRegex(OSError, 'file locked'):
+            P.revert(self.gr)
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertEqual(dds.read_bytes(), b'authored DDS')
+        self.assertTrue(PM.get_asset_opts(self.root, self.gr)['blank'])
+
     def test_paint_and_alpha_survive_while_unpainted_areas_get_full_source(self):
         edited=self.low.copy();edited.putpixel((2,3),(230,2,10,0))
         merged,painted=R.merge_paint(edited,self.low,self.full)

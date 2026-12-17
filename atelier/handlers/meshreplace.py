@@ -87,6 +87,22 @@ def add(game_rel):
     return {'ok':True,'game_rel':game_rel,'state':json.loads(path.read_text(encoding='utf-8'))['state']}
 
 
+def donor_previews(decoded, donors):
+    from atelier.handlers import mesh
+    from atelier.handlers.material import _base_colour_slot, _material_export, _original_document
+    source_keys = mesh.material_slot_names(decoded.materials)
+    preview_names = mesh.material_fnames(decoded.materials)
+    material_previews = []
+    for slot, donor_path in donors.items():
+        doc = _original_document(donor_path)
+        _material_export(doc, donor_path)
+        base_colour = _base_colour_slot(doc)
+        name = preview_names[source_keys.index(slot)]
+        if preview_names.count(name) == 1:
+            material_previews.append({'slot':name, 'texture':base_colour[1]['game_rel'] if base_colour else None})
+    return material_previews
+
+
 def prepare(game_rel,source,options=None,companions=(),*,review=False):
     from atelier.handlers import meshedit,mesh,mesh_gltf,meshsurvey
     if Path(source).suffix.lower()=='.zip':
@@ -154,19 +170,7 @@ def prepare(game_rel,source,options=None,companions=(),*,review=False):
                                    preserve_parts=info.get('preserved_parts',[]),material_donors=donors)
         info['material_donors']=donors
         if donors:
-            from atelier.handlers.material import _base_colour_slot, _material_export, _original_document
-            decoded=mesh.Mesh(str(Path(rebuilt['uasset']).with_suffix('')))
-            source_keys=mesh.material_slot_names(decoded.materials)
-            preview_names=mesh.material_fnames(decoded.materials)
-            material_previews=[]
-            for slot, donor_path in donors.items():
-                doc=_original_document(donor_path)
-                _material_export(doc,donor_path)
-                base_colour=_base_colour_slot(doc)
-                name=preview_names[source_keys.index(slot)]
-                if preview_names.count(name)==1:
-                    material_previews.append({'slot':name,'texture':base_colour[1]['game_rel'] if base_colour else None})
-            info['material_previews']=material_previews
+            info['material_previews'] = donor_previews(mesh.Mesh(str(Path(rebuilt['uasset']).with_suffix(''))), donors)
         info['lods']=len(rebuilt['applied'])
         info['morph_targets']=max((lod.get('morph_targets',0) for lod in rebuilt['applied']),default=0)
         info['morph_vertices']=sum(lod.get('morph_vertices',0) for lod in rebuilt['applied'])
@@ -230,8 +234,15 @@ def is_original(game_rel):
 
 
 def revert(game_rel):
-    from atelier.handlers import meshedit,mesh
+    from atelier.handlers import meshedit,mesh,hair_swap
     base=target_base(game_rel);root=config.get_import_root()
+    swap = hair_swap.saved(game_rel)
+    old_preview = None
+    if swap:
+        hair_swap._check_project(game_rel)
+        old_preview = digest(base+'.mesh.glb')
+        if old_preview and old_preview != swap.get('preview_sha256'):
+            raise ValueError('The saved hair preview has changed. Move the changed GLB aside before restoring.')
     suffixes=('.blend','.mesh.glb','.mesh.json') if Path(base+'.blend').is_file() else ('.mesh.json',)
     before={suffix:digest(base+suffix) for suffix in suffixes}
     with tempfile.TemporaryDirectory(prefix='atelier-model-original-') as temporary:
@@ -248,8 +259,11 @@ def revert(game_rel):
         else: files=(work/'original.mesh.json',)
         atomic_json(str(files[-1]),record)
         jobs.checkpoint();jobs.begin_publication('Restoring the original model…')
-        publish_project_files(root,[{'path':os.path.relpath(base+suffix,root),'before':before[suffix],'source':str(path)}
-            for suffix,path in zip(suffixes,files)])
+        changes = [{'path':os.path.relpath(base+suffix,root),'before':before[suffix],'source':str(path)}
+                   for suffix,path in zip(suffixes,files)]
+        if old_preview:
+            changes.append({'path':os.path.relpath(base+'.mesh.glb',root),'before':old_preview,'remove':True})
+        publish_project_files(root,changes)
     return {'ok':True,'game_rel':game_rel,'state':'original'}
 
 

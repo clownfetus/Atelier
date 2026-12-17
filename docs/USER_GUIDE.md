@@ -112,6 +112,22 @@ archive password before opening the mod in Atelier.
 
 ## Find textures used by a costume
 
+If a texture disappears after a game update, open its original folder in
+Library. If the whole folder has gone, go up to the nearest folder that’s
+still there. Click the old filename under **Now shared** or **Moved textures**
+to select the current file. These shortcuts stay out of **Edit all**.
+
+For example, Luna Snow’s Cherry Delight, Blueberry Ice and Fruit Cake Flurry
+all use `Characters/Common/Textures/T_Common_Equip_02_D_1031` for the equipment
+colour in both Gameplay and Lobby. Editing the shared file can change all
+three costumes. [Make a private copy](#make-a-texture-private-to-one-costume)
+to change one. For an older mod, try [Repatch](#repatch-one-package) on a copy.
+
+Atelier only shows a shortcut when it knows the old material slot and can
+confirm the current texture. An old file can still exist even after one of
+its materials switches to a shared texture. Check the current material for
+the form you’re editing.
+
 Open the costume folder in Library and choose **Used textures**, or open **Model →
 Textures used by this costume** in Model Studio. Choose Gameplay or Lobby, then look
 under Body, Head or Equipment. In Gameplay, supported summons such as Magik's
@@ -124,6 +140,35 @@ This shows installed material links, not the active project's edits or runtime-o
 effects. A **Shared** map is in a shared game folder. Its row shows the materials
 that use it on this costume; replacing it may affect other costumes.
 Opening or copying a link does not import or edit the texture.
+
+### Check both forms before export
+
+In **Review mod**, expand **Gameplay and Lobby coverage**. Choose a costume ID
+if several costumes share a file. The table checks the current project’s texture
+and material links. **Shared** counts the same path once. **Separate** means the
+other form has its own file. Choose an **Untouched** or **Excluded** link to open
+that form and inspect the exact slot in Assembly. This does not add it to the tray.
+
+**No binding** means the other form has no matching slot in the surfaces checked.
+**Unknown** means a reference was unavailable or there were several possible
+matches. Check those forms directly. Effects, runtime changes and separate mods
+can still change what appears in game.
+
+### Make a texture private to one costume
+
+1. In **Model Studio → Assembly**, select a surface and its texture slot.
+2. Choose **Make private**. Check the mesh, material, slot and proposed texture path.
+   The review uses your saved PNG if you have one, or the installed texture otherwise.
+3. Choose **Create and link**. Edit the new texture under `Atelier/Private` and
+   include both the texture and the material in the Mod tray when you export.
+
+The original texture stays where it is. If you have already edited that original,
+exclude it from your export to keep other costumes using their original colours.
+The shortcut needs a 2D texture and a directly linked material whose owner Atelier
+can verify. A borrowed mesh, a shared material, a custom slot or an unresolved
+reference can stop the operation. A later custom assignment takes priority.
+Atelier checks ownership and reads the material link back during export.
+Check each form in game, especially when other mods change the same materials.
 
 ## Fix installed texture paths
 
@@ -261,7 +306,7 @@ offline. **Later** keeps the offer in Menu. A download never restarts Atelier on
 own. Save your edits before choosing **Restart and Update**.
 
 **Menu → Check for Atelier updates** asks for the latest version again.
-**Check for tool updates** in Settings only updates the modding tools.
+For modding tools, use **Menu → Settings → Export & tools → Tools → Check for tool updates**.
 
 Choose **Download Update**, then **Restart and Update** when you’re ready. **Restart Later** lets
 you finish your work first. Compatible Windows updates download only changed
@@ -294,6 +339,8 @@ illustrated walkthrough from choosing a costume to exporting a mod.
    **Edit this asset**, then right-click the imported texture and select
    **Replace with Image** or open it in your image editor.
 4. Select the edits you want under **Mod tray** and enter a mod filename.
+   If **Mod filename** is hidden, select **Expand tray controls**. In a
+   900 × 500 window the tray starts collapsed so there’s room to work.
    If the tray is empty, **Find an asset** takes you to the Library search.
 5. Click **Review mod**. Check the project, filename and included assets in
    the side pane. Under **Destination**, choose **Export only** or
@@ -308,6 +355,20 @@ If the filename already exists, **Keep both** returns you to **Review mod**
 with an available name such as `MyRecolour_2`. You can edit it before confirming.
 Atelier checks the name again before writing. This also works with Skin Swapper.
 Two mods with different filenames can still change the same game assets.
+
+When **Review install warnings** shows a shared texture path, choose
+**Compare texture**. **Installed** comes from the named mod on disk.
+**Outgoing** comes from the files Atelier just exported. Use **Show alpha**
+to inspect transparency. Amber on **Changed pixels** marks any colour or
+alpha difference, including colour under fully transparent pixels.
+
+Atelier compares readable 2D textures up to 8192 × 8192. Different sizes
+get separate previews without a difference map. Matching pixels at full
+size can still have different mip levels or metadata. The conflict stays
+visible because Atelier cannot predict which mod will load. Choose **Back
+to install review**, then **Keep export only** to leave installed files
+alone, or **Install anyway** to proceed. Earlier Activity receipts cannot
+reopen a live comparison.
 
 Open **Activity** to see progress, results and warnings, or cancel work before
 files are written to their final destination. Interrupted jobs are recorded
@@ -325,7 +386,85 @@ the timer. Shift-click Delete skips the prompt and still offers Undo. Trash
 keeps up to 20 batches for seven days and is excluded from mods and project
 archives. Deleting an entire project is permanent and asks for confirmation.
 
+### Build two variants
+
+Suppose you’ve saved a body texture and a mask texture. You want a body-only
+version and a full suit. A profile remembers the unticked paths and the mod
+filename. It uses the latest saved contents of each included file.
+
+1. In the **Mod tray**, tick the body and untick the mask. Set **Mod filename**
+   to `Solar_Body`. Open **Mod tray actions** (…), choose **Selection profiles**,
+   enter `Body` and click **Save current**.
+2. Close the panel, tick both textures and change the filename to `Solar_Full`.
+   Save a second profile called `Full`.
+3. Now edit a third texture, such as the boots. Neither profile excluded that path,
+   so both builds include it. In **Review mod**, expand **Compare profile
+   contents**. Each column shows the planned ZIP name, effective count and
+   exact paths. **New** means the path appeared since that profile was last
+   saved. Older profiles show **No history**. **With model** means a mesh
+   bundles that material even when its own box is unticked. To remove the
+   boots from one variant, close the review, **Apply** that selection
+   profile, untick the boots and save the profile again under the same name.
+
+   Before changing either profile, expect these selections for the two ZIPs.
+
+   | Profile | Body | Mask | Boots added later |
+   | --- | --- | --- | --- |
+   | Body | Yes | No | Yes |
+   | Full | Yes | Yes | Yes |
+
+4. Open **Review mod**, tick **Write release kit** and choose **Build all
+   profiles (2)**. This action appears for standard mods with at least two
+   saved profiles. Each variant goes into the export folder. Batch builds
+   never install mods, even if a single build would use **Export and install**.
+5. Open the kit folder. Read `README.md` for filenames and any skipped
+   variants. Open each ZIP and check that the matching `.pak`, `.utoc` and
+   `.ucas` files are together for this texture example. The ZIP contains
+   packaged game files. To check a texture path, open the package in
+   [Open a mod](#open-a-cooked-mod).
+
+For a single variant, **Apply** its profile, review the ticks and choose
+**Export only** or **Export and install**. Keep only one variant active when
+they replace the same texture.
+
+### Check a game patch
+
+Choose **Menu → Game patch radar**. Before the first patch, use **Record
+baseline now** to record the current game files for your project. Each export
+also updates the baseline for the paths that actually made it into the mod.
+Skipped and unticked edits keep their previous comparison where one exists.
+
+After a game update, choose **Inspect changes** on the banner or reopen the
+radar from **Menu**. Open changed entries and check the game original before
+reapplying a change. A missing target may have moved. **Show untracked edits**
+lists paths without a comparison. Newly added packages with no game original
+can stay untracked. A clean result only covers tracked files.
+
+Choose **Mark current patch reviewed** once you’ve checked the affected
+assets. This replaces the project baseline with current readings. It doesn’t
+repair the package or confirm how it looks in the game.
+
 ## Model Studio and Showcase
+
+### Compare saved looks
+
+Open the **Edited** view. Choose **Capture → Save or compare looks…**,
+name the current view and choose **Save look**. Return after making an edit.
+Compare the current view with the first still or choose two saved looks.
+Use **Slide to compare** for a movable divider. Expand **Changed material
+values** to see colour and scalar differences on matching materials.
+
+**Restore left view** returns to the camera and lighting, and pauses on
+the saved pose when it still matches. Your editable values and visible
+parts stay as they are. Warnings flag changes to the geometry, visible
+objects or material and texture settings. A still can include unsaved edits
+but cannot restore them.
+
+Each project keeps up to 24 looks per model and form on this device.
+They stay out of mod exports and project ZIPs. To remove one, select it
+on the left, choose **Remove left look** and confirm.
+
+### Inspect the model
 
 Open a costume to inspect it in 3D. If an exact full-body render is available
 from the installed game, Atelier shows it while the model loads and removes
@@ -339,6 +478,11 @@ Open a recolour from its own costume tile. When the game assigns it a shared
 body, Studio loads that body with the selected costume’s materials. Costumes
 can use their own diffuse textures, colours applied through a ColorID mask, or both.
 
+Both Gameplay and Lobby models start with the Lobby idle when the skeleton
+supports it. If it doesn’t fit, Atelier tries another idle. You can pause it,
+choose **Rest pose** or pick a different animation. Opening the model again
+starts with the default pose. This only changes the preview.
+
 The pose picker shows the in-game titles of emotes linked to skeletal clips,
 alongside the original clip name and costume ID. Search **Everywhere** for MVP
 sequence titles to find and copy their asset paths.
@@ -348,7 +492,9 @@ from the installed game. Choose a lobby rig in **Costume form**, or choose
 **Gameplay** to return to the usual model. Supported attached parts, such as
 Spider-Oni's mask eyes, follow that form into Blender.
 
-Use **Showcase** for cel lighting and a styled backdrop. **Capture** can save a
+Turn on **Showcase** and open **Backdrop** to try the six studio backgrounds.
+Choose **Technical blueprint** to check the silhouette against a grid, or
+**Paper studio** for a light background. **Capture** can save a
 poster, spec sheet, turnaround sheet or turntable. **View output** previews the
 rendered file and lets you download it again. **Capture → View last output**
 keeps it available until you change models or close the view. A download
@@ -368,6 +514,15 @@ request doesn't confirm where your browser saved the file. Turning off
   the mod. To pack its newly decoded textures into the scene instead of adding
   project edits, turn off **Menu → Settings → Behaviour & motion → Add model textures to
   the project when opening in Blender**.
+
+To [swap a hairstyle](tutorials/hair-textures.md#swap-hair-from-another-costume),
+click the hair in the viewer and choose **Swap hair**. Pick a costume or choose
+**Find a fit for me**. If the style has separate layers, tick the parts you
+want and choose **Update preview**. Untick **Main hair** to keep the original
+cut. Check the original and proposed style side by side. **Use hair
+swap** saves only the selected body and form to the mod tray. Check the other
+form separately. Check the fine strands near the eyebrows and any accessories
+that move with the hair. The preview cannot confirm in-game physics or clipping.
 
 Use the section eye controls to save which parts are hidden in the exported
 mesh. In **Replace model**, choose the body or a separate weapon, then drop in
@@ -432,7 +587,31 @@ colour controls rather than treating an unverified region as a match.
 
 To try diffuse Colour regions, change Spider-Man’s red-and-blue suit to orange and green. [Recolour your first costume](tutorials/first-recolour.md)
 
+### Linked colours
+
+Save the edits first, then open **Mod tray actions (…) → Linked colours**.
+Name a colour, pick a project swatch or choose a new colour, and tick the
+exact saved texture regions, material parameters or effect curve points to
+change together. Filter by asset path to distinguish similarly named parts.
+**Review changes** shows the current and proposed swatches for each target.
+**Save linked colour** updates them together. The mod's export selection stays
+as it was. Reopen the link by name to change its colour or its members.
+
+Texture regions keep their blend mode and tolerance. Material alpha and the
+peak intensity of HDR colours and effect points stay intact. The displayed
+swatch is the input colour. Shading can change its appearance on the model.
+Only saved colour points on supported four-channel effects are eligible.
+Hand-painted textures and effect masks stay separate.
+
+Untick a target to detach it or choose **Unlink all**, review, then **Unlink
+colour**. The edits keep their current colours. If a file changed outside the
+link, review the warning before detaching it. You can explicitly link a saved
+edit again afterwards.
+
 ### Replace a texture with your own image
+
+For a logo or pattern on one area, click a material in Model Studio and
+choose **Place artwork…**. [Position, review and remove a PNG layer](tutorials/replace-a-texture.md#place-artwork-on-one-part).
 
 Try it on Magik’s Soulsword with the sample striped PNG. You can compare the blade with the original in Model Studio. [Replace a texture with your own image](tutorials/replace-a-texture.md)
 
@@ -444,9 +623,33 @@ the texture in the **Mod tray** and choose **Review mod**.
 
 ### Material parameters
 
-Edit grouped surface colours, dye regions and scalar values. Compare against
-the project’s saved values or **Game original**, restore individual values and
-save when ready.
+Open **Materials** to see up to six colours on each thumbnail. They load in
+the background without adding anything to the Mod tray. A Colour ID mask
+appears above the colours. These are the material’s own values, so lighting
+and textures can change how they look on the model.
+
+In **Textures**, select a **Colour ID** card to open its linked material.
+If several materials share the mask, choose the one you want. Hover over the
+little chain to see whether a texture is shared, opens a linked material or
+is needed by a material in the Mod tray.
+
+1. Open the Gameplay material and edit its colours, dye regions or sliders.
+   Compare with **Game original** or restore individual values if needed.
+2. When Atelier finds the same material in this skin’s **Lobby** folder,
+   **Also save to Lobby** is ticked. Untick it for a Gameplay-only edit.
+3. **Save changes** copies just the changed values that match in Lobby.
+   Check both paths in the Mod tray and tick both to export them together.
+
+Editing the Lobby file directly leaves Gameplay alone. Restoring game defaults,
+replacing a material, assigning a texture and changing the dye switch apply
+only to the material you have open.
+
+To paint the whole texture, switch on **Paint the texture directly**.
+**Texture slots** opens below the switch. Choose **Use my own image…** next
+to **BaseColor**. Both the switch and the image assignment save immediately.
+The switch hides the dye regions and preserves their colours. Switch it off
+to bring them back. While it is on, export includes a neutral mask at the
+shared mask path, so other materials using that mask can also appear undyed.
 
 ![Atelier’s material editor with colour, dye and scalar controls](../images/material-editor.png)
 
@@ -619,7 +822,11 @@ Global material parameter collections are labelled because changes can affect
 every material that uses them. Save the reviewed batch, then export it.
 
 **VFX Motionboard** shows the colour tracks for supported Niagara effects on a
-timeline with playback and comparison. Use **Bulk edit materials** to change
+timeline with playback and comparison. Under **Sprite**, try **Energy spark**
+or **Smoke wisp** to see how the colour reads on different shapes. **Auto**
+picks a shape for each arrangement. The sprite only changes the preview.
+
+Use **Bulk edit materials** to change
 the same parameters across up to 1,000 materials at once.
 
 Filter the Library by **Widget Blueprints**. Open a widget or choose **Bulk edit

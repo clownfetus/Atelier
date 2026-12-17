@@ -177,14 +177,9 @@ def t_content_mounts_reports_what_was_read():
         assert m == {"Marvel/Content/Marvel/": 1, LQ_MOUNT: 1}, m
 
 
-def t_the_thumbnail_path_agrees_with_the_index():
-    """Two halves of one lookup, mapped by two different functions — they have to match.
-
-    pak_thumb finds the CONTAINER through a map built from the index, then finds the chunk in a
-    directory listing it maps itself. Disagree on one mount and every lookup for that mount finds
-    the container and then misses inside it, silently and forever.
-    """
-    from atelier.handlers.pak_thumb import _path_to_gr
+def t_the_mesh_path_agrees_with_the_index():
+    """Mesh chunk lookups preserve the virtual mount used in the asset index."""
+    from atelier.handlers.mesh_toc import _path_to_gr
     for raw in ("../../../Marvel/Content/Marvel_LQ/UI/T_X.uasset",
                 "../../../Marvel/Content/Marvel/UI/T_X.uasset"):
         vp, _pfx = IDX._virtual_path(raw)
@@ -193,7 +188,7 @@ def t_the_thumbnail_path_agrees_with_the_index():
 
 
 for t in (t_lq_gets_its_own_root, t_the_lq_root_rebuilds_to_a_real_pak_path,
-          t_the_thumbnail_path_agrees_with_the_index,
+          t_the_mesh_path_agrees_with_the_index,
           t_an_lq_asset_no_longer_shadows_its_twin,
           t_the_lq_section_appears_only_when_the_mount_does,
           t_content_mounts_reports_what_was_read):

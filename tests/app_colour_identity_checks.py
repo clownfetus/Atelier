@@ -274,12 +274,14 @@ def synthetic(browser, args, report, results, errors, mode, custom):
           };
           return {left: style.getPropertyValue('--library-banner-left').trim(),
             right: style.getPropertyValue('--library-banner-right').trim(),
-            gradient: bar.backgroundImage, backing: getComputedStyle(copy, '::before').backgroundImage,
+            gradient: bar.backgroundImage, backing: getComputedStyle(copy, '::before').maskImage,
+            surface: getComputedStyle(copy, '::before').backgroundColor,
+            surfaceMatches: colour(getComputedStyle(copy, '::before').backgroundColor).join() === colour(style.backgroundColor).join(),
             titleContrast: contrast('h2'), detailContrast: contrast('p')};
         }''')
         assert edge_state['left'] == 'rgb(14, 20, 34)' and edge_state['right'] == 'rgb(186, 255, 24)', edge_state
         assert edge_state['gradient'].startswith('linear-gradient') and 'rgb(186, 255, 24)' in edge_state['gradient'], edge_state
-        assert edge_state['backing'].startswith('linear-gradient'), edge_state
+        assert edge_state['surfaceMatches'] and edge_state['backing'].startswith('linear-gradient'), edge_state
         assert min(edge_state['titleContrast'], edge_state['detailContrast']) >= 4.5, edge_state
         page.screenshot(path=str(report / f'fixture-nameplate-{label}.png'), animations='disabled')
         page.emulate_media(forced_colors='active')

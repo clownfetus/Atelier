@@ -11,7 +11,7 @@ from pathlib import Path
 
 from atelier import config
 from atelier.asset_refs import infer_file_type
-from atelier.storage import atomic_json
+from atelier.storage import atomic_json, project_transaction
 
 _BASELINE_FILE = os.path.join(".atelier", "patch_baseline.json")
 _RISK_BY_TYPE = {
@@ -101,16 +101,20 @@ def record_baseline(
     *,
     paks_dir: str | Path | None = None,
     lookup: dict | None = None,
+    merge: bool = False,
 ) -> dict:
-    """Store the current vanilla pak fingerprint for this project's edited targets."""
+    """A reviewed baseline replaces the set. An export updates only its built targets."""
     targets = snapshot_targets(items, paks_dir=paks_dir, lookup=lookup)
-    payload = {
-        "version": 1,
-        "recorded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "targets": targets,
-    }
-    atomic_json(_baseline_path(project_dir), payload)
-    return payload
+    with project_transaction():
+        previous = load_baseline(project_dir) if merge else None
+        payload = {
+            "version": 1,
+            "recorded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "targets": {**(previous or {}).get('targets', {}), **targets},
+        }
+        if targets or not merge:
+            atomic_json(_baseline_path(project_dir), payload)
+        return payload
 
 
 def scan_project(
@@ -133,6 +137,7 @@ def scan_project(
             "removed": [],
             "unchanged_count": len(clean_items),
             "tracked_count": 0,
+            "untracked_count": len(clean_items),
             "summary": "No baseline recorded yet. Export once or click Record baseline to start tracking game updates.",
         }
 
@@ -141,12 +146,12 @@ def scan_project(
     changed = []
     removed = []
     unchanged = 0
-    untracked = 0
+    untracked = []
 
     for rel in clean_items:
         old = base_targets.get(rel)
         if old is None:
-            untracked += 1
+            untracked.append(rel)
             continue
         now = current.get(rel)
         ft = old.get("file_type") or infer_file_type(rel)
@@ -194,6 +199,8 @@ def scan_project(
     affected = len(changed) + len(removed)
     if affected:
         summary = f"Game update affected {affected} edited asset{'s' if affected != 1 else ''} in this project."
+    elif untracked:
+        summary = "Some edits have no recorded game file to compare."
     else:
         summary = "All tracked vanilla targets match your last baseline."
     return {
@@ -204,7 +211,8 @@ def scan_project(
         "changed": changed,
         "removed": removed,
         "unchanged_count": unchanged,
-        "untracked_count": untracked,
+        "untracked_count": len(untracked),
+        "untracked": untracked,
         "tracked_count": unchanged + affected,
         "summary": summary,
     }

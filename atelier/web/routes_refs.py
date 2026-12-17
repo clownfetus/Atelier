@@ -6,6 +6,60 @@ from atelier import asset_refs
 
 
 def register(app):
+    @app.post('/api/project/coverage')
+    def api_form_coverage():
+        from atelier.handlers.form_coverage import coverage
+        from atelier.web.routes import _submit_job
+        skin = (request.json or {}).get('skin_id')
+        return _submit_job('bulk-preview', 'Check Gameplay and Lobby', lambda job: coverage(skin))
+
+    @app.post('/api/private_texture/review')
+    def api_private_review():
+        from atelier import private_texture
+        from atelier.web.routes import _submit_job
+        data = request.json or {}
+        return _submit_job('bulk-preview', 'Check private texture', lambda job: private_texture.review(data))
+
+    @app.post('/api/private_texture/create')
+    def api_private_create():
+        from atelier import private_texture
+        from atelier.web.routes import _submit_job
+        data = request.json or {}
+        return _submit_job('asset-add', 'Create private texture', lambda job: private_texture.create(data))
+
+    @app.get('/api/colour_id_materials')
+    def api_colour_id_materials():
+        from atelier.handlers.costume_textures import colour_id_materials
+        from atelier.web.browse import all_imported
+
+        response.set_header("Cache-Control", "no-store")
+        try:
+            materials = (item['game_rel'] for item in all_imported() if item['file_type'] == 'material')
+            return {'ok': True, 'materials': colour_id_materials(request.query.get('game_rel', ''), materials)}
+        except ValueError as error:
+            response.status = 400
+            return {'ok': False, 'error': str(error)}
+        except (OSError, RuntimeError):
+            response.status = 503
+            return {'ok': False, 'error': 'Could not read the materials for this Colour ID texture.'}
+
+    @app.get('/api/moved_textures')
+    def api_moved_textures():
+        from atelier.handlers.costume_textures import moved_textures
+        from atelier.handlers.asset_labels import get_labels
+        from atelier.web.browse import _home_content
+
+        response.set_header("Cache-Control", "no-store")
+        try:
+            visible, _ = _home_content(get_labels(wait=False))
+            return {'ok': True, 'textures': moved_textures(request.query.get('folder', ''), visible)}
+        except ValueError as error:
+            response.status = 400
+            return {'ok': False, 'error': str(error)}
+        except (OSError, RuntimeError):
+            response.status = 503
+            return {'ok': False, 'error': 'Could not check the installed texture links.'}
+
     @app.get('/api/costume_textures')
     def api_costume_textures():
         from atelier.handlers import costume_textures

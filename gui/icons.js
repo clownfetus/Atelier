@@ -6,6 +6,18 @@
   // https://raw.githubusercontent.com/google/material-design-icons/49d4db35df873165d6bd6ba09b063c7dafbac2f4/symbols/web/visibility_off/materialsymbolssharp/visibility_off_24px.svg
   const visibilityOff={"viewBox": "0 -960 960 960", "body": "<path d=\"m644-428-58-58q9-47-27-88t-93-32l-58-58q17-8 34.5-12t37.5-4q75 0 127.5 52.5T660-500q0 20-4 37.5T644-428Zm128 126-58-56q38-29 67.5-63.5T832-500q-50-101-143.5-160.5T480-720q-29 0-57 4t-55 12l-62-62q41-17 84-25.5t90-8.5q151 0 269 83.5T920-500q-23 59-60.5 109.5T772-302Zm20 246L624-222q-35 11-70.5 16.5T480-200q-151 0-269-83.5T40-500q21-53 53-98.5t73-81.5L56-792l56-56 736 736-56 56ZM222-624q-29 26-53 57t-41 67q50 101 143.5 160.5T480-280q20 0 39-2.5t39-5.5l-36-38q-11 3-21 4.5t-21 1.5q-75 0-127.5-52.5T300-500q0-11 1.5-21t4.5-21l-84-82Zm319 93Zm-151 75Z\"/>"};
   const atelierSymbols = {
+    'link-2': {
+      viewBox: '0 0 16 16',
+      body: '<path d="M7 4H5a4 4 0 0 0 0 8h2v-1.75H5a2.25 2.25 0 0 1 0-4.5h2ZM9 4h2a4 4 0 0 1 0 8H9v-1.75h2a2.25 2.25 0 0 0 0-4.5H9ZM5 7.2h6v1.6H5Z"/>',
+    },
+    'external-link': {
+      viewBox: '0 0 16 16',
+      body: '<path d="M2 2h5v1.75H3.75v8.5h8.5V9H14v5H2ZM9 1h6v6h-1.75V4L7 10.25 5.75 9 12 2.75H9Z"/>',
+    },
+    'keyboard': {
+      viewBox: '0 0 16 16',
+      body: '<path fill-rule="evenodd" d="M.5 3h15v10H.5ZM2 4.5v7h12v-7Z"/><path d="M3 5.5h1.5V7H3Zm2.8 0h1.5V7H5.8Zm2.9 0h1.5V7H8.7Zm2.8 0H13V7h-1.5ZM4 9h8v1.5H4Z"/>',
+    },
     'heart': {
       viewBox: '0 0 16 16',
       body: '<path d="M8 14 2.4 8.5C-1.6 4.4 3.7-.9 7.6 3L8 3.4l.4-.4c3.9-3.9 9.2 1.4 5.2 5.5Z"/>',

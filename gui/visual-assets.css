@@ -1,0 +1,68 @@
+/* Theme preset preview strips and collapsible theme-adaptive SVG reference diagrams. */
+
+/* ── Theme preset miniature strips (above the 4 palette swatches) ── */
+.theme-preview-art {
+  display: block;
+  width: 72px;
+  height: 28px;
+  border-radius: var(--studio-shape-xs);
+  border: 1px solid var(--border2);
+  background-color: var(--bg2);
+  background-size: cover;
+  background-position: center;
+  flex: none;
+}
+
+/* ── Collapsible theme-aware reference diagrams ── */
+.at-diagram-disclosure {
+  margin-top: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--studio-shape-small);
+  background: var(--bg2);
+  padding: 8px 12px;
+}
+
+.at-diagram-disclosure > summary {
+  cursor: pointer;
+  font-size: var(--studio-text-detail);
+  font-weight: 600;
+  color: var(--text);
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.at-diagram-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.at-diagram-disclosure > summary::after {
+  content: '▾';
+  color: var(--muted);
+  font-size: var(--studio-text-detail);
+  transition: transform var(--studio-motion-fast) var(--studio-easing);
+}
+
+.at-diagram-disclosure[open] > summary::after {
+  transform: rotate(180deg);
+}
+
+.at-diagram-host {
+  margin-top: 10px;
+}
+
+.at-diagram-host svg,
+.at-diagram-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--studio-shape-xs);
+}
+
+@media (forced-colors: active) {
+  .theme-preview-art {
+    display: none;
+  }
+}

@@ -1,6 +1,7 @@
 """Material grouping, comparison and draft safety; all writes are intercepted."""
 from pathlib import Path
 from time import monotonic
+from urllib.parse import parse_qs, urlparse
 
 ROOT = Path(__file__).resolve().parents[1]
 VIEWPORT_HOOK = r"""
@@ -16,6 +17,7 @@ window.__materialWorkflowViewport = {
 
 
 def run_material_workflow_checks(page, context, url, report, checks):
+    _check_colour_id_links(context, url, report, checks)
     tab = context.new_page()
     errors, writes, delayed_params, delayed_original, delayed_saves = [], [], [], [], []
     tab.on('pageerror', lambda error: errors.append(str(error)))
@@ -192,5 +194,149 @@ def run_material_workflow_checks(page, context, url, report, checks):
         assert tab.evaluate('Object.keys(__materialWorkflowViewport.state().edited).length') == 0
         checks.append('Save completion advances only the submitted baseline; newer drafts remain dirty and viewport saved swatches revert exactly to the last successful save')
         assert not errors, errors
+    finally:
+        tab.close()
+
+
+def _check_colour_id_links(context, url, report, checks):
+    from playwright.sync_api import expect
+
+    tab = context.new_page()
+    errors, imports, writes = [], [], []
+    tab.on('pageerror', lambda error: errors.append(str(error)))
+    root = 'Characters/1038/1038806/'
+    mask = root + 'Textures/T_1038806_Equip_01_ColorID'
+    game = root + 'Materials/MI_1038806_Equip_01'
+    lobby = root + 'Materials/Lobby/MI_1038806_Equip_01'
+    paths = [game, lobby]
+    saved = {}
+    colour = {'name': 'Region 2 - ColorA', 'rgba': [.25, .5, .75, 1]}
+    texture = {'type': 'asset', 'name': mask.split('/')[-1], 'file_type': 'texture',
+               'game_rel': mask, 'rel_path': mask + '.uasset'}
+    material = {'type': 'asset', 'name': game.split('/')[-1], 'file_type': 'material', 'game_rel': game}
+
+    def params(route):
+        query = parse_qs(urlparse(route.request.url).query)
+        target = query['game_rel'][0]
+        assert query.get('colour_id') == [mask] or query.get('preview_dye') == ['1']
+        route.fulfill(json={'ok': True, 'preview_dye': True, 'dye_off': saved.get(target, False),
+            'lobby_material': lobby if target == game else None,
+            'textures': {'DyeingTexture': mask, 'BaseColor': 'Textures/T_Shared_D'},
+            'colors': [colour, {'name': 'BaseTint', 'rgba': [.2, .2, .2, 1]}],
+            'scalars': [{'name': 'UseDyeingGBChannel', 'value': 1}, {'name': 'Roughness', 'value': .5}]})
+
+    def option(route):
+        data = route.request.post_data_json
+        writes.append(data)
+        if len(writes) == 1:
+            return route.fulfill(json={'ok': False, 'error': 'Fixture failed'})
+        saved[data['game_rel']] = data['opts']['dye_off']
+        route.fulfill(json={'ok': True})
+
+    def picture(route):
+        route.fulfill(content_type='image/svg+xml', body='<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"/>')
+
+    tab.route('**/api/colour_id_materials?*', lambda r: r.fulfill(json={'ok': True, 'materials': paths}))
+    tab.route('**/api/material_params?*', params)
+    tab.route('**/api/asset_opts', option)
+    tab.route('**/api/imported', lambda r: r.fulfill(json=[]))
+    tab.route('**/api/import_texture', lambda r: (imports.append(r.request.url), r.fulfill(json={'ok': False})))
+    tab.route('**/api/dye_info?*', lambda r: r.fulfill(json={'dyeable': True, 'used': {'2': 1}}))
+    for pattern in ('thumb?*', 'assembly_thumbnail?*', 'dye_preview', 'dye_overlay?*'):
+        tab.route('**/api/' + pattern, picture)
+    try:
+        tab.goto(url)
+        tab.wait_for_function("window.atelierProject?.() && _gridStatus==='ready'")
+        tab.route('**/api/browse?*', lambda r: r.fulfill(json=[texture, material]))
+        tab.evaluate("path=>pushNav({path})", root + 'Textures')
+        card = tab.locator('#grid-area .card[data-library-kind=texture]')
+        preview = tab.locator('.card-thumb img[src*="colour_id=1"][src*="palette=1"]')
+        expect(preview).to_be_visible()
+        expect(preview).to_have_attribute('fetchpriority', 'low')
+        expect(card.locator('.texture-link-icon svg')).to_be_visible()
+        card.click()
+        choices = tab.locator('#colour-id-dialog .btn')
+        expect(choices).to_have_count(2)
+        expect(choices.first).to_contain_text('Gameplay')
+        expect(choices.last).to_contain_text('Lobby')
+        tab.keyboard.press('Escape')
+        expect(card).to_be_focused()
+        card.press('Enter')
+        choices.last.click()
+        expect(tab.locator('#mat-sub')).to_have_text(lobby)
+        sync = tab.get_by_role('checkbox', name='Also save to Lobby')
+        expect(tab.locator('#mat-sync-lobby')).to_be_hidden()
+        expect(tab.locator('.dye-legend')).to_be_visible()
+        assert not writes and not imports and tab.locator('#mat-save').is_disabled()
+        tab.locator('#mat-close').click()
+        expect(card).to_be_focused()
+        paths.pop()
+        texture.update(imported=True, token='existing-mask')
+        tab.evaluate("renderGrid()")
+        card.click()
+        expect(tab.locator('#mat-sub')).to_have_text(game)
+        expect(tab.locator('.dye-legend')).to_be_visible()
+        tab.get_by_role('button', name='Region map').click()
+        tab.evaluate("matColor(0, '#aaccee')")
+        before = tab.evaluate('materialSaveSnapshot(matEditor)')
+        toggle = tab.locator('#mat-dye-off')
+        slots = tab.locator('.mat-textures')
+        toggle.press('Space')
+        expect(tab.locator('#mat-status')).to_contain_text('Fixture failed')
+        expect(toggle).not_to_be_checked()
+        expect(tab.locator('#mathx0')).to_be_visible()
+        assert not slots.evaluate('el=>el.open')
+        tab.locator('#mat-param-search').fill('Region 2')
+        toggle.press('Space')
+        expect(tab.locator('#mat-status')).to_contain_text('Dyeing off')
+        expect(toggle).to_be_focused()
+        expect(tab.locator('.opt-row + .mat-textures[open] #mattex0 button')).to_be_in_viewport()
+        expect(tab.locator('.dye-legend, [data-mat-group^="Dye region"], #matrow0, #matscalar0')).to_have_count(0)
+        expect(tab.locator('#mat-project-palette')).to_contain_text('BaseTint')
+        assert tab.locator('#matrow1, #matscalar1').count() == 2
+        assert tab.evaluate('materialSaveSnapshot(matEditor)') == before
+        assert saved == {game: True} and not imports
+        assert tab.locator('#material-overlay .mat-head').evaluate("el=>el.scrollHeight<=el.clientHeight+1")
+        tab.screenshot(path=str(report / 'colour-id-direct.png'))
+        tab.evaluate('closeMaterialEditor(true)')
+        card.click()
+        expect(tab.locator('.mat-textures[open]')).to_be_visible()
+        expect(tab.locator('#dye-prev')).to_have_attribute('alt', 'Undyed texture')
+        toggle.press('Space')
+        expect(tab.locator('#mat-status')).to_contain_text('Dyeing on')
+        expect(tab.locator('#mathx0')).to_be_visible()
+        assert not slots.evaluate('el=>el.open')
+        tab.locator('#mat-close').click()
+        paths.clear()
+        card.click()
+        expect(tab.locator('#colour-id-dialog')).to_contain_text('No linked material')
+        tab.keyboard.press('Escape')
+        tab.locator('#grid-area .card[data-library-kind=material]').click()
+        expect(tab.locator('#mat-sub')).to_have_text(game)
+        expect(tab.locator('.dye-legend')).to_be_visible()
+        assert len(writes) == 3 and tab.locator('#mat-save').is_disabled()
+        expect(sync).to_be_checked()
+        sync.press('Space')
+        assert not tab.evaluate('materialSaveSnapshot(matEditor).sync_lobby')
+        sync.press('Space')
+        tab.set_viewport_size({'width': 1024, 'height': 768})
+        tab.evaluate("matColor(0, '#aaccee')")
+        expect(sync).to_be_checked()
+        expect(tab.locator('#mat-save')).to_be_in_viewport()
+        tab.screenshot(path=str(report / 'material-lobby.png'))
+        saves = []
+        def save_pair(route):
+            saves.append(route.request.post_data_json)
+            route.fulfill(json={'ok': True, 'inten_saved': True, 'lobby_saved': lobby, 'lobby_swatches': [colour]})
+        tab.route('**/api/material_save', save_pair)
+        tab.locator('#mat-save').click()
+        expect(tab.locator('#material-overlay')).to_be_hidden()
+        assert len(saves) == 1 and saves[0]['sync_lobby'] and saves[0]['game_rel'] == game
+        assert list(saves[0]['colors']) == [colour['name']] and saves[0]['scalars'] == {}
+        labels = tab.evaluate('paths => paths.map(game_rel => sbSubLabel({file_type:"material",game_rel}))', [game, lobby])
+        assert labels[0].startswith('Gameplay') and labels[1].startswith('Lobby'), labels
+        checks.append('Material cards load previews at low priority. The gameplay save can opt out of Lobby and Lobby has no reverse switch')
+        assert not imports and not errors, errors
+        checks.append('Colour ID cards choose exact material paths without importing masks. Direct painting opens slots, preserves drafts and restores controls on failure or re-enable')
     finally:
         tab.close()

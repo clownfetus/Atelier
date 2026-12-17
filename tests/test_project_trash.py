@@ -126,6 +126,17 @@ class Trash(unittest.TestCase):
         self.assertEqual(path.read_bytes(), before)
         self.assertEqual(browse.all_imported()[0]['game_rel'], self.tex)
 
+    def test_a_flat_legacy_edit_is_not_owned_by_another_folder(self):
+        path = self.seed(self.tex, legacy=True)
+        other = 'Other/' + path.stem
+        self.assertFalse(browse._imported_exists(other, '.png'))
+        self.assertEqual(T.remove(self.root, [other])['deleted'], 0)
+        self.assertTrue(path.exists())
+        result = T.remove(self.root, [other, self.tex])
+        self.assertEqual(result['deleted'], 1)
+        self.assertTrue(T.restore(self.root, result['entry'])['ok'])
+        self.assertTrue(path.exists())
+
     def test_imported_reports_real_file_modification_time(self):
         path = self.seed(self.tex)
         os.utime(path, (1700000000,1700000000))
@@ -241,6 +252,23 @@ class Trash(unittest.TestCase):
         with zipfile.ZipFile(archive) as z:
             self.assertFalse(any(T.DIRECTORY in p for p in z.namelist()))
         self.assertTrue(T.restore(str(self.root), result['entry'])['ok'])
+
+    def test_project_picker_counts_edits_like_the_tray(self):
+        self.seed(self.tex)
+        self.seed(self.tex, '.asset.json').write_text(json.dumps({
+            'version': 1, 'id': 'a'*32, 'file_type': 'texture'}))
+        self.seed(self.mesh, '.blend')
+        self.seed(self.mesh, '.blend.mat.json')
+        self.seed(self.mesh, '.graft.json')
+        self.seed('Audio/Streams/42', '.audio.json').write_text('{}')
+        self.seed('Audio/Streams/42', '.wav')
+        for preview in [False, True]:
+            if preview:
+                self.seed(self.mesh, '.mesh.json')
+            rows = browse.all_imported()
+            project = next(p for p in R._list_projects() if p['name'] == 'Trash')
+            self.assertEqual(len(rows), 3)
+            self.assertEqual(project['asset_count'], len(rows))
 
     def test_invalid_entry_and_symlink_paths_cannot_escape_project(self):
         with self.assertRaises(ValueError): T.restore(str(self.root), '../elsewhere')

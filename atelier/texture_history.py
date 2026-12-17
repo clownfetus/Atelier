@@ -15,14 +15,27 @@ import sys
 from atelier import config
 
 MOUNT = "Marvel/Content/Marvel/"
+CATALOGUE = Path(__file__).with_name("texture_bindings.json.gz")
 MOVES_FILE = Path(__file__).parent / "vendor" / "mods_no_worky" / "texture_moves.json.gz"
 
 
 @lru_cache(maxsize=1)
-def _moves():
+def stock_bindings():
+    """Previous installed texture paths and their material slots, shared by Library and Repatch."""
+    with gzip.open(CATALOGUE, "rt", encoding="utf-8") as stream:
+        return json.load(stream)
+
+
+@lru_cache(maxsize=1)
+def verified_moves():
     """Slot-verified Mods No Worky data. Keep the mod's spelling for cooked paths."""
     with gzip.open(MOVES_FILE, "rt", encoding="utf-8") as stream:
-        return {path.lower(): links for path, links in json.load(stream).items()}
+        return json.load(stream)
+
+
+@lru_cache(maxsize=1)
+def _moves():
+    return {path.lower(): links for path, links in verified_moves().items()}
 
 
 def moves_for(path):
@@ -127,6 +140,23 @@ def compare(current):
             db.executemany("UPDATE bindings SET retired = 1 WHERE texture = ?", missing)
     except (OSError, sqlite3.Error) as error:
         print(f"  [warn] Could not compare texture history. {error}", file=sys.stderr)
+
+
+def material_candidates(texture, slot):
+    """Moved and previously seen textures give hints. The current slot must confirm each link."""
+    key = texture.casefold()
+    owners = {owner for links in _moves().values() for owner, name, target in links
+              if name == slot and target.casefold() == key}
+    path = _path()
+    if path.is_file():
+        try:
+            with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0.5)) as db:
+                owners.update(row[0] for row in db.execute(
+                    "SELECT material FROM bindings WHERE texture = ? COLLATE NOCASE AND slot = ? AND retired = 0",
+                    (texture, slot)))
+        except sqlite3.Error:
+            pass
+    return owners
 
 
 def retired():

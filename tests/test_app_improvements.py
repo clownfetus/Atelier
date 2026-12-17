@@ -75,6 +75,37 @@ class AppImprovementsTest(unittest.TestCase):
         self.assertTrue(deleted['ok'])
         self.assertEqual(deleted['profiles'], {})
 
+    def test_compare_profiles_keeps_paths_and_history_separate_from_selection(self):
+        paths = ['A/Textures/T_Same_D', 'B/Textures/T_Same_D', 'C/Textures/T_Boots_D']
+        for path in paths[:2]:
+            destination = self.root / (path + '.png')
+            destination.parent.mkdir(parents=True)
+            destination.write_bytes(b'body')
+        url = '/api/project/profiles'
+        saved = call(url, {'name': 'Body', 'deselected': [paths[1]]}, method='POST')
+        self.assertEqual(saved['profiles']['Body']['paths_at_save'], paths[:2])
+        R._project_meta.save_profile(self.root, 'Legacy', [])
+        destination = self.root / (paths[2] + '.png')
+        destination.parent.mkdir(parents=True)
+        destination.write_bytes(b'boots')
+        body = {'items': paths, 'mod_name': 'Solar'}
+        before = (self.root / '.atelier/project.json').read_bytes()
+        result = call(url + '/compare', body, method='POST')
+        self.assertTrue(result['ok'], result)
+        current, legacy = result['variants']
+        self.assertEqual(current['items'], [paths[0], paths[2]])
+        self.assertEqual(current['added'], [paths[2]])
+        self.assertIsNone(legacy['added'])
+        self.assertEqual(legacy['items'], paths)
+        self.assertEqual((self.root / '.atelier/project.json').read_bytes(), before)
+        self.assertFalse(call(url + '/compare', {'items': paths[:2]}, method='POST')['ok'])
+        body['profile_revision'] = result['revision']
+        destination.write_bytes(b'external edit')
+        self.assertIn('changed', R._batch_export_payload(body)['error'])
+        body['profile_revision'] = call(url + '/compare', body, method='POST')['revision']
+        call(url, {'name': 'Body', 'deselected': []}, method='POST')
+        self.assertIn('changed', R._batch_export_payload(body)['error'])
+
     def test_modular_trash_routes_registered_and_removed_editors_absent(self):
         self.assertFalse(hasattr(R, 'api_shaders_status'))
         self.assertFalse(hasattr(R, 'api_world_params'))

@@ -21,7 +21,10 @@ class UiMockupTests(unittest.TestCase):
 
     def test_ui_path_detection_excludes_character_and_vfx_textures(self):
         result = self._run_node("""
-            import { isUiTexturePath, defaultPresetForPath, HUD_PRESETS, aspectHint } from './gui/ui-mockup.js';
+            globalThis.window = new EventTarget();
+            await import('./gui/library-tools.js');
+            const { isUiTexture: isUiTexturePath } = window.AtelierLibraryTools;
+            import { defaultPresetForPath, HUD_PRESETS, aspectHint } from './gui/ui-mockup.js';
             const cases = {
               nameplate: isUiTexturePath('UI/Textures/Show/NameplateFrame/T_NP_01'),
               playerhead: isUiTexturePath('UI/Textures/Show/PlayerheadFrame/T_Head_1060'),

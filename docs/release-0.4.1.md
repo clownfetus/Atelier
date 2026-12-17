@@ -53,7 +53,7 @@ Source, checksums and `VERIFICATION.json` are included with the release assets.
 On Windows, restart Atelier and choose **Update Now**, or close Atelier and run the
 installer using the existing installation directory. On Linux, download the new
 AppImage and mark it executable; it refreshes its bundled tools on first launch
-and keeps your projects. See [LINUX.md](../LINUX.md) for Wine and other system
+and keeps your projects. See [LINUX.md](LINUX.md) for Wine and other system
 dependencies.
 
 ## Verification

@@ -208,13 +208,15 @@
 /* Floating nameplate showcase card on costume / hero hover (fixed on body; no fade per Motion v2). */
 .roster-hover-card {
   position:fixed;
+  top:0;
+  left:0;
   z-index:var(--studio-layer-menu);
   width:268px;
   border:1px solid var(--border2);
   border-radius:var(--studio-shape-medium);
   background:var(--bg2);
   color:var(--text);
-  box-shadow:var(--studio-elevation-popover);
+  box-shadow:var(--studio-elevation-menu);
   overflow:hidden;
   pointer-events:none;
 }

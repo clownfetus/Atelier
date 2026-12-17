@@ -6,14 +6,15 @@ def run_idle_selection_checks(context, url, report, checks):
     errors, requests, held = [], [], []
     title_requests, held_titles = [], []
     tab.on('pageerror', lambda error: errors.append(str(error)))
-    bad, good = 'Characters/1031/Idle_N', 'Characters/1031/Lobby_Stand_Idle'
+    lobby, gameplay = 'Characters/1031/Lobby_Stand_Idle', 'Characters/1031/Idle_N'
     emote, other = 'Characters/1031/Emote_Fixture', 'Characters/1031/Other_Fixture'
     mode = {'value': 'fallback'}
     tab.route('**/idle-selection-fixture', lambda route: route.fulfill(content_type='text/html', body='''
         <script type="importmap">{"imports":{"three":"/static/vendor/three/three.module.min.js"}}</script>
         <button id="viewport-play"></button><select id="viewport-animation"></select>'''))
     def discover(route):
-        entries = [{'label': 'Normal idle', 'game_rel': bad}, {'label': 'Lobby idle', 'game_rel': good}]
+        entries = [{'label': 'Lobby idle', 'game_rel': lobby, 'is_idle': True, 'is_lobby_idle': True},
+                   {'label': 'Normal idle', 'game_rel': gameplay, 'is_idle': True, 'is_lobby_idle': False}]
         pending = mode['value'] in ('titles', 'hold-titles')
         if pending:
             title_requests.append(route.request.url)
@@ -34,7 +35,7 @@ def run_idle_selection_checks(context, url, report, checks):
         requests.append(selected)
         if mode['value'] == 'hold':
             held.append(route)
-        elif selected == bad or mode['value'] == 'fail':
+        elif (selected == lobby and mode['value'] != 'both') or mode['value'] == 'fail':
             route.fulfill(json={'ok': False, 'error': 'Animation skeleton is incompatible: fixture'})
         else:
             route.fulfill(json={'ok': True, 'version': 2, 'space': 'atelier-gltf-local', 'name': 'Compatible idle',
@@ -48,6 +49,8 @@ def run_idle_selection_checks(context, url, report, checks):
             const THREE = await import('three');
             const {createViewportAnimation} = await import('/static/viewport-animation.js');
             const root = new THREE.Group(), bone = new THREE.Bone(); bone.name = 'spine'; root.add(bone);
+            window.registerEmbedded = () => idleController.register({scene:root,
+                animations:[new THREE.AnimationClip('Embedded idle', 1, [])]});
             window.idleNotices = []; window.idleBone = bone; window.titleSignals = [];
             window.idleController = createViewportAnimation({objects:()=>[{root}], frame:()=>{},
                 fetch:(path, options) => {
@@ -57,8 +60,8 @@ def run_idle_selection_checks(context, url, report, checks):
         }''')
         tab.evaluate('void idleController.discover("Characters/1031/Mesh")')
         tab.wait_for_function('document.getElementById("viewport-play").getAttribute("aria-pressed") === "true"')
-        assert requests == [bad, good]
-        assert tab.locator('#viewport-animation').input_value() == good
+        assert requests == [lobby, gameplay]
+        assert tab.locator('#viewport-animation').input_value() == gameplay
         assert tab.evaluate('idleNotices') == []
         tab.evaluate('idleController.update(.5)')
         assert tab.evaluate('idleBone.position.y') > .1
@@ -69,14 +72,14 @@ def run_idle_selection_checks(context, url, report, checks):
         requests.clear()
         tab.evaluate('idleController.reset(); void idleController.discover("Characters/1031/Mesh")')
         tab.wait_for_function('document.getElementById("viewport-play").getAttribute("aria-pressed") === "true"')
-        assert requests == [good]
+        assert requests == [gameplay]
         checks.append('Reopening a model tries its previously verified idle first, avoiding repeated incompatible decodes')
 
         requests.clear()
-        tab.locator('#viewport-animation').select_option(bad)
+        tab.locator('#viewport-animation').select_option(lobby)
         tab.wait_for_function('idleNotices.length === 1')
-        assert requests == [bad]
-        assert tab.locator('#viewport-animation').input_value() == bad
+        assert requests == [lobby]
+        assert tab.locator('#viewport-animation').input_value() == lobby
         checks.append('An explicitly chosen incompatible idle reports its failure without silently changing the selected animation')
 
         requests.clear()
@@ -88,7 +91,7 @@ def run_idle_selection_checks(context, url, report, checks):
         tab.evaluate('idleController.reset()')
         held[0].fulfill(json={'ok': False, 'error': 'Animation skeleton is incompatible: old model'})
         tab.wait_for_timeout(100)
-        assert requests == [bad]
+        assert requests == [lobby]
         assert tab.evaluate('idleNotices') == []
         assert tab.locator('#viewport-animation option').count() == 1
         checks.append('Changing models cancels automatic idle fallback and suppresses stale errors')
@@ -97,9 +100,22 @@ def run_idle_selection_checks(context, url, report, checks):
         requests.clear()
         tab.evaluate('void idleController.discover("Characters/1031/UnsupportedMesh")')
         tab.wait_for_function('idleNotices.length === 1 && !idleController.loading()')
-        assert requests == [bad, good]
+        assert requests == [lobby, gameplay]
         assert not errors, errors
         checks.append('If all listed idles are incompatible, playback stops and one clear warning is shown')
+
+        mode['value'] = 'both'
+        requests.clear()
+        tab.evaluate('idleController.reset(); registerEmbedded(); idleController.discover("Characters/1031/Both")')
+        tab.wait_for_function('!idleController.loading()')
+        assert requests == [lobby] and tab.locator('#viewport-animation').input_value() == lobby
+        tab.locator('#viewport-animation').select_option(gameplay)
+        tab.wait_for_function('!idleController.loading()')
+        assert tab.locator('#viewport-animation').input_value() == gameplay
+        tab.evaluate('idleController.reset(); idleController.discover("Characters/1031/Both")')
+        tab.wait_for_function('!idleController.loading()')
+        assert requests == [lobby, gameplay, lobby], requests
+        checks.append('Lobby takes priority over an embedded idle. Manual playback works without changing the next opening pose')
 
         mode['value'] = 'titles'
         tab.evaluate('idleController.reset(); void idleController.discover("Characters/1031/TitledMesh")')

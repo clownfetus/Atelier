@@ -9,14 +9,15 @@ per platform, chosen once at first use:
           Linux:   a real liboo2corelinux64.so if one is present (ATELIER_OODLE or Tools/),
                    else Tools/libooz.so — powzix/ooz, an open-source decoder for the
                    Kraken/Mermaid/Selkie/Leviathan codecs UE5 containers use. Decode-only,
-                   which is all this module does; container_merge writes uncompressed blocks.
-                   Build it with linux/build_ooz.sh.
+                   which is all this module needs.
+                   Build it with packaging/linux/build_ooz.sh.
   AES     Windows: CNG (bcrypt).
           Linux:   the `cryptography` package.
 
 Both loads are lazy so that a missing codec surfaces as a decode error rather than an import
 failure that takes the whole app down — the asset index only needs AES, so browsing still works.
 """
+from collections.abc import Sequence
 import struct, ctypes, os, sys
 
 IS_WINDOWS = os.name == "nt"
@@ -174,8 +175,45 @@ def aes_decrypt(data, key=None):
 
 FLAGBITS = {1:"Compressed",2:"Encrypted",4:"Signed",8:"Indexed",16:"OnDemand"}
 
+class _TocRows(Sequence):
+    """Fixed-width rows. Keep one byte string until a caller needs a record.
+
+    A game container can have millions of blocks. Listing its directory does
+    not need any of their offsets and a mesh normally reads only a few.
+    """
+    def __init__(self, buf, start, count, size, decode=None):
+        self._rows = buf[start:start + count * size]
+        self._count = count
+        self._size = size
+        self._decode = decode
+
+    def __len__(self):
+        return self._count
+
+    def __getitem__(self, key):
+        if isinstance(key, slice):
+            return [self[i] for i in range(*key.indices(self._count))]
+        if key < 0:
+            key += self._count
+        if not 0 <= key < self._count:
+            raise IndexError('IoStore table index out of range')
+        start = key * self._size
+        row = self._rows[start:start + self._size]
+        return self._decode(row) if self._decode else row
+
+
+def _offset_length(row):
+    return int.from_bytes(row[:5], 'big'), int.from_bytes(row[5:10], 'big')
+
+
+def _block(row):
+    return [int.from_bytes(row[:5], 'little'), int.from_bytes(row[5:8], 'little'),
+            int.from_bytes(row[8:11], 'little'), row[11]]
+
+
 class Toc:
     pass
+
 
 def parse_toc(path):
     with open(path, "rb") as stream:
@@ -201,21 +239,15 @@ def parse_toc(path):
         raise ValueError("The IoStore table is truncated.")
     p = 144
     t.off_chunkids = p
-    t.chunk_ids = [buf[p+i*12:p+i*12+12] for i in range(t.entry_count)]; p += 12*t.entry_count
+    t.chunk_ids = _TocRows(buf, p, t.entry_count, 12)
+    p += 12*t.entry_count
     t.off_offlen = p
-    t.offlen = []
-    for i in range(t.entry_count):
-        r = buf[p+i*10:p+i*10+10]
-        t.offlen.append((int.from_bytes(r[0:5],"big"), int.from_bytes(r[5:10],"big")))
+    t.offlen = _TocRows(buf, p, t.entry_count, 10, _offset_length)
     p += 10*t.entry_count
     if t.phash_seed_count: p += 4*t.phash_seed_count
     if t.chunks_wo_phash: p += 4*t.chunks_wo_phash
     t.off_blocks = p
-    t.blocks = []
-    for i in range(t.cblk_count):
-        e = buf[p+i*12:p+i*12+12]
-        t.blocks.append([int.from_bytes(e[0:5],"little"), int.from_bytes(e[5:8],"little"),
-                         int.from_bytes(e[8:11],"little"), e[11]])
+    t.blocks = _TocRows(buf, p, t.cblk_count, 12, _block)
     p += 12*t.cblk_count
     t.off_methods = p
     t.methods = [buf[p+i*t.cm_name_len:p+i*t.cm_name_len+t.cm_name_len].split(b"\x00")[0].decode("latin1")
@@ -232,7 +264,7 @@ def parse_toc(path):
         raise ValueError("The IoStore directory index is truncated.")
     t.off_dirindex = p; p += t.dir_index_size
     t.off_meta = p
-    t.meta = [buf[p+i*33:p+i*33+33] for i in range(t.entry_count)]
+    t.meta = _TocRows(buf, p, t.entry_count, 33)
     t.flagstr = ",".join(v for bit,v in FLAGBITS.items() if t.flags & bit) or "None"
     return t
 

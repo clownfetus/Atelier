@@ -537,7 +537,6 @@ for t in (t_an_mpc_is_classified_and_editable, t_global_parameters_are_read_out,
 section("#18  multi-select delete")
 
 import atelier.web.routes as RT
-fake_paks.settle_background_index()   # the import starts a real-index warmup thread
 
 
 def t_the_batch_delete_removes_exactly_what_it_was_given():
@@ -549,15 +548,7 @@ def t_the_batch_delete_removes_exactly_what_it_was_given():
             base = CFG.project_base(gr, sb.project)
             os.makedirs(os.path.dirname(base), exist_ok=True)
             open(base + ".png", "w").write("x")
-        saved = (RT.project_base, RT.project_base_legacy, RT._cache_import_base, RT._asset_cache.remove)
-        RT.project_base        = lambda gr: CFG.project_base(gr, sb.project)
-        RT.project_base_legacy = lambda gr: CFG.project_base_legacy(gr, sb.project)
-        RT._cache_import_base  = lambda gr: None
-        RT._asset_cache.remove = lambda gr: None
-        try:
-            RT._delete_one_imported(drop)
-        finally:
-            (RT.project_base, RT.project_base_legacy, RT._cache_import_base, RT._asset_cache.remove) = saved
+        assert RT._delete_imported([drop])['ok']
         assert not os.path.exists(CFG.project_base(drop, sb.project) + ".png"), "the marked asset survived"
         assert os.path.exists(CFG.project_base(keep, sb.project) + ".png"), "an unmarked asset was deleted"
 

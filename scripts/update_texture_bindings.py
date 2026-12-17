@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from atelier import import_server, index
-from atelier.handlers.texture_repair import CATALOGUE, MOUNT
+from atelier.texture_history import CATALOGUE, MOUNT
 
 
 def capture(entries, read):

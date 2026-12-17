@@ -4,9 +4,6 @@ and the Atelier version that authored the project.
 Stored at <project_dir>/.atelier/project.json — nested inside the project folder so it travels
 for free with the os.rename / shutil.copytree / shutil.rmtree project operations in
 atelier/web/routes.py (a duplicated project correctly inherits the source's selection).
-(.atelier/ is the subdir atelier/manifest.py reserved for the same purpose; that module is
-currently unreferenced, so project.json is in practice the only file there.)
-
 TWO DELIBERATE CHOICES HERE:
 
 1. Selection is stored as the DESELECTED set, not the selected one. Everything in a project
@@ -155,11 +152,19 @@ def _edit(project_dir):
         yield
 
 
-def _write(project_dir, data):
+def _write(project_dir, data, *, new_asset=None):
     _, path = _paths(project_dir)
     data["version"] = _VERSION
     data["last_version"] = current_version() or data.get("last_version") or _UNKNOWN
     try:
+        if new_asset is not None:
+            # The first instant edit must publish both the tray entry and its options or neither.
+            from atelier.storage import _digest, publish_project_json
+            return publish_project_json(project_dir, [
+                new_asset,
+                {"path": _SUBDIR + "/" + _FILE, "before": _digest(path) if os.path.isfile(path) else None,
+                 "data": data},
+            ])
         _retry_sharing_lock(lambda: atomic_json(path, data, indent=1, allow_nan=False))
     except (OSError, ValueError) as error:
         raise ProjectMetadataError(
@@ -247,7 +252,7 @@ def get_profiles(project_dir):
     return dict(load(project_dir)["profiles"])
 
 
-def save_profile(project_dir, name, deselected, mod_name=""):
+def save_profile(project_dir, name, deselected, mod_name="", *, paths_at_save=None):
     label = (name or "").strip()[:48]
     if not label:
         raise ValueError("Profile name is required.")
@@ -255,6 +260,10 @@ def save_profile(project_dir, name, deselected, mod_name=""):
         "deselected": sorted({g for g in (deselected or []) if isinstance(g, str) and g}),
         "mod_name": (mod_name or "").strip()[:80],
     }
+    # A snapshot is only for comparison. New edits still default to included.
+    # Absence means an older profile with no history. An empty list is meaningful.
+    if paths_at_save is not None:
+        entry["paths_at_save"] = sorted(set(paths_at_save))
     with _edit(project_dir):
         d = load(project_dir)
         profiles = dict(d.get("profiles") or {})
@@ -308,7 +317,7 @@ def effective_asset_opts(opts, game_rel=None):
     return {**asset_opt_defaults(game_rel), **(opts or {})}
 
 
-def set_asset_opts(project_dir, game_rel, opts):
+def set_asset_opts(project_dir, game_rel, opts, *, new_material=None):
     """Merge `opts` into one asset's options. A key set to its default (None/False/"" unless
     ASSET_OPT_DEFAULTS says otherwise) is REMOVED rather than stored: "not in the file" and "the
     default" must stay the same state, or a later default change would silently not reach
@@ -327,7 +336,8 @@ def set_asset_opts(project_dir, game_rel, opts):
             d["asset_opts"][game_rel] = cur
         else:
             d["asset_opts"].pop(game_rel, None)
-        _write(project_dir, d)
+        new_asset = None if new_material is None else {"path": game_rel + ".json", "before": None, "data": new_material}
+        _write(project_dir, d, new_asset=new_asset)
         return cur
 
 

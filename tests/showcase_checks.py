@@ -115,6 +115,18 @@ window.__showcase={
         for id in ('viewport-wireframe','viewport-regions','viewport-edited','viewport-original','viewport-wipe'):
             assert tab.locator('#'+id).is_disabled()
             assert 'Turn off Showcase' in tab.locator('#'+id).get_attribute('title')
+        setting('viewport-backdrop','blueprint')
+        tab.wait_for_function('''() => {
+          const canvas=document.querySelector('.vp-showcase-backdrop');
+          if (!canvas?.width || !canvas.height) return false;
+          const neutral=document.createElement('canvas');
+          neutral.width=canvas.width; neutral.height=canvas.height;
+          AtelierShowcaseArt.draw(neutral.getContext('2d'),neutral.width,neutral.height);
+          const sample=c=>c.getContext('2d').getImageData(0,0,16,16).data;
+          const original=sample(neutral);
+          return sample(canvas).some((value,i)=>Math.abs(value-original[i])>10);
+        }''')
+        checks.append('Showcase loads a studio backdrop before capture')
         setting('viewport-backdrop','solid');setting('viewport-backdrop-color','#35594d','input')
         assert not tab.locator('.vp-showcase-backdrop').count()
         assert tab.locator('#viewport-stage').evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(53, 89, 77)'

@@ -105,6 +105,10 @@ def register(app, R):
         """Decode (cached) a mesh game_rel to a .glb and return its path, or raise saying why there is
         no model. The decoder's failure used to be dropped and the route answered a bare 404, which
         the viewer could only show as 'fetch ... responded with 404: Not Found'."""
+        if not original and os.path.isfile(R.project_base(game_rel)+'.mesh.json'):
+            from atelier.handlers import hair_swap
+            if record := hair_swap.saved(game_rel):
+                return hair_swap.preview(game_rel, record)
         if not original and (os.path.isfile(R.project_base(game_rel)+'.blend') or os.path.isfile(R.project_base(game_rel)+'.asset.json')):
             from atelier.handlers.meshreplace import preview as edited_mesh_preview
             return edited_mesh_preview(game_rel)
@@ -184,6 +188,8 @@ def register(app, R):
             from atelier.handlers.meshstudio import material_bindings
             from atelier.handlers.texture import prefetch_exact
             bindings = list(material_bindings(skin_id, body['meshes']))
+            from atelier.handlers.hair_swap import preview_bindings
+            preview_bindings(bindings)
             sources = [binding.get('preview_game_rel') or binding.get('game_rel') for binding in bindings]
             # A cold character preview can reference dozens of materials. Extract
             # them together instead of rescanning the game containers for each one.
@@ -324,15 +330,47 @@ def register(app, R):
         gr = request.query.get('game_rel', '')
         R._c.validate_game_rel(gr)
         slot = request.query.getunicode('slot') or ''
-        path = R._custom_tex.image_path(gr, slot) if slot else R._texture_png(gr)
-        if not path or not os.path.isfile(path):
-            response.status = 404
+        palette = []
+        material = request.query.get('colour_id') == '1'
+        if material:
+            from atelier.handlers.dye import MASK_SLOT
+            from atelier.web.browse import material_swatches
+            try:
+                # Use the same project-aware, preview-only read for both colours and mask.
+                params = R.read_material(gr, cache_only=True) if R.is_material(gr) else {}
+                if request.query.get('palette') == '1':
+                    palette = material_swatches(params.get('colors'))
+                mask = (params.get('textures') or {}).get(MASK_SLOT)
+                path = mask and (R._custom_tex.image_path(gr, MASK_SLOT) or R._thumb_source(mask)
+                                 or R._texture_png(mask))
+            except (OSError, ValueError, RuntimeError, IndexError, KeyError):
+                path = None
+        else:
+            path = R._custom_tex.image_path(gr, slot) if slot else R._texture_png(gr)
+        image = None
+        if path and os.path.isfile(path):
+            with Image.open(path) as source:
+                source.thumbnail((160, 160), Image.Resampling.LANCZOS)
+                image = source.convert('RGBA')
+        if palette:
+            # Keep the complete Colour ID map visible above its material colours.
+            width = image.width if image else 160
+            height = max(1, width // 4) if image else width
+            bands = Image.new('RGB', (width, height))
+            for i, colour in enumerate(palette):
+                bands.paste(colour, (i * width // len(palette), 0, (i + 1) * width // len(palette), height))
+            if image:
+                combined = Image.new('RGBA', (width, image.height + height))
+                combined.paste(image)
+                combined.paste(bands, (0, image.height))
+                image = combined
+            else:
+                image = bands
+        if image is None:
+            response.status = 204 if material else 404
             return ''
-        with Image.open(path) as source:
-            source.thumbnail((160, 160), Image.Resampling.LANCZOS)
-            image = source.convert('RGBA')
-            output = BytesIO()
-            image.save(output, 'PNG')
+        output = BytesIO()
+        image.save(output, 'PNG')
         response.content_type = 'image/png'
         response.set_header('Cache-Control', 'no-store')
         return output.getvalue()
@@ -611,7 +649,7 @@ def register(app, R):
         png = base + ".png"
         saved = R._project_meta.get_recolour(R.get_import_root(), gr)
         edited = os.path.isfile(png)
-        current = edited and saved and saved.get("stamp") == texture_recolour.stamp(png)
+        current = edited and saved and texture_recolour.is_current(png, saved)
         return {"recipe": {k: saved[k] for k in ("colour", "mode", "strength", "curve", "regions") if k in saved} if current else None,
                 "edited": edited, "hand_edited": bool(edited and not current), "token": R.token(gr),
                 "hdr": bool(hdr_texture.project_info(base))}

@@ -364,7 +364,7 @@ def read_mod(source, unlock=None, selection=None):
         return {'ok': False, 'error': str(error)}
 
 
-def _read_into(source, key, work, package, containers):
+def _unpack_files(work, package, containers, *, strict=False):
     jobs.progress('Unpacking the mod…')
     stems = {c.rsplit('.', 1)[0].lower() for c in containers if c.lower().endswith('.utoc')}
     targets = [c for c in containers if c.lower().endswith('.utoc') or
@@ -395,9 +395,35 @@ def _read_into(source, key, work, package, containers):
         report.append(entry)
         for path in found:
             raw = os.path.relpath(path, out).replace('\\', '/')
+            if strict and raw.lower() in files:
+                raise ValueError('A package appears more than once in this mod. The comparison would be ambiguous.')
             files[raw.lower()] = (raw, path)          # a later container wins, as in the game
     if not targets:
         report.append({'name': package.name, 'files': 0, 'problem': 'This .ucas needs a matching .utoc file.'})
+    return report, files
+
+
+def read_one_texture(package, work, matches):
+    """Use the Open Mod readers in a private directory, without replacing any saved reads."""
+    containers = mod_inputs.stage(package, os.path.join(work, 'src'))
+    if mod_inputs.password_problem(containers, None):
+        raise ValueError('This mod is locked. Open Mod can inspect it with its password.')
+    report, files = _unpack_files(work, package, containers, strict=True)
+    candidates = [(raw, path) for key, (raw, path) in files.items()
+                  if key.endswith('.uasset') and matches(raw)]
+    if len(candidates) != 1 or any(row.get('problem') for row in report):
+        raise ValueError('Could not read one unambiguous texture from this mod.')
+    raw, path = candidates[0]
+    name = os.path.basename(raw)[:-len('.uasset')]
+    doc, _ = _decode(path, name, os.path.join(work, 'decode'))
+    if not doc or describe_package(doc, name)[0] != 'Texture2D':
+        raise ValueError('Only readable 2D textures can be compared.')
+    asset = {'name': name, 'files': [os.path.relpath(path, work).replace('\\', '/')]}
+    return _decode_png(work, asset, work)
+
+
+def _read_into(source, key, work, package, containers):
+    report, files = _unpack_files(work, package, containers)
 
     packages, loose = {}, []
     for low, (raw, path) in files.items():

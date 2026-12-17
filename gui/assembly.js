@@ -60,6 +60,8 @@ export function createAssemblyView(api) {
   const geometryContent = $('assembly-geometry-content'), effectsPanel = $('assembly-effects');
   const geometryTab = $('assembly-geometry-tab'), effectsTab = $('assembly-effects-tab');
   const sidebarTabs = [geometryTab, effectsTab];
+  const sidebarTabBar = geometry.querySelector('.assembly-sidebar-tabs');
+  if (sidebarTabBar) window.AtelierMotion?.detent?.attach(sidebarTabBar, 'button');
 
   const shelf = make('section', null, 'assembly-textures'); shelf.id = 'assembly-textures';
   shelf.setAttribute('aria-label', 'Connected textures');
@@ -187,6 +189,8 @@ export function createAssemblyView(api) {
     const modelActions = make('details', null, 'assembly-model-actions'); modelActions.open = !!actionsOpen;
     const edits = make('div', null, 'assembly-model-edits'); edits.append(blender, replace);
     modelActions.append(make('summary', 'Model actions'), edits);
+    if (api.canSwapHair?.(info) && info.mesh_game_rel === picked.mesh_game_rel)
+      edits.prepend(button('Swap hair', () => api.replaceMesh(picked.mesh_game_rel, true)));
     actions.append(uv, modelActions); detail.append(actions);
 
     // The selected-surface controls take room from the list. Reveal the chosen row after they have been laid out.
@@ -442,6 +446,15 @@ export function createAssemblyView(api) {
       replace.title = replace.disabled ? 'Add this texture to the edit list before replacing it.' : 'Replace this project texture with an image';
       if (replace.disabled) host.append(textureAction('Add to edit list', 'plus', () => api.editTexture(source)));
       host.append(replace);
+      const link = libraryBinding(hitSection(sections, surface), info, source);
+      if (link && !info.hair_swap && !source.game_rel.startsWith('Atelier/Private/')) {
+        const create = textureAction('Make private', 'copy', () => {
+          const current = libraryBinding(hitSection(sections, surface), selectedInfo(), texture);
+          if (sameLibraryBinding(current, link)) api.privateTexture?.(link);
+        });
+        create.title = 'Check ownership and copy this texture for the selected costume';
+        host.append(create);
+      }
     }
     if (info?.game_rel) host.append(textureAction('Edit material slot', 'pencil', () => api.editMaterial(selected, texture.slot)));
     appendLibraryAction(host, info, texture);
@@ -476,6 +489,20 @@ export function createAssemblyView(api) {
     if (target.textureSlot && !source) return null;
     const actual = libraryBinding(section, info, source || null);
     return sameLibraryBinding(actual, target) ? {section, source} : null;
+  }
+
+  function resolveReviewedSlot(target) {
+    const {objects, metadata, data} = api.state();
+    for (const section of modelSections(objects, metadata)) {
+      if (section.mesh_game_rel !== target.mesh) continue;
+      const info = data[section.name];
+      if (info?.slot_name !== target.slot || info.slot_index !== target.slotIndex) continue;
+      const match = resolveLibraryBinding({sectionId:section.id, mesh:target.mesh, slot:target.slot,
+        slotIndex:target.slotIndex, material:target.material, textureSlot:target.textureSlot,
+        gameRel:target.gameRel, fileType:target.fileType});
+      if (match) return match;
+    }
+    return null;
   }
 
   function sameLibraryBinding(actual, target) {
@@ -862,7 +889,7 @@ export function createAssemblyView(api) {
   window.addEventListener('atelier:project-assets', schedule);
   window.addEventListener('pagehide', () => { reset(); cancelAnimationFrame(syncFrame); });
   setActive(false);
-  return {setActive, setPanelsVisible, sync:schedule, reset, canEditCandidate, resolveLibraryBinding, restoreLibraryBinding, clearWorklight:clearLink, clearSurfaceLabel, surfacePicked(hit) {
+  return {setActive, setPanelsVisible, sync:schedule, reset, canEditCandidate, resolveLibraryBinding, resolveReviewedSlot, restoreLibraryBinding, clearWorklight:clearLink, clearSurfaceLabel, surfacePicked(hit) {
     clearLink(); clearSurfaceLabel();
     if (hit.point) labelHit = hit;
     surface = hit; texture = null; materialFocus = false; lastMaterial = hit.name;

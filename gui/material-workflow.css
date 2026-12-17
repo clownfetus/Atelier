@@ -17,7 +17,14 @@
   }
 }
 #material-overlay .mat-body { max-height: 67vh; padding-top: 12px; }
+#material-overlay .mat-head { flex-shrink: 0; }
 #material-overlay .mat-head-titles { min-width: 0; }
+.mat-lobby-link:not([hidden]) {
+  display: flex; align-items: center; gap: 5px; width: fit-content;
+  min-height: 26px; cursor: pointer; color: var(--text); font: var(--studio-type-label);
+}
+.mat-lobby-link input { margin: 0; accent-color: var(--accent); }
+.mat-lobby-link input:not(:checked) + svg { color: var(--muted); }
 #material-overlay .mat-tool-label { margin-bottom: 3px; color: var(--muted); font: var(--studio-type-detail); }
 #material-overlay #mat-title { overflow-wrap: anywhere; }
 #material-overlay #mat-sub { font-family: var(--studio-mono); word-break: normal; overflow-wrap: anywhere; }
