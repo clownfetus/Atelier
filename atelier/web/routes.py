@@ -1499,6 +1499,7 @@ def _build_project_zip_reserved(names):
     whole. Nothing on disk is touched — export is a copy, not a move. Raises ValueError naming the
     offender when a name is not a project sitting in PROJECTS_ROOT."""
     import zipfile
+    from atelier import view_references
     dirs = []
     for name in names:
         d = _safe_project_dir(name)
@@ -1530,6 +1531,8 @@ def _build_project_zip_reserved(names):
             image_store = _custom_tex.store_dir(d)
             for root, _subdirs, files in os.walk(d):
                 _subdirs[:] = [part for part in _subdirs if part != project_trash.DIRECTORY]
+                if root == os.path.join(d, '.atelier'):
+                    _subdirs[:] = [part for part in _subdirs if part != view_references.FOLDER]
                 if root == image_store:
                     # The private store also holds images kept solely for local Undo.
                     live = _custom_tex.stored_images(_project_meta.get_asset_opts(d).values())

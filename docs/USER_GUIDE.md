@@ -430,6 +430,26 @@ repair the package or confirm how it looks in the game.
 
 ## Model Studio and Showcase
 
+### Compare saved looks
+
+Open the **Edited** view. Choose **Capture → Save or compare looks…**,
+name the current view and choose **Save look**. Return after making an edit.
+Compare the current view with the first still or choose two saved looks.
+Use **Slide to compare** for a movable divider. Expand **Changed material
+values** to see colour and scalar differences on matching materials.
+
+**Restore left view** returns to the camera and lighting, and pauses on
+the saved pose when it still matches. Your editable values and visible
+parts stay as they are. Warnings flag changes to the geometry, visible
+objects or material and texture settings. A still can include unsaved edits
+but cannot restore them.
+
+Each project keeps up to 24 looks per model and form on this device.
+They stay out of mod exports and project ZIPs. To remove one, select it
+on the left, choose **Remove left look** and confirm.
+
+### Inspect the model
+
 Open a costume to inspect it in 3D. If an exact full-body render is available
 from the installed game, Atelier shows it while the model loads and removes
 it when loading ends. Click a part of the model to jump to its **Colour regions**

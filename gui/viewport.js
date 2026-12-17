@@ -549,6 +549,14 @@ function init() {
     savedMaterial:info => Boolean(savedProjectAsset('material', info.game_rel)),
     comparisonChanged:refreshSignalRail,
     context:()=>({project:viewportProject,skin:currentSkin||meshSkin}),
+    references:{
+      fetch:projectFetch, identity:() => ({project:viewportProject, generation,
+        mesh:meshMeta.find(row => row?.kind === 'body')?.game_rel || meshMeta[0]?.game_rel,
+        form:lobbyShape == null ? 'gameplay' : 'lobby-'+lobbyShape, skin:meshSkin, chroma:chromaSkin}),
+      pose:() => animation.snapshot(), restorePose:pose => animation.restorePose(pose),
+      pause:() => animation.pause(), resume:value => animation.resume(value),
+      pending:() => recolour.pending() || hasPendingEdits(),
+    },
     beginGalleryLoad,
     fetch:(url, options) => materialFetch(url, options), texture:materialTexture, url:projectUrl, hex:linToHex,
     tintOriginal, textureRoles, applySurface, pickMaterial, label:materialLabel, notify:note, resize:onResize,
@@ -3119,7 +3127,7 @@ window.addEventListener('keydown', e => {
   // retry shortcut there, but never claim a shortcut from another active dialog or control.
   const bodySave = saveKey && e.target === document.body &&
     !document.querySelector('.overlay.active:not(#viewport-overlay), dialog[open]');
-  if (e.defaultPrevented || !overlay.classList.contains('active') ||
+  if (e.defaultPrevented || e.target.closest?.('dialog[open]') || !overlay.classList.contains('active') ||
       (overlay.classList.contains('mounted') && !bodySave && !(e.target instanceof Node && $('viewport-box').contains(e.target))) ||
       document.querySelector('#material-overlay.active, #bulk-overlay.active')) return;
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z' &&

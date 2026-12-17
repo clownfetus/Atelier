@@ -6,6 +6,7 @@ import { createGalleryStage } from './viewport-gallery-stage.js';
 import { drawShareCardTrim } from './viewport-share-card.js';
 import { verifiedBinding } from './assembly-data.js';
 import { materialProofRows, materialProofSnapshot } from './viewport-proof.js';
+import { createSavedLooks } from './viewport-saved-looks.js';
 import { isHairSlot, hasShadowUV, characterSurfaceDetails, applyPreviewOrm, eyeShadowLayer, previewOpacityMap, previewEffects, translucentTextureSlot, loadYggrootRuneAtlas, hairShadowSources, preparePreviewTexture, repairCollapsedPreviewNormals, addLunaEyeAtlasUV } from './viewport-materials.js';
 
 const $ = id => document.getElementById(id);
@@ -1096,6 +1097,65 @@ export function createViewportInspection(api) {
     return output;
   }
 
+  const savedLooks = api.references && createSavedLooks({
+    ...api.references, objects:api.objects, meshPath:api.meshPath, materials:api.materials,
+    notify:api.notify,
+    capture() {
+      if (capture || !api.ready() || bounds().isEmpty()) throw Error('Wait for the model to finish loading.');
+      if (comparison !== 'edited' || regions || showcaseMode || uvOpen) {
+        throw Error('Open the Edited view and close Regions, UV X-Ray or Showcase to compare looks.');
+      }
+      finishCamera();
+      renderPass();
+      const source = renderer.domElement, scale = Math.min(1, 1280/Math.max(source.width,source.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(source.width*scale); canvas.height = Math.round(source.height*scale);
+      if (!canvas.width || !canvas.height) throw Error('Show the model before saving a look.');
+      const ctx = canvas.getContext('2d');
+      drawCaptureBackdrop(ctx, canvas.width, canvas.height);
+      ctx.drawImage(source,0,0,canvas.width,canvas.height);
+      invalidate();
+      return {image:canvas.toDataURL('image/png'), state:{
+        camera:{position:camera.position.toArray(), target:controls.target.toArray(), up:camera.up.toArray(),
+          aspect:camera.aspect, zoom:camera.zoom, view},
+        lighting, backdrop:$('viewport-backdrop').value, colour:$('viewport-backdrop-color').value,
+        bloom:$('viewport-bloom').getAttribute('aria-pressed') === 'true', grid:grid.visible, wireframe,
+        floor:$('viewport-floor-style')?.value,
+      }};
+    },
+    restore(state) {
+      const valid = (id,value) => [...$(id).options].some(option => option.value === value);
+      if (!valid('viewport-lighting',state.lighting) || !valid('viewport-backdrop',state.backdrop)) {
+        throw Error('This lighting or backdrop is no longer available.');
+      }
+      finishCamera(false);
+      fitOnResize = false;
+      const saved = state.camera;
+      const damping = controls.enableDamping;
+      controls.enableDamping = false; controls.update();
+      camera.position.fromArray(saved.position); camera.up.fromArray(saved.up);
+      controls.target.fromArray(saved.target);
+      camera.zoom = saved.zoom; camera.updateProjectionMatrix(); controls.update();
+      controls.enableDamping = damping;
+      view = valid('viewport-view',saved.view) ? saved.view : 'custom';
+      $('viewport-view').value = view;
+      $('viewport-lighting').value = state.lighting;
+      applyLighting(state.lighting);
+      $('viewport-backdrop').value = state.backdrop;
+      if (/^#[\da-f]{6}$/i.test(state.colour)) $('viewport-backdrop-color').value = state.colour;
+      if (gameBackdrop()) gameGrid = !!state.grid;
+      else showGrid = !!state.grid;
+      if ($('viewport-floor-style') && valid('viewport-floor-style',state.floor)) {
+        $('viewport-floor-style').value = state.floor;
+        grid.userData.setMode?.(state.floor);
+      }
+      if (!!state.bloom !== ($('viewport-bloom').getAttribute('aria-pressed') === 'true')) $('viewport-bloom').click();
+      wireframe = !!state.wireframe;
+      $('viewport-wireframe').setAttribute('aria-pressed',String(wireframe));
+      backdrop(); refresh(); invalidate();
+    },
+  });
+
   function frameDirection(vec) {
     const parts = worldBoxes();
     const box = parts.reduce((acc, part) => acc.union(part), new THREE.Box3());
@@ -1507,6 +1567,7 @@ export function createViewportInspection(api) {
     originalPromise = regionPromise = null; regions = false; updateRegions(); setComparison('edited'); clearHover();
   }
   function reset() {
+    savedLooks?.close();
     related = null;
     meshQa?.clearAll();
     showcaseDuo?.clear();
@@ -1528,7 +1589,7 @@ export function createViewportInspection(api) {
     $('viewport-overlay').classList.add('active');
     requestAnimationFrame(() => { if ($('viewport-overlay').classList.contains('active')) renderer.domElement.focus({preventScroll:true}); });
   }
-  function closed() { pinnedProof = null; syncComparisonChrome(); gameStage.use(''); clearUV(); meshQa?.clearAll(); showcaseDuo?.clear(); capture?.abort(); handoffs.reset(); finishCamera(false); if (opener?.isConnected) opener.focus({preventScroll:true}); }
+  function closed() { savedLooks?.close(); pinnedProof = null; syncComparisonChrome(); gameStage.use(''); clearUV(); meshQa?.clearAll(); showcaseDuo?.clear(); capture?.abort(); handoffs.reset(); finishCamera(false); if (opener?.isConnected) opener.focus({preventScroll:true}); }
   function keydown(event) {
     if (event.defaultPrevented || document.querySelector('#material-overlay.active')) return;
     if (event.key === 'Tab') {

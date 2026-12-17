@@ -118,7 +118,10 @@ def _read_large_json():
     if request.content_length > _MAX_JSON_BYTES:
         raise HTTPError(413, f"This request is too large for Atelier (over {_MAX_JSON_BYTES // 2**20} MB).")
     try:
-        request.environ["bottle.request.json"] = json.loads(request.body.read())
+        # Bottle spills large JSON bodies to disk. The decoded value is cached
+        # for the route, so close the upload immediately, including on errors.
+        with request.body as body:
+            request.environ["bottle.request.json"] = json.loads(body.read())
     except ValueError:
         raise HTTPError(400, "Invalid JSON") from None
 

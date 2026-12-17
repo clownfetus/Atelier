@@ -40,6 +40,101 @@ class ReviewWorkflows(unittest.TestCase):
             folder.mkdir(exist_ok=True, parents=True)
             page.screenshot(path=str(folder / (name + '.png')))
 
+    def test_saved_looks_compare_then_restore_framing_without_changing_a_draft(self):
+        from assembly_browser_checks import HOOK, MESH
+        from atelier import view_references
+        hook = HOOK + """
+        window.__lookTest = {
+          ready:()=>objects.length && !modelLoading && !materialTask && !animation.loading() && Object.keys(matData).length,
+          change:()=>{
+            const key=Object.keys(matData)[0]; edited[key]={BaseTint:[.9,.25,.35,.45]};retint(key);
+            controls.rotateLeft(.15);controls.update();invalidateFrame();return key;
+          },
+          value:key=>edited[key].BaseTint,
+          shape:()=>{modelRoot.getObjectByName('Torso fixture').geometry.attributes.position.array[0]+=.02;},
+        };
+        """
+        page = self.open_page(hook)
+        page.set_viewport_size({'width':1400, 'height':900})
+        page.route('**/api/skin_meshes?*', lambda r: r.fulfill(json=[dict(name='Suit',game_rel=MESH,kind='body')]))
+        page.route('**/api/idle_animations?*', lambda r: r.fulfill(json={'ok':True,'animations':[]}))
+        page.route('**/api/skin_lobby_forms?*', lambda r: r.fulfill(json={'ok':True,'forms':[]}))
+        page.route('**/api/browse_material_dirs?*', lambda r: r.fulfill(json={'dirs':[]}))
+        def materials(route):
+            result = {}
+            for obj in route.request.post_data_json['meshes']:
+                for slot in obj['slots']:
+                    result[slot['key']] = dict(game_rel='Materials/'+slot['name'],mesh_game_rel=MESH,
+                        slot_name=slot['name'],slot_index=slot['material_index'],mapping_via='imports',
+                        colors=[dict(name='BaseTint',rgba=[.25,.4,.85,1])],scalars=[],textures={},texture_roles={},
+                        surface={'parent':'M_Character','blend':'BLEND_Opaque'},texture_sources=[],tex_ver={})
+            route.fulfill(json={'ok':True,'materials':result})
+        page.route('**/api/skin_materials',materials)
+        def load():
+            page.evaluate("AtelierViewport.open('1029001','Test mannequin')")
+            page.wait_for_function('__lookTest.ready()')
+        def open_looks():
+            page.locator('#viewport-capture-menu summary').click()
+            page.locator('#viewport-saved-looks').click()
+            expect(dialog).to_be_visible()
+            expect(dialog.get_by_role('button',name='Save look')).to_be_enabled(timeout=8000)
+        def save(name):
+            dialog.get_by_placeholder('Name this look').fill(name)
+            dialog.get_by_role('button',name='Save look').click()
+            expect(dialog.get_by_role('button',name='Restore left view')).to_be_enabled(timeout=8000)
+            expect(dialog.locator('img').first).to_have_attribute('alt',name)
+        load()
+        dialog = page.locator('#saved-looks')
+        open_looks()
+        save('First fitting')
+        before = page.evaluate('__assembly.state().camera')
+        page.keyboard.press('Escape')
+        expect(dialog).not_to_be_visible()
+        page.reload()
+        page.wait_for_function('window.atelierProject?.() === "Smoke A" && window.__lookTest')
+        load()
+        page.locator('#viewport-lighting').evaluate("s=>{s.value='flat';s.dispatchEvent(new Event('change'))}")
+        key = page.evaluate('__lookTest.change()')
+        open_looks()
+        expect(dialog).to_contain_text('material or texture recipe')
+        expect(dialog.locator('summary')).to_contain_text('changed material value')
+        save('New trim')
+        saved = view_references.list_saved(self.root,MESH,'gameplay')['looks']
+        self.assertEqual([s['name'] for s in saved], ['New trim','First fitting'])
+        left = dialog.get_by_label('Left look',exact=True)
+        right = dialog.get_by_label('Right look',exact=True)
+        left.select_option(label='First fitting')
+        expect(dialog.locator('img').first).to_have_attribute('alt','First fitting')
+        right.select_option(label='New trim')
+        expect(dialog.locator('img').last).to_have_attribute('alt','New trim')
+        page.wait_for_function("Array.from(document.querySelectorAll('#saved-looks img')).every(i=>i.naturalWidth)")
+        self.save_proof(page,'looks')
+        dialog.get_by_role('checkbox').check()
+        dialog.get_by_role('slider').fill('65')
+        self.save_proof(page,'looks-wipe')
+        dialog.get_by_role('button',name='Restore left view').click()
+        expect(dialog).not_to_be_visible()
+        expect(page.locator('#viewport-lighting')).to_have_value('studio')
+        after = page.evaluate('__assembly.state().camera')
+        for first,last in zip(before,after):
+            self.assertAlmostEqual(first,last,places=4)
+        self.assertEqual(page.evaluate('key=>__lookTest.value(key)',key), [.9,.25,.35,.45])
+        page.evaluate('__lookTest.shape()')
+        open_looks()
+        expect(dialog).to_contain_text('geometry')
+        page.set_viewport_size({'width':640,'height':480})
+        self.assertLessEqual(dialog.locator('.ar-body').evaluate('n=>n.scrollWidth-n.clientWidth'),1)
+        self.save_proof(page,'looks-compact')
+        dialog.get_by_role('button',name='Remove left look').click()
+        dialog.get_by_role('button',name='Cancel').click()
+        expect(dialog).to_contain_text('Saved look kept')
+        dialog.get_by_role('button',name='Remove left look').click()
+        dialog.get_by_role('button',name='Confirm removal').click()
+        expect(dialog).to_contain_text('1 of 24')
+        expect(dialog.locator('img').first).to_have_attribute('alt','First fitting')
+        page.keyboard.press('Escape')
+        view_references.delete(self.root,dict(mesh=MESH,form='gameplay',id=saved[1]['id']))
+
     def test_compare_returns_to_the_same_pending_install_and_keeps_the_export(self):
         from atelier import conflict_compare
         from atelier.web import routes

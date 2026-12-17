@@ -6,6 +6,24 @@ from atelier import operations, project_meta, project_trash
 
 
 def register(app, get_import_root, *, batch_export_handler=None):
+    from atelier import view_references
+
+    @app.get('/api/project/view_references')
+    def api_view_references():
+        response.set_header('Cache-Control', 'no-store')
+        args = get_import_root(), request.query.get('mesh'), request.query.get('form')
+        if 'id' in request.query:
+            return view_references.read(*args, request.query.get('id'))
+        return view_references.list_saved(*args)
+
+    @app.post('/api/project/view_references')
+    def api_save_view_reference():
+        return view_references.save(get_import_root(), request.json or {})
+
+    @app.post('/api/project/view_references/delete')
+    def api_delete_view_reference():
+        return view_references.delete(get_import_root(), request.json or {})
+
     @app.post('/api/restore_imported')
     def api_restore_imported():
         response.content_type = 'application/json'
