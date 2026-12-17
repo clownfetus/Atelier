@@ -617,7 +617,7 @@ def register(app, R):
         png = base + ".png"
         saved = R._project_meta.get_recolour(R.get_import_root(), gr)
         edited = os.path.isfile(png)
-        current = edited and saved and saved.get("stamp") == texture_recolour.stamp(png)
+        current = edited and saved and texture_recolour.is_current(png, saved)
         return {"recipe": {k: saved[k] for k in ("colour", "mode", "strength", "curve", "regions") if k in saved} if current else None,
                 "edited": edited, "hand_edited": bool(edited and not current), "token": R.token(gr),
                 "hdr": bool(hdr_texture.project_info(base))}

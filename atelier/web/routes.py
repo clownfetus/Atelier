@@ -243,6 +243,23 @@ def _submit_job(kind, label, work, on_finish=None):
     return {"ok": True, "job_id": job["id"], "job": job}
 
 
+@app.get('/api/project/linked_colours')
+def api_linked_colours():
+    from atelier import linked_colours
+    response.set_header('Cache-Control', 'no-store')
+    return linked_colours.catalogue()
+
+
+@app.post('/api/project/linked_colours/<action:re:preview|apply>')
+def api_linked_colours_edit(action):
+    from atelier import linked_colours
+    body = request.json or {}
+    apply = action == 'apply'
+    return _submit_job('bulk-save' if apply else 'bulk-preview',
+                       'Save linked colours' if apply else 'Review linked colours',
+                       lambda job: linked_colours.review(body, apply=apply))
+
+
 @app.post("/api/bulk/preview")
 def api_bulk_preview():
     from atelier import bulk

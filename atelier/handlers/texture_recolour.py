@@ -396,6 +396,14 @@ def stamp(path):
     return [st.st_mtime_ns, st.st_size]
 
 
+def is_current(path, recipe):
+    """Batch publication gives the final file a new timestamp. Match those bakes by content."""
+    if recipe.get('sha256'):
+        with open(path, 'rb') as stream:
+            return hashlib.file_digest(stream, 'sha256').hexdigest() == recipe['sha256']
+    return recipe.get('stamp') == stamp(path)
+
+
 def save(source_png, target_png, spec, *, before_replace=None):
     """Write the full-size bake to the project PNG atomically; returns its stamp."""
     from PIL import Image

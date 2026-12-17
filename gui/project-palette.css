@@ -200,3 +200,38 @@
   align-items: center;
   gap: 5px;
 }
+
+/* Named links share the project palette. The list scrolls independently of the review actions. */
+#linked-colours {
+  width:min(670px, calc(100vw - 32px)); max-height: min(86dvh, 790px); padding:0; margin:auto;
+  color:var(--text); background:var(--bg2); border:1px solid var(--border);
+  border-radius:var(--studio-shape-dialog); box-shadow:var(--studio-elevation-dialog);
+}
+#linked-colours::backdrop { background:var(--studio-scrim); }
+#linked-colours[open], #lc-edit:not([hidden]) { display:flex; flex-direction:column; }
+#linked-colours :is(header,footer,.lc-line,.lc-row:not([hidden]),#lc-palette) {
+  display:flex; gap:12px; align-items:center;
+}
+#linked-colours :is(header,footer) { padding:16px 20px; justify-content:space-between; }
+#linked-colours header { align-items:start; }
+#linked-colours :is(p,small,footer) { color:var(--muted); font:var(--studio-type-detail); }
+#linked-colours :is(h2,h3) { margin:0; }
+#linked-colours p { margin:6px 0; }
+#lc-edit, #lc-preview { margin:0; padding:12px 20px; min-width:0; min-height:0; gap:12px; border:0; border-block:1px solid var(--border); overflow:auto; }
+#lc-edit label:not(.lc-row) { display:grid; gap:5px; font:var(--studio-type-label); }
+#lc-edit :is(input:not([type=checkbox]),select) {
+  min-width:0; min-height:34px; background:var(--bg); color:var(--text); border:1px solid var(--border);
+  border-radius:var(--studio-shape-small); padding:5px 8px;
+}
+#lc-edit :is(.lc-line label:first-child,input[type=search]), #linked-colours .lc-row span:has(strong), #linked-colours footer span { flex:1; min-width:0; }
+#lc-palette { flex-wrap:wrap; }
+#linked-colours #lc-palette:empty { display:none; }
+#lc-choices { flex:auto; min-height:100px; max-height:36dvh; overflow:auto; scroll-padding:10px; }
+#lc-edit > :not(#lc-choices), #linked-colours :is(header,footer) { flex-shrink:0; }
+#linked-colours .lc-row { padding:10px 6px; font:var(--studio-type-label); border-bottom:1px solid var(--border); overflow-wrap:anywhere; }
+#linked-colours label.lc-row { cursor:pointer; }
+#linked-colours label.lc-row:is(:hover,:has(:checked)) { background:var(--bg3); }
+#linked-colours .lc-row small { display:block; margin-top:3px; }
+#linked-colours .lc-dot { flex:0 0 22px; height:22px; border:1px solid var(--border); border-radius:var(--studio-shape-full); }
+#linked-colours .lc-warning { color:var(--text); padding:8px; border-inline-start:3px solid var(--accent); }
+#linked-colours .btn { flex-shrink:0; }

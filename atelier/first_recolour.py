@@ -44,7 +44,7 @@ def _file_version(root, path, meta):
         return None
     try:
         file = Path(config.project_base(path, root) + '.png')
-        if not file.is_file() or texture_recolour.stamp(file) != recipe.get('stamp'):
+        if not file.is_file() or not texture_recolour.is_current(file, recipe):
             return None
         with file.open('rb') as stream:
             return hashlib.file_digest(stream,'sha256').hexdigest()

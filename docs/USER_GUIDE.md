@@ -564,6 +564,27 @@ colour controls rather than treating an unverified region as a match.
 
 To try diffuse Colour regions, change Spider-Man’s red-and-blue suit to orange and green. [Recolour your first costume](tutorials/first-recolour.md)
 
+### Linked colours
+
+Save the edits first, then open **Mod tray actions (…) → Linked colours**.
+Name a colour, pick a project swatch or choose a new colour, and tick the
+exact saved texture regions, material parameters or effect curve points to
+change together. Filter by asset path to distinguish similarly named parts.
+**Review changes** shows the current and proposed swatches for each target.
+**Save linked colour** updates them together. The mod's export selection stays
+as it was. Reopen the link by name to change its colour or its members.
+
+Texture regions keep their blend mode and tolerance. Material alpha and the
+peak intensity of HDR colours and effect points stay intact. The displayed
+swatch is the input colour. Shading can change its appearance on the model.
+Only saved colour points on supported four-channel effects are eligible.
+Hand-painted textures and effect masks stay separate.
+
+Untick a target to detach it or choose **Unlink all**, review, then **Unlink
+colour**. The edits keep their current colours. If a file changed outside the
+link, review the warning before detaching it. You can explicitly link a saved
+edit again afterwards.
+
 ### Replace a texture with your own image
 
 Try it on Magik’s Soulsword with the sample striped PNG. You can compare the blade with the original in Model Studio. [Replace a texture with your own image](tutorials/replace-a-texture.md)

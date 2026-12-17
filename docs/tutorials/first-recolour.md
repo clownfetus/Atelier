@@ -81,6 +81,10 @@ startup. Check the loader installation if you missed it.
 
 ## Where to go next
 
+To keep matching colours together, open **Mod tray actions (…) → Linked
+colours** and name a swatch. Tick two saved regions, choose **Review changes**
+and check the paths before saving. [Change or unlink the swatch](../USER_GUIDE.md#linked-colours).
+
 | What you want to change | Guide |
 | --- | --- |
 | Paint a pattern or add a logo in an image editor | [Replace a texture with your own image](replace-a-texture.md) |
