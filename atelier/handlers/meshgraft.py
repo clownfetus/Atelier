@@ -212,6 +212,10 @@ def repoint(base, repoints, usmap=None, verbose=True, *, unique_names=False):
         with open(doc_path, encoding="utf-8-sig") as fh:
             doc = json.load(fh)
 
+        # Complex physics and morph properties can fail the typed JSON writer
+        # even for an untouched model. Only imports change in this round trip.
+        from atelier.unreal_exports import preserve_export_bytes
+        preserve_export_bytes(doc, uasset)
         applied, patches = [], []
         slots = _mesh.material_slot_names(materials) if unique_names else []
         for slot_name, donor in repoints.items():
@@ -243,19 +247,16 @@ def repoint(base, repoints, usmap=None, verbose=True, *, unique_names=False):
         os.makedirs(out_dir, exist_ok=True)
         out_uasset = os.path.join(out_dir, os.path.basename(uasset))
         r = uat(["from_json", os.path.abspath(doc_path), os.path.abspath(out_uasset), usmap])
-        if not os.path.exists(out_uasset):
-            raise RuntimeError("uat from_json produced no .uasset: "
+        if r.returncode or not os.path.isfile(out_uasset):
+            raise RuntimeError("Could not write the mesh material imports. "
                                + ((r.stdout or "") + (r.stderr or ""))[-400:])
 
         # Keep OUR .uexp: from_json re-emits one, and it is byte-identical to the input, but
         # the geometry that ships should be the geometry this pipeline built, not a
         # round-trip of it. Verify the assumption rather than trusting it.
         out_uexp = os.path.join(out_dir, os.path.basename(uexp))
-        if os.path.exists(out_uexp):
-            if open(out_uexp, "rb").read() != bytes(blob):
-                raise RuntimeError(
-                    "uat from_json changed the .uexp -- the export blob did not round-trip, "
-                    "so the repoint cannot be applied without rebuilding geometry")
+        if not os.path.isfile(out_uexp) or open(out_uexp, "rb").read() != bytes(blob):
+            raise RuntimeError("The writer did not preserve the mesh data. The material swap was cancelled.")
         shutil.copyfile(out_uasset, uasset)
 
         for off, new_idx in patches:

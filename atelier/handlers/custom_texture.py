@@ -34,7 +34,6 @@ locations are validated against the game, project assets and other slot assignme
 export. Each slot has its own texture package.
 """
 import hashlib
-import base64
 import io
 import json
 import os
@@ -494,24 +493,8 @@ def _preserve_export_bytes(doc, injected, *, trim_tail=0):
         return False
     if trim_tail and (trim_tail != 8 or _duplicate_none_bytes(doc, injected) != trim_tail):
         raise RuntimeError('The texture export trailer could not be validated')
-    header=Path(injected).stat().st_size
-    payload=Path(injected[:-7]+'.uexp').read_bytes()
-    ranges=[]
-    for export in doc.get('Exports',[]):
-        offset,size=export.get('SerialOffset'),export.get('SerialSize')
-        if type(offset) is not int or type(size) is not int or size<=0 or not 0<=offset-header<=len(payload)-size:
-            raise RuntimeError('The encoded texture export range could not be validated')
-        start=offset-header;ranges.append((start,start+size))
-        export['$type']='UAssetAPI.ExportTypes.RawExport, UAssetAPI'
-        export['Data']=base64.b64encode(payload[start:start+size-trim_tail]).decode('ascii')
-        export['Extras']=''
-    cursor=0
-    for start,end in sorted(ranges):
-        if start!=cursor:raise RuntimeError('The encoded texture has an unsupported export layout')
-        cursor=end
-    if cursor!=len(payload)-4 or payload[-4:]!=b'\xc1\x83\x2a\x9e':
-        raise RuntimeError('The encoded texture payload could not be preserved completely')
-    return True
+    from atelier.unreal_exports import preserve_export_bytes
+    return preserve_export_bytes(doc, injected, trim_tail=trim_tail)
 
 
 def repair_export_tail(uasset, scratch):

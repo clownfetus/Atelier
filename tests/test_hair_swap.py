@@ -58,6 +58,57 @@ class Hair(unittest.TestCase):
             self.assertEqual([r['game_rel'] for r in hair.choices(TARGET)['candidates']], [DONOR])
             self.assertFalse(hair.choices(TARGET+'_Lobby')['candidates'])
 
+    def test_graft_preserves_complex_exports_and_only_changes_the_material_address(self):
+        import base64
+        from subprocess import CompletedProcess
+        from atelier.handlers import mesh, meshgraft
+        header = Path(self.base + '.uasset')
+        asset = header.with_suffix('.uexp')
+        header.write_bytes(b'header')
+        raw = b'morph..!' + struct.pack('<i', -2) + b'mesh' + b'\xc1\x83\x2a\x9e'
+        asset.write_bytes(raw)
+        doc = {'ObjectVersionUE5':'DATA_RESOURCES', 'NameMap':['None'],
+               'Exports':[dict(SerialOffset=6, SerialSize=8, Data=None),
+                          dict(SerialOffset=14, SerialSize=8, Extras='invalid typed data')],
+               'Imports':[dict(ObjectName='/Game/Marvel/A', OuterIndex=0), dict(ObjectName='A', OuterIndex=-1)]}
+        output = None
+        def tool(args):
+            if args[0] == 'to_json':
+                Path(args[3], header.stem+'.json').write_text(json.dumps(doc))
+            else:
+                loaded = json.loads(Path(args[1]).read_text())
+                self.assertEqual(len(loaded['Imports']),4)
+                self.assertEqual(b''.join(base64.b64decode(e['Data']) for e in loaded['Exports']),raw[:-4])
+                target = Path(args[2])
+                target.write_bytes(b'new header')
+                if output is not None:
+                    target.with_suffix('.uexp').write_bytes(output)
+            return CompletedProcess(args, 0)
+        with patch.object(meshgraft, 'uat', side_effect=tool), patch.object(meshgraft, '_verify_donor'), \
+                patch.object(mesh, 'find_name_table',return_value=(0,[])), \
+                patch.object(mesh, 'find_extras',return_value={'materials':[]}), \
+                patch.object(mesh, 'resolve_materials',return_value=[dict(slot_name='Hair',pkg_idx=-2,pkg_off=8)]):
+            for output in (None, raw[:-1]+b'!'):
+                with self.assertRaisesRegex(RuntimeError,'preserve'):
+                    meshgraft.repoint(self.base,{'Hair':'Characters/B'},verbose=False)
+                self.assertEqual(asset.read_bytes(),raw)
+                self.assertEqual(header.read_bytes(),b'header')
+            output = raw
+            meshgraft.repoint(self.base,{'Hair':'Characters/B'},verbose=False)
+            self.assertEqual(asset.read_bytes(),raw[:8]+struct.pack('<i',-4)+raw[12:])
+
+    def test_bad_trailing_export_never_partially_rewrites_the_document(self):
+        from atelier.unreal_exports import preserve_export_bytes
+        header = Path(self.base + '.uasset')
+        header.write_bytes(b'header')
+        header.with_suffix('.uexp').write_bytes(b'abcdefgh\xc1\x83\x2a\x9e')
+        doc = {'ObjectVersionUE5':'DATA_RESOURCES','Exports':[dict(SerialOffset=6,SerialSize=4),
+                                                            dict(SerialOffset=10,SerialSize=5)]}
+        original = json.dumps(doc)
+        with self.assertRaises(RuntimeError):
+            preserve_export_bytes(doc, header)
+        self.assertEqual(json.dumps(doc),original)
+
     def test_find_a_fit_only_returns_the_first_valid_preview_and_respects_cancellation(self):
         rows = [dict(game_rel=str(i), label=str(i)) for i in range(3)]
         with patch.object(hair, 'choices', return_value=dict(candidates=rows)), patch.object(hair, '_load'), \
