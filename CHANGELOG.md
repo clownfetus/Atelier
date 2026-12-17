@@ -5,6 +5,33 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+### Model Studio
+
+- **Swap hair between costumes.** Click the hair on the model and choose **Swap hair**. Pick a costume or try **Find a fit for me**. If the little strands and outlines are separate, you can tick the bits you want to bring over. Untick **Main hair** if you just want the details. Check the fit from the side and back before saving. Gameplay and Lobby need doing separately.
+- **Put a logo or pattern on part of a costume.** Click the material, choose **Place artwork…** and drop in a transparent PNG. Move it around on the model or the UV map. You can go back and adjust it later, or remove the layer to get your previous texture back.
+- **Save a look before you change it.** Under **Capture → Save or compare looks…**, you can slide between two versions, see which material values changed and get back to the same camera angle and pose. Restoring the view leaves your edits alone.
+- **Six new backdrops in Showcase.** Pick one under **Backdrop** for your posters and turntables.
+
+### Textures and materials
+
+- **Click a Colour ID texture to open the material that uses it.** If there’s more than one, you can pick the one you want. **Paint the texture directly** lets you use your own image and keeps your dye colours for when you switch back. Other materials using the same mask can look undyed too.
+- **Change a shared texture on just one costume.** Select the texture slot in Assembly and choose **Make private**. Include the new texture and its material when you export. If you’ve edited the original as well, untick it in the Mod tray.
+- **Link colours across your mod.** Open **Mod tray actions → Linked colours** and tick the saved texture regions, material colours and effect points you want to change together. You can unlink them later and keep the colour.
+
+### Exporting and installing
+
+- **Check what’s changed in Gameplay and Lobby** from **Review mod**. You can go straight to the material slot on either model.
+- **Compare your selection profiles** before building the ZIPs. If you’ve added a texture since you saved a profile, you can see which versions will include it.
+- **Compare textures before replacing an installed mod.** Choose **Compare texture** in the install warning to see both versions, check the alpha or highlight the pixels that changed.
+- Fixed installs where the audio and the rest of the mod could end up on different versions. Fixed export reviews resetting when the files hadn’t changed.
+
+### Other changes
+
+- Library banners now pick up the colours of the artwork. Fixed the cut corners showing at either end of some banners.
+- You can try different particle shapes in **VFX Motionboard** under **Sprite**. This only changes the preview.
+- Fixed undo and revert leaving some HDR files and material images behind, and a palette save that could go to the wrong project if you switched projects.
+- Updated the tutorials for hair, textures, recolours, Blender and exporting several versions of a mod.
+
 ## 1.2.24 — 2026-12-15
 
 - **Click the Atelier logo to replay the original animation.** It also plays once when an export completes cleanly in Full motion. A failed install still tells you where the exported file went.
