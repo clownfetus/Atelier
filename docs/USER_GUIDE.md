@@ -449,7 +449,8 @@ To [swap a hairstyle](tutorials/hair-textures.md#swap-hair-from-another-costume)
 click the hair in the viewer and choose **Swap hair**. Pick a costume or choose
 **Find a fit**. Check the original and proposed style side by side. **Use hair
 swap** saves only the selected body and form to the mod tray. Check the other
-form separately. The preview cannot confirm in-game physics or clipping.
+form separately. Check the fine strands near the eyebrows and any accessories
+that move with the hair. The preview cannot confirm in-game physics or clipping.
 
 Use the section eye controls to save which parts are hidden in the exported
 mesh. In **Replace model**, choose the body or a separate weapon, then drop in

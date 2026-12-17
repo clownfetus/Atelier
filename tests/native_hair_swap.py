@@ -77,20 +77,32 @@ def main():
                 target_parts, donor_parts = hair._sections(original.model, i), hair._sections(donor.model, i)
                 parts = hair._sections(cooked, i)
                 extra = {}
-                if original.strands:
-                    assert len(parts) == len(target_parts)+1
-                    mixed = original.levels[i].index(original.strands[0])
-                    face = target_parts[mixed]
-                    lines = donor_parts[donor.levels[i].index(donor.strands[0])]
-                    face_mask = ~hair_strands.strand_mask(face, original.model.bones)
-                    line_mask = hair_strands.strand_mask(lines, donor.model.bones)
-                    extra[mixed] = hair_strands.portion(face, face_mask)
-                    extra[len(parts)-1] = hair_strands.portion(lines, line_mask)
-                    assert not hair_strands.strand_mask(parts[mixed], cooked.bones).any()
-                    assert len(parts[-1]['triangles']) == int(line_mask[lines['triangles'][:,0]].sum())
+                old_idx = original.detail_index(i)
+                new_idx = donor.detail_index(i)
+                detail = None
+                if new_idx is not None:
+                    whole = donor_parts[new_idx]
+                    if donor.standalone:
+                        detail = whole
+                    elif donor.masks[i].any():
+                        detail = hair_strands.portion(whole, donor.masks[i])
+                        assert len(detail['triangles']) == int(donor.masks[i][whole['triangles'][:, 0]].sum())
+                added = bool(detail and not original.standalone)
+                assert len(parts) == len(target_parts) + int(added)
+                if old_idx is not None and (not original.standalone or not detail):
+                    face = target_parts[old_idx]
+                    if original.standalone or original.masks[i].all():
+                        extra[old_idx] = dict(face, triangles=np.zeros_like(face['triangles']))
+                    else:
+                        extra[old_idx] = hair_strands.portion(face, ~original.masks[i])
+                        assert not hair_strands.strand_mask(parts[old_idx], cooked.bones).any()
                     assert cooked.materials[original.strands[0]]['pkg_idx'] == original.model.materials[original.strands[0]]['pkg_idx']
-                else:
-                    assert len(parts) == len(target_parts)
+                if detail:
+                    index = len(parts)-1 if added else old_idx
+                    extra[index] = detail
+                    assert len(parts[index]['triangles']) == fit['validation']['strand_triangles'][i]
+                    if not added:
+                        replacements[index] = new_idx
                 for j, part in enumerate(parts):
                     source = extra.get(j) or (donor_parts[replacements[j]] if j in replacements else target_parts[j])
                     for field in ('positions', 'triangles', 'uv', 'normal', 'tangent', 'color'):
@@ -102,8 +114,8 @@ def main():
                     if j not in replacements:
                         np.testing.assert_array_equal(part['weight'], source['weight'])
                         np.testing.assert_array_equal(part['global_idx'], source['global_idx'])
-            if original.strands:
-                passed('Loose strands have their own donor material. Facial geometry, weights, UVs and original material survive at every detail level.')
+            if donor.strands:
+                passed('Loose strands have the donor material. Facial geometry, weights, UVs and original material survive at every detail level.')
             passed('Reopened package has the donor hair, original non-hair geometry, verified materials and target skeleton at every detail level')
             assert meshreplace.revert(args.mesh)['state'] == 'original'
             assert meshreplace.is_original(args.mesh) and not hair.saved(args.mesh)

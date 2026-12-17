@@ -35,7 +35,7 @@
     proofPanel.querySelector('h3').textContent=active.hair?'Check the hairline and shoulders':'Preview the fit';
     proofPanel.querySelector('.mesh-fit-labels span:last-child').textContent=active.hair?donorList.selectedOptions[0]?.textContent:'Fitted replacement';
     fitStatus.textContent=active.hair
-      ? (info.strand_triangles?.length?'Hair and fine strands':'Hair')+' fitted at '+info.lods+' detail levels. Drag to turn both views or scroll to zoom.'
+      ? (info.strand_triangles?.length?'Hair and fine strands':'Hair')+' fitted at '+info.lods+' detail '+(info.lods===1?'level.':'levels.')+' Drag to turn both views or scroll to zoom.'
       : 'Fit: '+info.lods+' detail levels checked. '+(info.retained_weight_vertices ?? 0)+' vertices kept their weights; '+(info.transferred_weight_vertices ?? 0)+' used transferred weights.';
     motionStatus.textContent='Motion: loading the comparison…';
     const donors=info.material_donors || {};
@@ -54,7 +54,7 @@
       }
     });
     if(info.preserved_parts?.length&&!active.hair)fitStatus.textContent+=' Kept '+info.preserved_parts.length+' original parts (shown in teal).';
-    if(active.hair)materialStatus.textContent='Teal marks unchanged parts. Hair shows base colour where available. Check the game for full shading and physics.';
+    if(active.hair)materialStatus.textContent=['Teal marks unchanged parts.',...(info.warnings||[]),'Check shading and physics in game.'].join(' ');
     proofPanel.querySelector('h3').focus();
     try{
       const {showMeshFit}=await import('/static/mesh-fit-preview.js');

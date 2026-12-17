@@ -95,6 +95,48 @@ class Hair(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'share geometry'):
             hair_strands.strand_mask(part, bones)
 
+    def test_head_only_ink_needs_a_full_island_near_hair_and_away_from_brows(self):
+        part, bones = islands()
+        main = {'positions':part['positions'][:3].copy()}
+        reference = hair_strands.references(main, part, bones)
+        part['global_idx'][:] = 1
+        # Brow triangles can lose their original bone assignment at low detail.
+        self.assertFalse(hair_strands.strand_mask(part, bones).any())
+        np.testing.assert_array_equal(hair_strands.strand_mask(part, bones, reference), [True]*3+[False]*3)
+        part['positions'][0] = part['positions'][-1]
+        self.assertFalse(hair_strands.strand_mask(part, bones, reference).any())
+
+    def test_neck_support_and_numbered_slots_do_not_match_facial_hair(self):
+        for name in ('MI_1031313_Hair_02_1', 'MI_Hair02_3', 'MI_Hair_Line'):
+            self.assertIsNotNone(hair._HAIR.search(name))
+        self.assertFalse(hair._HAIR.search('MI_FacialHair_01'))
+        self.assertFalse(hair._scalp_bones(['head', 'FacialHair_1011300_M01']))
+        self.assertFalse(hair._scalp_bones(['head', 'Hair_301_B02', 'FACIAL_L_EyelashesUpper']))
+        self.assertTrue(hair._scalp_bones(['head', 'HairA3_l', 'neck_02']))
+        part, bones = islands()
+        bones[1]['name'] = 'neck_02'
+        np.testing.assert_array_equal(hair_strands.strand_mask(part, bones), [True]*3+[False]*3)
+
+    def test_a_graft_record_is_an_existing_edit_even_without_a_blend(self):
+        Path(self.base+'.graft.json').write_text('{"slots":{}}')
+        with self.assertRaisesRegex(ValueError, 'own model edit'):
+            hair._check_project(TARGET)
+
+    def test_original_strands_are_removed_once_at_their_actual_levels(self):
+        part, bones = islands()
+        body = hair.Body(None, [[2], [1], [2]], {}, [], (2, 'MI_Lines'))
+        body.masks = (hair_strands.strand_mask(part, bones), None, np.ones(6, dtype=bool))
+        parts = [part]
+        self.assertIsNone(hair._lines(body, 1, parts))
+        taken = hair._lines(body, 0, parts)
+        hair._remove_lines(body, 0, parts)
+        np.testing.assert_array_equal(taken['positions'], part['positions'][:3])
+        np.testing.assert_array_equal(parts[0]['positions'], part['positions'][3:])
+        parts = [part]
+        hair._remove_lines(body, 2, parts)
+        self.assertFalse(parts[0]['triangles'].any())
+        self.assertTrue(part['triangles'].any())
+
     def test_weight_transfer_keeps_target_source_indices_and_rejects_implausible_fits(self):
         part, bones = islands()
         surface = hair_strands.portion(part, hair_strands.strand_mask(part, bones))

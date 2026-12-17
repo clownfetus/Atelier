@@ -12,13 +12,14 @@ import numpy as np
 
 from atelier.handlers import mesh
 
-HAIR_BONE = re.compile(r'(?:^|_)(?:hair|bangs?|braids?|ponytail|fringe)(?:_|\d|$)', re.I)
+HAIR_BONE = re.compile(r'(?:^|_)(?:hair(?:[a-c](?=\d))?|bangs?|braids?|ponytail|fringe)(?:_|\d|$)', re.I)
+SUPPORT = re.compile(r'(?:head|neck_0[12])', re.I)
 _FIELDS = ('positions', 'uv', 'color', 'normal', 'tangent', 'tan_w', 'morph_ids',
            'morph_lods', 'morph_rest', 'global_idx', 'weight', 'skin_source')
 
 
-def strand_mask(part, bones):
-    """Select entire disconnected islands. A head-only island is ambiguous and stays."""
+def _islands(part, bones):
+    """Collapse the full weight palette onto whole, disconnected pieces."""
     from scipy.sparse import csr_matrix
     from scipy.sparse.csgraph import connected_components
     tris = part['triangles']
@@ -29,7 +30,7 @@ def strand_mask(part, bones):
     graph = csr_matrix((np.ones(tris.size, dtype='u1'), edges), shape=(n, n))
     count, labels = connected_components(graph, directed=False)
     groups = np.array([1 if HAIR_BONE.search(bone['name']) else
-                       2 if bone['name'].casefold() == 'head' else 4 for bone in bones], dtype='u1')
+                       2 if SUPPORT.fullmatch(bone['name']) else 4 for bone in bones], dtype='u1')
     flags = np.bitwise_or.reduce(np.where(part['weight'] > 0, groups[part['global_idx']], 0), axis=1)
     if not flags.all():
         raise ValueError('The fine hair has unweighted vertices.')
@@ -37,7 +38,40 @@ def strand_mask(part, bones):
     np.bitwise_or.at(islands, labels, flags)
     if np.any((islands & 5) == 5):
         raise ValueError('Strands share geometry with the face or another attachment. Fit this style in Blender.')
-    return (islands[labels] & 1) != 0
+    return labels, islands
+
+
+def references(main, mixed, bones):
+    """Keep the detailed face as a reference even when distant brows use only the head bone."""
+    from scipy.spatial import cKDTree
+    labels, islands = _islands(mixed, bones)
+    protected = mixed['positions'][(islands[labels] & 4) != 0]
+    if not len(protected):
+        raise ValueError('No face reference was found for the shared hair layer.')
+    return cKDTree(main['positions'].copy()), cKDTree(protected)
+
+
+def strand_mask(part, bones, reference=None):
+    """Include head-bound ink only when its entire island follows the scalp.
+
+    The small meshes along the hairline sometimes have no hair influences.
+    Compare them to the two original, full resolution surfaces, in centimetres.
+    Never take a piece with any facial or other accessory influence.
+    """
+    labels, islands = _islands(part, bones)
+    hair = (islands & 1) != 0
+    neutral = islands[labels] == 2
+    if reference and np.any(neutral):
+        scalp, face = reference
+        points = part['positions'][neutral]
+        near, protected = scalp.query(points)[0], face.query(points)[0]
+        # Require every vertex to be closer to hair by a clear margin, and
+        # stay within 2 cm even for detached tips. Ambiguous islands stay put.
+        close = (near <= 2) & (near + .25 < .75 * protected)
+        qualifies = islands == 2
+        np.logical_and.at(qualifies, labels[neutral], close)
+        hair |= qualifies
+    return hair[labels]
 
 
 def portion(part, mask):
@@ -151,6 +185,8 @@ def _extra_records(model, extra, splits):
     additions = [(table['bones_off'] - 4, table['bones_off'] - 4, material)]
     counts = [(start, count)]
     for lod, split in zip(model.lods, splits, strict=True):
+        if split is None:
+            continue  # The source drops its line layer at this detail level.
         sections = lod['sections']
         source = sections[split['source']]
         pos = sections[0]['off'] - 4

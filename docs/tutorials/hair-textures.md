@@ -11,17 +11,26 @@
 3. Turn both views together and zoom in on the hairline, collar and shoulders.
    Scrub the pose if an idle is available. Teal marks unchanged parts. Where
    loose strands share a section with brows or lashes, Atelier separates the
-   strands and gives them their own material. The preview approximates shading.
+   strands and gives them their own material. Check the fine lines along
+   the fringe and the little pieces near the ears. The preview approximates shading.
 4. Choose **Try another style** to discard the preview or tick the fit check and
    choose **Use hair swap**. This saves the body to the mod tray. Repeat for
    the other form if needed. **Restore original** on the model removes the swap.
+
+Thin lines can live in the hairstyle’s textures, in separate geometry, or
+alongside the eyebrows. The swap takes the donor’s hair materials and keeps
+the original face. For pieces that move with the head alone, Atelier checks
+the whole piece against the original scalp and face. Uncertain pieces stay
+with the original. A separate equipment slot, such as a hat or ribbon, also
+stays with its costume. Check the fit from the side and behind before saving.
 
 The list shows installed candidates. A preview can fail if the face and hair
 are inseparable, the rig or detail levels differ, a hair section is hidden, or
 the new hair extends too far from its supporting bones. A body already edited
 in Blender needs a separate project for this shortcut. Export checks the
 original meshes and all rebuilt detail levels again. Test clipping, accessories
-and physics in the game before sharing.
+and physics in the game before sharing. A style that fits in one direction
+can be too long for the other costume’s rig in the reverse direction.
 
 ## Paint the colour and shine maps
 

@@ -59,6 +59,14 @@ def inspect(path):
                                        colours=model.colors(lod) is not None, influences=lod['max_bone_influences']))
         body = hair_swap._load(path)
         result['roles'] = sorted(body.roles)
+        result['attachments'] = body.attachments
+        result['lines'] = 'separate' if body.standalone else 'mixed' if body.strands else 'integrated'
+        if body.strands:
+            counts = []
+            for level in range(len(body.levels)):
+                lines = hair_swap._lines(body, level, hair_swap._sections(body.model, level))
+                counts.append(len(lines['triangles']) if lines else 0)
+            result['line_triangles'] = counts
         result['status'] = 'separate scalp'
     except (ValueError, RuntimeError, OSError, NotImplementedError) as error:
         result.update(status=type(error).__name__, reason=str(error)[:240])
@@ -70,6 +78,8 @@ def main():
     parser.add_argument('--report-dir', type=Path, required=True)
     parser.add_argument('--seed', type=int, default=20261217)
     parser.add_argument('--per-hero', type=int, default=2)
+    parser.add_argument('--start-at', type=int, default=1,
+                        help='Resume the same seeded sample in a fresh report at this 1-based mesh number.')
     args = parser.parse_args()
     if not os.environ.get('ATELIER_DATA_DIR') or args.per_hero < 1:
         parser.error('Use configured disposable data and at least one Gameplay sample per hero.')
@@ -85,10 +95,12 @@ def main():
     try:
         paths = list(sample((p[:-7] for p, _, _ in index_lookup().values() if p.endswith('.uasset')),
                             args.per_hero, args.seed))
+        if not 1 <= args.start_at <= len(paths):
+            parser.error('Start within the selected sample.')
         (root/'selection.json').write_text(json.dumps(dict(seed=args.seed, paths=paths), indent=2), 'utf-8')
         print('SAMPLE', len(paths), 'meshes across', len({p.split('/')[1] for p in paths}), 'heroes', flush=True)
         with (root/'meshes.jsonl').open('w', encoding='utf-8') as output:
-            for number, path in enumerate(paths, 1):
+            for number, path in enumerate(paths[args.start_at-1:], args.start_at):
                 try:
                     row = inspect(path)
                 except Exception as error:
