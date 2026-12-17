@@ -1524,8 +1524,13 @@ def _build_project_zip_reserved(names):
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
         for name, d in dirs:
             prefix = "" if len(dirs) == 1 else name + "/"
+            image_store = _custom_tex.store_dir(d)
             for root, _subdirs, files in os.walk(d):
                 _subdirs[:] = [part for part in _subdirs if part != project_trash.DIRECTORY]
+                if root == image_store:
+                    # The private store also holds images kept solely for local Undo.
+                    live = _custom_tex.stored_images(_project_meta.get_asset_opts(d).values())
+                    files = [name for name in files if name in live]
                 rel_root = os.path.relpath(root, d)
                 if not files and rel_root != ".":
                     z.writestr(prefix + rel_root.replace(os.sep, "/") + "/", b"")

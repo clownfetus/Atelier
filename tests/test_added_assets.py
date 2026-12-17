@@ -132,6 +132,26 @@ class AddedAssets(unittest.TestCase):
         with patch.object(asset_cache, 'by_name', return_value='Vanilla/Textures/T_Custom'):
             self.assertEqual(B.all_imported()[0]['game_rel'], 'T_Custom')
             self.assertEqual(B.game_rel_from_token(result['token']), 'T_Custom')
+            self.assertFalse(B._imported_exists('Vanilla/Textures/T_Custom', '.png'))
+
+    def test_namesakes_are_independent_through_delete_and_undo(self):
+        outer = self.add(folder='')['game_rel']
+        inner = self.add(folder='Subfolder')['game_rel']
+        for index, gr in enumerate((outer, inner)):
+            Path(C.project_base(gr) + '.png').write_bytes(image_bytes((index, 33, 66, 255)))
+        paths = (outer, inner)
+        before = {p: p.read_bytes() for gr in paths for p in project_trash._files(self.project, gr)}
+        for requested in ([inner], [outer], [outer, inner], [inner, outer, inner]):
+            with self.subTest(requested=requested):
+                removed = project_trash.remove(self.project, requested)
+                self.assertEqual(removed['deleted'], len(set(requested)))
+                self.assertEqual({row['game_rel'] for row in B.all_imported()}, set(paths) - set(requested))
+                for gr in paths:
+                    self.assertEqual(B._imported_exists(gr, '.png'), gr not in requested)
+                restored = project_trash.restore(self.project, removed['entry'])
+                self.assertTrue(restored['ok'], restored)
+                self.assertEqual({p: p.read_bytes() for p in before}, before)
+                self.assertEqual({row['game_rel'] for row in B.all_imported()}, set(paths))
 
     def test_images_use_a_template_and_remain_editable_and_exportable(self):
         template = self.source('texture'); image = self.root / 'My paint.png'; image.write_bytes(image_bytes())

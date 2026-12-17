@@ -126,6 +126,17 @@ class Trash(unittest.TestCase):
         self.assertEqual(path.read_bytes(), before)
         self.assertEqual(browse.all_imported()[0]['game_rel'], self.tex)
 
+    def test_a_flat_legacy_edit_is_not_owned_by_another_folder(self):
+        path = self.seed(self.tex, legacy=True)
+        other = 'Other/' + path.stem
+        self.assertFalse(browse._imported_exists(other, '.png'))
+        self.assertEqual(T.remove(self.root, [other])['deleted'], 0)
+        self.assertTrue(path.exists())
+        result = T.remove(self.root, [other, self.tex])
+        self.assertEqual(result['deleted'], 1)
+        self.assertTrue(T.restore(self.root, result['entry'])['ok'])
+        self.assertTrue(path.exists())
+
     def test_imported_reports_real_file_modification_time(self):
         path = self.seed(self.tex)
         os.utime(path, (1700000000,1700000000))

@@ -47,6 +47,7 @@ from pathlib import Path
 
 from atelier import project_meta
 from atelier.config import USMAP, get_import_root
+from atelier.storage import project_transaction
 from atelier.tools import uat
 from atelier.unreal_names import is_windows_device_name
 
@@ -182,18 +183,30 @@ def _write(project_dir, material_game_rel, slots):
     project_meta.set_asset_opts(project_dir, material_game_rel, {_OPT: slots or None})
 
 
+def stored_images(options):
+    """Names of validated image blobs owned by this collection of asset options."""
+    used = set()
+    for opts in options:
+        slots = opts.get(_OPT) if isinstance(opts, dict) else None
+        for rec in slots.values() if isinstance(slots, dict) else ():
+            if isinstance(rec, dict):
+                for key, pattern in (('file', _FILE_RE), ('hdr_file', _HDR_FILE_RE)):
+                    name = rec.get(key)
+                    if isinstance(name, str) and pattern.fullmatch(name):
+                        used.add(name)
+    return used
+
+
+@project_transaction()
 def prune(project_dir=None):
-    """Delete stored images no material in the project uses any more. Returns how many."""
+    """Delete images unreferenced by both current and recoverable materials."""
+    from atelier import project_trash
     project_dir = project_dir or get_import_root()
     folder = store_dir(project_dir)
     if not os.path.isdir(folder):
         return 0
-    used = set()
-    for opts in project_meta.get_asset_opts(project_dir).values():
-        for rec in (opts.get(_OPT) or {}).values() if isinstance(opts.get(_OPT), dict) else ():
-            if isinstance(rec, dict):
-                used.add(rec.get("file"))
-                used.add(rec.get('hdr_file'))
+    used = stored_images(project_meta.get_asset_opts(project_dir).values())
+    used.update(stored_images(project_trash.retained_options(project_dir)))
     removed = 0
     for name in os.listdir(folder):
         if (_FILE_RE.fullmatch(name) or _HDR_FILE_RE.fullmatch(name)) and name not in used:
@@ -275,7 +288,7 @@ def assign(material_game_rel, slot, filename, data, template_game_rel, project_d
     target = os.path.join(image_folder, file)
     # Written under the lock: another assignment's prune must never see this file before the
     # record that uses it exists.
-    with _lock:
+    with _lock, project_transaction():
         slots = assignments(material_game_rel, project_dir)
         previous = slots.get(slot, {})
         name = _name(name) if name is not None else previous.get('name', texture_name(filename))
