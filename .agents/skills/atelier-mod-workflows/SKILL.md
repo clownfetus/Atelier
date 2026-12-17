@@ -9,6 +9,8 @@ Read this Markdown and its references in any agent that can access them. Client-
 
 ## Check whether the skill is current
 
+- The repository's three pillar skills are authoritative. Installed copies are snapshots, not separate policy. If a host cannot open a repo-relative reference, resolve its repository path at the exact source commit and open the corresponding [official Atelier repository](https://github.com/clownfetus/Atelier/) file. Do not use a different revision as evidence or assume a link opened.
+
 - For work that depends on current Atelier behaviour, identify this copy's source commit in `source-manifest.json` (ZIP) or Git `HEAD` (checkout). Resolve the [official upstream main commit](https://github.com/clownfetus/Atelier/commits/main/) using read-only Git or GitHub access. Compare the relevant skill, references and owning source, not just the commit numbers. For a named release or candidate, use that exact source instead of latest `main`.
 - If a difference changes the task, say which guidance is stale and use the relevant verified source. Propose a replacement pack or maintainer correction; never silently overwrite the installed copy. A check does not install skills, push changes, merge, or publish a patch.
 - If you cannot reach upstream or identify either revision, say that freshness is unverified. Use the supplied copy as a reference only; do not present it as current.
@@ -19,7 +21,7 @@ Read this Markdown and its references in any agent that can access them. Client-
 | --- | --- | --- |
 | Exact whole-texture colour edit or read-only original material inspection in an approved scratch instance | Local MCP stdio (source-only) | [Setup and tool contract](../../../docs/ATELIER_MCP.md) |
 | Regions, curves, HDR/image replacement, material edits, Blender, VFX, audio, Repatch, or Skin Swapper | Desktop UI workflow | [Surface register](references/surfaces.md) |
-| Costume, form, attachment, or material parity across skins | Hero Audit scripts | [Hero Audit guide](references/hero-audit.md) |
+| Exact costume, form, attachment, or material parity; full roster only when in scope | Hero Audit scripts | [Hero Audit guide](references/hero-audit.md) |
 
 ## Workflow
 
