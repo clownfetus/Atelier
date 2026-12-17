@@ -16,7 +16,8 @@
 .mesh-hair-pick button { margin-left:auto; }
 #mesh-hair-status { margin:0; color:var(--text); }
 .mesh-edit-overlay .mesh-edit-modal.mesh-hair-review { gap:10px; }
-.mesh-hair-review .mesh-fit-canvas { height:clamp(170px,33dvh,330px); }
+.mesh-hair-review .mesh-fit-canvas { height:clamp(170px,calc(100dvh - 590px),330px); }
+.mesh-hair-review .mesh-fit-proof { gap:6px; }
 .mesh-hair-review .mesh-fit-proof p { font-size:var(--studio-text-detail); }
 .mesh-hair-review .mesh-fit-labels span { min-width:0; overflow-wrap:anywhere; }
 .mesh-hair-review .mesh-edit-notes { margin-top:4px; }

@@ -57,7 +57,7 @@
       acceptFit.disabled=true;
       if(active.ready){
         stage(active.dirty?'select':'ready');
-        showStatus(active.dirty?'The selection changed. Update the preview to check the new fit.':'Preview only. No changes saved.');
+        showStatus(active.dirty?'The selection changed. Update the preview to check the new fit.':'Preview only. No changes saved.',info.warnings);
       }
     }
     inputs.forEach(input=>input.addEventListener('change',changed));
@@ -84,6 +84,7 @@
     confirmFit.parentElement.hidden=false;
     blenderFit.hidden=active.hair;
     acceptFit.textContent=active.hair?'Use hair swap':'Use replacement';
+    rest.textContent=active.hair?'Reset pose':'Rest pose';
     discardFit.textContent=active.hair?'Try another style':'Discard fit';
     proofPanel.querySelector('h3').textContent=active.hair?'Check the hairline and shoulders':'Preview the fit';
     proofPanel.querySelector('.mesh-fit-labels span:last-child').textContent=active.hair?donorList.selectedOptions[0]?.textContent:'Fitted replacement';
@@ -112,7 +113,7 @@
       }
     });
     if(info.preserved_parts?.length&&!active.hair)fitStatus.textContent+=' Kept '+info.preserved_parts.length+' original parts (shown in teal).';
-    if(active.hair)materialStatus.textContent=['Teal marks unchanged parts.',...(info.warnings||[]),'Check shading and physics in game.'].join(' ');
+    if(active.hair)materialStatus.textContent='Teal marks unchanged parts. Check shading and physics in game.';
     proofPanel.querySelector('h3').focus();
     try{
       const {showMeshFit}=await import('/static/mesh-fit-preview.js');

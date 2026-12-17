@@ -63,6 +63,7 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
   signal.addEventListener('abort',dispose,{once:true});
   function setTime(value){
     if(disposed || !duration)return;
+    rest.disabled=false;
     for(const mixer of mixers)mixer.setTime(value);
     scrub.value=String(value);
     readout.textContent=value.toFixed(2)+'s / '+duration.toFixed(2)+'s';
@@ -142,9 +143,10 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
             return mixer;
           });
           scrub.max=String(duration);scrub.disabled=false;scrub.oninput=()=>setTime(Number(scrub.value));
-          rest.hidden=false;
+          rest.hidden=false;rest.disabled=focusHair;
           rest.onclick=()=>{
             for(const mixer of mixers)mixer.stopAllAction();
+            if(focusHair){ scrub.value='0'; rest.disabled=true; scrub.focus(); }
             readout.textContent='Rest pose';draw();
             scrub.oninput=()=>{
               mixers.forEach((m,i)=>m.clipAction(clips[i]).reset().play());
