@@ -12,7 +12,7 @@ by the user on 1060300 (Coastal Kumiho).
 Preview only — nothing here ships into a mod. Region colours are ordinary VectorParameterValues and
 are edited/shipped through the normal material path (material.save_material / stage_material).
 """
-import os, json, collections, math, re, threading
+import os, collections, math, re, threading
 import numpy as np
 from atelier import jobs
 from PIL import Image, ImageChops, ImageDraw, ImageFont
@@ -161,18 +161,7 @@ def region_hex(idx):
 
 def dye_slots(game_rel, original=False):
     """(mask_game_rel, diffuse_game_rel) for a dyeing MI, or (None, None)."""
-    if original:
-        tex = M.read_material_original(game_rel).get("textures") or {}
-        return tex.get(MASK_SLOT), tex.get(DIFF_SLOT)
-    from atelier import import_server
-    if import_server.available():
-        tex = M.read_material(game_rel, cache_only=True).get('textures') or {}
-        return tex.get(MASK_SLOT), tex.get(DIFF_SLOT)
-    try:
-        d = json.load(open(M.mat_json(game_rel), encoding="utf-8-sig"))
-    except Exception:
-        return None, None
-    tex = M._mat_textures(d) or {}
+    tex = _dye_material(game_rel, original).get("textures") or {}
     return tex.get(MASK_SLOT), tex.get(DIFF_SLOT)
 
 
@@ -183,8 +172,7 @@ def is_dyeable(game_rel):
 def _dye_material(game_rel, original):
     if original:
         return M.read_material_original(game_rel)
-    from atelier import import_server
-    return M.read_material(game_rel, **({'cache_only': True} if import_server.available() else {}))
+    return M.read_material(game_rel, cache_only=True)
 
 
 def dye_regions(game_rel, original=False):
@@ -783,7 +771,7 @@ def texture_bundle(game_rel, overrides=None, size=None, out_path=None, dye_off=F
     manifest as unavailable rather than silently dropped — a missing normal map in the zip is
     otherwise indistinguishable from a material that has none."""
     import zipfile
-    texs = (M.read_material(game_rel).get("textures") or {})
+    texs = (M.read_material(game_rel, cache_only=True).get("textures") or {})
     if not texs:
         raise RuntimeError("this material references no textures")
     out = out_path or (project_base(game_rel, os.path.join(_CACHE_DYE, "bundle")) + "_textures.zip")

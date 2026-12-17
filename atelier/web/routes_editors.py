@@ -179,9 +179,21 @@ def register(app, R):
             response.content_type = "application/json"
             return json.dumps({"ok": False, "error": "missing game_rel"})
         try:
-            p = R.read_material(gr)
+            from atelier.handlers.dye import MASK_SLOT
+            mask = request.query.get("colour_id", "")
+            preview = bool(mask) or request.query.get("preview_dye") == "1"
+            if preview:
+                p = R.read_material(gr, cache_only=True)
+                target = (p.get("textures") or {}).get(MASK_SLOT)
+                if mask and mask.casefold() != (target or "").casefold():
+                    raise ValueError("This material no longer uses that Colour ID texture.")
+                preview = bool(target)
+            if not preview:
+                p = R.read_material(gr)
             response.content_type = "application/json"
-            return json.dumps({"ok": True, "game_rel": gr, "token": R.token(gr),
+            opts = R._project_meta.get_asset_opts(R.get_import_root(), gr) if (p.get("textures") or {}).get(MASK_SLOT) else {}
+            return json.dumps({"ok": True, "game_rel": gr, "token": R.token(gr), "dye_off": bool(opts.get("dye_off")),
+                               "preview_dye": preview,
                                "inten": _get_inten(gr), "custom_textures": R._custom_tex.public(gr), **p})
         except Exception as e:
             response.content_type = "application/json"
@@ -353,12 +365,14 @@ def register(app, R):
     # See handlers/custom_texture.py. Assigned on upload, like dye-off: it is an export option on the
     # material, not one of the parameter edits the editor's Save writes into the material JSON.
 
-    def _custom_tex_slot(gr, slot, with_class=False):
+    def _custom_tex_slot(gr, slot, with_class=False, document=None):
         """The slot's current game texture, or ValueError naming why it cannot take a custom one."""
         if not R.is_material(gr):
             raise ValueError("Custom textures can only be assigned to a material.")
-        with open(R.mat_json(gr), encoding="utf-8-sig") as stream:
-            slots = R._material_mod.texture_slots(json.load(stream))
+        if document is None:
+            with open(R.mat_json(gr), encoding="utf-8-sig") as stream:
+                document = json.load(stream)
+        slots = R._material_mod.texture_slots(document)
         if slot not in slots:
             raise ValueError(f"this material has no texture slot named {slot!r}")
         if slots[slot]["class"] not in ("Texture2D", "TextureCube"):
@@ -375,10 +389,12 @@ def register(app, R):
         if not gr or not slot or not upload:
             return json.dumps({"ok": False, "error": "missing game_rel, slot or file"})
         try:
-            template, texture_class = _custom_tex_slot(gr, slot, with_class=True)
+            document = R._material_mod.first_edit_document(gr) if R.is_material(gr) else None
+            template, texture_class = _custom_tex_slot(gr, slot, with_class=True, document=document)
             custom = R._custom_tex.assign(gr, slot, upload.raw_filename or upload.filename,
                                         upload.file.read(), template, name=request.forms.getunicode('name'),
-                                        folder=request.forms.getunicode('folder'), texture_class=texture_class)
+                                        folder=request.forms.getunicode('folder'), texture_class=texture_class,
+                                        new_material=document)
             return json.dumps({"ok": True, "game_rel": gr, "custom_textures": custom})
         except Exception as e:
             return json.dumps({"ok": False, "error": str(e)})

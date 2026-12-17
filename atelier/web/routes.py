@@ -2830,7 +2830,13 @@ def api_asset_opts_save():
             return json.dumps({"ok": False, "error": "unknown texture group: " + str(g)})
         clean["lod_group"] = g
     try:
-        cur = _project_meta.set_asset_opts(get_import_root(), gr, clean)
+        new_material = None
+        if clean.get("dye_off") and is_material(gr):
+            from atelier.handlers.dye import MASK_SLOT
+            new_material = _material_mod.first_edit_document(gr)
+            if new_material is not None and not _material_mod._mat_textures(new_material).get(MASK_SLOT):
+                raise ValueError("This material has no Colour ID texture.")
+        cur = _project_meta.set_asset_opts(get_import_root(), gr, clean, new_material=new_material)
         return json.dumps({"ok": True, "opts": _project_meta.effective_asset_opts(cur, gr)})
     except Exception as e:
         return json.dumps({"ok": False, "error": str(e)})

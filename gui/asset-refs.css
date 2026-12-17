@@ -34,7 +34,7 @@
   font-size: var(--studio-text-micro);
 }
 
-#asset-refs-dialog {
+#asset-refs-dialog, #colour-id-dialog {
   width: min(560px, calc(100vw - 32px));
   max-height: min(82vh, 660px);
   margin: auto;
@@ -46,11 +46,23 @@
   box-shadow: var(--studio-elevation-dialog);
   overflow: hidden;
 }
-#asset-refs-dialog::backdrop { background: var(--studio-scrim); }
-#asset-refs-dialog[open] {
+#asset-refs-dialog::backdrop, #colour-id-dialog::backdrop { background: var(--studio-scrim); }
+#asset-refs-dialog[open], #colour-id-dialog[open] {
   display: flex;
   flex-direction: column;
 }
+#colour-id-dialog .btn {
+  display: grid;
+  justify-items: start;
+  justify-content: stretch;
+  height: auto;
+  padding: 10px 12px;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.sb-thumb:has(.material-mask-icon) { position: relative; }
+.material-mask-icon { position: absolute; inset: 0; visibility: hidden; }
 .ar-head {
   display: flex;
   align-items: flex-start;

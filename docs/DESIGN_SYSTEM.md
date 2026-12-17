@@ -663,7 +663,15 @@ responses. The preview pipeline does not import assets or select them for export
 
 ## Material and export workflows
 
-Material parameters are grouped into surface colors, dye regions and scalars.
+Colour ID texture cards open the material that uses that exact mask. When several
+materials share it, ask on each visit and show the full paths. Return focus to
+the originating card on dismissal. Use the same image on the material card and
+its Mod tray entry. Opening either card leaves the project unchanged.
+
+Material parameters are grouped into surface colours, dye regions and scalars.
+**Paint the texture directly** hides region controls and opens **Texture slots**
+below the switch. Keep the draft intact and restore the region controls and
+previous filter when dyeing resumes.
 Per-row markers, the title and a live count distinguish unsaved parameters.
 Comparison switches between the last saved project values and read-only original
 game values; unavailable original data is reported instead of borrowing the saved

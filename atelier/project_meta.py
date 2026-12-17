@@ -155,11 +155,19 @@ def _edit(project_dir):
         yield
 
 
-def _write(project_dir, data):
+def _write(project_dir, data, *, new_asset=None):
     _, path = _paths(project_dir)
     data["version"] = _VERSION
     data["last_version"] = current_version() or data.get("last_version") or _UNKNOWN
     try:
+        if new_asset is not None:
+            # The first instant edit must publish both the tray entry and its options or neither.
+            from atelier.storage import _digest, publish_project_json
+            return publish_project_json(project_dir, [
+                new_asset,
+                {"path": _SUBDIR + "/" + _FILE, "before": _digest(path) if os.path.isfile(path) else None,
+                 "data": data},
+            ])
         _retry_sharing_lock(lambda: atomic_json(path, data, indent=1, allow_nan=False))
     except (OSError, ValueError) as error:
         raise ProjectMetadataError(
@@ -308,7 +316,7 @@ def effective_asset_opts(opts, game_rel=None):
     return {**asset_opt_defaults(game_rel), **(opts or {})}
 
 
-def set_asset_opts(project_dir, game_rel, opts):
+def set_asset_opts(project_dir, game_rel, opts, *, new_material=None):
     """Merge `opts` into one asset's options. A key set to its default (None/False/"" unless
     ASSET_OPT_DEFAULTS says otherwise) is REMOVED rather than stored: "not in the file" and "the
     default" must stay the same state, or a later default change would silently not reach
@@ -327,7 +335,8 @@ def set_asset_opts(project_dir, game_rel, opts):
             d["asset_opts"][game_rel] = cur
         else:
             d["asset_opts"].pop(game_rel, None)
-        _write(project_dir, d)
+        new_asset = None if new_material is None else {"path": game_rel + ".json", "before": None, "data": new_material}
+        _write(project_dir, d, new_asset=new_asset)
         return cur
 
 
