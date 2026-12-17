@@ -244,7 +244,7 @@ def get_profiles(project_dir):
     return dict(load(project_dir)["profiles"])
 
 
-def save_profile(project_dir, name, deselected, mod_name=""):
+def save_profile(project_dir, name, deselected, mod_name="", *, paths_at_save=None):
     label = (name or "").strip()[:48]
     if not label:
         raise ValueError("Profile name is required.")
@@ -252,6 +252,10 @@ def save_profile(project_dir, name, deselected, mod_name=""):
         "deselected": sorted({g for g in (deselected or []) if isinstance(g, str) and g}),
         "mod_name": (mod_name or "").strip()[:80],
     }
+    # A snapshot is only for comparison. New edits still default to included.
+    # Absence means an older profile with no history. An empty list is meaningful.
+    if paths_at_save is not None:
+        entry["paths_at_save"] = sorted(set(paths_at_save))
     with _edit(project_dir):
         d = load(project_dir)
         profiles = dict(d.get("profiles") or {})

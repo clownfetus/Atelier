@@ -339,9 +339,13 @@ filename. It uses the latest saved contents of each included file.
 2. Close the panel, tick both textures and change the filename to `Solar_Full`.
    Save a second profile called `Full`.
 3. Now edit a third texture, such as the boots. Neither profile excluded that path,
-   so both builds include it. Open **Selection profiles** and choose **Apply** on
-   each in turn to check the resulting ticks. To remove the boots from one
-   variant, untick them and save that profile again under the same name.
+   so both builds include it. In **Review mod**, expand **Compare profile
+   contents**. Each column shows the planned ZIP name, effective count and
+   exact paths. **New** means the path appeared since that profile was last
+   saved. Older profiles show **No history**. **With model** means a mesh
+   bundles that material even when its own box is unticked. To remove the
+   boots from one variant, close the review, **Apply** that selection
+   profile, untick the boots and save the profile again under the same name.
 
    Before changing either profile, expect these selections for the two ZIPs.
 

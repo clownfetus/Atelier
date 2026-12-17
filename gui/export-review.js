@@ -335,6 +335,7 @@
     review.callbacks.editFilename(input, modName => {
       if (current === review) {
         review.snapshot = Object.freeze({...review.snapshot, modName});
+        review.renameProfilePreview?.();
         updateContext();
       }
     });
@@ -613,6 +614,7 @@
       if (batch === document.activeElement) actions.querySelector('#export-review-refresh')?.focus();
       batch?.remove();
       body.querySelector('#export-review-batch-note')?.remove();
+      body.querySelector('#export-review-profiles')?.remove();
       return;
     }
     const label = `Build all profiles (${profileCount})`;
@@ -620,15 +622,17 @@
       batch.textContent = label;
       return;
     }
-    const note = el('p', 'Build all profiles uses each profile’s saved selection. Variants are saved separately in the export folder.', 'export-review-summary');
+    const note = el('p', 'Build all profiles exports each saved selection separately. No variants are installed.', 'export-review-summary');
     note.id = 'export-review-batch-note';
     body.append(note);
     batch = button(label, () => {
-      const reviewed = Object.freeze({...current.snapshot, releaseKit: includeReleaseKit, copyToMods: false, batch: true});
+      const reviewed = Object.freeze({...current.snapshot, releaseKit: includeReleaseKit, copyToMods: false,
+        batch: true, profileRevision:current.profileRevision});
       current.snapshot = reviewed;
       current.retry = () => callbacks.batchExport(reviewed); current.retry();
     });
     batch.id = 'export-review-batch';
+    if (callbacks.compareProfiles) note.before(window.AtelierReviewTables.profiles(current, batch));
     actions.insertBefore(batch, actions.querySelector('#export-review-confirm'));
   }
 

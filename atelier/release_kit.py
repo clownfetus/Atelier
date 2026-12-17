@@ -1,5 +1,7 @@
 """Batch profile variant planning and local Release Kit packaging (ZIPs + README)."""
 from datetime import datetime, timezone
+import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -52,6 +54,33 @@ def plan_profile_variants(profiles: dict, exportable_items: list[str], base_mod_
             "skipped_reason": "" if included else "All edited assets are excluded in this profile.",
         })
     return plan
+
+
+def compare_profiles(profiles: dict, inventory: list[dict], base_name: str, selected_names=None):
+    """Preview exact batch selections, including materials bundled with a model."""
+    assets = {row['game_rel']: row for row in inventory if row.get('game_rel')}
+    paths = sorted(assets)
+    variants = plan_profile_variants(profiles, paths, base_name, selected_names)
+    for variant in variants:
+        selected = set(variant['items'])
+        bundled = {target for rel in selected if assets[rel]['file_type'] == 'mesh'
+                   for target in assets[rel].get('export_links', [])
+                   if assets.get(target, {}).get('file_type') == 'material'}
+        effective = selected | bundled
+        history = profiles[variant['profile']].get('paths_at_save')
+        known = isinstance(history, list) and all(isinstance(path, str) for path in history)
+        variant.update(
+            items=sorted(effective),
+            bundled=sorted(bundled - selected),
+            excluded_count=len(paths) - len(effective),
+            added=sorted(assets.keys() - set(history)) if known else None,
+            missing=sorted({target for rel in effective if assets[rel]['file_type'] == 'material'
+                            for target in assets[rel].get('export_links', []) if target not in effective}),
+        )
+    # Prevent a batch using a different selection after the comparison was opened.
+    stamps = [(path, assets[path].get('edit_version'), assets[path].get('opts')) for path in paths]
+    digest = hashlib.sha256(json.dumps([variants, stamps], sort_keys=True).encode()).hexdigest()
+    return {'paths': paths, 'variants': variants, 'revision': digest}
 
 
 def applied_paths(receipt: dict, requested: list[str]) -> list[str]:

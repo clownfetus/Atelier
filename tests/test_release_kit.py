@@ -11,6 +11,22 @@ from atelier import release_kit
 
 
 class ReleaseKitTests(unittest.TestCase):
+    def test_comparison_counts_bundled_materials_and_warns_about_their_missing_links(self):
+        inventory = [{'game_rel':'Model', 'file_type':'mesh', 'export_links':['Base']},
+                     {'game_rel':'Base', 'file_type':'material', 'export_links':['Colour']},
+                     {'game_rel':'Colour', 'file_type':'texture'}]
+        profiles = {'Model':{'deselected':['Base', 'Colour'], 'paths_at_save':[]},
+                    'Full':{'deselected':[], 'paths_at_save':['Model', 'Base']}}
+        result = release_kit.compare_profiles(profiles, inventory, 'One')
+        model, full = result['variants']
+        self.assertEqual(model['items'], ['Base', 'Model'])
+        self.assertEqual(model['added'], ['Base', 'Colour', 'Model'])
+        self.assertEqual(model['bundled'], ['Base'])
+        self.assertEqual(model['missing'], ['Colour'])
+        self.assertEqual(full['added'], ['Colour'])
+        self.assertEqual(full['missing'], [])
+        self.assertEqual(result['revision'], release_kit.compare_profiles(profiles, inventory[::-1], 'One')['revision'])
+
     def test_plan_profile_variants_filters_deselected_and_dedupes_stems(self):
         items = [
             "Characters/1060/1060501/Textures/T_Body_D",

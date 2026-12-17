@@ -59,6 +59,7 @@ def register(app, get_import_root, *, batch_export_handler=None):
 
     @app.post('/api/project/profiles')
     def api_project_profiles_save():
+        from atelier.web.browse import all_imported
         response.content_type = 'application/json'
         body = request.json or {}
         try:
@@ -67,6 +68,7 @@ def register(app, get_import_root, *, batch_export_handler=None):
                 body.get('name', ''),
                 body.get('deselected') or [],
                 body.get('mod_name', ''),
+                paths_at_save=[row['game_rel'] for row in all_imported() if row.get('game_rel')],
             )
             return json.dumps({'ok': True, 'profiles': profiles})
         except ValueError as error:

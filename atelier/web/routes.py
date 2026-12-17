@@ -2577,6 +2577,25 @@ def api_delete_all_imported():
     return json.dumps(_delete_imported([item['game_rel'] for item in items]))
 
 
+def _profile_comparison(body, profiles):
+    from atelier import release_kit
+    result = release_kit.compare_profiles(profiles, _imported_items(), _mod_stem(body.get('mod_name')),
+                                          body.get('profiles'))
+    if set(body.get('items') or []) != set(result['paths']):
+        raise ValueError('Project edits changed. Refresh the review before comparing profiles.')
+    return result
+
+
+@app.post('/api/project/profiles/compare')
+def api_compare_profiles():
+    response.content_type = 'application/json'
+    try:
+        return json.dumps({'ok': True, **_profile_comparison(request.json or {},
+                                                            _project_meta.get_profiles(get_import_root()))})
+    except ValueError as error:
+        return json.dumps({'ok': False, 'error': str(error)})
+
+
 def _batch_export_payload(body):
     from atelier import release_kit
     base_name = _mod_stem(body.get("mod_name"))
@@ -2585,6 +2604,13 @@ def _batch_export_payload(body):
         return {"ok": False, "error": "No exportable assets in this project."}
     root = get_import_root()
     profiles = _project_meta.get_profiles(root)
+    if body.get("profile_revision"):
+        try:
+            current = _profile_comparison(body, profiles)
+        except ValueError as error:
+            return {"ok": False, "error": str(error)}
+        if current['revision'] != body["profile_revision"]:
+            return {"ok": False, "error": "The profiles or edits changed. Refresh the review and compare them again."}
     if len(profiles) < 1:
         return {"ok": False, "error": "Save at least one selection profile before batch exporting."}
     plan = release_kit.plan_profile_variants(profiles, items, base_name, body.get("profiles"))

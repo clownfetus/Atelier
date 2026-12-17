@@ -553,6 +553,7 @@ def all_imported(game_rel=None):
                 "char_name": char_name(cid) if cid else "",
                 "skin_name": skin_name(sid) if sid else "",
                 "mtime": int(stat.st_mtime),
+                "edit_version": f"{stat.st_mtime_ns}-{stat.st_size}",
                 **({"preview_version": str(stat.st_mtime_ns)} if ext == ".png" else {}),
                 # Default ON: only an asset the user explicitly switched off is deselected, so
                 # anything new to the project arrives included in the next export.

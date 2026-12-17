@@ -4077,13 +4077,25 @@ async function _skinSwapperOffer(snapshot) {
            defaults: { skinName: snapshot.modName, author } };
 }
 
+function _batchProfileItems(snapshot) {
+  return [...snapshot.included, ...snapshot.excluded.filter(i => !i.selected && !_exportBlockReason(i))];
+}
+
+async function _compareProfiles(snapshot) {
+  const res = await window.atelierFetch('/api/project/profiles/compare', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({mod_name:snapshot.modName, items:_batchProfileItems(snapshot).map(i => i.game_rel)}),
+  }, snapshot.project);
+  return res.json();
+}
+
 async function _runBatchProfileExport(snapshot) {
   if (_exportRunningCount || _exportReviewChecking || _blockExportForDrafts(snapshot)) return;
   if (!_exportReviewCurrent(snapshot)) {
     window.AtelierExportReview?.notice("The project or its edits changed. Refresh the review before exporting.");
     return;
   }
-  const allExportable = [...snapshot.included, ...snapshot.excluded.filter(i => !i.selected && !_exportBlockReason(i))];
+  const allExportable = _batchProfileItems(snapshot);
   if (!allExportable.length) {
     window.AtelierExportReview?.notice("No exportable project edits are available.");
     return;
@@ -4097,7 +4109,7 @@ async function _runBatchProfileExport(snapshot) {
     snapshot,
     {
       endpoint: "/api/project/export_batch",
-      body: { release_kit: !!snapshot.releaseKit },
+      body: { release_kit: !!snapshot.releaseKit, profile_revision: snapshot.profileRevision },
     },
   );
 }
@@ -4145,6 +4157,7 @@ async function doInstallMod({linkedFrom, returnToActivity} = {}) {
     confirm: reviewed => _confirmExportReview(reviewed),
     includeLinkedTextures: _includeLinkedTextures,
     batchExport: reviewed => _runBatchProfileExport(reviewed),
+    compareProfiles: _compareProfiles,
     refresh: doInstallMod, settings: openPaths,
     locateTexture: item => locateExportTexture(snapshot.project, item),
     editFilename: (input, changed) => {
