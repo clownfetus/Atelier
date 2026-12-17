@@ -251,7 +251,8 @@
 /* ═══════════════════════════════════════════════════════════════════════════
    02 · Gait-Matched Studio Physics (Register Flash & Elastic Swatch Arc)
    ═══════════════════════════════════════════════════════════════════════════ */
-.at-register-host {
+/* Give static hosts a containing block without moving positioned artwork into the layout. */
+:where(.at-register-host) {
   position: relative;
 }
 .at-register-flash {
