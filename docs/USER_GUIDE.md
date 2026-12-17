@@ -600,9 +600,22 @@ the texture in the **Mod tray** and choose **Review mod**.
 
 ### Material parameters
 
+In **Textures**, select a **Colour ID** card to open its linked material.
+If several materials share the mask, choose the one you want each time.
+Check the full path to distinguish gameplay and Lobby materials with the same
+name. You can also find the matching thumbnail in **Materials**. Opening either
+card leaves the Mod tray unchanged. Saving adds only the material.
+
 Edit grouped surface colours, dye regions and scalar values. Compare against
 the project’s saved values or **Game original**, restore individual values and
 save when ready.
+
+To paint the whole texture, switch on **Paint the texture directly**.
+**Texture slots** opens below the switch. Choose **Use my own image…** next
+to **BaseColor**. Both the switch and the image assignment save immediately.
+The switch hides the dye regions and preserves their colours. Switch it off
+to bring them back. While it is on, export includes a neutral mask at the
+shared mask path, so other materials using that mask can also appear undyed.
 
 ![Atelier’s material editor with colour, dye and scalar controls](../images/material-editor.png)
 

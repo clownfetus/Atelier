@@ -37,6 +37,59 @@ def _installed(path, index):
     return None
 
 
+def colour_id_materials(mask, project_materials):
+    """Verify the current DyeingTexture slot, including separate gameplay and Lobby packages."""
+    from atelier import index, texture_history
+    from atelier.handlers.dye import dye_off_target, MASK_SLOT
+
+    parts = config.validate_game_rel(mask)
+    if not (re.search(r'(?:^|_)colou?r_?id(?:_|$)', parts[-1], re.I)
+            or re.search(r'/colou?r_?id/[^/]+_id$', mask, re.I)):
+        raise ValueError("Choose a Colour ID texture.")
+    # Weapons can live several folders below the material using them. Search the whole
+    # costume, and include known cross-costume references and the project's own edits.
+    costume = re.match(r'(.+?/\d{7}/)', mask)
+    lookup = index.index_lookup()
+    candidates = {}
+    for owner in texture_history.material_candidates(mask, MASK_SLOT):
+        if exact := _installed(owner, lookup):
+            candidates[exact.casefold()] = exact
+    equipment = ""
+    if costume:
+        prefixes = {costume[1]}
+    elif mask.casefold().startswith("characters/common/"):
+        # Common masks were moved out of their costumes. Check the other materials in
+        # those costumes too, including Lobby variants added after the move.
+        prefixes = {match[1] for path in candidates.values() if (match := re.match(r'(.+?/\d{7}/)', path))}
+        if not prefixes:
+            # Some shared weapon paths retain only the equipment name.
+            hero = re.search(r'_colou?r_?id_(\d{4})(?:_\d{3})?$', parts[-1], re.I)
+            part = re.search(r'^T_Common_(?:WP_)?([a-z]{4,})_', parts[-1], re.I)
+            if hero:
+                prefixes = {f"Characters/{hero[1]}/"}
+            elif part:
+                prefixes = {"Characters/"}
+                equipment = part[1].casefold()
+    else:
+        prefixes = {re.split(r'/textures?/', mask, flags=re.I)[0] + '/'}
+    for prefix in prefixes:
+        for path, _, mount in index.prefix_entries(prefix):
+            if mount == MOUNT and equipment in path.casefold() and re.search(r'/MI_[^/]+\.uasset$', path, re.I):
+                candidates[path[:-7].casefold()] = path[:-7]
+    for path in project_materials:
+        candidates[path.casefold()] = path
+
+    matches = []
+    for path in candidates.values():
+        jobs.checkpoint()
+        try:
+            if (dye_off_target(path) or "").casefold() == mask.casefold():
+                matches.append(path)
+        except _ERRORS:
+            continue
+    return sorted(matches, key=lambda p: ("/lobby/" in p.casefold(), p.casefold()))
+
+
 def collect(materials, index):
     from atelier.web.browse import stock_texture_has_library_card
 

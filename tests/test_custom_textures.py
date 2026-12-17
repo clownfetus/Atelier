@@ -452,6 +452,54 @@ class CustomTextureTests(unittest.TestCase):
             result.close()
         return int(statuses[0].split()[0]), data, dict(headers)
 
+    def test_colour_id_link_only_adds_material_on_first_edit(self):
+        mask = NORMAL_TEX + "_ColorID"
+        doc = json.loads(json.dumps(material_json()).replace("T_Body_N", "T_Body_N_ColorID").replace('"Normal"', '"DyeingTexture"'))
+        target = self.project / (MI + ".json")
+        target.unlink()
+        with (patch.object(M, "CACHE_3DVIEW", str(self.cache)),
+              patch.object(M, "_import_parameters", return_value=None)):
+            cached = self.cache / (MI + ".json")
+            cached.parent.mkdir(parents=True)
+            cached.write_text(json.dumps(doc))
+            for query in ({"colour_id": mask}, {"preview_dye": "1"}):
+                preview = json.loads(self.call("GET", "/api/material_params", {"game_rel": MI, **query})[1])
+                self.assertTrue(preview["preview_dye"], preview)
+                self.assertEqual(preview["textures"]["DyeingTexture"], mask)
+            stale = json.loads(self.call("GET", "/api/material_params", {"game_rel": MI, "colour_id": mask + "2"})[1])
+            self.assertFalse(stale["ok"])
+            self.assertEqual(json.loads(self.call("GET", "/api/asset_opts", {"game_rel": MI})[1])["mask"], mask)
+            self.assertFalse(target.exists())
+            self.assertEqual(B.all_imported(), [])
+            invalid = self.call("POST", "/api/material_save", body={"game_rel": MI, "colors": {"Tint": [1]}})
+            self.assertFalse(json.loads(invalid[1])["ok"])
+            self.assertFalse(target.exists())
+            bad = self.call("POST", "/api/material_custom_texture", files={"file": ("bad.png", png((17, 17)))},
+                            form={"game_rel": MI, "slot": "BaseColor"})
+            self.assertFalse(json.loads(bad[1])["ok"])
+            self.assertFalse(target.exists())
+            toggle = {"game_rel": MI, "opts": {"dye_off": True}}
+            with patch("atelier.storage.publish_project_json", side_effect=OSError("read-only")):
+                self.assertFalse(json.loads(self.call("POST", "/api/asset_opts", body=toggle)[1])["ok"])
+            self.assertFalse(target.exists())
+            self.assertTrue(json.loads(self.call("POST", "/api/asset_opts", body=toggle)[1])["ok"])
+            self.assertEqual([row["game_rel"] for row in B.all_imported()], [MI])
+            self.assertTrue(project_meta.get_asset_opts(str(self.project), MI)["dye_off"])
+            self.assertEqual(json.loads(target.read_text()), doc)
+            target.unlink()
+            project_meta.forget_asset(str(self.project), MI)
+            edit = self.call("POST", "/api/material_save", body={"game_rel": MI, "colors": {"Tint": [.7, 0, 0, 1]}})
+            self.assertTrue(json.loads(edit[1])["ok"], edit[1])
+            self.assertEqual(M.read_material(MI)["colors"][0]["rgba"][0], .7)
+            self.assertEqual([row["game_rel"] for row in B.all_imported()], [MI])
+            target.unlink()
+            project_meta.forget_asset(str(self.project), MI)
+            upload = self.call("POST", "/api/material_custom_texture", files={"file": ("paint.png", png())},
+                               form={"game_rel": MI, "slot": "BaseColor"})
+            self.assertTrue(json.loads(upload[1])["ok"], upload[1])
+            self.assertEqual([row["game_rel"] for row in B.all_imported()], [MI])
+            self.assertIn("BaseColor", CT.assignments(MI, str(self.project)))
+
     def test_api_assigns_previews_lists_resets_and_clears(self):
         status, data, _ = self.call("POST", "/api/material_custom_texture", files={"file": ("Hood Paint.png", png((16, 16)))},
                                     form={"game_rel": MI, "slot": "BaseColor"})

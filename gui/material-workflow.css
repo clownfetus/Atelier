@@ -17,6 +17,7 @@
   }
 }
 #material-overlay .mat-body { max-height: 67vh; padding-top: 12px; }
+#material-overlay .mat-head { flex-shrink: 0; }
 #material-overlay .mat-head-titles { min-width: 0; }
 #material-overlay .mat-tool-label { margin-bottom: 3px; color: var(--muted); font: var(--studio-type-detail); }
 #material-overlay #mat-title { overflow-wrap: anywhere; }

@@ -34,7 +34,7 @@
   font-size: var(--studio-text-micro);
 }
 
-#asset-refs-dialog, #private-texture-dialog, #first-recolour, #conflict-compare, #saved-looks {
+#asset-refs-dialog, #colour-id-dialog, #private-texture-dialog, #first-recolour, #conflict-compare, #saved-looks {
   width: min(560px, calc(100vw - 32px));
   max-height: min(82vh, 660px);
   margin: auto;
@@ -46,7 +46,7 @@
   box-shadow: var(--studio-elevation-dialog);
   overflow: hidden;
 }
-#asset-refs-dialog::backdrop, #private-texture-dialog::backdrop, #first-recolour::backdrop, #conflict-compare::backdrop, #saved-looks::backdrop { background: var(--studio-scrim); }
+#asset-refs-dialog::backdrop, #colour-id-dialog::backdrop, #private-texture-dialog::backdrop, #first-recolour::backdrop, #conflict-compare::backdrop, #saved-looks::backdrop { background: var(--studio-scrim); }
 #first-recolour .ar-foot { flex-wrap:wrap; }
 #first-recolour .ar-body { display:grid; gap:12px; }
 #first-recolour p { margin:0; font:var(--studio-type-label); overflow-wrap:anywhere; }
@@ -62,7 +62,7 @@
 #private-texture-dialog dt { font:var(--studio-type-label); }
 #private-texture-dialog dd { margin:0; font:var(--studio-type-detail); overflow-wrap:anywhere; }
 #private-texture-dialog dd:last-child { font-weight:600; }
-#asset-refs-dialog[open], #private-texture-dialog[open], #first-recolour[open], #conflict-compare[open], #saved-looks[open] {
+#asset-refs-dialog[open], #colour-id-dialog[open], #private-texture-dialog[open], #first-recolour[open], #conflict-compare[open], #saved-looks[open] {
   display: flex;
   flex-direction: column;
 }
@@ -114,6 +114,18 @@
   #saved-looks .ar-foot { padding:8px; gap:5px; }
   #saved-looks .ar-foot .btn { padding-inline:8px; }
 }
+#colour-id-dialog .btn {
+  display: grid;
+  justify-items: start;
+  justify-content: stretch;
+  height: auto;
+  padding: 10px 12px;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.sb-thumb:has(.material-mask-icon) { position: relative; }
+.material-mask-icon { position: absolute; inset: 0; visibility: hidden; }
 .ar-head {
   display: flex;
   align-items: flex-start;

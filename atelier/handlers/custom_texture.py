@@ -178,8 +178,8 @@ def image_path(material_game_rel, slot, project_dir=None):
     return os.path.join(store_dir(project_dir), rec["file"]) if rec else None
 
 
-def _write(project_dir, material_game_rel, slots):
-    project_meta.set_asset_opts(project_dir, material_game_rel, {_OPT: slots or None})
+def _write(project_dir, material_game_rel, slots, *, new_material=None):
+    project_meta.set_asset_opts(project_dir, material_game_rel, {_OPT: slots or None}, new_material=new_material)
 
 
 def stored_images(options):
@@ -259,7 +259,8 @@ def _hdr_slot_template(base, scratch):
     return base, doc, original
 
 
-def assign(material_game_rel, slot, filename, data, template_game_rel, project_dir=None, *, name=None, folder=None, texture_class=None):
+def assign(material_game_rel, slot, filename, data, template_game_rel, project_dir=None, *, name=None, folder=None,
+           texture_class=None, new_material=None):
     """Store the user's image and assign it to one slot of one material. Returns public()."""
     project_dir = project_dir or get_import_root()
     hdr_data = None
@@ -310,7 +311,7 @@ def assign(material_game_rel, slot, filename, data, template_game_rel, project_d
                        "template": template_game_rel,
                        **({'hdr_file': hdr_file, 'texture_class': 'TextureCube'} if hdr_file else {}),
                        **({'folder': target_gr.rsplit('/', 1)[0] if '/' in target_gr else ''} if folder is not None else {})}
-        _write(project_dir, material_game_rel, slots)
+        _write(project_dir, material_game_rel, slots, new_material=new_material)
         prune(project_dir)
     return public(material_game_rel, project_dir)
 

@@ -896,14 +896,28 @@ def import_mod_material(game_rel, document, links, *, complete):
     _publish_replacement(game_rel, current)
 
 
+def first_edit_document(game_rel):
+    """Prepare a preview's first edit without adding the material to the project yet."""
+    if any(os.path.isfile(base + ".json") for base in (project_base(game_rel), project_base_legacy(game_rel))):
+        return None
+    return _original_document(game_rel)
+
+
 def save_material(game_rel, colors, scalars):
     """Apply color/scalar edits and PERSIST them into the material's on-disk JSON."""
-    jp = mat_json(game_rel)
-    with open(jp, encoding="utf-8-sig") as stream:
-        d = _require_decoded(json.load(stream), game_rel)
+    d = first_edit_document(game_rel)
+    if d is None:
+        jp = mat_json(game_rel)
+        with open(jp, encoding="utf-8-sig") as stream:
+            d = _require_decoded(json.load(stream), game_rel)
+    else:
+        jp = None
     _apply_mat_edits(d, colors or {}, scalars or {})
-    atomic_json(jp, d)
     cols, scals = _mat_params(d)
+    if jp is None:
+        publish_project_json(get_import_root(), [{"path": game_rel + ".json", "before": None, "data": d}])
+    else:
+        atomic_json(jp, d)
     return {"colors": cols, "scalars": scals}
 
 def reset_material(game_rel):

@@ -129,6 +129,23 @@ def compare(current):
         print(f"  [warn] Could not compare texture history. {error}", file=sys.stderr)
 
 
+def material_candidates(texture, slot):
+    """Moved and previously seen textures give hints. The current slot must confirm each link."""
+    key = texture.casefold()
+    owners = {owner for links in _moves().values() for owner, name, target in links
+              if name == slot and target.casefold() == key}
+    path = _path()
+    if path.is_file():
+        try:
+            with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0.5)) as db:
+                owners.update(row[0] for row in db.execute(
+                    "SELECT material FROM bindings WHERE texture = ? COLLATE NOCASE AND slot = ? AND retired = 0",
+                    (texture, slot)))
+        except sqlite3.Error:
+            pass
+    return owners
+
+
 def retired():
     path = _path()
     result = {}

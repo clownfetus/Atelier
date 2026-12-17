@@ -330,7 +330,19 @@ def register(app, R):
         gr = request.query.get('game_rel', '')
         R._c.validate_game_rel(gr)
         slot = request.query.getunicode('slot') or ''
-        path = R._custom_tex.image_path(gr, slot) if slot else R._texture_png(gr)
+        if request.query.get('colour_id') == '1':
+            from atelier.handlers.dye import dye_off_target, MASK_SLOT
+            try:
+                mask = dye_off_target(gr) if R.is_material(gr) else None
+                path = mask and (R._custom_tex.image_path(gr, MASK_SLOT) or R._thumb_source(mask)
+                                 or R._texture_png(mask))
+            except (OSError, ValueError, RuntimeError, IndexError, KeyError):
+                path = None
+            if not path:
+                response.status = 204  # Keep the existing material icon or saved colour swatches.
+                return ''
+        else:
+            path = R._custom_tex.image_path(gr, slot) if slot else R._texture_png(gr)
         if not path or not os.path.isfile(path):
             response.status = 404
             return ''

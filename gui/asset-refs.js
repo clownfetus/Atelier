@@ -270,5 +270,61 @@
     });
   }
 
-  window.AtelierAssetRefs = Object.freeze({ openUsage, checkMaterial, clearMaterialBanner, privateCopy });
+  // A mask can be bound to several distinct packages with identical filenames.
+  // The mask remains the Library origin. Only the chosen material is editable.
+  async function openColourId({game_rel: mask, rel_path}) {
+    if (document.getElementById('colour-id-dialog')) return;
+    const project = window.atelierProject();
+    const picker = document.createElement('dialog');
+    picker.id = 'colour-id-dialog';
+    picker.setAttribute('aria-labelledby', 'colour-id-title');
+    picker.innerHTML = `<header class="ar-head">
+      <div><h2 id="colour-id-title">Choose a linked material</h2><p class="ar-path"></p></div>
+      <button type="button" class="sb-clear" aria-label="Close material chooser">×</button>
+      </header><div class="ar-body" role="status">Finding linked materials…</div>`;
+    picker.querySelector('.ar-path').textContent = mask;
+    const body = picker.querySelector('.ar-body');
+    const controller = new AbortController();
+    picker.querySelector('button').onclick = () => picker.close();
+    picker.addEventListener('close', () => { controller.abort(); picker.remove(); }, {once:true});
+    picker.addEventListener('keydown', e => { if (e.key === 'Escape') e.stopPropagation(); });
+    document.body.append(picker);
+    const current = () => picker.open && !controller.signal.aborted && project === window.atelierProject();
+    function open(path) {
+      if (!current()) return;
+      picker.close();
+      window.openMaterialEditor({game_rel:path, name:path.split('/').pop(), colourId:mask, libraryOrigin:rel_path || mask});
+    }
+    picker.showModal();
+    try {
+      const response = await window.atelierFetch('/api/colour_id_materials?game_rel=' + encodeURIComponent(mask),
+        {signal:controller.signal}, project);
+      const result = await response.json();
+      if (!current()) return picker.close();
+      if (!result.ok) throw Error(result.error || 'Could not check these materials.');
+      if (!result.materials.length) {
+        body.textContent = 'No linked material could be verified. Use Quick preview to inspect the texture.';
+        return;
+      }
+      if (result.materials.length === 1) return open(result.materials[0]);
+      body.replaceChildren();
+      for (const path of result.materials) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn';
+        const name = document.createElement('strong'), detail = document.createElement('span');
+        name.textContent = (/\/lobby\//i.test(path) ? 'Lobby' : 'Gameplay') + ' · ' + path.split('/').pop();
+        detail.className = 'ar-path';
+        detail.textContent = path;
+        button.append(name, detail);
+        button.onclick = () => open(path);
+        body.append(button);
+      }
+      body.firstElementChild.focus();
+    } catch (error) {
+      if (picker.open) body.textContent = error.message;
+    }
+  }
+
+  window.AtelierAssetRefs = Object.freeze({ openUsage, checkMaterial, clearMaterialBanner, openColourId, privateCopy });
 })();

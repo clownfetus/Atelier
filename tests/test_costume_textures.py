@@ -4,6 +4,45 @@ from atelier.handlers import costume_textures as guide
 
 
 class CostumeTextureTests(unittest.TestCase):
+    def test_colour_id_checks_full_current_slot_paths_in_both_views(self):
+        root = "Characters/1038/1038806/"
+        mask = root + "Textures/T_1038806_Equip_01_ColorID"
+        game = root + "Materials/MI_Equip_02"
+        lobby = root + "Materials/Lobby/MI_Equip_02"
+        wrong = root + "Materials/MI_1038806_Equip_01"
+        shared = "Characters/Common/Materials/MI_Other"
+        saved = "Atelier/Private/MI_Private"
+        entries = [(path + ".uasset", "character.utoc", guide.MOUNT) for path in (game, lobby, wrong, shared)]
+        installed = {row[0].lower(): row for row in entries}
+        def read(path, *, cache_only):
+            self.assertTrue(cache_only)
+            return {"textures": {"BaseColor": mask, "DyeingTexture":
+                    "Other/" + mask.split("/")[-1] if path in (wrong, shared) else mask.lower()}}
+        with (patch("atelier.index.prefix_entries", return_value=entries[:3]) as search,
+              patch("atelier.index.index_lookup", return_value=installed),
+              patch("atelier.texture_history.material_candidates", return_value=[shared, game]),
+              patch("atelier.handlers.material.read_material", side_effect=read)):
+            self.assertEqual(guide.colour_id_materials(mask, [saved, game]), [saved, game, lobby])
+            search.assert_called_once_with(root)
+            with self.assertRaises(ValueError):
+                guide.colour_id_materials(root + "Textures/T_1038806_D", [])
+
+    def test_shared_colour_id_uses_moved_owners_and_checks_new_lobby_links(self):
+        mask = "Characters/Common/Textures/CommonDedup/T_Common_Arm_01_ColorID"
+        a, b = "Characters/1042/1042308/", "Characters/1042/1042309/"
+        game, lobby = a + "Materials/MI_Arm", a + "Materials/Lobby/MI_Arm"
+        stale = b + "Materials/MI_Arm"
+        moves = {"old": [(game, "DyeingTexture", mask), (stale, "DyeingTexture", mask)]}
+        entries = [(path + ".uasset", "character.utoc", guide.MOUNT) for path in (game, lobby, stale)]
+        installed = {row[0].lower(): row for row in entries}
+        with (patch("atelier.index.prefix_entries", side_effect=lambda prefix: [r for r in entries if r[0].startswith(prefix)]),
+              patch("atelier.index.index_lookup", return_value=installed),
+              patch("atelier.texture_history._moves", return_value=moves),
+              patch("atelier.texture_history._path") as history,
+              patch("atelier.handlers.dye.dye_off_target", side_effect=lambda p: mask if p != stale else None)):
+            history.return_value.is_file.return_value = False
+            self.assertEqual(guide.colour_id_materials(mask, []), [game, lobby])
+
     def test_shared_map_is_grouped_and_deduplicated_with_exact_spelling(self):
         path = "Characters/Common/Textures/T_Common_Body_D_1028"
         indexed = {path.lower() + ".uasset": (path + ".uasset", "character.utoc", guide.MOUNT)}
