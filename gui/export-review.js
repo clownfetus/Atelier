@@ -675,6 +675,8 @@
     kitCheck.addEventListener('change', () => { includeReleaseKit = kitCheck.checked; });
     kitRow.append(kitCheck, el('span', 'Write release kit (ZIP archive + README.md in the export folder)'));
     body.append(kitRow);
+    const flowDiagram = window.AtelierVisualAssets?.createDiagramDisclosure?.('export-flow', 'How Atelier builds and installs a mod');
+    if (flowDiagram) body.append(flowDiagram);
     if (note) {
       const alert = el('p', note, 'export-review-notice'); alert.setAttribute('role', 'alert'); body.append(alert);
     }

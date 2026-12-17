@@ -466,7 +466,7 @@
           </optgroup>
         </select>
       </label>
-      <label class="vp-setting">Backdrop <select id="viewport-backdrop" aria-label="Preview backdrop"><option value="gradient">Studio</option><option value="game">Game stage</option><option value="emblem" hidden>Hero emblem</option><option value="story" hidden>Hero artwork</option><option value="solid">Plain colour</option><option value="checker">Transparent</option></select></label>
+      <label class="vp-setting">Backdrop <select id="viewport-backdrop" aria-label="Preview backdrop"><option value="gradient">Studio</option><option value="game">Game stage</option><option value="emblem" hidden>Hero emblem</option><option value="story" hidden>Hero artwork</option><option value="cyclorama" hidden>Studio cyclorama</option><option value="atelier-dark" hidden>Atelier obsidian</option><option value="blueprint" hidden>Technical blueprint</option><option value="halftone" hidden>Comic halftone</option><option value="gallery-plinth" hidden>Gallery plinth</option><option value="paper-studio" hidden>Paper studio</option><option value="solid">Plain colour</option><option value="checker">Transparent</option></select></label>
       <label class="vp-setting">Vision lens <select id="viewport-vision-lens" aria-label="Colourblind and contrast simulation lens" title="Preview-only colourblind and contrast check; never alters exports"></select></label>
       <label class="vp-setting">Studio plinth <select id="viewport-floor-style" aria-label="Studio plinth style"><option value="grid">Standard grid</option><option value="polar">Polar drafting plinth</option><option value="cyc">Cyclorama cove</option></select></label>
       <input id="viewport-backdrop-color" type="color" value="#14161b" hidden aria-label="Backdrop colour">
@@ -784,6 +784,7 @@
           <button type="button" class="at-btn at-btn--quiet at-setup-change" aria-label="Change the game folder" hidden>Change</button>
         </li>
       </ul>
+      <details class="at-diagram-disclosure" data-diagram="setup-trio"><summary>What the three setup pieces do</summary><div class="at-diagram-host"></div></details>
       <div class="at-setup-failure" id="setup-failure" hidden>
         <pre class="at-setup-error" id="setup-page-error"></pre>
         <div class="at-setup-actions">
@@ -1356,6 +1357,7 @@
 <script src="/static/job-tools.js"></script>
 <script src="/static/mod-repair.js"></script>
 <script src="/static/bulk-edit.js"></script>
+<link rel="stylesheet" href="/static/visual-assets.css">
 <link rel="stylesheet" href="/static/mesh-edit.css">
 <script src="/static/mesh-slot-review.js"></script>
 <script src="/static/file-intake.js"></script>
@@ -1396,6 +1398,7 @@
 <script src="/static/motion/motion-preview.js"></script>
 <script src="/static/vfx-motionboard-data.js"></script>
 <script src="/static/vfx-motionboard.js"></script>
+<script src="/static/reference-diagrams.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/curve-vfx-editors.js"></script>
 <script src="/static/setup-settings.js"></script>

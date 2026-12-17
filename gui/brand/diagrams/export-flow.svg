@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 190" role="img" aria-labelledby="export-flow-title">
+  <title id="export-flow-title">Standard mod export versus Project Galacta Skin Swapper</title>
+  <style>
+    .dg-card { fill: var(--bg2, #172331); stroke: var(--border, #24323F); stroke-width: 1.5; }
+    .dg-chip { fill: var(--bg3, #212E3B); }
+    .dg-ink { fill: var(--text, #F4F6F8); font-family: var(--studio-font, Inter, sans-serif); }
+    .dg-sub { fill: var(--muted, #B4C0CE); font-family: var(--studio-font, Inter, sans-serif); }
+    .dg-mono { fill: var(--text, #F4F6F8); font-family: var(--studio-mono, monospace); }
+    .dg-wire { stroke: var(--border, #24323F); stroke-width: 2; fill: none; }
+    .dg-blue { fill: var(--atelier-texture, #4F80CC); }
+    .dg-teal { fill: var(--atelier-mesh, #45AB91); }
+  </style>
+
+  <!-- Row 1: Standard Mod -->
+  <rect class="dg-card" x="8" y="10" width="664" height="78" rx="10"/>
+  <rect class="dg-blue" x="22" y="24" width="6" height="50" rx="3"/>
+  <text class="dg-ink" x="40" y="42" font-size="13.5" font-weight="600">Standard mod</text>
+  <text class="dg-sub" x="40" y="61" font-size="11.5">Textures, materials, meshes, audio &amp; VFX</text>
+
+  <rect class="dg-chip" x="304" y="25" width="168" height="48" rx="7"/>
+  <text class="dg-mono" x="318" y="45" font-size="11.5">.pak + .utoc + .ucas</text>
+  <text class="dg-sub" x="318" y="62" font-size="10.5">Keep all 3 files together</text>
+
+  <path class="dg-wire" d="M476 49 H498"/>
+  <rect class="dg-chip" x="500" y="25" width="158" height="48" rx="7"/>
+  <text class="dg-mono" x="514" y="45" font-size="11.5">Paks/~mods/</text>
+  <text class="dg-sub" x="514" y="62" font-size="10.5">Active right away in game</text>
+
+  <!-- Row 2: Skin Swapper -->
+  <rect class="dg-card" x="8" y="100" width="664" height="78" rx="10"/>
+  <rect class="dg-teal" x="22" y="114" width="6" height="50" rx="3"/>
+  <text class="dg-ink" x="40" y="132" font-size="13.5" font-weight="600">Skin Swapper (Galacta)</text>
+  <text class="dg-sub" x="40" y="151" font-size="11.5">Custom meshes staged per costume &amp; form</text>
+
+  <rect class="dg-chip" x="304" y="115" width="168" height="48" rx="7"/>
+  <text class="dg-mono" x="318" y="135" font-size="11.5">Custom mesh trio</text>
+  <text class="dg-sub" x="318" y="152" font-size="10.5">Isolated non-overwriting path</text>
+
+  <path class="dg-wire" d="M476 139 H498"/>
+  <rect class="dg-chip" x="500" y="115" width="158" height="48" rx="7"/>
+  <text class="dg-mono" x="514" y="135" font-size="11.5">Galacta Companion</text>
+  <text class="dg-sub" x="514" y="152" font-size="10.5">Scan → Write to game</text>
+</svg>

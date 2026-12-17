@@ -311,8 +311,9 @@ export function createViewportInspection(api) {
   });
   const toonGradient=new THREE.DataTexture(new Uint8Array([0,90,180,255]),4,1,THREE.RedFormat);
   toonGradient.minFilter=toonGradient.magFilter=THREE.NearestFilter;toonGradient.needsUpdate=true;
+  const STUDIO_SHOWCASE_MODES=['cyclorama','atelier-dark','blueprint','halftone','gallery-plinth','paper-studio'];
   // The default backdrop is the mode's own; plain colour and transparent replace the art.
-  const showcaseArt=()=>showcaseMode&&['gradient','emblem','story'].includes($('viewport-backdrop').value);
+  const showcaseArt=()=>showcaseMode&&['gradient','emblem','story',...STUDIO_SHOWCASE_MODES].includes($('viewport-backdrop').value);
   let showcaseAssets={hero:'',emblem:null,art:null,signature:null,token:0};
   function activeHeroId(){
     const ctx=api.context?.()||{};
@@ -347,6 +348,7 @@ export function createViewportInspection(api) {
   }
   function showcaseDrawOptions(){
     const mode=$('viewport-backdrop').value;
+    if(STUDIO_SHOWCASE_MODES.includes(mode))return {mode,onReady:()=>{if(showcaseMode)drawShowcase();}};
     if(mode!=='emblem'&&mode!=='story')return undefined;
     ensureShowcaseAssets();
     return {mode,emblem:showcaseAssets.emblem,art:showcaseAssets.art,signature:showcaseAssets.signature};
@@ -363,8 +365,9 @@ export function createViewportInspection(api) {
     $('viewport-stage').classList.toggle('vp-showcase',showcaseMode);showcaseBackdrop?.remove();showcaseBackdrop=null;
     const select=$('viewport-backdrop');
     select.options[0].textContent=showcaseMode?'Showcase art':'Studio';
-    for(const opt of select.options){if(opt.value==='emblem'||opt.value==='story')opt.hidden=!showcaseMode;}
-    if(!showcaseMode&&(select.value==='emblem'||select.value==='story')){select.value='gradient';backdrop();}
+    const showcaseOnly=new Set(['emblem','story',...STUDIO_SHOWCASE_MODES]);
+    for(const opt of select.options){if(showcaseOnly.has(opt.value))opt.hidden=!showcaseMode;}
+    if(!showcaseMode&&showcaseOnly.has(select.value)){select.value='gradient';backdrop();}
     const lightSelect=$('viewport-lighting');
     for(const opt of lightSelect.options){if(opt.value==='dramatic'||opt.value==='warm')opt.hidden=!showcaseMode;}
     if(!showcaseMode&&(lighting==='dramatic'||lighting==='warm')){lightSelect.value='studio';applyLighting('studio');}

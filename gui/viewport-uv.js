@@ -230,6 +230,7 @@ export function createUVInspector(api) {
       </div>
       <p class="vp-uv-note">Exports white UV lines on transparency at the source image’s exact resolution. The texture and click marker are excluded.</p>
       <p id="viewport-uv-mapping-note" class="vp-uv-note"></p>
+      <details class="at-diagram-disclosure" data-diagram="texture-roles"><summary>Texture map roles (Diffuse, Normal, ORM)</summary><div class="at-diagram-host"></div></details>
     </div>`;
   let surface = null, info = null, sources = [], image = null, objectURL = null, layout = null, hoverPoint = null;
   let revision = 0, controller = null, exporting = false, previewFrame = 0;

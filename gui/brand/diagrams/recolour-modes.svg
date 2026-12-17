@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 164" role="img" aria-labelledby="recolour-modes-title">
+  <title id="recolour-modes-title">How Atelier texture recolour blend modes behave</title>
+  <style>
+    .dg-card { fill: var(--bg2, #172331); stroke: var(--border, #24323F); stroke-width: 1.5; }
+    .dg-ink { fill: var(--text, #F4F6F8); font-family: var(--studio-font, Inter, sans-serif); }
+    .dg-sub { fill: var(--muted, #B4C0CE); font-family: var(--studio-font, Inter, sans-serif); }
+  </style>
+
+  <!-- Hue -->
+  <rect class="dg-card" x="6" y="8" width="148" height="148" rx="8"/>
+  <rect x="18" y="20" width="124" height="46" rx="6" fill="#233754"/>
+  <circle cx="52" cy="43" r="14" fill="#D94545"/>
+  <path d="M74 43 H90" stroke="#B4C0CE" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="112" cy="43" r="14" fill="#EB8232"/>
+  <text class="dg-ink" x="18" y="88" font-size="13" font-weight="600">Hue</text>
+  <text class="dg-sub" x="18" y="106" font-size="11">Shifts colour while</text>
+  <text class="dg-sub" x="18" y="121" font-size="11">keeping fabric light</text>
+  <text class="dg-sub" x="18" y="136" font-size="11">&amp; original shading.</text>
+
+  <!-- Colour -->
+  <rect class="dg-card" x="164" y="8" width="148" height="148" rx="8"/>
+  <rect x="176" y="20" width="124" height="46" rx="6" fill="#233754"/>
+  <circle cx="210" cy="43" r="14" fill="#778BA3"/>
+  <path d="M232 43 H248" stroke="#B4C0CE" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="270" cy="43" r="14" fill="#45AB91"/>
+  <text class="dg-ink" x="176" y="88" font-size="13" font-weight="600">Colour</text>
+  <text class="dg-sub" x="176" y="106" font-size="11">Applies both hue &amp;</text>
+  <text class="dg-sub" x="176" y="121" font-size="11">saturation; tints</text>
+  <text class="dg-sub" x="176" y="136" font-size="11">muted greys too.</text>
+
+  <!-- Multiply -->
+  <rect class="dg-card" x="322" y="8" width="148" height="148" rx="8"/>
+  <rect x="334" y="20" width="124" height="46" rx="6" fill="#233754"/>
+  <circle cx="368" cy="43" r="14" fill="#D5DDE6"/>
+  <path d="M390 43 H406" stroke="#B4C0CE" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="428" cy="43" r="14" fill="#4F80CC"/>
+  <text class="dg-ink" x="334" y="88" font-size="13" font-weight="600">Multiply</text>
+  <text class="dg-sub" x="334" y="106" font-size="11">Darkens and stains</text>
+  <text class="dg-sub" x="334" y="121" font-size="11">bright panels deep</text>
+  <text class="dg-sub" x="334" y="136" font-size="11">without washout.</text>
+
+  <!-- Neutral Guard -->
+  <rect class="dg-card" x="480" y="8" width="154" height="148" rx="8"/>
+  <rect x="492" y="20" width="130" height="46" rx="6" fill="#1C2634"/>
+  <rect x="504" y="29" width="24" height="28" rx="4" fill="#0B0E12" stroke="#4E5F73"/>
+  <rect x="536" y="29" width="24" height="28" rx="4" fill="#F4F6F8"/>
+  <circle cx="592" cy="43" r="14" fill="#EB9A72"/>
+  <text class="dg-ink" x="492" y="88" font-size="13" font-weight="600">Protected neutrals</text>
+  <text class="dg-sub" x="492" y="106" font-size="11">Colour regions keep</text>
+  <text class="dg-sub" x="492" y="121" font-size="11">black seams &amp; white</text>
+  <text class="dg-sub" x="492" y="136" font-size="11">trim untouched.</text>
+</svg>

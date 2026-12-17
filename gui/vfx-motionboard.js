@@ -5,6 +5,52 @@
   if (!D) return;
   const roleNames = {color: 'Colour', opacity: 'Opacity', scale: 'Scale', emission: 'Emission', rate: 'Emission rate'};
   const components = ['R', 'G', 'B', 'A'], axes = ['X', 'Y', 'Z'];
+  const SPRITE_FILES = ['soft-orb', 'energy-spark', 'smoke-wisp', 'arcane-ring', 'crystal-shard'];
+  const SPRITE_AUTO = { burst: 'energy-spark', trail: 'energy-spark', smoke: 'smoke-wisp', continuous: 'soft-orb', ribbon: 'arcane-ring' };
+  const spriteCache = new Map();
+  let tintedSpriteCanvas = null, tintedSpriteCtx = null;
+  function getParticleSprite(name, scheduleFn) {
+    if (!name || name === 'dots' || !SPRITE_FILES.includes(name)) return null;
+    let entry = spriteCache.get(name);
+    if (!entry) {
+      const img = new Image();
+      img.decoding = 'async';
+      entry = { img, ready: false, listeners: new Set() };
+      img.onload = () => {
+        entry.ready = img.naturalWidth > 0;
+        const cbs = [...entry.listeners];
+        entry.listeners.clear();
+        for (const cb of cbs) cb();
+      };
+      img.onerror = () => { entry.listeners.clear(); };
+      img.src = `/static/brand/particles/${name}.png`;
+      spriteCache.set(name, entry);
+    }
+    if (entry.ready && entry.img.naturalWidth) return entry.img;
+    if (typeof scheduleFn === 'function') entry.listeners.add(scheduleFn);
+    return null;
+  }
+  function drawTintedParticle(ctx, img, radius, pigment) {
+    const size = Math.max(12, Math.min(256, Math.ceil(radius * 2.8)));
+    if (!tintedSpriteCanvas) {
+      tintedSpriteCanvas = document.createElement('canvas');
+      tintedSpriteCtx = tintedSpriteCanvas.getContext('2d');
+    }
+    if (!tintedSpriteCtx) return false;
+    if (tintedSpriteCanvas.width !== size || tintedSpriteCanvas.height !== size) {
+      tintedSpriteCanvas.width = size;
+      tintedSpriteCanvas.height = size;
+    } else {
+      tintedSpriteCtx.clearRect(0, 0, size, size);
+    }
+    tintedSpriteCtx.globalCompositeOperation = 'source-over';
+    tintedSpriteCtx.drawImage(img, 0, 0, size, size);
+    tintedSpriteCtx.globalCompositeOperation = 'source-in';
+    tintedSpriteCtx.fillStyle = pigment;
+    tintedSpriteCtx.fillRect(0, 0, size, size);
+    ctx.drawImage(tintedSpriteCanvas, -size * 0.5, -size * 0.5, size, size);
+    return true;
+  }
   const views = new Map();
   let current;
   const make = (tag, text, className) => {
@@ -21,7 +67,7 @@
     const previous = views.get(owner) || {}, groups = editor.groups, keys = groups.map(D.key);
     const automatic = D.assignments(groups);
     const state = {time: previous.time || 0, playing: false, speed: previous.speed || 1,
-      duration: previous.duration || 2, loop: previous.loop !== false, arrangement: previous.arrangement || 'burst', reticle: previous.reticle !== false, compare: 'edited',
+      duration: previous.duration || 2, loop: previous.loop !== false, arrangement: previous.arrangement || 'burst', sprite: previous.sprite || 'auto', reticle: previous.reticle !== false, compare: 'edited',
       order: [...(previous.order || []).filter(key => keys.includes(key)), ...keys.filter(key => !(previous.order || []).includes(key))],
       hidden: new Set(previous.hidden || []), solo: previous.solo || '', selected: keys.includes(previous.selected) ? previous.selected : keys[0],
       point: previous.point || 0, channel: previous.channel || 0, maps: {...automatic.values, ...(previous.maps || {})}, query: '', filter: 'all'};
@@ -45,7 +91,7 @@
       </div>
       <div class="mb-workspace" data-pane="timeline">
         <section class="mb-stage-panel" id="mb-stage-panel" aria-label="Particle proxy preview">
-          <div class="mb-stage-heading"><div class="mb-stage-identity"><span>Particle proxies</span><span id="mb-view-source"></span></div><div class="mb-stage-controls"><button id="mb-reticle" type="button" aria-pressed="true" title="Toggle polar calibration reticle">Reticle</button><label>Arrangement <select id="mb-arrangement"><option value="burst">Burst</option><option value="trail">Trail</option><option value="smoke">Smoke</option><option value="continuous">Continuous</option><option value="ribbon">Ribbon (onion-skin)</option></select></label></div></div>
+          <div class="mb-stage-heading"><div class="mb-stage-identity"><span>Particle proxies</span><span id="mb-view-source"></span></div><div class="mb-stage-controls"><button id="mb-reticle" type="button" aria-pressed="true" title="Toggle polar calibration reticle">Reticle</button><label>Arrangement <select id="mb-arrangement"><option value="burst">Burst</option><option value="trail">Trail</option><option value="smoke">Smoke</option><option value="continuous">Continuous</option><option value="ribbon">Ribbon (onion-skin)</option></select></label><label>Sprite <select id="mb-sprite"><option value="auto">Auto</option><option value="soft-orb">Soft orb</option><option value="energy-spark">Energy spark</option><option value="smoke-wisp">Smoke wisp</option><option value="arcane-ring">Arcane ring</option><option value="crystal-shard">Crystal shard</option><option value="dots">Dots</option></select></label></div></div>
           <div class="mb-stage"><canvas id="mb-canvas" tabindex="0" aria-label="Artistic particle proxy preview; Space plays or pauses"></canvas><span class="mb-stage-badge">2D PROXY · NOT UNREAL RENDERING</span><div id="mb-stage-prompt" class="mb-stage-prompt" hidden><span id="mb-stage-prompt-text"></span><button id="mb-stage-bind" type="button">Preview selected track</button></div><span id="mb-preview-caption"></span></div>
           <p class="mb-preview-note">Artistic proxy: curves are sampled over a simulated lifetime. Layouts and motion are preview choices; ambiguous tracks stay unassigned.</p>
         </section>
@@ -114,7 +160,7 @@
     function remember() {
       views.delete(owner);
       views.set(owner, {time: state.time, speed: state.speed, duration: state.duration, loop: state.loop,
-        arrangement: state.arrangement, reticle: state.reticle, order: state.order.slice(), hidden: [...state.hidden], solo: state.solo,
+        arrangement: state.arrangement, sprite: state.sprite, reticle: state.reticle, order: state.order.slice(), hidden: [...state.hidden], solo: state.solo,
         selected: state.selected, point: state.point, channel: state.channel, maps: {...state.maps}});
       if (views.size > 16) views.delete(views.keys().next().value);
     }
@@ -499,6 +545,8 @@
         context.restore();
         return;
       }
+      const activeSpriteKey = state.sprite === 'auto' ? SPRITE_AUTO[state.arrangement] : state.sprite;
+      const spriteImg = getParticleSprite(activeSpriteKey, schedule);
       const count = rate ? Math.round(76 * D.clamp(rate.sample[0] / maxRate)) : 56;
       for (let i = 0; i < count; i++) {
         const seed = Math.sin((i + 1) * 127.1) * 43758.5453, rand = seed - Math.floor(seed);
@@ -531,6 +579,10 @@
         context.globalAlpha = alpha * (state.arrangement === 'smoke' ? .28 : .8) * Math.min(1, energy);
         if (intensity) { context.shadowColor = pigment; context.shadowBlur = Math.min(22, energy * 5) * scale; }
         context.fillStyle = pigment;
+        if (spriteImg && drawTintedParticle(context, spriteImg, radius, pigment)) {
+          context.restore();
+          continue;
+        }
         if (state.arrangement === 'smoke') {
           const gradient = context.createRadialGradient(0, 0, 0, 0, 0, radius); gradient.addColorStop(0, pigment); gradient.addColorStop(1, 'transparent'); context.fillStyle = gradient;
         }
@@ -602,6 +654,7 @@
     on(get('mb-speed'), 'change', event => { state.speed = Number(event.target.value); });
     on(get('mb-duration'), 'change', event => { const value = Number(event.target.value); if (value >= .1 && value <= 60) state.duration = value; else event.target.value = state.duration; updateTime(true); });
     on(get('mb-arrangement'), 'change', event => { state.arrangement = event.target.value; schedule(); });
+    on(get('mb-sprite'), 'change', event => { state.sprite = event.target.value; schedule(); });
     on(get('mb-reticle'), 'click', () => {
       state.reticle = !state.reticle;
       get('mb-reticle').setAttribute('aria-pressed', String(state.reticle));
@@ -642,7 +695,7 @@
     const visibility = new MutationObserver(visibilityChanged); visibility.observe(document.body, {attributes: true, attributeFilter: ['class', 'hidden'], subtree: true});
     const theme = new MutationObserver(schedule); theme.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme', 'style']});
     on(document, 'visibilitychange', visibilityChanged);
-    get('mb-speed').value = state.speed; get('mb-duration').value = state.duration; get('mb-loop').checked = state.loop; get('mb-arrangement').value = state.arrangement;
+    get('mb-speed').value = state.speed; get('mb-duration').value = state.duration; get('mb-loop').checked = state.loop; get('mb-arrangement').value = state.arrangement; get('mb-sprite').value = state.sprite;
     get('mb-reticle').setAttribute('aria-pressed', String(state.reticle));
     window.AtelierCompare?.bind({original:root.querySelector('[data-mb-compare="original"]'),
       edited:root.querySelector('[data-mb-compare="edited"]'), compare:root.querySelector('[data-mb-compare="compare"]'),
