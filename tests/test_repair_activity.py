@@ -22,7 +22,7 @@ class RepairActivityTest(unittest.TestCase):
         html = (GUI / 'index.html').read_text(encoding='utf-8')
         bar = html[html.index('<div id="topbar">'):html.index('<div class="notice-banner"')]
         panel = html[html.index('<div class="overlay" id="repatch-overlay">'):html.index('Open a mod: a page on the identity ground')]
-        page.set_content(bar + panel)
+        page.set_content('<!doctype html>' + bar + panel)
         for sheet in re.findall(r'<link rel="stylesheet" href="/static/([^"]+)"', html):
             page.add_style_tag(path=GUI / sheet)
         page.evaluate("""() => {
@@ -422,15 +422,21 @@ class RepairActivityTest(unittest.TestCase):
                 expect(self.result.locator('.repatch-mod-list label')).to_have_count(1)
                 expect(page.locator('.repatch-carbon')).to_be_visible()
                 replace.dispatch_event('change')
+                # Measure the destination toggle separately from the overlay entrance.
+                # The receipt and sheet animations remain live throughout this check.
+                page.locator('#repatch-overlay').evaluate(
+                    'el => Promise.allSettled(el.getAnimations().map(a => a.finished))')
                 before = check.bounding_box()
                 replace.press('Space')
-                self.assertAlmostEqual(check.bounding_box()['x'], before['x'], delta=1)
-                self.assertAlmostEqual(check.bounding_box()['y'], before['y'], delta=1)
+                after = check.bounding_box()
                 expect(replace).to_be_checked()
                 expect(destinations).to_contain_text('Back up and replace')
                 replace.press('Space')
                 expect(replace).not_to_be_checked()
                 expect(destinations).to_contain_text('leave the originals unchanged')
+                for position in (after, check.bounding_box()):
+                    self.assertAlmostEqual(position['x'], before['x'], delta=1)
+                    self.assertAlmostEqual(position['y'], before['y'], delta=1)
                 expected = [['repatch-reviewed', 280]] + [['repatch-sheet', 160]] * 4
                 self.assertEqual(page.evaluate('cues'), expected if mode == 'full' else [])
         self.assertEqual(page.evaluate('posts'), [])
