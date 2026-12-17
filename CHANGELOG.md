@@ -27,6 +27,7 @@ The app, installers and update checker identify each release by its full number,
 
 ### Other changes
 
+- **Can’t find a texture after a game update?** Look under **Now shared** in the original folder. Click the old filename to find the shared texture. This includes Luna Snow’s Cherry Delight, Blueberry Ice and Fruit Cake Flurry.
 - Library banners now pick up the colours of the artwork. Fixed the cut corners showing at either end of some banners.
 - You can try different particle shapes in **VFX Motionboard** under **Sprite**. This only changes the preview.
 - Fixed undo and revert leaving some HDR files and material images behind, and a palette save that could go to the wrong project if you switched projects.

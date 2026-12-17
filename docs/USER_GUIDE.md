@@ -112,6 +112,20 @@ archive password before opening the mod in Atelier.
 
 ## Find textures used by a costume
 
+If a texture disappears after a game update, open its original **Texture** or
+**Textures** folder. Look for the old filename under **Now shared**. Click it
+to select the current file in Library. These shortcuts stay out of **Edit all**.
+
+For example, Luna Snow’s Cherry Delight, Blueberry Ice and Fruit Cake Flurry
+all use `Characters/Common/Textures/T_Common_Equip_02_D_1031` for the equipment
+colour in both Gameplay and Lobby. Editing the shared file can change all
+three costumes. [Make a private copy](#make-a-texture-private-to-one-costume)
+to change one. For an older mod, try [Repatch](#repatch-one-package) on a copy.
+
+Atelier only shows a shortcut when it knows the old material slot and can
+confirm that the installed game now uses a shared file. If the shortcut is
+missing, check the costume’s current materials.
+
 Open the costume folder in Library and choose **Used textures**, or open **Model →
 Textures used by this costume** in Model Studio. Choose Gameplay or Lobby, then look
 under Body, Head or Equipment. In Gameplay, supported summons such as Magik's

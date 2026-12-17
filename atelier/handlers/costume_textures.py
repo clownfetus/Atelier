@@ -90,6 +90,52 @@ def colour_id_materials(mask, project_materials):
     return sorted(matches, key=lambda p: ("/lobby/" in p.casefold(), p.casefold()))
 
 
+def moved_textures(folder):
+    """Find missing costume files whose original slots now use a mounted shared map."""
+    from atelier import import_server, index, texture_history
+    from atelier.web.browse import stock_texture_has_library_card
+
+    if not isinstance(folder, str) or not re.fullmatch(
+            r"Characters/([0-9]{4})/\1[0-9]{3}/(?:[^/]+/)*Textures?", folder, re.I):
+        raise ValueError("Choose a costume texture folder.")
+    config.validate_game_rel(folder)
+    lookup = index.index_lookup()
+    if not lookup:
+        return []
+    prefix = folder.casefold() + "/"
+    costume = "/".join(prefix.split("/")[:3]) + "/"
+    candidates = {}
+    for previous, bindings in texture_history.stock_bindings().items():
+        if not previous.casefold().startswith(prefix) or "/" in previous[len(prefix):]:
+            continue
+        if _installed(previous, lookup):
+            continue
+        for owner, slot in bindings:
+            if owner.casefold().startswith(costume) and (exact := _installed(owner, lookup)):
+                candidates.setdefault(exact, []).append((previous, slot))
+
+    # Only consult the installed reader. Never follow a project override or run an
+    # external extractor in the background just because someone opened a folder.
+    found = set()
+    for owner, slots in candidates.items():
+        jobs.checkpoint()
+        try:
+            textures = (import_server.material(owner) or {}).get("textures") or {}
+        except jobs.Cancelled:
+            raise
+        except _ERRORS:
+            continue
+        for previous, slot in slots:
+            path = _installed(textures.get(slot), lookup)
+            if path and _shared(path) and stock_texture_has_library_card(path):
+                found.add((previous, path))
+    return [{"previous": previous, "path": path} for previous, path in sorted(found)]
+
+
+def _shared(path):
+    return bool(re.search(r'(?:^|/)(?:common|commondedup|shared|\d{4}commonmaterial)(?:/|$)', path, re.I))
+
+
 def collect(materials, index):
     from atelier.web.browse import stock_texture_has_library_card
 
@@ -100,8 +146,7 @@ def collect(materials, index):
                 continue
             row = grouped.setdefault((part, exact), {"group": part, "path": exact,
                 "library_link": stock_texture_has_library_card(exact),
-                "shared": bool(re.search(r'(?:^|/)(?:common|commondedup|shared|\d{4}commonmaterial)(?:/|$)',
-                                         exact, re.I)), "roles": set(), "materials": set()})
+                "shared": _shared(exact), "roles": set(), "materials": set()})
             role = _ROLES.get(texture_role(slot))
             if role is None and re.search(r'colou?r_?id|dyeing', slot, re.I):
                 role = "Colour ID"

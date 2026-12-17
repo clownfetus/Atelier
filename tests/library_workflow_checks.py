@@ -625,6 +625,20 @@ def run_library_workflow_checks(page, context, url, report, checks):
         assert imports == imports_before_nameplate
         checks.append('Used textures opens from the costume folder, filters shared maps, and focuses the exact Library card without importing')
 
+        former = 'T_1028500_Body_D'
+        target.route('**/api/moved_textures?*', lambda route: route.fulfill(json={'ok': True, 'textures': [
+            {'previous': costume + '/Textures/' + former, 'path': shared}]}))
+        target.evaluate('path => pushNav({path})', costume + '/Textures')
+        link = target.locator('#library-moved-textures').get_by_role('button', name=former, exact=True)
+        link.wait_for(timeout=5000)
+        assert shared in link.get_attribute('title')
+        assert not target.locator('#grid-area .card').count()
+        link.press('Enter')
+        target.wait_for_function('path => document.activeElement?.dataset.libraryPath === path', arg=shared)
+        assert target.locator('#library-moved-textures').is_hidden()
+        assert imports == imports_before_nameplate
+        checks.append('Former costume texture names reveal the exact shared card without entering Edit all or importing')
+
         assert not errors, errors
     finally:
         if not target.is_closed():

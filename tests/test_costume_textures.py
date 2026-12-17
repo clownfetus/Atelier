@@ -96,3 +96,45 @@ class CostumeTextureTests(unittest.TestCase):
                           for row in guide._meshes("1029002", "gameplay")], [(demon, "Ability equipment")])
         self.assertFalse(guide._meshes("1029002", "lobby"))
         entries.assert_called_once_with("1029002")
+
+
+class MovedTextureTests(unittest.TestCase):
+    def test_former_names_follow_the_installed_slot_only(self):
+        folder = 'Characters/1031/1031311/Texture'
+        old = folder + '/T_1031311_Equip_02_D'
+        owner = 'Characters/1031/1031311/Materials/MI_1031311_Equip_02'
+        lobby = owner.replace('Materials/', 'Materials/Lobby/')
+        current = 'Characters/Common/Textures/T_Common_Equip_02_D_1031'
+        stale = 'Characters/Common/Textures/T_Old'
+        stock = {old: [(owner, 'BaseColor'), (lobby, 'BaseColor')],
+                 old + '_StillHere': [(owner, 'BaseColor')],
+                 old + '_Unused': [(owner, 'Gone')],
+                 old + '_Other': [('Characters/1031/1031308/Materials/MI_Equip', 'BaseColor')]}
+        lookup = {(p + '.uasset').lower(): (p + '.uasset', 'game', guide.MOUNT)
+                  for p in (owner, lobby, current, stale, old + '_StillHere')}
+        with (patch('atelier.index.index_lookup', return_value=lookup),
+              patch('atelier.texture_history.stock_bindings', return_value=stock),
+              patch('atelier.import_server.material', return_value={'textures': {'BaseColor': current.lower()}}) as read):
+            self.assertEqual(guide.moved_textures(folder), [{'previous': old, 'path': current}])
+            self.assertEqual({c.args[0] for c in read.call_args_list}, {owner, lobby})
+            self.assertEqual(read.call_count, 2)
+            read.reset_mock()
+            read.side_effect = RuntimeError('Material could not be read')
+            self.assertEqual(guide.moved_textures(folder), [])
+            read.side_effect = None
+            read.return_value = {'textures': {'BaseColor': 'Characters/Common/Textures/T_NotInstalled'}}
+            self.assertEqual(guide.moved_textures(folder), [])
+            for invalid in ('', 'Characters/Common/Textures', 'Characters/1028/1031311/Texture', folder + '/../Textures'):
+                with self.assertRaises(ValueError):
+                    guide.moved_textures(invalid)
+
+    def test_luna_shared_equipment_works_across_the_three_costume_folders(self):
+        current = 'Characters/Common/Textures/T_Common_Equip_02_D_1031'
+        for skin in ('1031308', '1031310', '1031311'):
+            root = 'Characters/1031/' + skin
+            owner = root + '/Materials/MI_' + skin + '_Equip_02'
+            old = root + '/Texture/T_' + skin + '_Equip_02_D'
+            lookup = {(p + '.uasset').lower(): (p + '.uasset', 'game', guide.MOUNT) for p in (owner, current)}
+            with (patch('atelier.index.index_lookup', return_value=lookup),
+                  patch('atelier.import_server.material', return_value={'textures': {'BaseColor': current}})):
+                self.assertIn({'previous': old, 'path': current}, guide.moved_textures(root + '/Texture'))

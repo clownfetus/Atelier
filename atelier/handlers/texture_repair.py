@@ -1,25 +1,15 @@
 """Reconcile historical material slots with the installed game in a private Repatch stage."""
 from collections import defaultdict
-from functools import lru_cache
-import gzip
 from itertools import batched
-import json
 from pathlib import Path
 import tempfile
 
 from atelier import config, import_server, index, jobs, texture_history
 from atelier.handlers import material, material_rebuild, texture
-from atelier.texture_history import MOUNT
+from atelier.texture_history import MOUNT, stock_bindings as _history
 from atelier.unreal_names import add_names
 
-CATALOGUE = Path(__file__).resolve().parents[1] / "texture_bindings.json.gz"
 GAME = "/Game/Marvel/"
-
-
-@lru_cache(maxsize=1)
-def _history():
-    with gzip.open(CATALOGUE, "rt", encoding="utf-8") as stream:
-        return json.load(stream)
 
 
 def _redirect_import(document, slot, target):

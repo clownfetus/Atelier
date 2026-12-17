@@ -266,6 +266,19 @@
   background: var(--bg2);
 }
 
+#library-moved-textures:not([hidden]) {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: var(--studio-space-3);
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg2);
+  font: var(--studio-type-label);
+}
+#library-moved-textures strong { flex: none; }
+.ct-moved-links { display: flex; gap: 6px; min-width: 0; overflow-x: auto; padding: 4px; }
+.ct-moved-links .btn { flex: none; white-space: nowrap; }
 #costume-textures-dialog {
   width: min(580px, calc(100vw - 32px));
   max-height: min(78vh, 660px);

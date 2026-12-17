@@ -194,5 +194,61 @@
     load();
   }
 
-  window.AtelierCostumeTextures = Object.freeze({open});
+  // Keep moved files outside the grid. Selecting a former name reveals the
+  // installed card, without adding a shared texture to folder-wide edits.
+  let folderRequest;
+  function clearMoved() {
+    folderRequest?.abort();
+    folderRequest = null;
+    const row = document.getElementById('library-moved-textures');
+    if (row) { row.hidden = true; row.replaceChildren(); }
+  }
+
+  async function showMoved(folder, current, reveal) {
+    const row = document.getElementById('library-moved-textures');
+    if (!row || !/^Characters\/([0-9]{4})\/\1[0-9]{3}\/(?:[^/]+\/)*Textures?$/i.test(folder)) return;
+    const request = new AbortController();
+    folderRequest = request;
+    const active = () => !request.signal.aborted && current();
+    try {
+      const response = await fetch('/api/moved_textures?' + new URLSearchParams({folder}), {signal:request.signal});
+      if (!response.ok) return;
+      const data = await response.json();
+      if (!active() || !data.ok || !data.textures?.length) return;
+      const links = node('div', '', 'ct-moved-links');
+      const names = new Set(), ambiguous = new Set();
+      for (const {previous} of data.textures) {
+        if (names.has(previous)) ambiguous.add(previous);
+        names.add(previous);
+      }
+      for (const {previous, path} of data.textures) {
+        const name = previous.split('/').pop();
+        const label = ambiguous.has(previous) ? name + ' → ' + path : name;
+        const button = node('button', label, 'btn');
+        button.type = 'button';
+        button.title = 'Show shared texture in Library\n' + path;
+        button.addEventListener('click', async () => {
+          if (!active()) return;
+          try {
+            const result = await reveal(path);
+            if (result === 'found') {
+              window.toast?.('Shared texture. Editing it can affect other costumes. Use Make private in Assembly for just this costume.', 'warning', 7000);
+            } else if (result === 'unavailable') {
+              window.toast?.('The shared texture is no longer available in Library.', 'warning');
+            }
+          } catch (_) {
+            window.toast?.('Could not open the shared texture in Library.', 'warning');
+          }
+        });
+        links.append(button);
+      }
+      row.replaceChildren(node('strong', 'Now shared'), links);
+      row.hidden = false;
+      row.scrollLeft = 0;
+    } catch (_) {
+      // An unavailable reader must leave the normal folder and Used textures usable.
+    }
+  }
+
+  window.AtelierCostumeTextures = Object.freeze({open, clearMoved, showMoved});
 })();

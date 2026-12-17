@@ -43,6 +43,20 @@ def register(app):
             response.status = 503
             return {'ok': False, 'error': 'Could not read the materials for this Colour ID texture.'}
 
+    @app.get('/api/moved_textures')
+    def api_moved_textures():
+        from atelier.handlers.costume_textures import moved_textures
+
+        response.set_header("Cache-Control", "no-store")
+        try:
+            return {'ok': True, 'textures': moved_textures(request.query.get('folder', ''))}
+        except ValueError as error:
+            response.status = 400
+            return {'ok': False, 'error': str(error)}
+        except (OSError, RuntimeError):
+            response.status = 503
+            return {'ok': False, 'error': 'Could not check the installed texture links.'}
+
     @app.get('/api/costume_textures')
     def api_costume_textures():
         from atelier.handlers import costume_textures

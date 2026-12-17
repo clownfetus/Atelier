@@ -640,6 +640,7 @@ async function renderGrid(focusPath = null, direction = 'forward', savedPosition
   window.AtelierSearch?.reset();
   syncLibraryTrayFilter();
   const requestId = ++_gridRequest, project = _activeProjectName, path = nav.path || '';
+  window.AtelierCostumeTextures?.clearMoved?.();
   const opener = document.activeElement;
   _gridStatus = 'loading';
   allItems = [];
@@ -698,6 +699,8 @@ async function renderGrid(focusPath = null, direction = 'forward', savedPosition
       _gridStatus = 'ready';
       renderBreadcrumbs();
       _gridRenderedPath = path;
+      window.AtelierCostumeTextures?.showMoved?.(path, current, gameRel =>
+        revealLibraryAsset({gameRel, fileType:'texture'}, project));
       area.setAttribute('aria-busy', 'false');
       window.AtelierPolish?.startupDone();
       return bannerReady;

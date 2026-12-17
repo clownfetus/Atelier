@@ -88,7 +88,7 @@ To fix the original files in place, tick **Replace original mods after fixing**.
 - Want to edit it? [**Open a mod**](docs/USER_GUIDE.md#open-a-cooked-mod) works with the original and the repaired copy. Open the copy and tick the material and its textures together to keep the fix.
 - To inspect conflicts, open **Mods → Check or replace installed mods**. [Check texture paths](docs/USER_GUIDE.md#fix-installed-texture-paths) shows which active mods share assets. **Find** takes you to the matching mod. **Fix and replace** backs up supported 11.5 mods before replacing them.
 - For troubleshooting, **Copy repair diagnostics** copies the results and mapping build to your clipboard. Review the mod filenames before sharing.
-- Looking for the texture to edit? Open the costume in the Library and click [**Used textures**](docs/USER_GUIDE.md#find-textures-used-by-a-costume). Tick **Shared only** to see which ones live in shared folders.
+- If a texture disappeared after a game update, check **Now shared** in its original folder. Click the old name to find the current file. You can also open the costume in Library and click [**Used textures**](docs/USER_GUIDE.md#find-textures-used-by-a-costume). Tick **Shared only** to see which ones live in shared folders.
 
 ---
 

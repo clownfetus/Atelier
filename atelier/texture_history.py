@@ -15,7 +15,15 @@ import sys
 from atelier import config
 
 MOUNT = "Marvel/Content/Marvel/"
+CATALOGUE = Path(__file__).with_name("texture_bindings.json.gz")
 MOVES_FILE = Path(__file__).parent / "vendor" / "mods_no_worky" / "texture_moves.json.gz"
+
+
+@lru_cache(maxsize=1)
+def stock_bindings():
+    """Previous installed texture paths and their material slots, shared by Library and Repatch."""
+    with gzip.open(CATALOGUE, "rt", encoding="utf-8") as stream:
+        return json.load(stream)
 
 
 @lru_cache(maxsize=1)
