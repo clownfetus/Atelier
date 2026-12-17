@@ -37,8 +37,9 @@
     else if (event.key==='atelier.density') density=event.newValue==='compact'?'compact':'comfortable';
     else if (event.key==='atelier.adaptiveAccent') adaptive=event.newValue==='1';
     else return;
-    const motionControl=document.getElementById('settings-motion'), densityControl=document.getElementById('settings-density'), accentControl=document.getElementById('settings-adaptive-accent');
-    if(motionControl)motionControl.value=motion;if(densityControl)densityControl.value=density;if(accentControl)accentControl.checked=adaptive;apply();
+    const densityControl = document.getElementById('settings-density');
+    if (densityControl) densityControl.value = density;
+    apply();
   });
   window.AtelierMotionPolicy = Object.freeze({query:() => query,tier,allows:value=>Number(value)<=tier(),mode});
   const write = (key, value) => { try { localStorage.setItem('atelier.' + key, value); } catch (_) {} };
@@ -100,7 +101,5 @@
     dial?.after(motionNote);
     dial?.setAttribute('aria-describedby', motionNote.id);
     apply();
-    const accent = document.getElementById('settings-adaptive-accent');
-    if (accent) { accent.checked = adaptive; accent.addEventListener('change', () => { adaptive = accent.checked; write('adaptiveAccent', adaptive ? '1' : '0'); apply(); }); }
   });
 })();

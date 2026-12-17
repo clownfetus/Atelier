@@ -358,7 +358,6 @@ let currentSkin = null;
 let objects     = [];  // [{ name, root: THREE.Object3D }] — one entry per top-level mesh added to modelRoot
 let meshMeta    = [];  // [{ name, game_rel }] parallel to objects — source path for "Edit In Blender"
 
-const clamp01 = v => Math.min(1, Math.max(0, v));
 // ACES filmic tonemap (Narkowicz), per channel. UE material colours are LINEAR and often HDR (>1,
 // up to ~10 for dye/emissive). Hard-clamping each channel to 1 renders them PURE WHITE and kills the
 // hue; this rolls the highlights off smoothly into [0,1] instead. Matches the dye composite's tonemap
