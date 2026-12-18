@@ -123,8 +123,24 @@ def run_motionboard_checks(page, context, url, report, checks):
                 }""")
                 assert linked['row'] == linked['head'] and linked['row'][1] == '2px', linked
                 assert linked['rest'][0] == 'none', linked
+            tab.emulate_media(forced_colors='active', reduced_motion='reduce')
+            try:
+                track = tab.locator('.mb-track[data-track-key="3"] .mb-track-select')
+                track.press('Enter')
+                expect(track).to_be_focused()
+                expect(track).to_have_attribute('aria-current', 'true')
+                edges = tab.evaluate("""() => {
+                    const row = document.querySelector('.mb-selected .mb-track-heading');
+                    const head = document.querySelector('.mb-inspector-heading');
+                    const style = el => getComputedStyle(el, '::before');
+                    return [style(row).borderColor, style(head).borderColor, style(row).borderInlineStartWidth,
+                            row.getAnimations().length, head.getAnimations().length];
+                }""")
+                assert edges[0] == edges[1] and edges[2] == '2px' and edges[3:] == [0, 0], edges
+            finally:
+                tab.emulate_media(forced_colors='none', reduced_motion='no-preference')
             assert tab.evaluate('_vfxSnapshot(vfxEditor)') == before
-            checks.append('Keyboard selection moves one matching static edge from the timeline label to its inspector, without editing the asset')
+            checks.append('Keyboard selection uses the same still edge on the VFX track and inspector in standard and reduced-motion forced colours')
             check_plot_scrubbing(tab, report, checks)
             from studio_drag_probe import drag_probe
             playhead = tab.locator('#mb-scrub')

@@ -332,7 +332,8 @@
       // Progress can change without rebuilding the row. Use its latest snapshot.
       const latest = live.get(keyOf(job));
       if (!latest || latest.project !== window.atelierProject() || !active.has(latest.state)) return;
-      window.openRepatcher({job: latest, returnToActivity:leaveFor(job, 'open')});
+      window.openRepatcher({job: latest, returnToActivity:leaveFor(job, 'open'),
+        recogniseJob:button === open && event.isTrusted});
     };
   }
   // A package can have hundreds of material-scan ticks. The live region owns

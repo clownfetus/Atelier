@@ -125,7 +125,7 @@
     arrival.owner.style.removeProperty('--tray-impact-colour');
     arrival = null;
   }
-  function trayItems(project, items) {
+  function trayItems(project, items, quietPath) {
     const before = project && traySnapshot?.project === project ? traySnapshot.paths : null;
     if (!before || !items.length) stopArrival();
     if (!project) { traySnapshot = null; return; }
@@ -135,7 +135,7 @@
       const path = item.game_rel || item.token;
       if (!path) continue;
       paths.add(path);
-      if (before && !before.has(path) && (!added || (!added.selected && item.selected))) added = item;
+      if (before && path !== quietPath && !before.has(path) && (!added || (!added.selected && item.selected))) added = item;
     }
     traySnapshot = {project, paths};
     if (!added || !isFull()) return;

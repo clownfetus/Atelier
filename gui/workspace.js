@@ -211,7 +211,7 @@
     }
     button.dataset.path=skin.path;
     button.append(document.createTextNode(skin.name));
-    button.onclick=()=>{window.AtelierRoster?.hideHoverCard?.();select(hero,skin);};
+    button.onclick=()=>{window.AtelierRoster?.hideHoverCard?.();select(hero,skin,button);};
     const skinMatch=/^Characters\/(\d{4})(?:\/(\d{7}))?/i.exec(skin.path||'');
     window.AtelierRoster?.attachHoverCard?.(button,()=>({
       title:skin.name,
@@ -276,11 +276,31 @@
       (replacement || selected || search).focus({preventScroll:true});
     }
   }
-  async function select(hero,skin) {
-    if(busy)return;busy=true;choiceError='';render();
+  function selectionOrigin(button) {
+    // Snapshot the checked costume before present() hides its chooser. Never
+    // retain the card, or reuse the preceding costume's art.
+    const card = button.getBoundingClientRect();
+    const strip = $('workspace-costumes').getBoundingClientRect();
+    const left = Math.max(card.left,strip.left,0), right = Math.min(card.right,strip.right,innerWidth);
+    const top = Math.max(card.top,strip.top,0), bottom = Math.min(card.bottom,strip.bottom,innerHeight);
+    return right > left && bottom > top ? {left,top,width:right-left,height:bottom-top} : null;
+  }
+  async function openSelection(state) {
+    if (state.ticket !== session) return;
+    const project=window.atelierProject?.();
+    present();
+    await window.AtelierViewport.open(state.skin_id,state.title,null,null,null,{
+      origin:state.origin,
+      current:()=>state.ticket===session && project===window.atelierProject?.() && document.body.dataset.page==='workspace',
+    });
+  }
+  async function select(hero,skin,button) {
+    if(busy)return;
+    const origin=selectionOrigin(button);
+    busy=true;choiceError='';render();
     $('workspace-costumes').setAttribute('aria-busy','true');
     $('workspace-choice-status').textContent=creating?'Creating the project…':'Opening '+skin.name+'…';
-    const ticket=session, state={skin_id:skin.path.split('/').pop(),title:`${hero.name} / ${skin.name}`};
+    const ticket=session, state={skin_id:skin.path.split('/').pop(),title:`${hero.name} / ${skin.name}`,ticket,origin};
     try {
       if(creating) {
         const base=`${hero.name} — ${skin.name}`.replace(/[/\\:*?"<>|]/g,'').slice(0,70);
@@ -293,7 +313,7 @@
         await _selectProject(name,state);
       } else {
         if(ticket!==session)return;
-        present(); await window.AtelierViewport.open(state.skin_id,state.title);
+        await openSelection(state);
       }
     } catch(error) {
       if(ticket!==session)return;
@@ -327,6 +347,6 @@
   $('workspace-retry').onclick=resume;
   $('page-workspace').onclick=()=>document.body.dataset.page==='workspace'?null:resume();
   $('workspace-choose').onclick=()=>choose(); $('workspace-search').oninput=()=>{choiceError='';render();};
-  window.AtelierWorkspace={start,resume,present,library,remember};
+  window.AtelierWorkspace={start,resume,present,openSelection,library,remember};
   page('library');
 })();

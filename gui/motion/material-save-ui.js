@@ -108,5 +108,110 @@
     return stop;
   }
 
-  window.AtelierMaterialSaveFeedback = Object.freeze({toast, saving});
+  // A save may acknowledge one visible destination thumbnail. Nothing below
+  // owns tray navigation, the confirmed result, or the working/success glyph.
+  const dock = document.getElementById('workspace-dock');
+  const tray = document.getElementById('sidebar');
+  const presentation = () => document.body.dataset.page === 'workspace'
+    ? {list: document.getElementById('workspace-dock-list'), row:'.workspace-slot', thumb:'.workspace-slot-visual'}
+    : {list: document.getElementById('sidebar-list'), row:'.sb-item', thumb:'.sb-thumb'};
+  let epoch = 0, activeReceipt = null;
+  const full = () => !document.hidden && window.AtelierMotionPolicy?.allows(3);
+  function visible(node) {
+    if (!node?.isConnected || node.checkVisibility?.({visibilityProperty:true, opacityProperty:true}) === false) return false;
+    const rect = node.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0 &&
+      node.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+  }
+  const foreground = () => [...document.querySelectorAll('[data-north-star="playing"], [data-glyph-tier="stage"][data-glyph-state="busy"], #toast-area .material-save-toast')]
+    .some(visible);
+  function cancelReceipt() {
+    activeReceipt?.cancel();
+    activeReceipt = null;
+  }
+  function interrupt() { epoch++; cancelReceipt(); }
+  document.addEventListener('visibilitychange', interrupt);
+  window.addEventListener('atelier:preferences', interrupt);
+  window.addEventListener('pagehide', interrupt);
+  const visibility = new MutationObserver(interrupt);
+  if (tray) visibility.observe(tray, {attributes:true, attributeFilter:['hidden','inert','style','class']});
+  const stage = document.getElementById('workspace-stage');
+  for (const surface of [stage, dock]) if (surface)
+    visibility.observe(surface, {attributes:true, attributeFilter:['hidden','inert','style']});
+  visibility.observe(document.body, {attributes:true, attributeFilter:['data-page']});
+
+  function beginTrayReceipt(project, gameRel, current, sourceOptions) {
+    const {list, row, thumb:thumbnail} = presentation();
+    const surface = document.body.dataset.page === 'workspace' ? dock : tray;
+    if (!project || !gameRel || !surface?.getClientRects().length || !list || !full()) return null;
+    const begun = epoch;
+    const origin = document.getElementById('viewport-overlay');
+    let interrupted = false;
+    const originChanges = new MutationObserver(records => {
+      if (records.some(record => !record.oldValue?.split(/\s+/).includes('active') ||
+          !record.oldValue?.split(/\s+/).includes('mounted'))) interrupted = true;
+    });
+    if (origin) originChanges.observe(origin, {attributes:true, attributeFilter:['class'], attributeOldValue:true});
+    let consumed = false;
+    const complete = () => {
+      if (consumed) return;
+      complete.dispose();
+      if (interrupted || begun !== epoch || !full() || !current() || window.atelierProject?.() !== project || foreground()) return;
+      const rows = [...list.querySelectorAll(row + '[data-file-type="material"]')].filter(row => row.dataset.gameRel === gameRel);
+      const thumb = rows.length === 1 && rows[0].querySelector(thumbnail);
+      if (!visible(thumb) || document.querySelector('[data-asset-flight]')) return;
+      const motion = window.AtelierAssetHandoff;
+      const fromNode = sourceOptions?.().find(node => visible(node) && motion?.visiblePoint(node));
+      const from = motion?.visiblePoint(fromNode);
+      const to = motion?.visiblePoint(thumb, {clip:[list]});
+      if (from && to && Math.hypot(to.x - from.x, to.y - from.y) >= 12) {
+        cancelReceipt();
+        const unchanged = (point, anchor) => !!point && Math.hypot(point.x - anchor.x, point.y - anchor.y) <= 2;
+        const valid = () => current() && !foreground() && visible(fromNode) && visible(thumb) &&
+          (sourceOptions?.().includes(fromNode) ?? false) &&
+          unchanged(motion.visiblePoint(fromNode), from) &&
+          unchanged(motion.visiblePoint(thumb, {clip:[list]}), to);
+        const cancel = motion.fly({
+          piece:'material', from, to, valid,
+          onDone: () => { if (activeReceipt?.cancel === cancel) activeReceipt = null; },
+        });
+        if (cancel) activeReceipt = {cancel};
+        return;
+      }
+      const piece = window.AtelierMotion?.microPiece?.('material', 16);
+      if (!piece || typeof piece.animate !== 'function') return;
+      cancelReceipt();
+      piece.classList.add('material-tray-receipt');
+      thumb.append(piece);
+      let animation;
+      try { animation = piece.animate([
+        {transform:'translateY(-4px) scale(.8)'},
+        {transform:'translateY(0) scale(1.08)', offset:.58},
+        {transform:'translateY(0) scale(1)'},
+      ], {duration:230, easing:window.AtelierMotion?.ease?.standard}); }
+      catch (_) { piece.remove(); return; }
+      let stopped = false;
+      const stop = () => {
+        if (stopped) return;
+        stopped = true;
+        watch.disconnect();
+        window.removeEventListener('scroll', check, true);
+        animation.cancel();
+        piece.remove();
+        if (activeReceipt?.cancel === stop) activeReceipt = null;
+      };
+      const check = () => { if (!current() || !visible(thumb) || foreground() || document.querySelector('[data-asset-flight]')) stop(); };
+      const watch = new MutationObserver(check);
+      watch.observe(list, {childList:true, subtree:true});
+      if (origin) watch.observe(origin, {attributes:true, attributeFilter:['class']});
+      watch.observe(document.body, {childList:true, attributes:true, subtree:true, attributeFilter:['data-north-star','data-glyph-state']});
+      window.addEventListener('scroll', check, {capture:true, passive:true});
+      animation.finished.then(stop, stop);
+      activeReceipt = {cancel:stop};
+    };
+    complete.dispose = () => { consumed = true; originChanges.disconnect(); };
+    return complete;
+  }
+
+  window.AtelierMaterialSaveFeedback = Object.freeze({toast, saving, beginTrayReceipt});
 })();

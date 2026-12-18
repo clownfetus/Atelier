@@ -156,7 +156,7 @@
     preview.setAttribute('aria-label', `Preview ${card.label}`);
     const icon = document.createElement('i'); icon.dataset.lucide = card.file_type === 'mesh' ? 'box' : 'search';
     icon.setAttribute('size', '16'); preview.append(icon);
-    preview.addEventListener('click', () => callbacks.preview?.(card, preview));
+    preview.addEventListener('click', event => callbacks.preview?.(card, preview, event.isTrusted));
     wrapper.append(preview);
     return wrapper;
   }
@@ -229,7 +229,7 @@
       event.preventDefault(); callbacks.context?.(card, button); return;
     }
     if ((event.key === ' ' || event.key.toLowerCase() === 'p') && supportsPreview(card)) {
-      event.preventDefault(); callbacks.preview?.(card, button); return;
+      event.preventDefault(); callbacks.preview?.(card, button, event.isTrusted); return;
     }
     if (event.key === 'Backspace') { event.preventDefault(); callbacks.parent?.(); return; }
     const grid = button.closest('.grid');
@@ -251,7 +251,64 @@
     } else return;
     event.preventDefault(); target?.focus(); target?.scrollIntoView({block: 'nearest', inline: 'nearest'});
   }
-  function closePreview() { if (previewDialog?.open) previewDialog.close(); }
+  function exactTextureCard(state) {
+    const handoff = state?.handoff;
+    if (!handoff || !handoff.current()) return null;
+    const matches = [...document.querySelectorAll('#grid-area button.card[data-library-kind="texture"]')]
+      .filter(card => card.dataset.libraryPath === handoff.key && card._libraryCard?.game_rel === state.path);
+    return matches.length === 1 ? matches[0] : null;
+  }
+
+  function textureCardPoint(card) {
+    if (!card) return null;
+    return window.AtelierAssetHandoff?.visiblePoint(card.querySelector('.card-thumb'), {
+      clip:[card.closest('#grid-area'), card.closest('#explorer')],
+    });
+  }
+
+  function openTextureHandoff(state, button, current) {
+    const motion = window.AtelierAssetHandoff;
+    if (!state.isTexture || !current?.() || !motion?.enabled() ||
+        button?._libraryCard?.game_rel !== state.path) return;
+    state.handoff = {current, key:button.dataset.libraryPath, stop:null};
+    const card = exactTextureCard(state);
+    const from = card === button ? textureCardPoint(card) : null;
+    const to = motion.visiblePoint(previewElement('stage'), {clip:[previewDialog]});
+    if (!from || !to) { state.handoff = null; return; }
+    // A native modal is in the top layer. Its temporary, inert child also
+    // uses that layer so the piece can start outside the dialog's own clip.
+    const host = document.createElement('div');
+    if (typeof host.showPopover !== 'function') { state.handoff = null; return; }
+    host.setAttribute('popover', 'manual');
+    host.setAttribute('aria-hidden', 'true');
+    host.className = 'library-preview-flight-layer';
+    previewDialog.append(host);
+    try { host.showPopover(); }
+    catch (_) { host.remove(); state.handoff = null; return; }
+    const stop = motion.fly({piece:'texture', from, to, host,
+      valid:() => previewState === state && previewDialog.open && exactTextureCard(state) === button,
+      onDone:() => host.remove()});
+    if (!stop) { host.remove(); state.handoff = null; }
+    else state.handoff.stop = stop;
+  }
+
+  function closePreview(event = null) {
+    if (!previewDialog?.open) return;
+    const state = previewState, motion = window.AtelierAssetHandoff;
+    const card = event?.isTrusted && motion?.enabled() ? exactTextureCard(state) : null;
+    const from = card && textureCardPoint(card) &&
+      motion.visiblePoint(previewElement('stage'), {clip:[previewDialog]});
+    previewDialog.close();
+    clearPreview();
+    restorePreviewFocus();
+    // Focus is already restored. Never scroll or substitute another target
+    // to make a decorative return work.
+    const to = from && exactTextureCard(state) === card && textureCardPoint(card);
+    if (to && (document.activeElement === card || document.activeElement?.parentElement === card.parentElement)) {
+      motion.fly({piece:'texture', direction:'back', from, to,
+        valid:() => !previewDialog.open && exactTextureCard(state) === card && !!textureCardPoint(card)});
+    }
+  }
   let previewState = null;
   // One in-memory view bookmark. Never bring pixels or a comparison across projects.
   let lastTextureView = null;
@@ -445,7 +502,7 @@
       clearTimeout(layer.timer);
       layer.status = 'loaded';
       renderPreview();
-      if (layer === state.edited && !image.hidden && !state.inspected) {
+      if (layer === state.edited && !image.hidden && !state.inspected && !state.handoff) {
         previewReveal?.destroy();
         previewReveal = window.AtelierPolish?.play(image, [{clipPath: 'inset(0 0 100% 0)'}, {clipPath: 'inset(0)'}],
           window.AtelierMotion.unfoldMs, window.AtelierMotion.ease.unfold);
@@ -464,6 +521,7 @@
 
   function clearPreview() {
     clearPreviewPin();
+    previewState?.handoff?.stop?.();
     if (previewState) {
       const {isTexture, path, project, zoom, wipe, pan} = previewState;
       lastTextureView = isTexture && path ? {project, path, zoom, wipe, pan:pan || previewPan()} : null;
@@ -530,7 +588,7 @@
     previewOpener = previewReturn = null;
   }
 
-  function previewImage({label, path, src, caption, isTexture = false, staticFallback = false, originalSrc = '', actions = []}, opener) {
+  function previewImage({label, path, src, caption, isTexture = false, staticFallback = false, originalSrc = '', actions = [], textureOrigin = null}, opener) {
     if (!previewDialog) {
       previewDialog = document.createElement('dialog'); previewDialog.id = 'library-preview';
       previewDialog.setAttribute('aria-labelledby', 'library-preview-title');
@@ -576,7 +634,16 @@
         '<div class="library-preview-footer"><span role="status"></span><div class="lp-footer-actions" role="group" aria-label="Texture actions"><div id="library-preview-actions"></div><button type="button" class="btn" id="library-preview-retry">Retry preview</button></div></div>';
       document.body.append(previewDialog);
       previewElement('close').addEventListener('click', closePreview);
-      previewDialog.addEventListener('click', e => { if (e.target === previewDialog) closePreview(); });
+      previewDialog.addEventListener('click', e => { if (e.target === previewDialog) closePreview(e); });
+      previewDialog.addEventListener('cancel', event => {
+        event.preventDefault();
+        closePreview(event);
+      });
+      previewDialog.addEventListener('mouseup', event => {
+        if (event.button !== 3) return;
+        event.preventDefault();
+        closePreview(event);
+      });
       previewElement('toolbar').addEventListener('click', event => {
         const btn = event.target.closest('button');
         const state = previewState;
@@ -635,12 +702,15 @@
         }
       });
       previewDialog.addEventListener('close', () => {
-        if (previewDialog.open) return; // A previous close can arrive after a new preview opens.
+        if (previewDialog.open || !previewState) return; // A previous close may arrive after cleanup or reopen.
         clearPreview();
         restorePreviewFocus();
       });
       previewDialog.addEventListener('keydown', e => {
         if (e.key === 'Escape') e.stopPropagation();
+        if ((e.altKey && e.key === 'ArrowLeft') || e.key === 'BrowserBack') {
+          e.preventDefault(); e.stopPropagation(); closePreview(e); return;
+        }
         // Native Tab can leave the window when artwork has only one stop.
         if (e.key === 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey &&
             e.target === previewElement('close') && window.AtelierModal?.focusables(previewDialog).length === 1) {
@@ -699,8 +769,9 @@
     syncPreviewToolbar();
     if (!previewDialog.open) previewDialog.showModal();
     previewElement('stage').scrollTo(0, 0);
-    loadPreviewLayer(previewState, previewState.edited);
     previewElement('close').focus();
+    openTextureHandoff(previewState, button, textureOrigin);
+    loadPreviewLayer(previewState, previewState.edited);
   }
   function reloadPreviewTexture(gameRel, ver, project) {
     const state = previewState;

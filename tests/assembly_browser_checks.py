@@ -162,6 +162,48 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False):
         browse.click()
         checks.append('Standalone and costume meshes open directly in Assembly, with surface search and the grouped material browser')
         tab.evaluate("""() => {
+          window.__meshFlights = 0;
+          window.__watchMeshFlight = new MutationObserver(records => {
+            for (const record of records) for (const node of record.addedNodes) {
+              if (node.matches?.('[data-asset-flight][data-piece="mesh"]')) {
+                window.__meshFlights++;
+                node.getAnimations({subtree:true}).forEach(a => {a.pause(); a.currentTime = 80;});
+              }
+            }
+          });
+          __watchMeshFlight.observe(document.body, {subtree:true, childList:true});
+        }""")
+        head_row = tab.get_by_role('button', name='Trim 02', exact=True)
+        torso_row = tab.get_by_role('button', name='Body 01', exact=True)
+        head_id, torso_id = head_row.get_attribute('data-section'), torso_row.get_attribute('data-section')
+        focused = "id => document.activeElement?.dataset.section === id"
+        before = tab.evaluate('__assembly.state()')
+        head_row.focus()
+        tab.wait_for_function(focused, arg=head_id)
+        tab.keyboard.press('Enter')
+        flight = tab.locator('[data-asset-flight][data-piece="mesh"]')
+        expect(flight).to_be_attached()
+        tab.wait_for_function(focused, arg=head_id)
+        assert tab.evaluate('__assembly.state().surface') == 'Head fixture'
+        assert tab.evaluate('__assembly.state().camera') == before['camera']
+        assert flight.get_attribute('aria-hidden') == 'true'
+        # Gesture interruption drops the decoration, not the selected mesh or its outline.
+        tab.locator('#viewport-canvas').dispatch_event('wheel', {'deltaY': 0})
+        expect(flight).to_have_count(0)
+        assert tab.evaluate('__assembly.state().surface') == 'Head fixture'
+        tab.wait_for_function(focused, arg=head_id)
+        tab.emulate_media(reduced_motion='reduce')
+        torso_row.focus()
+        tab.wait_for_function(focused, arg=torso_id)
+        tab.keyboard.press('Enter')
+        tab.wait_for_function("id => document.activeElement?.dataset.section === id && document.activeElement.ariaPressed === 'true'", arg=torso_id)
+        expect(flight).to_have_count(0)
+        assert tab.evaluate('__meshFlights') == 1
+        tab.emulate_media(reduced_motion='no-preference')
+        tab.evaluate('window.__watchMeshFlight.disconnect()')
+        checks.append('A keyboard-selected mesh sends one exact teal piece to the visible section without moving camera or focus; interruption and reduced motion keep selection still')
+
+        tab.evaluate("""() => {
           window.__thumbOpenings=[];
           const animate=Element.prototype.animate;
           Element.prototype.animate=function(...args){

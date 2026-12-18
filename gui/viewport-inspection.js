@@ -480,6 +480,47 @@ export function createViewportInspection(api) {
     return {point, canvas, bounds:parts};
   }
 
+  // Find a point on this exact triangle group in the current still pose.
+  // Project only a bounded sample and raycast once to reject occluded groups.
+  function sectionHandoffPoint(section) {
+    if (!section?.material?.visible || !section.mesh_game_rel || !section.triangles ||
+        wireframe || comparison === 'wipe' || regions || cameraMove || weightedMotion || capture || showcaseMode) return null;
+    const mesh = section.object, geometry = mesh.geometry, canvas = renderer.domElement;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height || !geometry.attributes.position) return null;
+    mesh.updateWorldMatrix(true, false);
+    camera.updateMatrixWorld();
+    const points = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    const centre = new THREE.Vector3();
+    let best = null;
+    const count = Math.min(section.triangles, 18);
+    for (let i = 0; i < count; i++) {
+      const face = section.start + 3 * Math.floor((i + .5) * section.triangles / count);
+      if (face + 2 >= section.end) continue;
+      for (let j = 0; j < 3; j++) {
+        const index = geometry.index ? geometry.index.getX(face + j) : face + j;
+        mesh.getVertexPosition(index, points[j]).applyMatrix4(mesh.matrixWorld);
+      }
+      centre.copy(points[0]).add(points[1]).add(points[2]).divideScalar(3).project(camera);
+      if (!Number.isFinite(centre.x + centre.y + centre.z) ||
+          Math.max(Math.abs(centre.x), Math.abs(centre.y)) >= .97 || Math.abs(centre.z) >= 1) continue;
+      for (const vertex of points) vertex.project(camera);
+      const [a,b,c] = points;
+      const signedArea = (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+      if ((section.material.side === THREE.FrontSide && signedArea <= 0) ||
+          (section.material.side === THREE.BackSide && signedArea >= 0)) continue;
+      const area = Math.abs(signedArea);
+      const x = rect.left + (centre.x + 1) * rect.width / 2;
+      const y = rect.top + (1 - centre.y) * rect.height / 2;
+      if (area > (best?.area ?? 0) && document.elementFromPoint(x, y) === canvas) best = {x,y,area};
+    }
+    if (!best) return null;
+    const hit = pick({clientX:best.x, clientY:best.y});
+    const start = (hit?.faceIndex ?? -1) * 3;
+    return hit?.object === mesh && hit.material === section.material && start >= section.start && start < section.end
+      ? {x:best.x, y:best.y} : null;
+  }
+
   function frame(keepDirection = false, smooth = false, focusBox = null) {
     const parts = focusBox ? [focusBox] : worldBoxes();
     const box = parts.reduce((box,part)=>box.union(part),new THREE.Box3());
@@ -1681,7 +1722,7 @@ export function createViewportInspection(api) {
     if(!appearanceGlyph&&host)try{appearanceGlyph=window.AtelierMotion?.glyph?.mount(host,{state:'busy',asset:'texture'})||null;}catch(_){appearanceGlyph=null;host.replaceChildren();}
   }
   return {frame, refresh, render, reset, clearMaterials, show, closed, keydown, materialize, setLoading,cardPoster,setShowcase,weightedSettle,
-    refreshProof:syncComparisonChrome, worklightGeometry,
+    refreshProof:syncComparisonChrome, worklightGeometry, sectionHandoffPoint,
     preserveFraming:()=>{fitOnResize=false;}, frameIfFit:()=>{if(fitOnResize)frame(true);}, setRelated:value=>{if(related!==value)invalidate();related=value;},
     selectSurface:surface=>{uvSurface=surface;if(uvOpen)uvInspector?.select(surface);},
     inspectSurface:surface=>{uvSurface=surface;if(!uvOpen)openUV();else uvInspector?.select(surface);},

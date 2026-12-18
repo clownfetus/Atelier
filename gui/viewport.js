@@ -589,6 +589,11 @@ function init() {
     state:()=>({data:matData, edited, selected:selectedMaterial, objects, metadata:meshMeta, project:viewportProject, loading:modelLoading || !!materialTask}),
     label:materialLabel, group:materialGroup, swatch:materialChipColor, fetch:projectFetch, url:projectUrl,
     worklightGeometry:hit=>{onResize();return inspection.worklightGeometry(hit);},
+    sectionHandoffPoint:section=>{
+      if (modelLoading || materialTask || animation.loading() || animation.playing() || inspection.capturing() ||
+          !renderer.domElement.isConnected || !$('viewport-overlay').classList.contains('active')) return null;
+      return inspection.sectionHandoffPoint(section);
+    },
     anchorPoint:hit=>{
       // A CPU ray hit belongs to this exact still pose and camera, never to a later animation frame.
       if (animation.loading() || animation.playing() || inspection.capturing() || !$('viewport-overlay').classList.contains('active')) return null;
@@ -2788,7 +2793,24 @@ async function saveEdits() {
   saving = true; refreshFoot();
   let stopBadge;
   const stillCurrent = () => gen === generation && edited === draft && project === viewportProject;
+  const source = $('viewport-overlay'), materialStamp = materialGeneration, selection = selectedMaterial;
+  const savedMaterial = names.length === 1 ? names[0] : null;
+  const trayPath = savedMaterial ? targets[savedMaterial]?.game_rel : null;
+  const receiptCurrent = () => stillCurrent() && materialStamp === materialGeneration && selection === selectedMaterial &&
+    source.classList.contains('active') && source.classList.contains('mounted');
+  const sourceOptions = () => {
+    if (selection !== savedMaterial || matData[savedMaterial]?.game_rel !== trayPath) return [];
+    const editor = $('viewport-material-editor');
+    const exact = CSS.escape(savedMaterial);
+    return [
+      editor.dataset.material === savedMaterial && editor.querySelector('.vp-editor-title h3'),
+      source.querySelector(`.vp-mat[data-material="${exact}"] .vp-material-select[aria-pressed="true"] .vp-material-chip`),
+      source.querySelector(`.assembly-section[data-material="${exact}"][aria-pressed="true"]`),
+    ].filter(Boolean);
+  };
+  let receipt;
   try {
+    if (receiptCurrent()) receipt = window.AtelierMaterialSaveFeedback?.beginTrayReceipt(project, trayPath, receiptCurrent, sourceOptions);
     stopBadge = window.AtelierMaterialSaveFeedback?.saving($('viewport-mat-save'), stillCurrent, 'material');
   } catch (_) { /* Optional presentation never blocks saving. */ }
   let ok = 0;
@@ -2823,8 +2845,11 @@ async function saveEdits() {
   } finally {
     try { stopBadge?.(); } catch (_) {}
   }
+  const cleanReceipt = project === (window.atelierProject?.() || '') && ok === 1 &&
+    !failed.length && receipt && receiptCurrent() && !Object.values(edited).some(params => Object.keys(params).length);
+  let trayUpdated = false;
   if (ok && project === (window.atelierProject?.() || '')) {
-    try { await window.loadSidebar?.(); }
+    try { trayUpdated = await window.loadSidebar?.(cleanReceipt ? {quietTrayPath:trayPath} : undefined); }
     catch (error) { console.warn('Saved material; project list could not refresh', error); }
   }
   const ownsView = stillCurrent();
@@ -2855,6 +2880,10 @@ async function saveEdits() {
     }
     buildPanel();
   }
+  try {
+    if (cleanReceipt && trayUpdated && !Object.values(edited).some(params => Object.keys(params).length)) receipt();
+  } catch (_) { /* Optional presentation never blocks saving. */ }
+  finally { receipt?.dispose?.(); }
   if (currentProject && $('viewport-overlay').classList.contains('active')) return;
   const toastMessage = currentProject ? message : `${project}: ${message}`;
   try {
@@ -2925,7 +2954,7 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
   if (!intent) window.atelierCancelRosterOpen?.();
   if (!current() || !(await canLeave()) || !current()) return;
   // Capture the card before Studio obscures the Library. Never retain its DOM node in the loader.
-  const origin = intent?.sourceTile?.isConnected ? intent.sourceTile.getBoundingClientRect() : null;
+  const origin = intent?.origin || (intent?.sourceTile?.isConnected ? intent.sourceTile.getBoundingClientRect() : null);
   init();
   viewportProject = window.atelierProject?.() || '';
   loader.setRequestHeader({ 'X-Atelier-Project': encodeURIComponent(viewportProject) });

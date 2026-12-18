@@ -317,6 +317,32 @@ window.__uvTest = {
                 with page.expect_download() as uv1:
                     page.click('#viewport-uv-export')
                 self.assertEqual(uv1.value.suggested_filename, f'{path}_UV1_96x48.png')
+            # A deliberate channel choice acknowledges the exact source label, never
+            # the canvas. Switching to reduced motion retains the verified slot.
+            page.emulate_media(reduced_motion='no-preference')
+            page.evaluate("""() => {
+                window.__uvCues = [];
+                const original = Element.prototype.animate;
+                Element.prototype.animate = function(frames, options) {
+                    if (options?.id === 'atelier-choice-uv-source') window.__uvCues.push(this.id);
+                    return original.call(this, frames, options);
+                };
+            }""")
+            channel = page.locator('#viewport-uv-channel')
+            channel.focus()
+            channel.select_option('0')
+            self.assertFalse(page.locator('#viewport-uv-source-path[data-current-slot]').count())
+            self.assertEqual(page.evaluate('window.__uvCues'), [])
+            channel.select_option('1')
+            self.assertEqual(page.evaluate('window.__uvCues'), ['viewport-uv-source-path'])
+            self.assertTrue(page.locator('#viewport-uv-source-path[data-current-slot]').count())
+            self.assertTrue(channel.evaluate('el => el === document.activeElement'))
+            page.emulate_media(reduced_motion='reduce')
+            channel.focus()
+            channel.select_option('0')
+            channel.select_option('1')
+            self.assertEqual(page.evaluate('window.__uvCues'), ['viewport-uv-source-path'])
+            self.assertTrue(page.locator('#viewport-uv-source-path[data-current-slot]').count())
             page.evaluate("window.__fixtureUv1=__uvMesh.geometry.getAttribute('uv1'); __uvMesh.geometry.deleteAttribute('uv1')")
             page.select_option('#viewport-uv-source','3')
             page.get_by_text('This hair section has no usable second UV (UV1). No layout is substituted.').wait_for()

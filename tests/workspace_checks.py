@@ -13,6 +13,7 @@ HOOK = r"""
   const renderers=new Set();
   let disposed=0, renders=0, countedRenderer;
   loader.loadAsync=async()=>{
+    if(window.__holdWorkspaceMesh) await new Promise(resolve=>window.__finishWorkspaceMesh=resolve);
     const group=new THREE.Group();
     const material=new THREE.MeshStandardMaterial();material.name='MI_Body';
     for(const [w,h,d,x,y] of [[.7,1,.35,0,1.4],[.4,.4,.4,0,2.1],[.24,.9,.26,-.2,.45],[.24,.9,.26,.2,.45],[.2,.85,.25,-.5,1.4],[.2,.85,.25,.5,1.4]]){
@@ -101,6 +102,7 @@ def run_workspace_checks(context, url, report, checks):
     heroes = [dict(name='Magik', path='Characters/1029', skins=skins)]
     page.route('**/api/catalogue/library', lambda route: route.fulfill(json={'heroes': heroes}))
     page.route('**/api/catalogue/hero/**', lambda route: route.fulfill(body=png.getvalue(), content_type='image/png'))
+    page.route('**/api/catalogue/fullskin/**', lambda route: route.fulfill(body=png.getvalue(), content_type='image/png'))
     page.route('**/api/skin_meshes?*', lambda route: route.fulfill(json=[{
         'name': 'Body', 'game_rel': f'Characters/1029/{parse_qs(urlparse(route.request.url).query)["skin_id"][0]}/Meshes/Body'}]))
     page.route('**/api/idle_animations?*', lambda route: route.fulfill(json={'ok': True, 'animations': []}))
@@ -230,9 +232,34 @@ def run_workspace_checks(context, url, report, checks):
         page.locator('#project-overlay').wait_for(state='hidden')
         checks.append('Compact project picker supports search, selection, grid/list, scrolling and close/Escape/backdrop in both themes')
         page.locator('#page-workspace').click()
-        page.wait_for_selector('.workspace-costume')
-        page.locator('.workspace-costume').first.click()
+        costume = page.locator('.workspace-costume').first
+        expect(costume).to_be_visible()
+        page.evaluate("""() => {
+            window.__holdWorkspaceMesh = true;
+            window.workspacePosterFrames = [];
+            const animate = Element.prototype.animate;
+            Element.prototype.animate = function(frames, ...args) {
+                if (this.classList.contains('vp-poster')) workspacePosterFrames.push({
+                    frames, src:this.querySelector('img').getAttribute('src')});
+                return animate.call(this,frames,...args);
+            };
+        }""")
+        costume.click()
+        poster = page.locator('#viewport-loading .vp-poster')
+        expect(poster.locator('img')).to_have_attribute('src', '/api/catalogue/fullskin/1029001?framing=subject')
+        expect(poster).to_have_attribute('aria-hidden', 'true')
+        page.wait_for_function('window.workspacePosterFrames.length === 1 && typeof __finishWorkspaceMesh === "function"')
+        # The chooser origin reuses the viewport's existing circular reveal.
+        assert page.evaluate("workspacePosterFrames[0].frames[0].clipPath.startsWith('circle(')")
+        page.locator('#page-library').press('Enter')
+        expect(poster).to_have_count(0)
+        expect(page.locator('#search-input')).to_be_focused()
+        page.evaluate("window.__holdWorkspaceMesh = false; __finishWorkspaceMesh()")
+        page.locator('#page-workspace').click()
+        expect(costume).to_be_enabled()
+        costume.click()
         page.wait_for_selector('#workspace-stage #viewport-overlay.active')
+        checks.append('The chosen Workspace costume anchors the existing exact-art reveal; returning to Library clears it and restores focus before late geometry')
         page.evaluate('__workspace.settled()')
         assert page.locator('#viewport-box').get_attribute('role') == 'region'
         assert page.locator('#viewport-box').get_attribute('aria-modal') is None

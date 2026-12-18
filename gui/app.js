@@ -514,7 +514,7 @@ function _makeCard(item) {
     asset_path: item.asset_path,
     nameplateRole: item.nameplate_role,
     hasAnimatedAtlas: item.has_animated_atlas,
-    onClick:   () => handleAssetClick(item),
+    onClick:   event => handleAssetClick(item, event),
   };
 }
 
@@ -1080,7 +1080,7 @@ function makeIcon(card) {
 }
 
 // ── search ────────────────────────────────────────────────────────────────────
-function previewLibraryCard(card, opener) {
+function previewLibraryCard(card, opener, deliberate = false) {
   if (card.file_type === 'mesh') {
     window.AtelierViewport?.openMesh(card.game_rel, card.label, skinIdFromPath(card.game_rel));
     return;
@@ -1095,6 +1095,15 @@ function previewLibraryCard(card, opener) {
   const gameTexture = `/api/texture_png?${query}&original=1`;
   const src = card.thumbnail || (imported ? `/api/preview?${query}` : isTexture ? gameTexture : `/api/thumb?${query}`);
   const originalSrc = isTexture && imported ? gameTexture : '';
+  const project = _activeProjectName, request = _gridRequest, folder = nav.path;
+  const view = () => JSON.stringify([
+    AtelierLibraryTools.snapshot(), document.getElementById('library-size').value,
+    window.AtelierSearch?.scope(), document.getElementById('search-input').value,
+  ]);
+  const sourceView = isTexture && deliberate ? view() : null;
+  const textureOrigin = sourceView === null ? null : () => project === _activeProjectName &&
+    request === _gridRequest && folder === nav.path && !_projectOpening &&
+    document.body.dataset.page === 'library' && _gridStatus === 'ready' && sourceView === view();
   const actions = [];
   const staticFallback = isTexture && card.nameplateRole === 'static_fallback';
   if (staticFallback && card.hasAnimatedAtlas) {
@@ -1127,6 +1136,7 @@ function previewLibraryCard(card, opener) {
     isTexture,
     staticFallback,
     actions,
+    textureOrigin,
     caption: isTexture ? imported ? 'Edited texture · project image' : 'Original game texture' : 'Character artwork',
   }, opener);
 }
@@ -1208,13 +1218,14 @@ document.addEventListener("keydown", e => {
 });
 
 // ── asset click / single import ───────────────────────────────────────────────
-function handleImportedFileAction(item) {
+function handleImportedFileAction(item, previewEvent = null) {
   if (isColourId(item)) return window.AtelierAssetRefs.openColourId(item);
   window.AtelierRoster?.rememberEditor(item.game_rel,item.file_type,_activeProjectName);
   const ft = item.file_type || "texture";
   switch (ft) {
     case "texture":
-      previewLibraryCard({type:'asset', file_type:ft, imported:true, game_rel:item.game_rel, label:item.name}, document.activeElement);
+      previewLibraryCard({type:'asset', file_type:ft, imported:true, game_rel:item.game_rel, label:item.name},
+        previewEvent?.currentTarget || document.activeElement, !!previewEvent?.isTrusted);
       return;
     case "material":
       openMaterialEditor(item);
@@ -1328,7 +1339,7 @@ async function openBlend(game_rel) {
   catch (error) { toast(error.message, 'warning'); }
 }
 
-function handleAssetClick(item) {
+function handleAssetClick(item, event) {
   if (item.read_only) return copyLibraryPath(item.asset_path);
   if (isColourId(item)) return window.AtelierAssetRefs.openColourId(item);
   if (item.file_type === 'widget') { _openWidgetBatch(item); return; }
@@ -1338,7 +1349,7 @@ function handleAssetClick(item) {
     return;
   }
   if (item.imported && item.token) {
-    handleImportedFileAction(item);
+    handleImportedFileAction(item, event);
     return;
   }
   // Bringing an asset into the project is non-destructive (Delete edits takes it out again),
@@ -3263,23 +3274,23 @@ async function _readSidebarItems(project) {
   return Array.isArray(data) ? data : null;
 }
 
-function loadSidebar() {
-  _sidebarRefresh = _loadSidebar();
+function loadSidebar(options) {
+  _sidebarRefresh = _loadSidebar(options);
   return _sidebarRefresh;
 }
 
-async function _loadSidebar() {
+async function _loadSidebar({quietTrayPath} = {}) {
   const requestId = ++_sidebarRequest, project = _activeProjectName;
   window.AtelierEmptyAssetsUI?.begin();
   const data = await _readSidebarItems(project);
-  if (requestId !== _sidebarRequest || project !== _activeProjectName) return;
+  if (requestId !== _sidebarRequest || project !== _activeProjectName) return false;
   _sidebarReadProject = data ? project : null;
   _sidebarUnavailable = data ? null : project;
   if (!data) {
     window.dispatchEvent(new CustomEvent('atelier:project-assets', {detail:{project}}));
     if (Object.keys(sidebarData).length) toast("Could not refresh the Mod tray.", "warning");
     else renderSidebar({filterOnly:true});
-    return;
+    return false;
   }
   data.forEach(item => {
     if (!sidebarData[item.token]) {
@@ -3295,7 +3306,8 @@ async function _loadSidebar() {
   Object.keys(sidebarData).forEach(t => { if (!live.has(t)) delete sidebarData[t]; });
   window.AtelierEmptyAssetsUI?.confirmed(project, Object.keys(sidebarData).length);
   _sidebarSettled = requestId;
-  renderSidebar();
+  renderSidebar({quietTrayPath});
+  return true;
 }
 
 function refreshSidebarEntry(game_rel, name, skin_id, imported) {
@@ -3704,9 +3716,9 @@ function syncLibraryTrayFilter() {
   if (_libraryQuery().toLowerCase() !== trayLibraryQuery) renderSidebar({filterOnly:true});
 }
 
-function renderSidebar({filterOnly = false} = {}) {
+function renderSidebar({filterOnly = false, quietTrayPath} = {}) {
   // Local filters change the visible rows, not the project, dock or export selection.
-  if (!filterOnly) window.dispatchEvent(new CustomEvent('atelier:project-assets', {detail:{project:_activeProjectName}}));
+  if (!filterOnly) window.dispatchEvent(new CustomEvent('atelier:project-assets', {detail:{project:_activeProjectName, quietTrayPath}}));
   const all = Object.values(sidebarData);
   if (!filterOnly) {
     _rememberProjectCardMeta(_activeProjectName, all);
@@ -3752,7 +3764,7 @@ function renderSidebar({filterOnly = false} = {}) {
     _refreshGridSubtreePips(all);
     const trayProject = projectAssetsReady(_activeProjectName) ? _activeProjectName : null;
     _renderTrayComposition(all, trayProject);
-    window.AtelierAIMotion?.trayItems?.(trayProject, all);
+    window.AtelierAIMotion?.trayItems?.(trayProject, all, quietTrayPath);
     window.AtelierCatalogueArt?.tray(all);
     window.AtelierSMapsUI?.update(all);
   }
@@ -5387,8 +5399,7 @@ async function _selectProject(name, workspace=null) {
     window.AtelierPatchRadar?.checkQuiet();
   }
   if(workspace) {
-    window.AtelierWorkspace.present();
-    await window.AtelierViewport.open(workspace.skin_id,workspace.title);
+    await window.AtelierWorkspace.openSelection(workspace);
   }
   } finally {_projectOpening=false;}
 }

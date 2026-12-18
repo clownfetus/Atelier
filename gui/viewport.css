@@ -191,6 +191,11 @@
 .vp-uv-identity dd { margin:0 0 8px; white-space:pre-line; overflow-wrap:anywhere; user-select:text; }
 #viewport-uv-source-path { padding:4px 7px; border:1px solid transparent; border-radius:var(--studio-shape-xs); }
 #viewport-uv-source-path[data-current-slot] { border-color:var(--acc); color:var(--text); }
+#viewport-uv-source-path[data-current-slot] { position:relative; padding-inline-start:11px; }
+#viewport-uv-source-path[data-current-slot]::after {
+  content:''; position:absolute; inset-block:5px; inset-inline-start:4px;
+  inline-size:2px; background:currentColor; border-radius:1px; pointer-events:none;
+}
 @media (forced-colors:active) {
   #viewport-uv-source-path[data-current-slot] { border-color:Highlight; }
 }

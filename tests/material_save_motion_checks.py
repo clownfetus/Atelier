@@ -15,6 +15,7 @@ window.__materialSaveViewport = {
     }]));
     document.getElementById('viewport-status').textContent=''; refreshFoot();
   },
+  select:name=>{selectedMaterial=name; buildPanel();},
   state:()=>({edited,saving,project:viewportProject}),
   edit:(name,rgba)=>{(edited[name] ||= {}).Tint=rgba;},
   save:saveEdits,
@@ -38,7 +39,8 @@ def run_material_save_motion_checks(page, context, url, report, checks):
         'ok': True, 'colors': [{'name': 'Tint', 'rgba': [.25, .5, .75, 1]}],
         'scalars': [{'name': 'Roughness', 'value': .35}]}))
     material_page.route('**/api/dye_info?*', lambda route: route.fulfill(json={'dyeable': False}))
-    material_page.route('**/api/imported', lambda route: route.fulfill(json=[]))
+    imports = []
+    material_page.route('**/api/imported', lambda route: route.fulfill(json=imports))
     response = {'payload': {'ok': True, 'inten_saved': True}, 'defer': False, 'abort': False}
 
     def save_fixture(route):
@@ -282,6 +284,127 @@ def run_material_save_motion_checks(page, context, url, report, checks):
             material_page.screenshot(path=str(report / f'material-save-success-{theme}.png'), animations='disabled')
         assert material_page.locator('#material-overlay .material-save-badge').count() == 0
         checks.append('Save toasts clean up on removal/click/timeout and use 40px results beside the 44px material loader in both themes')
+        clear_toasts()
+        imports.extend([
+            {'token': 'receipt-body', 'name': 'Body', 'game_rel': 'Fixture/MI_Body',
+             'file_type': 'material', 'selected': True},
+            {'token': 'receipt-other', 'name': 'Body', 'game_rel': 'Other/MI_Body',
+             'file_type': 'material', 'selected': True},
+        ])
+        material_page.evaluate(r"""() => {
+          document.body.dataset.page='workspace';
+          const workspace=document.getElementById('workspace'), stage=document.getElementById('workspace-stage');
+          workspace.hidden=false; stage.hidden=false;
+          // The fixture stands in for the desktop model renderer; the save and dock are real.
+          const source=document.getElementById('viewport-overlay');
+          stage.append(source); source.classList.add('active','mounted');
+          const dock=document.getElementById('workspace-dock');
+          dock.scrollIntoView();
+          const focus=document.getElementById('workspace-choose');
+          focus.hidden=false; focus.focus({preventScroll:true});
+          const observer=new MutationObserver(records => {
+            for (const record of records) for (const el of record.addedNodes) {
+              if (el.nodeType===1 && el.classList.contains('material-tray-receipt'))
+                window.assetReceipts.push([record.target.closest('.workspace-slot')?.dataset.gameRel,
+                  el.classList.contains('at-micro-piece'), el.dataset.piece, el.getAttribute('aria-hidden')]);
+            }
+          });
+          window.assetReceipts=[];
+          observer.observe(dock,{subtree:true,childList:true});
+        }""")
+        material_page.route('**/api/material_changes?*', lambda route: route.fulfill(json={'ok': True, 'changes': []}))
+        material_page.evaluate('loadSidebar()')
+        material_page.locator('#workspace-dock').scroll_into_view_if_needed()
+        material_page.wait_for_function("""document.querySelector('[data-token=receipt-body] .workspace-slot-art')?.textContent === 'Settings'""")
+
+        def save_body(result):
+            material_page.evaluate("__materialSaveViewport.seed(['Body'])")
+            save = start_save('__materialSaveViewport.save()', 'viewportSavePending')
+            assert material_page.evaluate('assetReceipts.length') == 0
+            save.fulfill(json=result)
+            material_page.evaluate('viewportSavePending')
+
+        save_body({'ok': False, 'error': 'fixture failure'})
+        assert material_page.evaluate('assetReceipts.length') == 0
+        material_page.emulate_media(reduced_motion='reduce')
+        save_body({'ok': True})
+        assert material_page.evaluate('assetReceipts.length') == 0
+        material_page.emulate_media(reduced_motion='no-preference')
+        for dial in ('off', 'calm'):
+            material_page.locator('#settings-motion').evaluate(
+                '(el,value)=>{el.value=value;el.dispatchEvent(new Event("change"));}', dial)
+            save_body({'ok': True})
+            assert material_page.evaluate('assetReceipts.length') == 0
+        material_page.locator('#settings-motion').evaluate(
+            'el=>{el.value="full";el.dispatchEvent(new Event("change"));}')
+        for interruption in (
+            'document.getElementById("workspace-stage").hidden=true; document.getElementById("workspace-stage").hidden=false;',
+            'const s=document.getElementById("viewport-overlay"); s.classList.remove("active"); s.classList.add("active");',
+            'document.getElementById("workspace-dock").style.visibility="hidden";',
+        ):
+            material_page.evaluate("__materialSaveViewport.seed(['Body'])")
+            save = start_save('__materialSaveViewport.save()', 'viewportSavePending')
+            material_page.evaluate('() => { ' + interruption + ' }')
+            save.fulfill(json={'ok': True})
+            material_page.evaluate('viewportSavePending')
+            assert material_page.evaluate('assetReceipts.length') == 0
+        material_page.locator('#workspace-dock').evaluate('el => el.style.removeProperty("visibility")')
+        material_page.locator('#workspace-dock').scroll_into_view_if_needed()
+        save_body({'ok': True})
+        assert material_page.evaluate('assetReceipts') == [['Fixture/MI_Body', True, 'material', 'true']], material_page.evaluate(r"""() => {
+          const el = document.querySelector('[data-token=receipt-body] .workspace-slot-visual');
+          const rect=el?.getBoundingClientRect();
+          return [assetReceipts, document.documentElement.dataset.motionMode, rect?.toJSON(),
+            rect && document.elementFromPoint(rect.x + rect.width/2,rect.y + rect.height/2)?.outerHTML.slice(0,200)];
+        }""")
+        assert material_page.evaluate('document.activeElement.id') == 'workspace-choose'
+        assert 'Saved recolours to 1 material' in material_page.locator('#viewport-status').inner_text()
+        material_page.locator('.material-tray-receipt').wait_for(state='detached')
+        material_page.evaluate('loadSidebar()')
+        assert material_page.evaluate('assetReceipts.length') == 1
+        material_page.set_viewport_size({'width': 1400, 'height': 1400})
+        clear_toasts()
+        material_page.evaluate(r"""() => {
+          document.getElementById('body').hidden=true;
+          document.getElementById('workspace-choice').hidden=true;
+          document.getElementById('workspace').classList.add('is-editing');
+          window.assetFlights=[];
+          new MutationObserver(records => {
+            for (const record of records) for (const el of record.addedNodes) {
+              if (el.nodeType===1 && el.hasAttribute('data-asset-flight')) {
+                const cp=el.getAnimations()[0]?.effect.getKeyframes();
+                window.assetFlights.push({kind:el.dataset.piece, frames:cp?.map(frame=>frame.transform)});
+              }
+            }
+          }).observe(document.body,{childList:true});
+          __materialSaveViewport.seed(['Body']);
+          __materialSaveViewport.select('Body');
+        }""")
+        material_page.locator('#workspace-dock').scroll_into_view_if_needed()
+        save = start_save('__materialSaveViewport.save()', 'viewportSavePending')
+        assert material_page.evaluate('assetFlights.length') == 0
+        save.fulfill(json={'ok': True})
+        material_page.evaluate('viewportSavePending')
+        assert material_page.evaluate('assetFlights.length') == 1, material_page.evaluate(r"""() => ({
+          local:assetReceipts, flight:assetFlights,
+          source:document.querySelector('.vp-editor-title h3')?.getBoundingClientRect()?.toJSON(),
+          target:document.querySelector('[data-token=receipt-body] .workspace-slot-visual')?.getBoundingClientRect()?.toJSON(),
+        })""")
+        assert material_page.evaluate(r"""() => {
+          const flight=assetFlights[0];
+          const from=AtelierAssetHandoff.visiblePoint(document.querySelector('.vp-editor-title h3'));
+          const to=AtelierAssetHandoff.visiblePoint(
+            document.querySelector('[data-token=receipt-body] .workspace-slot-visual'));
+          function matches(frame, point) {
+            const numbers=[...frame.matchAll(/(-?[\d.]+)px/g)].map(value=>Number(value[1]));
+            return Math.abs(numbers[0] - (point.x - 8)) < .1 && Math.abs(numbers[1] - (point.y - 8)) < .1;
+          }
+          return flight.kind==='material' && matches(flight.frames[0], from) &&
+            matches(flight.frames.at(-1), to) && assetReceipts.length===1;
+        }""")
+        material_page.locator('[data-asset-flight]').wait_for(state='detached')
+        checks.append('Visible exact selected material flies from the editor title to the exact tray destination, with no duplicate local receipt')
+        checks.append('Confirmed single material save contacts only the matching visible Workspace tray row; failure, non-Full modes, reduced motion, hidden/reopened surfaces and refresh never replay it')
         assert not errors, errors
     finally:
         material_page.unroute_all(behavior='ignoreErrors')

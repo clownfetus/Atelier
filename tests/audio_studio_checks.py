@@ -450,6 +450,18 @@ def run_audio_studio_checks(context, url, checks):
             const a = selected.getBoundingClientRect(), b = plate.getBoundingClientRect();
             return !plate.hidden && Math.abs(a.x - b.x) < 1 && Math.abs(a.width - b.width) < 1;
         }""", timeout=3000)
+        # The same controls and readout survive an accessibility change
+        # without adding a second cue over the waveform.
+        tab.emulate_media(reduced_motion='reduce')
+        for version in ('orig', 'edit'):
+            selector = studio.locator('#as-ver-' + version)
+            selector.press('Enter')
+            expect(selector).to_be_focused()
+            expect(selector).to_have_attribute('aria-pressed', 'true')
+            expect(studio.locator('#as-time')).to_have_text(scrubbed)
+            assert waveform.evaluate("el => el === document.getElementById('as-wave-canvas')")
+            assert studio.locator('.as-ab-segment .at-detent-plate').count() <= 1
+        tab.emulate_media(reduced_motion='no-preference')
         checks.append('Switching preview sources keeps focus, waveform and playback position with a single selection indicator')
         studio.get_by_text('Fine-tune gain, trim & fades').click()
         gain = studio.locator('#as-gain')

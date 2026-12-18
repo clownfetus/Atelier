@@ -49,8 +49,105 @@ def run_late_thumbnail_focus(context, url, checks):
         target.close()
 
 
+def run_texture_piece_handoff(context, url, report, checks):
+    tab = context.new_page()
+    png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6mXcAAAAASUVORK5CYII=')
+    paths = ['Fixture/Textures/T_A', 'Fixture/Textures/T_B']
+    assets = [dict(type='asset', file_type='texture', name=f'Texture {letter}', game_rel=path, rel_path=path)
+              for letter, path in zip('AB', paths)]
+    tab.route('**/api/browse?*', lambda route: route.fulfill(json=assets))
+    tab.route('**/api/thumb?*', lambda route: route.fulfill(body=png, content_type='image/png'))
+    tab.route('**/api/texture_png?*', lambda route: route.fulfill(body=png, content_type='image/png'))
+    tab.route('**/api/prefetch_thumbs', lambda route: route.fulfill(json={'ok': True}))
+    tab.route('**/api/thumb_status', lambda route: route.fulfill(json={'ok': True}))
+    tab.add_init_script("""(() => {
+      window.textureFlights = [];
+      const animate = Element.prototype.animate;
+      Element.prototype.animate = function (frames, options) {
+        const animation = animate.call(this, frames, options);
+        if (this.matches('[data-asset-flight][data-piece="texture"]')) {
+          const active = document.activeElement;
+          textureFlights.push({direction:this.dataset.direction, frames,
+            path:document.getElementById('library-preview-path')?.textContent,
+            focus:active.id || active.dataset.libraryPath || active.getAttribute('aria-label'),
+            topLayer:this.parentElement.matches(':popover-open'),
+          });
+          // Keep the real animation observable without introducing test-only app hooks.
+          animation.updatePlaybackRate(.04);
+        }
+        return animation;
+      };
+    })()""")
+    try:
+        tab.goto(url)
+        card = tab.locator('#grid-area button.card[data-library-kind="texture"]').first
+        opener = card.locator('..').get_by_role('button', name='Preview Texture A')
+        tab.wait_for_function("document.querySelector('#grid-area .card-thumb[data-preview-state=ready]')")
+        assert tab.evaluate('textureFlights.length') == 0, 'Thumbnail completion launched a deliberate transition'
+        card.focus()
+        with tab.expect_request('**/api/texture_png?*'):
+            card.press('p')
+        tab.wait_for_function('textureFlights.length === 1')
+        launched = tab.evaluate('textureFlights[0]')
+        assert (launched['direction'], launched['path'], launched['focus'], launched['topLayer']) == (
+            'in', paths[0], 'library-preview-close', True), launched
+        assert tab.locator('#library-preview').evaluate('dialog => dialog.open')
+        tab.screenshot(path=str(report / 'texture-piece-handoff.png'))
+        tab.keyboard.press('Alt+ArrowLeft')
+        assert card.evaluate('card => card === document.activeElement')
+        returned = tab.evaluate('textureFlights.at(-1)')
+        assert (returned['direction'], returned['focus'], returned['topLayer']) == ('back', paths[0], False), returned
+        assert tab.locator('[data-asset-flight][data-direction="back"]').count() == 1
+        tab.keyboard.press('ArrowRight')
+        assert tab.locator('[data-asset-flight]').count() == 0
+        assert tab.evaluate('document.activeElement.dataset.libraryPath') == paths[1]
+
+        # Pointer Preview remains a real top-layer entry. Pointer Back returns
+        # to the button immediately, not when the moving piece gets there.
+        card.hover()
+        opener.click()
+        assert tab.evaluate('textureFlights.at(-1).direction') == 'in'
+        cdp = context.new_cdp_session(tab)
+        try:
+            close = tab.locator('#library-preview-close')
+            rect = close.bounding_box()
+            centre = {'x':rect['x']+rect['width']/2, 'y':rect['y']+rect['height']/2}
+            for action, buttons in [('mousePressed', 8), ('mouseReleased', 0)]:
+                cdp.send('Input.dispatchMouseEvent', dict(centre, type=action, buttons=buttons, button='back', clickCount=1))
+        finally:
+            cdp.detach()
+        tab.wait_for_function("textureFlights.at(-1).direction === 'back'")
+        assert opener.evaluate('button => document.activeElement === button')
+
+        # A filter that removes the exact card cannot cue a substitute.
+        card.focus()
+        card.press('Space')
+        tab.evaluate("""() => {
+          const search = document.getElementById('search-input');
+          search.value = 'Texture B'; search.dispatchEvent(new Event('input', {bubbles:true}));
+        }""")
+        before_close = tab.evaluate('textureFlights.length')
+        tab.keyboard.press('Escape')
+        assert tab.evaluate('textureFlights.length') == before_close
+        tab.locator('#search-input').fill('')
+        count = tab.evaluate('textureFlights.length')
+        for modes in (dict(reduced_motion='reduce'), dict(reduced_motion='no-preference', forced_colors='active')):
+            tab.emulate_media(**modes)
+            tab.wait_for_function("document.documentElement.dataset.motionMode === 'off'")
+            card.focus()
+            card.press('Space')
+            assert tab.locator('#library-preview-close').evaluate('button => button === document.activeElement')
+            tab.keyboard.press('Escape')
+            assert card.evaluate('button => button === document.activeElement')
+            assert tab.evaluate('textureFlights.length') == count
+        checks.append('Blue texture hand-offs use exact visible card and inspector endpoints, return with keyboard or pointer Back, and never animate a substitute or motion-off preview')
+    finally:
+        tab.close()
+
+
 def run_library_workflow_checks(page, context, url, report, checks):
     run_late_thumbnail_focus(context, url, checks)
+    run_texture_piece_handoff(context, url, report, checks)
     from library_trail_checks import (run_history, run_focus, run_hover, run_scopes,
                                       run_resume, run_retry, run_keyboard_return)
     for check in (run_history, run_focus, run_hover, run_scopes, run_resume, run_retry, run_keyboard_return):

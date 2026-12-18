@@ -340,3 +340,13 @@
   font: 400 var(--studio-text-detail)/1.45 var(--studio-mono);
   color: var(--muted);
 }
+
+.md-row:not(.md-toggle-confirmed) .switch-track,
+.md-row:not(.md-toggle-confirmed) .switch-track::before,
+:root:not([data-motion-mode='full']) .md-row .switch-track,
+:root:not([data-motion-mode='full']) .md-row .switch-track::before { transition: none; }
+
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  .md-row .switch-track,
+  .md-row .switch-track::before { transition: none; }
+}

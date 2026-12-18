@@ -205,21 +205,23 @@
     result.append(document.createElement("br"), add);
   }
 
-  function showProgress(source) {
+  function showProgress(source, recognise = false) {
     _repatchOverlay.classList.add("active");
     const line = _repatchOverlay.querySelector(".repatch-progress-line");
     line?.querySelector(".repatch-bookmark")?.remove();
+    let tab;
     if (line && source && review.update && review.jobId === source.id && review.project === source.project) {
-      const tab = document.createElement("span");
+      tab = document.createElement("span");
       tab.className = "repatch-bookmark";
       tab.textContent = source.label;
       line.prepend(tab);
-      settle(tab, "0 -4px", 140);
     }
     // On an Activity handoff, focus the return action. Close owns a delayed
     // tooltip which would otherwise consume Escape after reading the progress.
-    (back.hidden ? document.getElementById("repatch-close") : back).focus({preventScroll: true});
+    const focusTarget = back.hidden ? document.getElementById("repatch-close") : back;
+    focusTarget.focus({preventScroll: true});
     document.getElementById("repatch-result").scrollIntoView({block: "nearest"});
+    if (recognise && tab) window.AtelierNorthContinuity?.destination(tab, focusTarget);
   }
 
   function openRepatcher(options) {
@@ -237,7 +239,7 @@
       review.fromActivity = !!options?.job;
       review.returnToActivity = options?.returnToActivity;
       if (job) review.update?.(job);
-      showProgress(source && job);
+      showProgress(source && job, options?.recogniseJob);
       return;
     }
     review = {path: "", busy: false, packages: [], project, fromActivity: !!options?.job,
@@ -275,7 +277,7 @@
     if (job) {
       // A page reload can leave a live job without a local form. Follow its ID only.
       runRepatch(job.label !== "Repatch mod", ["Fix checked mods", "Save repaired copies"].includes(job.label), job);
-      showProgress(source && job);
+      showProgress(source && job, options?.recogniseJob);
     } else {
       (review.batch ? batchButton : document.getElementById("repatch-pick")).focus();
     }

@@ -24,3 +24,17 @@
 .toast.material-save-toast.success .material-save-fallback { color: var(--studio-success, #216642); }
 .toast.material-save-toast.warning .material-save-fallback { color: var(--studio-warning, #785300); }
 .toast.material-save-toast.error .material-save-fallback { color: var(--md-sys-color-error, #ba1a1a); }
+
+/* A single opaque category piece, placed on the thumbnail rather than between panels. */
+:is(.sb-thumb, .workspace-slot-visual):has(> .material-tray-receipt) { position: relative; }
+.material-tray-receipt {
+  position: absolute;
+  inset: auto 0 0 auto;
+  pointer-events: none;
+  background: var(--bg3);
+  border-radius: 50%;
+}
+:root:not([data-motion-mode="full"]) .material-tray-receipt { display: none; }
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  .material-tray-receipt { display: none; }
+}

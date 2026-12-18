@@ -312,8 +312,29 @@ def _check_live_repatch(page, report, checks):
     job.update(current=4, stage='Checking Outfit.utoc…')
     expect(row.locator('.job-count')).to_have_text('3 of 4 processed')
     assert activity.locator('.activity-ring').evaluate("el=>el.style.getPropertyValue('--job-progress')") == '75%'
+    page.emulate_media(reduced_motion='no-preference')
+    page.evaluate("""() => {
+        const original = AtelierNorthContinuity.destination;
+        window.repatchHandoffs = [];
+        window.AtelierNorthContinuity = {...AtelierNorthContinuity, destination(node, focus) {
+            original(node, focus);
+            const animation = node.getAnimations().find(a => a.id === 'atelier-destination');
+            if (animation && node.classList.contains('repatch-bookmark')) {
+                repatchHandoffs.push([node.textContent, focus.textContent]);
+                animation.pause();
+            }
+        }};
+    }""")
     row.get_by_role('button', name='Open Repatch').press('Enter')
     progress()
+    assert page.evaluate('repatchHandoffs') == [['Check mods folder', 'Back to Activity']]
+    expect(panel.get_by_role('button', name='Back to Activity')).to_be_focused()
+    job.update(stage='Verifying Outfit.utoc…')
+    progress()
+    assert page.evaluate('repatchHandoffs.length') == 1
+    page.emulate_media(reduced_motion='reduce')
+    page.wait_for_function("""!document.querySelector('.repatch-bookmark').getAnimations()
+      .some(a => a.id === 'atelier-destination')""")
     page.screenshot(path=str(report / 'repatch-resumed.png'), animations='disabled')
     panel.locator('#repatch-close').click()
     job.update(state='succeeded', stage='Finished', can_cancel=False, result={

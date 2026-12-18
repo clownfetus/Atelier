@@ -89,6 +89,10 @@
 @media (hover: none) { .library-preview-button { opacity: 1; pointer-events: auto; } }
 #library-preview { width: min(920px, calc(100vw - 48px)); max-height: calc(100vh - 48px); margin: auto; padding: 0; border: 1px solid var(--border); border-top: 3px solid var(--atelier-texture); border-radius: var(--studio-shape-dialog); background: var(--bg2); color: var(--text); box-shadow: var(--studio-shadow); overflow: hidden; }
 #library-preview::backdrop { background: var(--studio-scrim); }
+.library-preview-flight-layer {
+  position: fixed; inset: 0; width: auto; height: auto; margin: 0; padding: 0;
+  border: 0; overflow: hidden; background: transparent; pointer-events: none;
+}
 .library-preview-heading {
   display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 14px 16px;
   background: var(--md-sys-color-surface-container);
