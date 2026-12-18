@@ -195,8 +195,10 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
   let audioVersion = 0;
   let pendingSeek = null;
   let playbackIssue = null;
+  let skim = null;
 
   function stopPlayback({ keepPosition = false } = {}) {
+    closeSkim();
     state.auditionTime = keepPosition ? auditionPosition() : 0;
     pendingSeek = null;
     ++audioVersion;
@@ -325,7 +327,158 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     el.src = url;
   }
 
+  // Skimming borrows the current audio source, never the transport, mix or
+  // playhead. No sound or media request until explicitly enabled and sampled.
+  function skimAvailable() {
+    return dlg?.open && !document.hidden && !state.loadingClip && !state.mixBusy && !state.decoding &&
+      state.project === window.atelierProject?.() && !!activeWave()?.duration &&
+      (!audioEl || audioEl.paused || audioEl.ended) && !!activeAudioUrl();
+  }
+
+  function stopSkimSample(session = skim) {
+    if (!session) return;
+    session.sample?.abort();
+    session.sample = null;
+    clearTimeout(session.start);
+    clearTimeout(session.end);
+    session.media?.pause();
+    session.marker.hidden = true;
+    session.label.textContent = '';
+  }
+
+  function closeSkim(returnFocus = false) {
+    const session = skim;
+    if (!session) return false;
+    skim = null;
+    stopSkimSample(session);
+    session.load?.abort();
+    if (session.media) {
+      session.media.removeAttribute('src');
+      session.media.load();
+    }
+    if (session.objectUrl) URL.revokeObjectURL(session.objectUrl);
+    session.controls.hidden = true;
+    session.button.setAttribute('aria-pressed', 'false');
+    if (returnFocus && session.button.isConnected && !session.button.disabled) {
+      session.button.focus({preventScroll:true});
+    }
+    return true;
+  }
+
+  function openSkim(button) {
+    if (skim) return closeSkim(true);
+    if (!skimAvailable()) return;
+    const duration = auditionDuration();
+    if (!duration) return;
+    const controls = dlg.querySelector('#as-skim-controls');
+    const range = controls.querySelector('input');
+    skim = {button, controls, range, duration, key:auditionKey(), url:activeAudioUrl(), project:state.project,
+      marker:dlg.querySelector('#as-skim-marker'), label:controls.querySelector('output')};
+    range.value = String(Math.round(100 * auditionPosition() / duration));
+    range.setAttribute('aria-valuetext', formatTime(auditionPosition()));
+    controls.hidden = false;
+    button.setAttribute('aria-pressed', 'true');
+  }
+
+  async function skimSource(session) {
+    if (session.url.startsWith('blob:')) return session.url;
+    if (!session.source) {
+      session.load = new AbortController();
+      session.source = (async () => {
+        // The WAV endpoint returns a whole response, not byte ranges. Use a
+        // bounded local Blob so a preview can't silently fall back to time 0.
+        const limit = 24 * 1024 * 1024;
+        const response = await fetchApi(session.url, {signal:session.load.signal}, session.project);
+        if (!response.ok || !response.body) throw new Error('Preview unavailable');
+        if (Number(response.headers.get('Content-Length')) > limit) {
+          session.load.abort(); throw new Error('Recording is too large to skim');
+        }
+        const reader = response.body.getReader();
+        const chunks = [];
+        let count = 0;
+        try {
+          while (true) {
+            const {done, value} = await reader.read();
+            if (done) break;
+            count += value.byteLength;
+            if (count > limit) {
+              await reader.cancel();
+              throw new Error('Recording is too large to skim');
+            }
+            chunks.push(value);
+          }
+        } finally { reader.releaseLock(); }
+        if (!count || skim !== session) throw new Error('Preview unavailable');
+        return (session.objectUrl = URL.createObjectURL(new Blob(chunks, {type:'audio/wav'})));
+      })();
+    }
+    return session.source;
+  }
+
+  function skimAt(fraction) {
+    const session = skim;
+    if (!session) return;
+    if (!skimAvailable() || session.key !== auditionKey()) return closeSkim();
+    if (!Number.isFinite(fraction)) return;
+    fraction = Math.max(0, Math.min(1, fraction));
+    stopSkimSample(session);
+    const at = session.duration * fraction;
+    const caption = formatTime(at);
+    session.range.value = String(Math.round(fraction * 100));
+    session.range.setAttribute('aria-valuetext', caption);
+    session.marker.style.left = 'calc(' + (fraction * 100) + '% + ' + (WAVE_INSET * (1 - 2 * fraction)) + 'px)';
+    session.marker.hidden = false;
+    session.label.textContent = caption;
+
+    const sample = new AbortController();
+    session.sample = sample;
+    const current = () => skim === session && !sample.signal.aborted &&
+      session.key === auditionKey() && skimAvailable();
+    const failed = (error) => {
+      if (current()) session.label.textContent = error?.message === 'Recording is too large to skim'
+        ? error.message : 'Preview unavailable';
+    };
+    session.start = setTimeout(async () => {
+      if (!current()) return;
+      let url;
+      try { url = await skimSource(session); }
+      catch (error) { failed(error); return; }
+      if (!current()) return;
+      const el = session.media || (session.media = new Audio());
+      el.dataset.atelierAudioSkim = 'true';
+      el.preload = 'metadata';
+      const once = {once:true, signal:sample.signal};
+      el.addEventListener('error', failed, once);
+      const listen = async () => {
+        if (!current()) return;
+        try {
+          await el.play();
+          if (current()) session.end = setTimeout(() => el.pause(), 200);
+        } catch (_) { failed(); }
+      };
+      const seek = () => {
+        if (!current()) return;
+        if (!Number.isFinite(el.duration) || el.duration <= 0) return failed();
+        const next = Math.min(at, Math.max(0, el.duration - .06));
+        if (Math.abs(next - el.currentTime) < .01 && !el.seeking) return void listen();
+        el.addEventListener('seeked', () => {
+          if (Math.abs(next - el.currentTime) >= .04) return failed();
+          void listen();
+        }, once);
+        try { el.currentTime = next; }
+        catch (_) { failed(); }
+      };
+      if (!el.getAttribute('src')) {
+        el.addEventListener('loadedmetadata', seek, once);
+        el.src = url;
+      } else if (el.readyState >= 1) seek();
+      else if (el.error) failed();
+      else el.addEventListener('loadedmetadata', seek, once);
+    }, 100);
+  }
+
   async function togglePlay() {
+    closeSkim();
     const el = ensureAudioEl();
     if (!el.paused && !el.error) {
       state.auditionTime = auditionPosition();
@@ -482,6 +635,12 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
         }
         const spoken = `${formatTime(Math.round(cur * 10) / 10)} of ${formatTime(dur)}`;
         if (seek.getAttribute('aria-valuetext') !== spoken) seek.setAttribute('aria-valuetext', spoken);
+      }
+      const skimButton = dlg.querySelector('#as-skim-btn');
+      if (skimButton) {
+        const canSkim = available && !playing && !!activeWave()?.duration;
+        if (skim && (!canSkim || skim.key !== auditionKey())) closeSkim();
+        skimButton.disabled = !canSkim;
       }
     }
   }
@@ -1193,6 +1352,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
 
   function setCompactPane(pane, focus = false) {
     if (!dlg) return;
+    if (pane === 'browse' && compactLayout?.matches) closeSkim();
     dlg.dataset.compactPane = pane;
     for (const button of dlg.querySelectorAll('[data-as-pane]')) {
       const selected = button.dataset.asPane === pane;
@@ -1366,7 +1526,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
 
     dlg.addEventListener('cancel', e => {
       e.preventDefault();
-      close();
+      if (!closeSkim(true)) close();
     });
     dlg.addEventListener('click', e => {
       if (e.target === dlg) close();
@@ -1383,6 +1543,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
           else dlg.querySelector('#as-find-sub-btn').click();
           return;
         }
+        if (closeSkim(true)) { e.preventDefault(); e.stopPropagation(); return; }
       }
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.defaultPrevented &&
           !e.target.closest('textarea, input:not([type=range]):not([type=checkbox]), [contenteditable], .as-browser')) {
@@ -1411,6 +1572,8 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     window.addEventListener('resize', () => {
       if (dlg?.open) drawWaveform();
     });
+    window.addEventListener('blur', () => closeSkim());
+    document.addEventListener('visibilitychange', () => { if (document.hidden) closeSkim(); });
     if (window.lucide) window.lucide.createIcons({ nodes: [dlg] });
     return dlg;
   }
@@ -2101,12 +2264,21 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
            aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-disabled="true" tabindex="-1"
            title="Click, drag or use the arrow keys to seek">
         <canvas id="as-wave-canvas" aria-hidden="true"></canvas>
+        <span id="as-skim-marker" class="as-skim-marker" aria-hidden="true" hidden></span>
+      </div>
+      <div id="as-skim-controls" class="as-skim-controls" hidden>
+        <label for="as-skim-range">Skim position</label>
+        <input id="as-skim-range" type="range" min="0" max="100" value="0" aria-describedby="as-skim-hint">
+        <output for="as-skim-range" aria-live="off"></output>
+        <small id="as-skim-hint">Preview only. The playback position stays put.</small>
       </div>
       <span class="as-wave-loading" role="status" hidden><span class="spinner" aria-hidden="true"></span>Loading waveform and subtitle…</span>
       <div class="as-transport">
         <div class="as-transport-left">
           <button type="button" class="as-play-btn" id="as-play-btn" title="Play or pause (Space)" aria-describedby="as-wave-notice">${PLAY_SVG}<span>Play</span></button>
           <button type="button" class="btn" id="as-loop-btn" aria-pressed="${state.loop}" title="Loop playback"><i data-lucide="refresh-cw" size="13"></i> Loop</button>
+          <button type="button" class="btn" id="as-skim-btn" aria-label="Skim audio" aria-pressed="false"
+            aria-controls="as-skim-controls" title="Preview another moment without moving the playback position" disabled>Skim</button>
           <span class="as-time" id="as-time">0:00.00 / 0:00.00</span>
         </div>
         <span class="as-lufs-readout" id="as-lufs-readout"></span>
@@ -2115,24 +2287,33 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     `;
 
     waveCard.querySelector('#as-play-btn').addEventListener('click', togglePlay);
+    waveCard.querySelector('#as-skim-btn').addEventListener('click', e => openSkim(e.currentTarget));
+    const skimRange = waveCard.querySelector('#as-skim-range');
+    skimRange.addEventListener('input', e => skimAt(Number(e.target.value) / 100));
+    skimRange.addEventListener('blur', () => stopSkimSample());
     waveCard.querySelector('#as-loop-btn').addEventListener('click', e => {
       state.loop = !state.loop;
       e.currentTarget.setAttribute('aria-pressed', String(state.loop));
       if (audioEl) audioEl.loop = state.loop;
     });
     const wrap = waveCard.querySelector('#as-wave-wrap');
-    const seekPointer = e => {
+    const pointerFraction = e => {
       const r = wrap.getBoundingClientRect();
-      seekToFraction((e.clientX - r.left - WAVE_INSET) / Math.max(1, r.width - WAVE_INSET * 2));
+      return (e.clientX - r.left - WAVE_INSET) / Math.max(1, r.width - WAVE_INSET * 2);
     };
+    const seekPointer = e => seekToFraction(pointerFraction(e));
     wrap.addEventListener('pointerdown', e => {
       if (!e.isPrimary || e.button !== 0 || wrap.dataset.seekAvailable !== 'true') return;
+      stopSkimSample();
       wrap.setPointerCapture(e.pointerId);
       seekPointer(e);
     });
     wrap.addEventListener('pointermove', e => {
       if (wrap.hasPointerCapture(e.pointerId)) seekPointer(e);
+      else if (skim && e.pointerType !== 'touch' && e.buttons === 0) skimAt(pointerFraction(e));
     });
+    wrap.addEventListener('pointerleave', () => stopSkimSample());
+    wrap.addEventListener('pointercancel', () => stopSkimSample());
     wrap.addEventListener('keydown', e => {
       if (e.altKey || e.ctrlKey || e.metaKey || wrap.dataset.seekAvailable !== 'true') return;
       if (e.key.toLowerCase() === 'c' && !e.repeat && !e.shiftKey) {

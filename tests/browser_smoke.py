@@ -489,6 +489,8 @@ def main():
 
                 if args.audio_studio_only:
                     from audio_studio_checks import run_audio_studio_checks
+                    from audio_skim_checks import run_audio_skim_checks
+                    run_audio_skim_checks(context, url, checks)
                     run_audio_studio_checks(context, url, checks)
                     assert not errors, errors
                     (report / 'results.json').write_text(json.dumps({'checks': checks, 'page_errors': errors}, indent=2))
@@ -757,6 +759,8 @@ def main():
                 from skin_swapper_review_checks import run_skin_swapper_review_checks
                 run_skin_swapper_review_checks(page, context, url, report, checks)
                 from audio_studio_checks import run_audio_studio_checks
+                from audio_skim_checks import run_audio_skim_checks
+                run_audio_skim_checks(context, url, checks)
                 run_audio_studio_checks(context, url, checks)
                 from review_followup_checks import run_review_followup_checks
                 run_review_followup_checks(context, url, report, checks)
