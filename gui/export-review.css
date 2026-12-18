@@ -11,7 +11,7 @@ body:has(.export-review-overlay.active) #toast-area [data-review-feedback] { dis
   position: relative;
   flex-shrink: 0;
   height: 44px;
-  margin: -4px 0 -4px;
+  margin: 0 3px;
   border-radius: var(--studio-shape-small);
   border: 1px solid var(--border);
   background-color: var(--bg);
@@ -119,6 +119,7 @@ body:has(.export-review-overlay.active) #toast-area [data-review-feedback] { dis
 .export-review-asset-path { font-family: var(--studio-mono); }
 .export-review-path { overflow-wrap: anywhere; font-family: var(--studio-font-mono, monospace); font-size: var(--studio-text-detail) !important; }
 .export-review-notice { color: var(--yellow) !important; padding: 12px 12px; border-left: 3px solid var(--yellow); background: var(--bg); }
+.export-review-progress { font-variant-numeric: tabular-nums; }
 .export-review-actions { flex-wrap: wrap; flex-shrink: 0; align-items:center; }
 /* Move the hover fill away from the button text, not towards it. */
 .export-review-modal, #confirm-overwrite-overlay {

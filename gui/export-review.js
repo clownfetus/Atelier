@@ -200,6 +200,7 @@
   const receiptButtons = [];
   const recent = new Map();
   const keyOf = job => JSON.stringify([job.project, job.id]);
+  const working = new Set(['queued', 'running', 'cancelling']);
   let returnToActivity, context;
 
   function el(tag, text, className) {
@@ -257,9 +258,9 @@
     actions.setAttribute('aria-label', 'Export actions');
     stageHost = el('div', undefined, 'export-review-stage');
     const scroll = el('div', undefined, 'export-review-scroll');
-    scroll.append(body, report);
+    scroll.append(banner, body, report);
     content.append(stageHost, scroll);
-    panel.append(banner, header, context, content, actions); overlay.append(panel); document.body.append(overlay);
+    panel.append(header, context, content, actions); overlay.append(panel); document.body.append(overlay);
     addReceiptButton('install-btn', 'export-last-result', 'btn export-last-result');
     addReceiptButton('workspace-review', 'workspace-export-result', 'at-btn at-btn--quiet');
     overlay.addEventListener('keydown', event => {
@@ -437,7 +438,9 @@
     updateContext();
     panel.removeAttribute('aria-describedby');
     panel.querySelector('.export-review-scroll').scrollTop = 0;
-    panel.dataset.state = state; panel.setAttribute('aria-busy', String(state === 'busy'));
+    // The job phase is a live status inside this pane: an aria-busy ancestor
+    // would defer those announcements until after the live status was removed.
+    panel.dataset.state = state;
     panel.toggleAttribute('data-history', !!current?.history);
     panel.toggleAttribute('data-still', !!result && !current?.fresh);
     panel.dataset.jobId = current?.jobId || '';
@@ -927,6 +930,11 @@
     message.setAttribute('role', 'status');
     return message;
   }
+  function recoveryMessage(text) {
+    const reason = resultMessage(text);
+    if (text) reason.id = 'export-review-recovery';
+    return reason;
+  }
   function warningMessage(snapshot, skipped, copyError, kitFailed) {
     const note = el('div', undefined, 'export-review-warning');
     let heading, message, nextStep, texture;
@@ -961,10 +969,11 @@
       message = selected ? assetName(selected) + ' · ' + selected.reason : '';
       nextStep = 'Review the build report before testing this mod.';
     }
-    note.append(el('strong', heading), resultMessage(message), el('p', nextStep));
+    note.append(el('strong', heading), recoveryMessage(message), el('p', nextStep));
     const resolve = current.callbacks.locateTexture;
     if (texture?.game_rel && resolve?.(texture)) {
       const jump = el('button', 'Go to texture', 'btn primary export-warning-jump'); jump.type = 'button';
+      jump.setAttribute('aria-describedby', 'export-review-recovery');
       jump.addEventListener('click', () => {
         const open = resolve(texture);
         if (!open) {
@@ -1098,7 +1107,7 @@
         body.append(resultMessage('Your project edits are preserved.'));
         if (result.error && !/^Export cancelled\.?$/i.test(result.error)) body.append(el('p', result.error));
       } else {
-        body.append(resultMessage(result.error || (result.need_mods_folder ? 'Set the mods folder in Settings before installing.' :
+        body.append(recoveryMessage(result.error || (result.need_mods_folder ? 'Set the mods folder in Settings before installing.' :
           'The build could not finish.')));
         body.append(el('p', 'Your project edits are preserved. Fix the problem, then retry. Atelier checks for existing files first.'));
       }
@@ -1230,6 +1239,7 @@
     if (next && !body.querySelector('.export-warning-jump')) {
       next.classList.add('primary');
       next.dataset.purpose = 'commit';
+      if (body.querySelector('#export-review-recovery')) next.setAttribute('aria-describedby','export-review-recovery');
       actions.append(next);
     }
   }
@@ -1403,21 +1413,47 @@
       if (current?.snapshot !== snapshot) return;
       busy = true;
       current.jobId = null;
+      current.progressUpdated = -Infinity;
       current.relaySeen = 0; current.relayUpdated = -Infinity; current.relayActive = null;
       reset(snapshot.batch ? 'Building profile variants…' : 'Building mod…', 'busy');
-      const stage = el('p', 'Starting…'); stage.id = 'export-job-stage'; stage.setAttribute('role','status'); body.append(stage);
+      const stage = el('p', 'Starting…'); stage.id = 'export-job-stage'; stage.setAttribute('role','status');
+      const progress = el('p', undefined, 'export-review-progress');
+      progress.id = 'export-job-count'; progress.hidden = true;
+      const cancelIssue = el('p', undefined, 'export-review-notice');
+      cancelIssue.id = 'export-job-cancel-issue'; cancelIssue.setAttribute('role', 'alert'); cancelIssue.hidden = true;
+      body.append(stage, progress, cancelIssue);
       metadata(snapshot);
       const message = snapshot.batch ? 'Building each saved selection profile in the export folder.'
         : snapshot.copyToMods ? 'Building the selected saved edits, then checking for conflicts in your mods folder.'
         : 'Building the selected saved edits in the export folder.';
       body.append(el('p', message));
-      body.append(el('p', 'This operation has no percentage estimate. You can hide this window; the build will continue.'));
+      body.append(el('p', 'You can hide this pane; the build will continue.'));
       reviewedSelection();
+      const owner = current;
+      let cancelPending = false;
       const cancel = button('Cancel export', async () => {
+        const jobId = owner.jobId;
+        const sameJob = () => busy && current === owner && owner.jobId === jobId &&
+          window.atelierProject() === snapshot.project && cancel.isConnected;
+        if (cancelPending || cancel.disabled || !jobId || !sameJob()) return;
+        cancelPending = true;
+        cancel.setAttribute('aria-disabled', 'true');
+        cancel.removeAttribute('aria-describedby');
+        cancelIssue.hidden = true;
+        const reportIssue = message => {
+          if (!sameJob()) return;
+          cancelIssue.hidden = false;
+          cancelIssue.textContent = message;
+          cancel.setAttribute('aria-describedby', cancelIssue.id);
+        };
         try {
-          const result = await window.AtelierJobs?.cancelCurrent('export', snapshot.project, current.jobId || null);
-          if (!result?.ok) window.AtelierExportReview.notice(result?.error || 'Job controls are unavailable.');
-        } catch (error) { window.AtelierExportReview.notice(error.message); }
+          const result = await window.AtelierJobs?.cancelCurrent('export', snapshot.project, jobId);
+          if (!result?.ok) reportIssue(result?.error || 'Job controls are unavailable.');
+        } catch (error) { reportIssue(error.message); }
+        finally {
+          cancelPending = false;
+          if (sameJob()) cancel.removeAttribute('aria-disabled');
+        }
       });
       cancel.id = 'export-job-cancel'; cancel.disabled = true;
       button('Hide', hide);
@@ -1433,19 +1469,37 @@
         window.AtelierJobs?.bindHandoff?.(job);
       }
       this.jobProgress(job);
-      updateRelay(job);
+      if (working.has(job.state)) updateRelay(job);
     },
     jobProgress(job) {
       if (!busy || current?.snapshot?.project !== job.project || current.jobId !== job.id ||
-          (Number.isFinite(job.updated) && job.updated < (current.relayUpdated ?? -Infinity))) return;
+          window.atelierProject() !== job.project) return;
+      if (Number.isFinite(job.updated)) {
+        if (job.updated < (current.progressUpdated ?? -Infinity)) return;
+        current.progressUpdated = job.updated;
+      }
       const stage = document.getElementById('export-job-stage');
-      if (stage && !stage.querySelector('.export-relay-label')) stage.textContent = job.stage;
+      const active = working.has(job.state);
+      // The terminal receipt supplies the result; do not announce a second result
+      // here just before replacing the status. Unchanged phases stay silent.
+      if (active && stage && typeof job.stage === 'string' && job.stage &&
+          !stage.querySelector('.export-relay-label') && stage.textContent !== job.stage) stage.textContent = job.stage;
+      const progress = document.getElementById('export-job-count');
+      if (progress) {
+        const {current:processed, total} = job;
+        const measured = current.snapshot.batch && job.state === 'running' && job.can_cancel &&
+          Number.isSafeInteger(total) && total > 0 && Number.isSafeInteger(processed) && processed >= 0 && processed <= total;
+        const line = measured ? `${processed} of ${total} profile variants processed` : '';
+        if (progress.textContent !== line) progress.textContent = line;
+        progress.hidden = !measured;
+      }
       const cancel = document.getElementById('export-job-cancel');
       if (cancel) cancel.disabled = !job.can_cancel || job.state === 'cancelling';
     },
     finish(snapshot, result) {
       if (current?.snapshot !== snapshot || (!busy && current.result)) return;
       const visible = overlay.classList.contains('active');
+      const focusInPane = panel.contains(document.activeElement);
       busy = false; current.resume = null; current.result = result; current.fresh = visible; lastResult = current;
       if (current.jobId) {
         const {install_token, ...record} = result;
@@ -1465,9 +1519,11 @@
       updateReceipt(snapshot.project === window.atelierProject() ? resultLabel(result) : '');
       renderResult();
       current.fresh = false;
-      if (visible) {
-        show();
-        if (!playingNorthStar() && !relayFinal) window.AtelierNorthContinuity?.acknowledge(body);
+      if (visible && !panel.contains(document.activeElement) &&
+          (focusInPane || panel.getAttribute('aria-modal') === 'true')) {
+        // A replaced control needs a readable focus anchor. Ordinary receipts
+        // should not pull someone back from work in the Library.
+        panel.focus({preventScroll:true});
       }
     },
     isBusy: () => busy,
