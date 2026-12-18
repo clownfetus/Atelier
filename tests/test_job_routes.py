@@ -394,7 +394,7 @@ class JobRoutesTest(unittest.TestCase):
         expect(details.get_by_role('searchbox')).to_have_value('Boot')
         self.assertAlmostEqual(page.locator('.job-body').evaluate('el=>el.scrollTop'), scroll, delta=2)
         open_run.press('Enter')
-        page.evaluate('jobs.pop(); AtelierJobs.refresh()')
+        page.evaluate("async () => { jobs.pop(); await AtelierJobs.refresh(); }")
         page.keyboard.press('Escape')
         expect(page.locator('#job-title')).to_be_focused()
         expect(page.locator('#job-title')).to_be_in_viewport(ratio=1)
