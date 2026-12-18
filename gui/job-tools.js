@@ -98,10 +98,11 @@
     if (known?.updated > job.updated ||
         (known?.updated != null && !active.has(known.state) && active.has(job.state))) return known;
     const sig = JSON.stringify(job);
-    const changed = liveSig.get(key) !== sig;
+    // Keep the previous object when two polling sources report the same job.
+    // An unchanged foreground copy is not a newer snapshot than the history.
+    if (known && liveSig.get(key) === sig) return known;
     live.set(key, job);
     liveSig.set(key, sig);
-    if (!changed) return job;
     window.dispatchEvent(new CustomEvent('atelier-job', {detail: job}));
     if (job.kind === 'export') window.AtelierExportReview?.jobProgress?.(job);
     if (update) updateActivity();
@@ -260,6 +261,7 @@
     const original = job.project;
     hide();
     return async () => {
+      activityButton.setAttribute('aria-expanded', 'true');
       overlay.classList.add('active');
       const title = document.getElementById('job-title');
       title.focus({preventScroll:true});

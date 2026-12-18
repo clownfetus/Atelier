@@ -153,7 +153,10 @@ class Job:
             trace.append({"phase": phase, "offset_ms": round((now - self._trace_start) * 1000),
                           "state": "running"})
             self._phase_start = now
-            self.manager.save(self.record)
+            # Live Activity sees a fresh revision now; a subsequent ordinary
+            # progress or terminal save persists the trace. Diagnostics must
+            # not add a disk write that can make a published export fail.
+            self.record["updated"] = time.time()
 
     def close_export_phase(self, state, now=None):
         # Caller holds the manager lock. A restart cannot supply a monotonic duration.

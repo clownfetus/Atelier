@@ -124,6 +124,26 @@ class Cases(unittest.TestCase):
         self.assertEqual(self.manager.history("A")["jobs"][0]["export_trace"], expected)
         self.assertFalse(self.manager.history("B")["jobs"])
 
+    def test_optional_timing_milestone_adds_no_write_after_publication(self):
+        save = self.manager.save
+
+        def reject_extra_running_write(record):
+            trace = record.get("export_trace") or []
+            if record["state"] == "running" and trace and trace[-1]["phase"] == "install-check":
+                raise OSError("Extra trace-only write could not be saved")
+            return save(record)
+
+        def work(job):
+            J.begin_publication()
+            J.export_phase("install-check")
+            return {"ok": True, "pak_path": "exported.pak"}
+
+        with patch.object(self.manager, "save", side_effect=reject_extra_running_write):
+            job = self.wait(self.submit(work))
+        self.assertEqual(job["state"], "succeeded", job.get("error"))
+        self.assertEqual(job["result"]["pak_path"], "exported.pak")
+        self.assertEqual(job["export_trace"][-1]["state"], "ended")
+
     def test_interrupted_export_never_invents_duration(self):
         record = dict(id=str(uuid.uuid4()), kind="export", label="Export", project="A",
                       state="running", export_trace=[{"phase": "build", "offset_ms": 0, "state": "running"}])

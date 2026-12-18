@@ -16,10 +16,10 @@ matEditor = {
 };
 renderMatEditor();
 const matHtml = document.getElementById("mat-body").innerHTML;
-const need = ['id="dye-prev"', 'dyeView(\'regions\')', 'class="dye-legend"', 'matFocusRegion(1)',
-              'matFocusRegion(3)', 'class="mat-hex"', 'setColorMode(', 'id="matrow0"', '60%'];
+const need = ['id="dye-prev"', 'dyeView(\'regions\')', 'class="dye-legend"', 'onclick="matFocusRegion(1, event)"',
+              'onclick="matFocusRegion(3, event)"', 'class="mat-hex"', 'setColorMode(', 'id="matrow0"', '60%'];
 for (const n of need) if (!matHtml.includes(n)) throw new Error("material editor missing: " + n);
-if (matHtml.includes("matFocusRegion(0)")) throw new Error("undyed region must not be clickable");
+if (/matFocusRegion\(0\b/.test(matHtml)) throw new Error("undyed region must not be clickable");
 
 // notation switching must re-render in the new notation
 setColorMode("255");

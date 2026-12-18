@@ -101,6 +101,19 @@ class JobRoutesTest(unittest.TestCase):
         expect(trace).not_to_have_attribute('open', '')
         expect(summary).to_be_focused()
 
+    def test_identical_foreground_poll_cannot_keep_a_pruned_activity_job(self):
+        page = self.page
+        page.evaluate("""async () => {
+            jobs = [{id:'same', project, kind:'export', label:'Export A', state:'running',
+                     stage:'Packing', updated:42, created:40}];
+            await AtelierJobs.refresh();
+            await new Promise(resolve => { void AtelierJobs.follow('same', project, resolve); });
+            jobs = [];
+            await AtelierJobs.refresh();
+        }""")
+        self.assertFalse(page.evaluate("!!AtelierJobs.current('export', project, 'same')"))
+        expect(self.activity).to_have_accessible_name('Activity')
+
     def test_folder_chrome_is_stationary_even_for_an_immediate_result(self):
         page = self.page
         # Start at the first layout, not after Playwright has waited for any
