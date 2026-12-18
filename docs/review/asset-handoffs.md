@@ -17,6 +17,21 @@ optional handoff; Calm, Off, OS reduced motion and forced colours keep the
 same state, text and accessible controls without travel. A new interaction,
 hide or resize cancels the old cue; no idle loop remains.
 
+An image replacement can send the blue tile from its existing edited Library
+card to the exact visible Mod tray thumbnail, after the replacement response
+confirms that same path and token. Both endpoints must still belong to the
+current project and must not have moved. If either endpoint has gone, keep
+the existing thumbnail update. Dragging a known incompatible file never
+lights an eligible card; a file type the browser has not revealed can still
+be checked on drop. **Replace with image** remains available from the card’s
+keyboard context menu and uses the same file review and write.
+
+When saved tray membership changes, keep the first surviving visible row
+in place in a scrolled tray. At the top, leave the new first row visible.
+Settle only visible survivors in one short movement for an insertion or
+batch; keep the original fold for an individual removal. Initial hydration,
+metadata changes, filtering, and switching projects are not arrivals.
+
 ## Adjacent surfaces
 
 - Repatch retains package context and honest progress. Only an explicit

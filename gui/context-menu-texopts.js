@@ -2,6 +2,7 @@
 // ── context menu ──────────────────────────────────────────────────────────────
 let _ctxFileTarget = null;
 let _ctxOpener = null;
+let _ctxOrigin = null;
 const _ctxMenu      = document.getElementById("ctx-menu");
 const _ctxFileInput = document.getElementById("ctx-file-input");
 
@@ -13,6 +14,7 @@ function _ctxShow(e, items) {
   // Keep the previous pose until menu() retargets it below.
   if (_ctxMenu.dataset.folding) { delete _ctxMenu.dataset.folding; _ctxMenu.inert = false; }
   _ctxOpener = document.activeElement;
+  _ctxOrigin = e.currentTarget?.closest?.('.card') || null;
   _ctxMenu.innerHTML = "";
   for (const item of items) {
     if (item === "sep") {
@@ -88,17 +90,63 @@ _ctxFileInput.addEventListener("change", async () => {
   const file = _ctxFileInput.files[0];
   _ctxFileInput.value = "";
   if (!file || !_ctxFileTarget) return;
-  const {gameRel, project, nameplateRole} = _ctxFileTarget;
+  const {gameRel, project, nameplateRole, origin} = _ctxFileTarget;
   _ctxFileTarget = null;
   if (await AtelierIntake.confirmTexture(file, gameRel, project, {nameplateRole}))
-    await replaceTextureFromFile(file, gameRel, project);
+    await replaceTextureFromFile(file, gameRel, project, origin);
 });
 
-const _isImageFile=file=>/^image\//i.test(file.type)||/\.(png|jpe?g|tga|bmp|dds|hdr|exr|webp|tiff?)$/i.test(file.name||'');
+const _isImageFile = file => file.size > 0 && (/^image\//i.test(file.type) ||
+  /\.(png|jpe?g|tga|bmp|dds|hdr|exr|webp|tiff?|gif|ico)$/i.test(file.name || ''));
 
-async function replaceTextureFromFile(file,game_rel,project=_activeProjectName) {
+function _textureReplacementReceipt(origin, gameRel, project) {
+  const motion = window.AtelierAssetHandoff;
+  if (!origin || !motion?.enabled() || !projectAssetsReady(project)) return null;
+  const grid = document.getElementById('grid-area'), tray = document.getElementById('sidebar-list');
+  const source = origin.querySelector('.card-thumb');
+  const selector = '.sb-item[data-file-type="texture"][data-game-rel="' + CSS.escape(gameRel) + '"]';
+  const match = () => tray.querySelectorAll(selector);
+  const rows = match();
+  const target = rows.length === 1 && rows[0].querySelector('.sb-thumb');
+  const point = (node, clip) => {
+    const pt = motion.visiblePoint(node, {clip:[clip]});
+    return pt && node.contains(document.elementFromPoint(pt.x, pt.y)) ? pt : null;
+  };
+  const current = () => {
+    if (!projectAssetsReady(project) || document.body.dataset.page !== 'library' || !grid.contains(origin) ||
+        origin._libraryCard?.game_rel !== gameRel || origin._libraryCard.file_type !== 'texture' ||
+        !origin._libraryCard.imported || !rows[0]?.contains(target)) return false;
+    const now = match();
+    return now.length === 1 && now[0] === rows[0];
+  };
+  if (!target || !current()) return null;
+  const from = point(source, grid), to = point(target, tray);
+  if (!from || !to || Math.hypot(to.x - from.x, to.y - from.y) < 12) return null;
+  const intent = new AbortController();
+  const stop = () => intent.abort();
+  for (const name of ['pointerdown','keydown','wheel','scroll','resize','pagehide','atelier:preferences'])
+    window.addEventListener(name, stop, {capture:true, passive:true, signal:intent.signal});
+  document.addEventListener('visibilitychange', stop, {signal:intent.signal});
+  const held = (a, b) => a && Math.hypot(a.x - b.x, a.y - b.y) <= 2;
+  const valid = () => current() && held(point(source, grid), from) && held(point(target, tray), to);
+  return {
+    finish(result) {
+      const interrupted = intent.signal.aborted;
+      stop();
+      if (interrupted || result.game_rel !== gameRel || result.token !== rows[0].dataset.token ||
+          !valid() || document.querySelector('[data-asset-flight]')) return false;
+      return !!motion.fly({piece:'texture', from, to, valid, destination:gameRel});
+    },
+    dispose: stop,
+  };
+}
+
+async function replaceTextureFromFile(file,game_rel,project=_activeProjectName,origin=null) {
   if(!file||!game_rel)return;
   if(!_isImageFile(file)){toast('Drop an image file to replace this texture.','warning');return;}
+  let receipt;
+  try { receipt = _textureReplacementReceipt(origin, game_rel, project); }
+  catch (_) { /* The optional visual cue cannot block a replacement. */ }
   const fd = new FormData();
   fd.append("file", file);
   fd.append("game_rel", game_rel);
@@ -112,7 +160,9 @@ async function replaceTextureFromFile(file,game_rel,project=_activeProjectName) 
       suppressChangeToastUntil = Date.now() + 1500;
       suppressedImportGameRels.delete(_assetOperationKey(game_rel, project));
       t.resolve(data.hdr ? 'HDR cubemap replaced · preview is tone mapped' : "Texture replaced", "success");
-      refreshEditedTexture(game_rel, data.token);
+      let flew = false;
+      try { flew = receipt?.finish(data) || false; } catch (_) { /* Keep the normal thumbnail cue. */ }
+      refreshEditedTexture(game_rel, data.token, !flew);
     } else {
       suppressedImportGameRels.delete(_assetOperationKey(game_rel, project));
       t.resolve(`Replace failed: ${data.error}`, "error");
@@ -120,7 +170,7 @@ async function replaceTextureFromFile(file,game_rel,project=_activeProjectName) 
   } catch (err) {
     suppressedImportGameRels.delete(_assetOperationKey(game_rel, project));
     t.resolve(`Error: ${err.message}`, "error");
-  }
+  } finally { receipt?.dispose(); }
 }
 
 async function prepareTextureForOpen(item, project) {
@@ -201,45 +251,71 @@ window.AtelierAssetEditors = Object.freeze({
 // File bytes, never native file paths: WebView2 exposes ordinary File objects. Like Replace with
 // Image, a drop only replaces an edited texture; it overwrites that edit in place, and a stray drop
 // is easy to make, so it asks first.
-for(const name of ['dragenter','dragover','dragleave','drop'])document.getElementById('grid-area').addEventListener(name,async event=>{
-  const target=event.target.closest('.card'),item=target?._libraryCard;
-  if(item?.file_type!=='texture'||!event.dataTransfer?.types.includes('Files'))return;
-  event.preventDefault();
-  if(!item.imported){
-    event.dataTransfer.dropEffect='none';
-    if(name==='drop'){
-      const file=event.dataTransfer.files[0];
-      const notice=toast('Edit this texture first, then drop an image to replace it.','info',file&&_isImageFile(file)?8000:4500);
-      if(file&&_isImageFile(file)){
-        const project=_activeProjectName;
-        const btn=document.createElement('button');
-        btn.type='button';
-        btn.className='btn toast-undo';
-        btn.textContent='Edit & replace';
-        btn.addEventListener('click',async ev=>{
-          ev.stopPropagation();
-          notice.remove();
-          if (!(await AtelierIntake.confirmTexture(file, item.game_rel, project, {adding:true, nameplateRole:item.nameplateRole}))) return;
-          const added = await editAsset({game_rel:item.game_rel,name:item.name||item.label||item.game_rel.split('/').pop(),file_type:'texture',skin_id:item.skin_id||skinIdFromPath(item.game_rel)});
-          if (added && project === _activeProjectName) await replaceTextureFromFile(file,item.game_rel,project);
-        });
-        notice.append(btn);
-      }
-    }
+const _textureDropGrid = document.getElementById('grid-area');
+let _textureDropTarget = null;
+function _setTextureDropTarget(next = null) {
+  if (next === _textureDropTarget) return;
+  _textureDropTarget?.classList.remove('texture-drop-target');
+  _textureDropTarget = next;
+  next?.classList.add('texture-drop-target');
+}
+function _textureDragKind(transfer) {
+  const file = transfer.files[0];
+  if (file) return _isImageFile(file) ? 'image' : 'reject';
+  // During an external drag, protected File bytes/names may not be available.
+  // Keep the drop path for untyped files, but only advertise known images.
+  const item = [...transfer.items].find(entry => entry.kind === 'file');
+  const type = item?.type || '';
+  if (/^image\/(?:x-|vnd\.)?(?:png|jpeg|tga|targa|bmp|ms-bmp|dds|radiance|hdr|exr|webp|tiff|gif|icon|ico|microsoft.icon)$/i.test(type) ||
+      /^application\/(?:x-)?(?:tga|dds|exr|hdr)$/i.test(type)) return 'image';
+  return /^(?:text|audio|video)\/|^image\/svg\+xml$|^application\/(?:pdf|zip)$/i.test(type) ? 'reject' : 'unknown';
+}
+for (const name of ['dragenter','dragover','dragleave','drop']) _textureDropGrid.addEventListener(name, async event => {
+  const target = event.target.closest('.card'), item = target?._libraryCard;
+  const transfer = event.dataTransfer;
+  if (name === 'dragleave') {
+    if (!_textureDropTarget?.contains(event.relatedTarget)) _setTextureDropTarget();
     return;
   }
-  if(name==='dragenter'||name==='dragover'){target.classList.add('texture-drop-target');event.dataTransfer.dropEffect='copy';}
-  else if(name==='dragleave'){if(!target.contains(event.relatedTarget))target.classList.remove('texture-drop-target');}
-  else {
-    target.classList.remove('texture-drop-target');
-    const file=event.dataTransfer.files[0];  // Read before awaiting: the drop's data expires with the event.
-    if(!file)return;
-    if(!_isImageFile(file)){toast('Drop an image file to replace this texture.','warning');return;}
-    const project = _activeProjectName;
-    if (await AtelierIntake.confirmTexture(file, item.game_rel, project, {nameplateRole:item.nameplateRole}))
-      await replaceTextureFromFile(file, item.game_rel, project);
+  if (name === 'drop') _setTextureDropTarget();
+  if (item?.file_type !== 'texture' || !transfer?.types.includes('Files')) {
+    _setTextureDropTarget();
+    return;
   }
+  event.preventDefault();
+  if (name !== 'drop') {
+    const kind = _textureDragKind(transfer);
+    transfer.dropEffect = item.imported && item.game_rel && kind !== 'reject' ? 'copy' : 'none';
+    _setTextureDropTarget(item.imported && item.game_rel && kind === 'image' ? target : null);
+    return;
+  }
+  const file = transfer.files[0];  // Read before awaiting: the drop's data expires with the event.
+  if (!file || !item.game_rel) return;
+  const project = _activeProjectName;
+  if (!item.imported) {
+    const valid = _isImageFile(file);
+    const notice = toast('Edit this texture first, then drop an image to replace it.', 'info', valid ? 8000 : 4500);
+    if (!valid) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn toast-undo';
+    btn.textContent = 'Edit & replace';
+    btn.addEventListener('click', async ev => {
+      ev.stopPropagation();
+      notice.remove();
+      if (!(await AtelierIntake.confirmTexture(file, item.game_rel, project, {adding:true, nameplateRole:item.nameplateRole}))) return;
+      const added = await editAsset({game_rel:item.game_rel,name:item.name||item.label||item.game_rel.split('/').pop(),file_type:'texture',skin_id:item.skin_id||skinIdFromPath(item.game_rel)});
+      if (added && project === _activeProjectName) await replaceTextureFromFile(file, item.game_rel, project);
+    });
+    notice.append(btn);
+    return;
+  }
+  if (!_isImageFile(file)) { toast('Drop an image file to replace this texture.', 'warning'); return; }
+  if (await AtelierIntake.confirmTexture(file, item.game_rel, project, {nameplateRole:item.nameplateRole}))
+    await replaceTextureFromFile(file, item.game_rel, project, target);
 });
+window.addEventListener('dragend', () => _setTextureDropTarget());
+window.addEventListener('blur', () => _setTextureDropTarget());
 
 async function revertImported(item) {
   if (!(await _confirmAction(`Revert ${item.name || item.game_rel} to the game original? This replaces your edited content for this asset.`, 'Revert asset?', 'Revert'))) return;
@@ -342,7 +418,10 @@ function _ctxItemsCard(card) {
     items.push({ icon: "compass", label: "Find in Atelier", action: () => { const p = card.game_rel.split("/"); pushNav({ path: p.slice(0, -1).join("/") }); } });
   if (card.imported && card.file_type === "texture" && card.game_rel) {
     if (items.length) items.push("sep");
-    items.push({ icon: "image-plus", label: "Replace with Image", action: () => { _ctxFileTarget = {gameRel: card.game_rel, project: _activeProjectName, nameplateRole: card.nameplateRole}; _ctxFileInput.click(); } });
+    items.push({icon:'image-plus', label:'Replace with Image', action:() => {
+      _ctxFileTarget = {gameRel:card.game_rel, project:_activeProjectName, nameplateRole:card.nameplateRole, origin:_ctxOrigin || _ctxOpener?.closest('.card')};
+      _ctxFileInput.click();
+    }});
     if (window.AtelierSMapsUI?.eligible(card)) items.push({
       icon: 'palette', label: 'Process matching project S map…', action: () => processSMaps(card.game_rel),
     });

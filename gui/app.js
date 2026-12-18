@@ -3811,7 +3811,9 @@ function renderSidebar({filterOnly = false, quietTrayPath} = {}) {
   }
   const existing = new Map(rows.map(row=>[row.dataset.token,row]));
   const scroll=list.scrollTop, focused=list.contains(document.activeElement)?document.activeElement:null;
-  const previousRows = window.AtelierPolish?.sidebarBefore(list, existing, sidebarData, _activeProjectName);
+  const previousRows = window.AtelierPolish?.sidebarBefore(list, existing, sidebarData, _activeProjectName, {
+    filterOnly, ready: projectAssetsReady(_activeProjectName),
+  });
   // Observe this synchronous render's final state, including empty/search branches.
   Promise.resolve().then(() => {
     list.scrollTop=scroll;

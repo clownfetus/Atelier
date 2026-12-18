@@ -33,8 +33,8 @@
     const shape = sample ? document.createElement('span') : disk;
     shape.dataset.assetFlight = sample ? 'sphere' : '';
     shape.dataset.direction = direction;
+    if (destination) shape.dataset.destination = destination;
     if (sample) {
-      shape.dataset.destination = destination;
       shape.dataset.piece = piece;
       shape.setAttribute('aria-hidden', 'true');
       Object.assign(shape.style, {display:'grid', width:'16px', height:'16px'});

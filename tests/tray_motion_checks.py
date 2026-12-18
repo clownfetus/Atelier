@@ -246,6 +246,73 @@ def run_single_toggle_checks(context, url, report, checks):
         checks.append('Toggling one of 394 edits keeps every tray row and focus, syncs the dock once and saves the exact excluded paths')
 
 
+def run_reflow_checks(context, url, report, checks):
+    with tray_fixture(context, url) as (tab, _, _):
+        result = tab.evaluate("""async () => {
+          const list = document.getElementById('sidebar-list');
+          list.style.maxHeight = '196px';
+          const row = token => list.querySelector('[data-token="' + token + '"]');
+          const asset = token => ({token, game_rel:'Fixture/Tray/' + token, name:token, file_type:'texture', selected:true});
+          const refresh = async () => { renderSidebar(); await Promise.resolve(); };
+          const moves = () => list.getAnimations({subtree:true}).filter(a =>
+            a.constructor === Animation && a.effect?.target.matches('.sb-item'));
+          const ghosts = () => document.querySelectorAll('.polish-ghost.sb-item').length;
+          const still = () => !moves().length && !ghosts();
+          const settle = async () => {
+            await Promise.allSettled(moves().map(a => a.finished));
+            await new Promise(resolve => setTimeout(resolve, 24));
+          };
+          const generated = Object.fromEntries(Array.from({length: 50}, (_, i) => ['edit'+i, asset('edit'+i)]));
+          sidebarData = {...sidebarData, ...generated};
+          await refresh(); await settle(); list.scrollTop = 0;
+          const focus = row('b').querySelector('.sb-check'); focus.focus({preventScroll:true});
+          sidebarData = {arrived:asset('arrived'), ...sidebarData};
+          await refresh();
+          const addition = {focused:document.activeElement === focus, moves:moves().length,
+            transforms:moves().every(a => a.effect.getKeyframes().every(k => 'transform' in k)),
+            duration:moves()[0]?.effect.getTiming().duration};
+          await settle();
+
+          const anchor = row('edit15'), check = anchor.querySelector('.sb-check');
+          anchor.scrollIntoView({block:'start', behavior:'instant'});
+          check.focus({preventScroll:true});
+          const inTray = () => anchor.getBoundingClientRect().top - list.getBoundingClientRect().top;
+          const before = inTray(), oldScroll = list.scrollTop;
+          sidebarData = {earlier:asset('earlier'), ...sidebarData};
+          await refresh(); await new Promise(requestAnimationFrame); await settle();
+          const anchored = {focus:document.activeElement === check, sameRow:row('edit15') === anchor,
+            delta:Math.abs(inTray() - before), scrolled:list.scrollTop > oldScroll,
+            visible:anchor.getBoundingClientRect().bottom > list.getBoundingClientRect().top,
+            calm:still()};
+
+          list.scrollTop = 0;
+          delete sidebarData.arrived; delete sidebarData.earlier;
+          await refresh();
+          const bulk = {moves:moves().length, ghosts:ghosts(), duration:moves()[0]?.effect.getTiming().duration};
+          await settle();
+          await refresh();
+          return {addition, anchored, bulk, repeated:still()};
+        }""")
+        addition, anchored, bulk = result['addition'], result['anchored'], result['bulk']
+        assert addition['focused'] and addition['transforms'] and 1 <= addition['moves'] <= 8, result
+        assert addition['duration'] <= 200, result
+        # The existing virtualized rows can exchange a 36px intrinsic placeholder for measured text.
+        # The same focusable asset must stay visible and within a few px, not jump a row.
+        assert all(anchored[k] for k in ('focus', 'sameRow', 'scrolled', 'visible', 'calm')) and anchored['delta'] <= 5, result
+        assert bulk['ghosts'] == 0 and 1 <= bulk['moves'] <= 8 and bulk['duration'] <= 200 and result['repeated'], result
+        for mode in ('calm', 'off', 'reduced', 'forced'):
+            tab.locator('#settings-motion').select_option(mode if mode in ('calm', 'off') else 'full', force=True)
+            tab.emulate_media(reduced_motion='reduce' if mode == 'reduced' else 'no-preference',
+                              forced_colors='active' if mode == 'forced' else 'none')
+            assert tab.evaluate("""async mode => {
+              sidebarData = {[mode]:{token:mode, game_rel:'Fixture/'+mode, name:mode, file_type:'texture'}, ...sidebarData};
+              renderSidebar(); await Promise.resolve();
+              return !document.getElementById('sidebar-list').getAnimations({subtree:true})
+                .some(a => a.constructor === Animation && a.effect?.target.matches('.sb-item'));
+            }""", mode), mode
+        checks.append('Real tray edits settle visible survivors once; an above-fold edit preserves the visible asset and keyboard focus; bulk, still modes and rerenders do not replay')
+
+
 def run_included_reveal_checks(context, url, report, checks):
     with tray_fixture(context, url, excluded=('b',)) as (tab, items, writes):
         tab.locator('#search-scope').click()
@@ -288,3 +355,4 @@ def run_tray_motion_checks(context, url, report, checks):
     run_composition_checks(context, url, report, checks)
     run_arrival_checks(context, url, report, checks)
     run_single_toggle_checks(context, url, report, checks)
+    run_reflow_checks(context, url, report, checks)
