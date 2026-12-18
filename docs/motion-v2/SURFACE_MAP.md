@@ -4,21 +4,24 @@ Every place Krackle shows today, where it's mounted, and what it becomes. File
 references are from `main` at `eaf4ec8` (7 Nov 2026). **Re-run the greps at the
 bottom before starting Phase 3**: line numbers drift.
 
+The old API columns document the migration. See the [North Star](../north-star/README.md)
+for the current playback, receipt and saved edit rules.
+
 ## Moves to the new glyph (15)
 
 | # | Surface | Mounted from | Krackle API today | Becomes | Tier |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Export review stage | `gui/export-review.js:86` (ink-well), `:97` (stage) | `inkWell.mount`, `krackleStage.mount` | Glyph, full choreography. The hero placement. | Stage |
+| 1 | Export review stage | `gui/export-review.js:86` (ink-well), `:97` (stage) | `inkWell.mount`, `krackleStage.mount` | A fresh, visible, clean completion can play once at Stage height. Smaller tiers show the still result. | Stage or Inline |
 | 2 | Viewport loader | `gui/viewport.js:413` | `viewportLoader.mount` | Glyph: the mesh loader while the model loads (D16), error if it fails | Stage |
 | 3 | Edit All import | `gui/motion/import-ink.js`, styled in `gui/identity.css` | import ink | Glyph: working while importing; finished count in text only | Stage |
 | 4 | First-run setup | `gui/setup-wizard.js` `syncLine` (`setupCheck`, 72 px) | `setupCheck.mount` | One glyph: working while checks run, A once every row is valid, ! or X otherwise. It stands in for the logo's mark in the header (D18). The rows' blocks condense as each check passes, and a passed row has no glyph of its own. The drop and well have gone. | Inline |
-| 5 | Header logo entrance | `gui/motion/logo-entrance-ui.js:55` | `logoEntrance.mount` | The A assembles once on launch in Full motion, then stays still (full colour, D6; SPEC §4.8, D8). Clicking the logo no longer replays it. | Inline |
+| 5 | Header logo entrance | `gui/motion/logo-entrance-ui.js:55` | `logoEntrance.mount` | The A assembles once on launch in Full motion, then stays still (full colour, D6; SPEC §4.8, D8). A separate deliberate replay lives in `gui/motion/north-star.js`. | Inline |
 | 6 | Export button and notifications | `gui/motion/export-feedback-ui.js:26` | `exportFeedback.mount` | Glyph. The install button's 28 px host is Micro (D12), toasts at 40 px are Inline | Inline / Micro |
 | 7 | Material save | `gui/motion/material-save-ui.js:61`, `gui/motion/working-panels.js:339` | `materialSave.mount` | Glyph: the material loader while saving (D16) | Inline |
 | 8 | Job toasts and Activity rows | `gui/job-tools.js:23`, `gui/mod-open.js:35`, `gui/setup-wizard.js:113` (passes `found`, covered by row 4 at P3.3), `gui/motion/surface-adapters.js:50`; `AtelierKrackleGlyph.toastIcon` at `gui/app.js:149`, `:201` | `krackleGlyph.mount` | Glyph. Micro keeps its jostle for every asset type (D16) | Micro |
 | 9 | Empty states | `gui/app.js:494`, `gui/polish.js:325`, `gui/motion/empty-assets.js` | `emptyState.mount`, `emptyAssets.mount` | Still "at rest" pose (D4), no motion | Inline / Stage |
 | 10 | Spinners | `gui/motion/krackle.css` (every `.spinner`) | CSS | Micro glyph in working | Micro |
-| 11 | Settings → Try Krackle | `gui/motion/motion-preview.js` | preview | "Preview motion": all five states and the loaders on the production engine, at 16, 48 and 128 px | Stage |
+| 11 | Settings → Try Krackle | `gui/motion/motion-preview.js` | preview | "Preview motion": all five states and the loaders on the production engine, at 16, 48 and 128 px, with separate optional logo inspection | Stage |
 | 12 | Model appearance loading (D10) | `gui/viewport-effects.js:56`, `gui/viewport-inspection.js:75` | energy band and reveal sweep | The texture loader in a corner, with the model staying in view (D16). Materials and rendering don't change | Inline |
 | 13 | Setup-status check (D10) | `gui/motion/config-discovery.js`, `gui/app.js:3615` | animated scanner | The same glyph as row 4, driven by the real result. Its host is 88 px | Inline |
 | 14 | Startup stage (D17) | `gui/motion/surface-adapters.js:22` | `krackleStage.mount` with the logo's silhouette | Working beside the counted progress bar, with no silhouette, so the A never forms here. The logo entrance still follows (D8). Calm and Off keep the still logo and the bar | Stage |
@@ -59,7 +62,7 @@ is hidden or its project is no longer current. A reopened dialog resumes its exi
 | --- | --- | --- |
 | Working panels (border charges) | `gui/motion/working-panels.js/.css` | Nothing; panels stay still while the glyph reports |
 | Workflow gestures (arrive, trace, seal, release) | `gui/motion/workflow-krackle.js/.css`, `moment.js` | The existing Material easing tokens on plain transitions |
-| Ink transfers and connected surfaces | `workflow.transfer`, `workflow-surfaces.js` | A Mod tray row clicks in like a glyph piece (P4b.6, `seat()` in `polish.js`): the slot opens and the thumbnail seats with Complete's snap, recoil and rest. It never fades. |
+| Ink transfers and connected surfaces | `workflow.transfer`, `workflow-surfaces.js` | The Mod tray marks a saved path in place (`trayItems` in `ai-motion.js`). The thumbnail, controls and row dimensions stay still. |
 | Texture reconstruction (halftone dots) | `gui/motion/texture-reconstruction.js`, used from `gui/polish.js:136` | The new picture opens down over the old one from its top edge (P4b.7). Nothing is blended, so artwork stays trustworthy |
 | Folder flap | `gui/app.js:722`, inline SVG at `gui/index.html:1020` | Static folder icon in its category colour |
 | Contextual pigments | `gui/motion/krackle-context.js` (`AtelierMotion.energy`) | Nothing (D5) |

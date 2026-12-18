@@ -107,13 +107,7 @@
     }
     document.documentElement.style.setProperty('--skin-loader-accent', loader);
   }
-  // Tokens of the rows the last tray render added, so a confirmed save can tell a new piece from a re-save.
-  let freshRows = new Set();
-  // A row arriving in the Mod tray clicks in like a glyph piece (P4b.6, SPEC 4.3's click): its slot opens while
-  // the thumbnail travels in from the library's side (340 ms), comes in (110 ms), snaps 3 px past its well (80 ms),
-  // recoils (110 ms) and rests (130 ms); at the impact the thumbnail squashes and the name, tick and delete wipe in.
-  // A row saved over in place only re-seats: the snap, recoil and rest. Calm drops the squash; Off shows the row
-  // at once. Nothing fades. Calls follow a confirmed saved edit or a real pin change.
+  // Pins, workspace slots and activity rows still seat their pieces. Saved edits use the tray cue.
   function seat(row, fresh, {thumb = row.querySelector('.sb-thumb'), parts = row.querySelectorAll(':scope > .sb-info, :scope > .sb-check, :scope > .sb-clear'), horizontal = false, art = thumb?.firstElementChild || thumb} = {}) {
     seating.get(row)?.();
     const curves = window.AtelierMotion?.assembly?.curves;
@@ -194,11 +188,7 @@
     return dispose;
   }
   function fly(path) {
-    requestAnimationFrame(() => {
-      if (document.hidden || reduced()) return;
-      const row = [...document.querySelectorAll('.sb-item')].find(node=>node.dataset.gameRel===path);
-      if (row?.getClientRects().length) seat(row, freshRows.has(row.dataset.token));
-    });
+    window.AtelierAIMotion?.trayUpdate(path);
   }
   // A changed texture opens downwards over the old one from its top edge (P4b.7): the old copy's top edge
   // folds down out of the way. Nothing is blended, so every pixel on screen is one picture or the other.
@@ -233,7 +223,6 @@
     for (const dispose of trayDepartures.splice(0)) dispose();
     const revision = ++trayRevision, sameProject = trayProject === project;
     trayProject = project;
-    freshRows = new Set(Object.keys(assets).filter(token => !existing.has(token)));
     // A hidden match is still an edit. Do not measure or animate a filtered result set.
     const removed = token => !Object.hasOwn(assets, token);
     if (!sameProject || reduced() || document.hidden || ![...existing.keys()].some(removed)) return null;

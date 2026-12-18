@@ -247,7 +247,6 @@ function beginExportFeedback(project, options) {
 }
 
 function toastMaterialSave(msg, state = "success", duration = 4000) {
-  if (state === 'success' && matEditor?.game_rel) window.AtelierPolish?.fly(matEditor.game_rel);
   try {
     if (window.AtelierMaterialSaveFeedback) return window.AtelierMaterialSaveFeedback.toast(msg, state, duration);
   } catch (error) { console.warn("Material save feedback unavailable", error); }
@@ -2036,9 +2035,9 @@ function _dyeOffHtml(m) {
 }
 
 let _matDyeOffSeq = 0;
-async function refreshSavedMaterial(editor, lobby) {
+async function refreshSavedMaterial(editor, lobby, savedPath) {
   const project = _activeProjectName;
-  await loadSidebar();
+  await loadSidebar(savedPath);
   if (project !== _activeProjectName) return;
   for (const path of [editor.game_rel, lobby].filter(Boolean)) {
     const item = allItems.find(row => row.game_rel === path);
@@ -2784,7 +2783,7 @@ async function saveMaterial() {
       const warning = intenLost || newerEdits || res.lobby_skipped || res.lobby_inten_saved === false;
       notify(message, warning ? "warning" : "success", warning ? 8000 : 3200);
       if (project === _activeProjectName) {
-        refreshSavedMaterial(editor, res.lobby_saved);
+        refreshSavedMaterial(editor, res.lobby_saved, warning ? null : submitted.game_rel);
         _refreshEditedSwatches(submitted.game_rel, Object.values(submitted.colors));
         if (res.lobby_swatches?.length) _refreshEditedSwatches(res.lobby_saved, res.lobby_swatches.map(c => c.rgba));
       }
@@ -3210,7 +3209,7 @@ function handleSSE(d) {
   if (d.file_changed) {
     const suppressed = suppressedImportGameRels.has(_assetOperationKey(d.game_rel));
     refreshEditedTexture(d.game_rel, d.token, !importing && !suppressed, d.ver, d.project);
-    if (!importing && !suppressed) window.AtelierPolish?.fly(d.game_rel);
+    if (!importing && !suppressed && (!d.project || d.project === _activeProjectName)) window.AtelierPolish?.fly(d.game_rel);
     if (!importing && !suppressed && Date.now() >= suppressChangeToastUntil) {
       toast("Edit saved", "success", 4000);
     }
@@ -3263,12 +3262,12 @@ async function _readSidebarItems(project) {
   return Array.isArray(data) ? data : null;
 }
 
-function loadSidebar() {
-  _sidebarRefresh = _loadSidebar();
+function loadSidebar(savedPath) {
+  _sidebarRefresh = _loadSidebar(savedPath);
   return _sidebarRefresh;
 }
 
-async function _loadSidebar() {
+async function _loadSidebar(savedPath) {
   const requestId = ++_sidebarRequest, project = _activeProjectName;
   window.AtelierEmptyAssetsUI?.begin();
   const data = await _readSidebarItems(project);
@@ -3295,7 +3294,7 @@ async function _loadSidebar() {
   Object.keys(sidebarData).forEach(t => { if (!live.has(t)) delete sidebarData[t]; });
   window.AtelierEmptyAssetsUI?.confirmed(project, Object.keys(sidebarData).length);
   _sidebarSettled = requestId;
-  renderSidebar();
+  renderSidebar({savedPath});
 }
 
 function refreshSidebarEntry(game_rel, name, skin_id, imported) {
@@ -3306,8 +3305,7 @@ function refreshSidebarEntry(game_rel, name, skin_id, imported) {
     sidebarData[imported.token] = {...imported, selected: previous?.selected ?? imported.selected};
     _sidebarSettled = requestId;
     window.AtelierEmptyAssetsUI?.confirmed(project, Object.keys(sidebarData).length);
-    renderSidebar();
-    window.AtelierPolish?.fly(game_rel);
+    renderSidebar({savedPath:game_rel});
     return Promise.resolve(sidebarData[imported.token]);
   }
   _sidebarRefresh = _readSidebarItems(project).then(data => {
@@ -3322,8 +3320,7 @@ function refreshSidebarEntry(game_rel, name, skin_id, imported) {
       }
     });
     window.AtelierEmptyAssetsUI?.confirmed(project, Object.keys(sidebarData).length);
-    renderSidebar();
-    window.AtelierPolish?.fly(game_rel);
+    renderSidebar({savedPath:game_rel});
     return data.find(item=>item.game_rel===game_rel);
   });
   return _sidebarRefresh;
@@ -3704,7 +3701,8 @@ function syncLibraryTrayFilter() {
   if (_libraryQuery().toLowerCase() !== trayLibraryQuery) renderSidebar({filterOnly:true});
 }
 
-function renderSidebar({filterOnly = false} = {}) {
+function renderSidebar({filterOnly = false, savedPath} = {}) {
+  if (filterOnly) window.AtelierAIMotion?.stopArrival();
   // Local filters change the visible rows, not the project, dock or export selection.
   if (!filterOnly) window.dispatchEvent(new CustomEvent('atelier:project-assets', {detail:{project:_activeProjectName}}));
   const all = Object.values(sidebarData);
@@ -3752,7 +3750,7 @@ function renderSidebar({filterOnly = false} = {}) {
     _refreshGridSubtreePips(all);
     const trayProject = projectAssetsReady(_activeProjectName) ? _activeProjectName : null;
     _renderTrayComposition(all, trayProject);
-    window.AtelierAIMotion?.trayItems?.(trayProject, all);
+    window.AtelierAIMotion?.trayItems?.(trayProject, all, savedPath);
     window.AtelierCatalogueArt?.tray(all);
     window.AtelierSMapsUI?.update(all);
   }

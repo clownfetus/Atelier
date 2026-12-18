@@ -265,7 +265,6 @@
     const freshWorking = mode === 'full' && glyph?.state === 'busy';
     showStage(stageState, result);
     if (freshWorking) endNorthStar = window.AtelierNorthStar?.playStage(stageHost);
-    if (complete && current?.fresh && mode === 'full' && !endNorthStar) panel.dataset.worklight = mode;
     if (mode === 'calm') panel.dataset.worklight = mode;
   }
   // The build runs in the glyph, which then forms its result. Decorative only; the progress bar and
@@ -1053,8 +1052,8 @@
     row.id = 'export-review-linked-row';
     panel.setAttribute('aria-describedby', row.id);
     row.scrollIntoView({block: 'nearest', inline: 'nearest', behavior: 'instant'});
-    if (document.hidden || window.AtelierMotionPolicy?.mode() !== 'full' ||
-        matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches) return;
+    if (document.hidden || window.AtelierNorthStar?.mode() !== 'full') return;
+    endNorthStar = window.AtelierAIMotion?.trace(row, 'inclusion', panel.querySelector('.export-review-content'));
     const halves = new Set(['::before', '::after']);
     const finish = () => {
       clearTimeout(deadline);

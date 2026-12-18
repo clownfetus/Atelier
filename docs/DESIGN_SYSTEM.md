@@ -417,9 +417,11 @@ tray** restores the previous view. Keep the summary visible when the tray
 controls collapse and available to Review as a description.
 
 In the Mod tray, keep the included totals immediate. In Full, transform the existing
-composition segments only on a changed mix. One batch of new project paths can
-highlight one segment, or the review edge when the strip is unavailable. Hydration,
-filtering, sorting and receipts are not arrivals. Counted progress resets,
+composition segments only on a changed mix. A single new visible path gets a
+520 ms line along its row. A repeat save can mark the edge for 200 ms without
+changing inclusion. For batches or hidden destinations highlight one segment,
+or the review edge when the strip is unavailable. Hydration, filtering, sorting
+and receipts stay quiet. Counted progress resets,
 uncounted steps and motion cuts must discard old disc travel, not just hide it.
 
 The home roster reads existing catalogue metadata; it never scans containers,
@@ -511,6 +513,11 @@ counts. Ordinary repeated notices may coalesce. No first-export burst, replay
 from history or decorative timer can declare a job successful. The elected
 owner keeps readable status through rerenders.
 
+In Full, group the linked rows in **Review changes** with one 320 ms bracket.
+Keep the unlink rows and swatches clear. In **Review mod**, point back to the
+first revalidated texture for 320 ms only when no linked blocker remains.
+Always preserve the path labels, focus and recovery actions.
+
 ### Motion: the assembly glyph
 
 Job feedback, loading, empty places and the logo use one glyph made of three opaque pieces: the
@@ -529,7 +536,10 @@ beside the glyph always says what happened. The rules and their ten invariants a
   partial result, stale response or cancelled task cannot. Text and controls
   update immediately while an in-flight piece finishes landing (640 ms
   maximum). Only busy loops. A result plays once and holds. Contact Light
-  belongs only to confirmed success in Full at Stage size.
+  belongs only to confirmed success in Full at Stage size. Stop receipt playback
+  on a tier downgrade and leave the final glyph in place on resize.
+- The header replay and Settings **Inspect logo assembly** are deliberate brand
+  previews. Only Settings has the close-up. Neither reports a job result.
 
 - Keep edited artwork trustworthy: the glyph never covers a colour swatch, a dye preview or the
   material-inspection viewport.
