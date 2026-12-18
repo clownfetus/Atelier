@@ -376,6 +376,31 @@ def register(app, R):
         return output.getvalue()
 
 
+    @app.get('/api/material_ball')
+    def api_material_ball():
+        """Identify a bounded, exact, project-aware set of 2D maps on explicit preview."""
+        from atelier.handlers.material_ball import preview as sphere_preview
+        from atelier.index import index_lookup, _utoc_key
+        from atelier.texture_history import MOUNT
+
+        gr = request.query.get('game_rel', '')
+        response.set_header('Cache-Control', 'no-store')
+        try:
+            R._c.validate_game_rel(gr)
+            catalog = index_lookup()
+
+            def indexed(path):
+                entry = catalog.get((path + '.uasset').casefold())
+                return bool(entry and entry[0] == path + '.uasset' and entry[2] == MOUNT)
+
+            if not R.is_material(gr) or not indexed(gr):
+                return {'ok': False, 'reason': 'No exact indexed material is available for this preview.'}
+            params = R.read_material(gr, cache_only=True)
+            return sphere_preview(_viewport_material_payload(gr, params), indexed, _utoc_key())
+        except (OSError, RuntimeError, ValueError, AttributeError, KeyError, IndexError, TypeError):
+            return {'ok': False, 'reason': 'Could not read the material or its preview textures.'}
+
+
     @app.post('/api/mesh_visibility')
     def api_mesh_visibility():
         from atelier.handlers.meshvisibility import set_hidden

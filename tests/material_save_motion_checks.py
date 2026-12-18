@@ -11,7 +11,7 @@ window.__materialSaveViewport = {
     generation++; materialGeneration++; saving=false; viewportProject=project;
     matsByName={}; edited=Object.fromEntries(names.map(name=>[name,{Tint:[1,0,0,1]}]));
     matData=Object.fromEntries(names.map(name=>[name,{
-      game_rel:'Fixture/MI_'+name, colors:[{name:'Tint',rgba:[1,1,1,1]}]
+      game_rel:'Fixture/MI_'+name, mapping_via:'component', colors:[{name:'Tint',rgba:[1,1,1,1]}]
     }]));
     document.getElementById('viewport-status').textContent=''; refreshFoot();
   },
@@ -405,6 +405,104 @@ def run_material_save_motion_checks(page, context, url, report, checks):
         material_page.locator('[data-asset-flight]').wait_for(state='detached')
         checks.append('Visible exact selected material flies from the editor title to the exact tray destination, with no duplicate local receipt')
         checks.append('Confirmed single material save contacts only the matching visible Workspace tray row; failure, non-Full modes, reduced motion, hidden/reopened surfaces and refresh never replay it')
+        # Exercise the actual UI and routing with a deterministic renderer contract.
+        # The renderer has separate coverage for real texture/raster output.
+        material_page.evaluate(r"""() => {
+          const src = 'data:image/svg+xml,' + encodeURIComponent(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="14" fill="peru"/></svg>');
+          const cache = new Map(), key = (path, project) => JSON.stringify([path, project]);
+          window.ballCalls = [];
+          window.AtelierMaterialBall = {
+            cached:(path,project)=>cache.get(key(path,project)),
+            async open(path,project,{signal}) {
+              ballCalls.push([path,project]);
+              if (path.endsWith('MI_Missing')) return {ok:false,reason:'This material is not supported.'};
+              if (path.endsWith('MI_Slow')) {
+                await new Promise(resolve => { window.lateBall = resolve; });
+                if (signal.aborted) throw new DOMException('Cancelled','AbortError');
+              }
+              const value={ok:true,src,label:path,hasColourId:path.endsWith('MI_Masked')};
+              cache.set(key(path,project),value); return value;
+            },
+            invalidate(project) {
+              for (const ident of cache.keys()) if (JSON.parse(ident)[1]===project) cache.delete(ident);
+              dispatchEvent(new CustomEvent('atelier:material-ball-invalidated',{detail:{project}}));
+            },
+          };
+        }""")
+        studio_ball = material_page.locator('#viewport-overlay .material-ball-panel')
+        assert studio_ball.count() == 1
+        assert material_page.evaluate('ballCalls.length') == 0
+        studio_ball.locator('summary').click()
+        studio_ball.locator('img').wait_for()
+        assert not studio_ball.locator('.material-ball-fallback').is_visible()
+        assert material_page.evaluate('ballCalls') == [['Fixture/MI_Body', 'Save Ω']]
+        assert 'Unsaved edits are not included' in studio_ball.locator('[role=status]').inner_text()
+        studio_ball.locator('summary').focus()
+        material_page.evaluate('__materialSaveViewport.select("Body")')
+        assert studio_ball.locator('summary').evaluate('el => document.activeElement === el')
+        assert material_page.evaluate('ballCalls.length') == 1, 'A same-material render reopened the raster'
+        material_page.evaluate("AtelierMaterialBall.invalidate('Save Ω')")
+        studio_ball.locator('img').wait_for()
+        assert material_page.evaluate('ballCalls.length') == 2, 'An open exact panel did not refresh'
+        assert studio_ball.locator('summary').evaluate('el => document.activeElement === el')
+        material_page.set_viewport_size({'width': 1024, 'height': 768})
+        material_page.emulate_media(reduced_motion='reduce')
+        for theme in ('light', 'dark'):
+            material_page.locator('#settings-theme').evaluate(
+                '(el,value)=>{el.value=value;el.dispatchEvent(new Event("change"));}', theme)
+            studio_ball.locator('img').scroll_into_view_if_needed()
+            assert studio_ball.locator('img').evaluate(r"""el => {
+              const r=el.getBoundingClientRect();
+              return r.width===76 && r.height===76 && r.left>=0 && r.right<=innerWidth &&
+                el.getAnimations().length===0;
+            }""")
+            material_page.screenshot(path=str(report / f'material-sphere-{theme}.png'), animations='disabled')
+        material_page.emulate_media(reduced_motion='no-preference')
+
+        assets = [
+            {'type': 'folder', 'name': 'MI_Body folder', 'rel_path': 'Fixture/Folder', 'count': 1},
+            {'type': 'asset', 'name': 'Body', 'file_type': 'material', 'game_rel': 'Fixture/MI_Body'},
+            {'type': 'asset', 'name': 'Masked', 'file_type': 'material', 'game_rel': 'Fixture/MI_Masked'},
+            {'type': 'asset', 'name': 'Another Body', 'file_type': 'material', 'game_rel': 'Other/MI_Body'},
+        ]
+        material_page.route('**/api/browse?*', lambda route: route.fulfill(json=assets))
+        material_page.evaluate(r"""() => {
+          document.body.dataset.page='library';
+          document.getElementById('body').hidden=false;
+          document.getElementById('workspace').hidden=true;
+          document.getElementById('viewport-overlay').classList.remove('active');
+          return renderGrid();
+        }""")
+        card_stills = material_page.locator('#grid-area .material-ball-still')
+        card_stills.wait_for()
+        assert card_stills.count() == 1
+        assert card_stills.evaluate("el=>el.closest('.card')._libraryCard.game_rel") == 'Fixture/MI_Body'
+        assert material_page.evaluate('ballCalls.length') == 2
+
+        editor_ball = material_page.locator('#material-overlay .material-ball-panel')
+        open_editor('MI_Masked')
+        editor_ball.locator('summary').click()
+        editor_ball.locator('img').wait_for()
+        assert card_stills.count() == 1, 'A cached masked still replaced its Library Colour ID'
+        material_page.evaluate('closeMaterialEditor(true)')
+        open_editor('MI_Missing')
+        editor_ball.locator('summary').click()
+        editor_ball.get_by_text('This material is not supported.').wait_for()
+        assert editor_ball.locator('.material-ball-fallback').is_visible()
+        material_page.evaluate('closeMaterialEditor(true)')
+        open_editor('MI_Slow')
+        editor_ball.locator('summary').click()
+        material_page.wait_for_function('typeof lateBall === "function"')
+        material_page.evaluate('closeMaterialEditor(true)')
+        open_editor('MI_Replacement')
+        material_page.evaluate('lateBall()')
+        assert not editor_ball.locator('img').is_visible()
+        assert material_page.evaluate("!AtelierMaterialBall.cached('Fixture/MI_Slow','Save Ω')")
+        material_page.evaluate("AtelierMaterialBall.invalidate('Save Ω')")
+        assert card_stills.count() == 0
+        assert material_page.locator('#grid-area .card').count() == 4
+        checks.append('Material sphere opens explicitly for the exact Studio/editor target, caches safe Library stills only, and protects Colour ID, fallback and stale requests')
         assert not errors, errors
     finally:
         material_page.unroute_all(behavior='ignoreErrors')

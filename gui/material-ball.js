@@ -1,0 +1,91 @@
+// Optional local previews. Nothing fetches or loads Three.js until Preview material is pressed.
+(() => {
+  'use strict';
+  const retained = new Map(), byRevision = new Map();
+  const projectEpoch = new Map();
+  const MAX_IMAGES = 24;
+  let rendererModule, tail = Promise.resolve();
+
+  const keyFor = (gameRel, project) => JSON.stringify([project, gameRel]);
+  const stale = () => new DOMException('Material preview superseded.', 'AbortError');
+  const available = value => value && value.ok === true && typeof value.revision === 'string';
+  function cached(gameRel, project) {
+    return retained.get(keyFor(gameRel, project)) || null;
+  }
+
+  function invalidate(project) {
+    if (typeof project !== 'string') return;
+    projectEpoch.set(project, (projectEpoch.get(project) || 0) + 1);
+    for (const [key, item] of retained) if (item.project === project) retained.delete(key);
+    for (const [key, item] of byRevision) if (item.project === project) byRevision.delete(key);
+    window.dispatchEvent(new CustomEvent('atelier:material-ball-invalidated', {detail:{project}}));
+  }
+
+  function retain(assetKey, revisionKey, image) {
+    const previous = retained.get(assetKey);
+    if (previous && previous.revisionKey !== revisionKey) byRevision.delete(previous.revisionKey);
+    byRevision.delete(revisionKey);
+    byRevision.set(revisionKey, image);
+    retained.set(assetKey, image);
+    while (byRevision.size > MAX_IMAGES) {
+      const oldest = byRevision.keys().next().value;
+      const entry = byRevision.get(oldest);
+      byRevision.delete(oldest);
+      if (retained.get(entry.assetKey) === entry) retained.delete(entry.assetKey);
+    }
+    return image;
+  }
+
+  async function open(gameRel, project, {signal} = {}) {
+    const epoch = projectEpoch.get(project) || 0;
+    const guard = () => {
+      if (signal?.aborted || (projectEpoch.get(project) || 0) !== epoch || window.atelierProject?.() !== project) throw stale();
+    };
+    const assetKey = keyFor(gameRel, project);
+    const get = async url => {
+      guard();
+      return window.atelierFetch(url, {signal, cache:'no-store'}, project);
+    };
+    try {
+      guard();
+      const response = await get('/api/material_ball?' + new URLSearchParams({game_rel:gameRel}));
+      const spec = await response.json();
+      guard();
+      if (!response.ok || !available(spec) || spec.game_rel !== gameRel) {
+        const previous = retained.get(assetKey);
+        if (previous) byRevision.delete(previous.revisionKey);
+        retained.delete(assetKey);
+        return {ok:false, hasColourId:!!spec?.hasColourId, reason:spec?.reason || 'Material preview unavailable.'};
+      }
+      const revisionKey = JSON.stringify([assetKey, spec.revision]);
+      const previous = retained.get(assetKey);
+      if (previous && previous.revisionKey !== revisionKey) {
+        retained.delete(assetKey);
+        byRevision.delete(previous.revisionKey);
+      }
+      const image = byRevision.get(revisionKey);
+      if (image) return retain(assetKey, revisionKey, image);
+      const task = tail.then(async () => {
+        guard();
+        const existing = byRevision.get(revisionKey);
+        if (existing) return retain(assetKey, revisionKey, existing);
+        rendererModule ||= import('./material-ball-render.js').catch(error => { rendererModule = null; throw error; });
+        const renderer = await rendererModule;
+        guard();
+        const src = await renderer.paint(spec, get, guard);
+        guard();
+        return retain(assetKey, revisionKey, Object.freeze({ok:true, src, label:'Material sphere preview · approximate',
+          hasColourId:!!spec.hasColourId, project, assetKey, revisionKey}));
+      });
+      tail = task.catch(() => {});
+      return await task;
+    } catch (error) {
+      if (error?.name === 'AbortError') throw error;
+      guard();
+      return {ok:false, reason:'The sphere preview could not load. The material and its existing preview are unchanged.'};
+    }
+  }
+
+  window.addEventListener('atelier:asset-updated', event => invalidate(event.detail?.project));
+  window.AtelierMaterialBall = Object.freeze({open, cached, invalidate});
+})();

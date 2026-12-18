@@ -44,5 +44,26 @@ cue, and still status text before judging timing. Browser fixtures establish
 these conditions on controlled data; check native Windows/WebView2 with real
 assets separately before making platform or performance claims.
 
-The [material-ball study](material-ball-study/README.md) is separate from the
-motion treatment and remains outside the shipped UI.
+## Material identity in the editor and Library
+
+The copper disc is Atelier’s material symbol; a rendered sphere is a preview
+of **one exact saved material**, not a replacement for that symbol. Open it
+inside the existing material editor or Model Studio inspector. Use the same
+quiet, fixed-size plate for loading, completion and fallback. The actual
+texture supplies the colour, not the brand palette. The still does not rotate,
+compete with the asset handoff, move focus or open another window.
+
+- Do not render at startup, on grid scroll, or when a Materials folder opens.
+  A cached, verified still may appear on its individual card without a redraw
+  of the grid. Keep folder emblems, Colour ID, and normal card actions.
+- Only show a map-backed still for a supported saved surface. Missing maps,
+  unsupported shader behaviour or unavailable WebGL leave a clear explanation
+  in the same plate. Preview lighting is not an in-game shader match.
+- Change from A to B, close during load, save again, and switch projects with
+  identical paths. An old image must not appear in any of those destinations.
+  A failed save must not counterfeit a new sphere or a copper receipt.
+- Check keyboard operation, a compact window, light and dark, and system reduced
+  motion. The fallback and exact asset name must remain usable with no imagery.
+
+The [material-ball study](material-ball-study/README.md) records the separate
+offline experiment and its synthetic evidence.

@@ -896,6 +896,7 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
     }
 
     if (card.file_type === "material") materialThumbnail(thumb, card.game_rel, project);
+    if (card.type === 'asset' && card.file_type === 'material') libraryMaterialStill(thumb, card.game_rel, project);
     const name = document.createElement("div");
     name.className = "card-name";
     if (card.type === 'asset' && !card.displayName && card.label?.length > 18 && window.AtelierFileLabel) {
@@ -992,13 +993,46 @@ function materialThumbnail(thumb, path, project = _activeProjectName) {
   img.decoding = "async";
   img.onload = () => {
     if (project !== _activeProjectName || img.parentNode !== thumb) return;
-    thumb.replaceChildren(img);
+    const still = thumb.querySelector(".material-ball-still");
+    thumb.replaceChildren(...(still ? [img, still] : [img]));
     img.classList.remove("material-mask-icon");
   };
   img.onerror = () => img.remove();
   img.src = "/api/assembly_thumbnail?" + new URLSearchParams({game_rel:path, colour_id:"1", palette:"1", _project:project});
   thumb.append(img);
 }
+
+// A still exists only after someone explicitly previewed this exact saved material.
+function libraryMaterialStill(thumb, gameRel, project = _activeProjectName) {
+  thumb.querySelector('.material-ball-still')?.remove();
+  const result = window.AtelierMaterialBall?.cached(gameRel, project);
+  if (!result?.src || result.hasColourId !== false) return;
+  const still = document.createElement('img');
+  still.alt = ''; still.loading = 'lazy'; still.decoding = 'async';
+  still.className = 'material-ball-still';
+  still.hidden = true;
+  still.onerror = () => still.remove();
+  still.onload = () => {
+    if (still.parentNode !== thumb || project !== _activeProjectName ||
+        window.AtelierMaterialBall?.cached(gameRel, project)?.src !== result.src) return still.remove();
+    still.hidden = false;
+  };
+  still.src = result.src;
+  thumb.append(still);
+}
+
+function refreshLibraryMaterialStills(gameRel, project) {
+  if (project !== _activeProjectName) return;
+  for (const node of document.querySelectorAll('#grid-area .card')) {
+    const card = node._libraryCard;
+    if (card?.type === 'asset' && card.file_type === 'material' && (!gameRel || card.game_rel === gameRel))
+      libraryMaterialStill(node.querySelector('.card-thumb'), card.game_rel, project);
+  }
+}
+window.addEventListener('atelier:material-ball-ready', event =>
+  refreshLibraryMaterialStills(event.detail.gameRel, event.detail.project));
+window.addEventListener('atelier:material-ball-invalidated', event =>
+  refreshLibraryMaterialStills(null, event.detail.project));
 
 // Saved colour bands are the fallback for edited materials without a mask.
 function _editedBands(colors) {
@@ -1840,6 +1874,7 @@ async function openMaterialEditor(item, prepared = null) {
   window.AtelierAssetRefs?.clearMaterialBanner();
   clearTimeout(_dyeTimer); ++_dyePreviewRevision;
   const ov = document.getElementById("material-overlay");
+  window.AtelierMaterialBallUI?.unmount(ov.querySelector('.material-ball-panel'));
   document.getElementById("mat-body").inert = false;
   document.getElementById("mat-title").textContent = item.partLabel || item.name;
   document.getElementById("mat-sub").textContent = item.game_rel || "";
@@ -1870,6 +1905,10 @@ async function openMaterialEditor(item, prepared = null) {
     lobby.parentElement.hidden = false;
   }
   _matRemember(matEditor, res.original);
+  const openedEditor = matEditor;
+  const ball = window.AtelierMaterialBallUI?.panel(null, {gameRel:item.game_rel, project,
+    current:() => matEditor === openedEditor && ov.classList.contains('active')});
+  if (ball) document.getElementById('mat-body').before(ball);
   renderMatEditor();
   dyeRefresh(0);
   stopWorking('success');
@@ -2196,6 +2235,7 @@ async function matCustomTextureUpload({ editor, slot, project }, file) {
   try { res = await (await projectFetch("/api/material_custom_texture", { method: "POST", body: fd }, project)).json(); }
   catch (e) { res = { ok: false, error: e.message }; }
   finally { stopWorking(); }
+  if (res.ok) window.AtelierMaterialBall?.invalidate(project);
   if (res.ok && project === _activeProjectName) refreshSavedMaterial(editor);
   if (!current()) return;
   if (!res.ok) { st.textContent = "Error: " + (res.error || "could not add the image"); return; }
@@ -2221,6 +2261,7 @@ async function matCustomTextureClear(i) {
   } catch (e) { res = { ok: false, error: e.message }; }
   if (matEditor !== editor || project !== _activeProjectName) return;
   if (!res.ok) { st.textContent = "Error: " + (res.error || "could not remove the image"); return; }
+  window.AtelierMaterialBall?.invalidate(project);
   editor.custom = res.custom_textures || {};
   renderMatEditor();
   dyeRefresh(0);
@@ -2646,6 +2687,7 @@ async function replaceMaterialFromSource() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ game_rel: editor.game_rel, source_game_rel: source }) });
     if (!res.ok) throw new Error(res.error || "Replacement failed");
+    window.AtelierMaterialBall?.invalidate(project);
     if (project === _activeProjectName) {
       refreshSavedMaterial(editor);
       _refreshEditedSwatches(editor.game_rel, (res.colors || []).map(c => c.rgba));
@@ -2781,6 +2823,7 @@ async function saveMaterial() {
   } catch (e) { res = { ok: false, error: e.message }; }
   try {
     if (res?.ok) {
+      window.AtelierMaterialBall?.invalidate(project);
       const newerEdits = isCurrent() && JSON.stringify(materialSaveSnapshot(editor)) !== body;
       const n = Object.keys(submitted.inten).length;
       const intenLost = n > 0 && res.inten_saved !== true;
@@ -2837,6 +2880,7 @@ async function resetMaterial() {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ game_rel: editor.game_rel }),
     });
+    if (res.ok) window.AtelierMaterialBall?.invalidate(project);
     if (!current()) return;
     if (res.ok) {
       const newer = !structural && JSON.stringify(materialSaveSnapshot(editor)) !== submitted;
@@ -2874,6 +2918,7 @@ async function closeMaterialEditor(force = false) {
   if (img?.dataset.url) URL.revokeObjectURL(img.dataset.url);
   const overlay = document.getElementById('material-overlay');
   _decorateMaterialHead('');
+  window.AtelierMaterialBallUI?.unmount(overlay.querySelector('.material-ball-panel'));
   if (window.AtelierContinuity) window.AtelierContinuity.closeEditor(overlay);
   else overlay.classList.remove('active');
   matEditor = null;
@@ -4451,6 +4496,7 @@ function _trashUndo(result, project, message) {
         project, method: 'POST', headers: {'Content-Type':'application/json'},
         body: JSON.stringify({entry:result.entry}),
       });
+      if (restored.game_rels?.length) window.AtelierMaterialBall?.invalidate(project);
       if (project === _activeProjectName && restored.game_rels?.length) {
         await loadSidebar(); await renderGrid();
       }
@@ -4483,6 +4529,7 @@ async function performClearImported(item) {
       body: JSON.stringify({ game_rel: item.game_rel }),
     });
     if (res.ok) {
+      if (['material', 'texture'].includes(item.file_type)) window.AtelierMaterialBall?.invalidate(project);
       if (project !== _activeProjectName) return;
       delete sidebarData[item.token];
       window.AtelierEmptyAssetsUI?.confirmed(project, Object.keys(sidebarData).length);
@@ -4509,6 +4556,7 @@ async function removeAllEdits() {
       body: JSON.stringify({}),
     });
     if (res.ok) {
+      window.AtelierMaterialBall?.invalidate(project);
       if (project !== _activeProjectName) return;
       sidebarData = {};
       window.AtelierEmptyAssetsUI?.confirmed(project, 0);

@@ -770,8 +770,12 @@ def run_library_workflow_checks(page, context, url, report, checks):
         checks.append('Used textures opens from the costume folder, filters shared maps, and focuses the exact Library card without importing')
 
         former = 'T_1028500_Body_D'
-        target.route('**/api/moved_textures?*', lambda route: route.fulfill(json={'ok': True, 'textures': [
-            {'previous': costume + '/Textures/' + former, 'path': shared}]}))
+        def moved_textures(route):
+            requested = parse_qs(urlsplit(route.request.url).query).get('folder')
+            textures = [{'previous': costume + '/Textures/' + former, 'path': shared}] if requested == [costume + '/Textures'] else []
+            route.fulfill(json={'ok': True, 'textures': textures})
+
+        target.route('**/api/moved_textures?*', moved_textures)
         target.evaluate('path => pushNav({path})', costume + '/Textures')
         link = target.locator('#library-moved-textures').get_by_role('button', name=former, exact=True)
         link.wait_for(timeout=5000)

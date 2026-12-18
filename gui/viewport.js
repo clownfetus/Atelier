@@ -889,6 +889,7 @@ function clearModel() {
   lobbyForms = []; lobbyShape = null; lobbyFormsLoading = false;
   selectedMaterial = null;
   $('viewport-material-search').value = '';
+  window.AtelierMaterialBallUI?.unmount($('viewport-mat-section').querySelector('.material-ball-panel'));
   $('viewport-material-editor').replaceChildren(); $('viewport-material-editor').hidden = true;
   $('viewport-guided-shaders').replaceChildren(); $('viewport-guided-shaders').hidden = true;
   refreshGuidedChooser([], 'Loading the costume.');
@@ -2361,10 +2362,12 @@ function buildMaterialInspector(names = Object.keys(matData)) {
       if (anchor.nextElementSibling !== editor) anchor.after(editor);
     }
   };
+  const oldBall = $('viewport-mat-section').querySelector('.material-ball-panel');
+  const activeBallControl = oldBall?.firstElementChild === document.activeElement ? document.activeElement : null;
   editor.replaceChildren(); editor.hidden = !info; $('viewport-material-empty').hidden = guided || !!info;
   if (guided) { advancedHost.replaceChildren(); advancedHost.hidden = !info; }
   editor.dataset.material = selectedMaterial || '';
-  if (!info) { setLead(false); recolour.discard(null, !hadMaterial); nativeRegions.clear(!hadMaterial); return; }
+  if (!info) { window.AtelierMaterialBallUI?.unmount(oldBall); setLead(false); recolour.discard(null, !hadMaterial); nativeRegions.clear(!hadMaterial); return; }
   const name = selectedMaterial;
   const heading = document.createElement('div'); heading.className = 'vp-editor-title';
   const title = document.createElement('h3');
@@ -2401,6 +2404,12 @@ function buildMaterialInspector(names = Object.keys(matData)) {
   dismiss.setAttribute('aria-label','Deselect material'); dismiss.title = 'Deselect material'; dismiss.innerHTML = '<i data-lucide="x" size="17"></i>';
   dismiss.addEventListener('click',()=>{selection.clear();selectedMaterial=null;buildPanel();$('viewport-mat-section').scrollTop=0;$('viewport-canvas').focus();});
   heading.append(dismiss); editor.append(heading);
+  const stamp = generation, project = viewportProject, gameRel = info.game_rel;
+  const ball = editableLink(info) && window.AtelierMaterialBallUI?.panel(oldBall, {gameRel, project,
+    current:() => stamp === generation && selectedMaterial === name && matData[name]?.game_rel === gameRel &&
+      $('viewport-overlay').classList.contains('active')});
+  if (!ball) window.AtelierMaterialBallUI?.unmount(oldBall);
+
   if (canSwapHair(info)) {
     const swap = document.createElement('button');
     swap.type = 'button'; swap.className = 'btn vp-swap-hair';
@@ -2505,6 +2514,10 @@ function buildMaterialInspector(names = Object.keys(matData)) {
     (contextual ? advancedHost : advanced).append(download);
   }
   advancedHost.append(advanced);
+  if (ball) {
+    advancedHost.append(ball);
+    if (ball === oldBall) activeBallControl?.focus({preventScroll:true});
+  }
   const reset = document.createElement('button'); reset.type = 'button'; reset.className = 'vp-revert-material'; reset.textContent = 'Revert material';
   reset.disabled = saving || !edited[name]; reset.addEventListener('click',()=>revertMaterial(name)); advancedHost.append(reset);
   window.AtelierIcons?.createIcons({nodes:[editor, ...(guided ? [advancedHost] : []), ...(recolourFooter ? [recolourFooter] : [])]});

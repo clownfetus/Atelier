@@ -203,3 +203,26 @@
   }
 }
 @keyframes bulk-material-confirmed { 0%,100% { opacity:0; } 22%,38% { opacity:1; } }
+
+/* A still beside its exact material, with the canonical copper fallback. */
+.material-ball-panel { margin-block: 0 12px; }
+.material-ball-panel > summary { cursor:pointer; }
+.material-ball-stage { display:flex; align-items:center; gap:12px; padding-block:8px; }
+.material-ball-stage figure {
+  flex:0 0 76px; width:76px; height:76px; display:grid; place-items:center; margin:0;
+  border-radius:50%; background:var(--surface-sunk, var(--bg3));
+  box-shadow:inset 0 0 0 1px var(--line, var(--border));
+}
+.material-ball-stage img { display:block; width:100%; height:100%; object-fit:contain; }
+.material-ball-stage [hidden] { display:none; }
+.material-ball-caption { margin:0; color:var(--text-muted); font:var(--studio-type-detail); overflow-wrap:anywhere; }
+#material-overlay > .mat-modal > .material-ball-panel { margin-inline:20px; flex:none; }
+.card-thumb > img.material-ball-still {
+  position:absolute; inset:0; background:var(--bg3); image-rendering:auto;
+}
+.card-thumb > img.material-ball-still[hidden] { display:none; }
+.material-ball-panel > summary:focus-visible {
+  outline:2px solid var(--focus-ink, var(--acc)) !important;
+  outline-offset:2px;
+  border-radius:var(--studio-shape-small);
+}
