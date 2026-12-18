@@ -23,6 +23,8 @@ from atelier import operations
 from atelier.storage import atomic_json
 
 ACTIVE = {"queued", "running", "cancelling"}
+_EXPORT_PHASES = {"prepare", "build", "pack", "publish", "kit", "install-check"}
+_trace_time = time.monotonic
 _current = ContextVar("atelier_job", default=None)
 _cancellation = ContextVar("atelier_request_cancellation", default=None)
 _instance = None
@@ -104,6 +106,12 @@ def progress(stage, current_count=None, total=None, *, folder_check=None, export
         job.update(stage, current_count, total, folder_check=folder_check, export_asset=export_asset)
 
 
+def export_phase(phase):
+    job = current()
+    if job:
+        job.export_phase(phase)
+
+
 def begin_publication(stage="Publishing exported files…"):
     job = current()
     if job:
@@ -126,6 +134,34 @@ class Job:
         self.skip_event = None
         self.export_sequence = 0
         self.export_asset = None
+        self._trace_start = self._phase_start = None
+
+    def export_phase(self, phase):
+        """Record only a real export worker milestone, independently of asset cues."""
+        if self.record["kind"] != "export" or phase not in _EXPORT_PHASES:
+            return
+        with self.manager.lock:
+            self.checkpoint()
+            trace = self.record.setdefault("export_trace", [])
+            if any(row["phase"] == phase for row in trace):
+                return
+            now = _trace_time()
+            self.export_asset = None
+            if self._trace_start is None:
+                self._trace_start = now
+            self.close_export_phase("ended", now)
+            trace.append({"phase": phase, "offset_ms": round((now - self._trace_start) * 1000),
+                          "state": "running"})
+            self._phase_start = now
+            self.manager.save(self.record)
+
+    def close_export_phase(self, state, now=None):
+        # Caller holds the manager lock. A restart cannot supply a monotonic duration.
+        if self._phase_start is not None:
+            end = _trace_time() if now is None else now
+            self.record["export_trace"][-1].update(
+                duration_ms=round((end - self._phase_start) * 1000), state=state)
+            self._phase_start = None
 
     def checkpoint(self):
         if self.cancelled.is_set():
@@ -175,6 +211,9 @@ class JobManager:
                     record.update(state="interrupted", can_cancel=False,
                                   error="Atelier closed before this job finished. Review the output before retrying.",
                                   stage="Interrupted by a previous shutdown")
+                    for phase in record.get("export_trace", []):
+                        if phase["state"] == "running":
+                            phase["state"] = "interrupted"
                     self.save(record)
                 self.records[record["id"]] = record
                 self.cleanup(record["id"])
@@ -253,15 +292,18 @@ class JobManager:
                 # A completed publication is never relabelled as cancelled.
                 with self.lock:
                     job.checkpoint()
+                    job.close_export_phase("ended" if result.get("ok") else "failed")
                     job.record.update(state="succeeded" if result.get("ok") else "failed",
                                       result=result, error=result.get("error"), stage="Finished", can_cancel=False)
         except Cancelled:
             with self.lock:
+                job.close_export_phase("cancelled")
                 job.record.update(state="cancelled", stage="Cancelled", error="Cancelled by request.",
                                   result={"ok": False, "cancelled": True, "error": "Operation cancelled."},
                                   can_cancel=False)
         except Exception as exc:
             with self.lock:
+                job.close_export_phase("failed")
                 job.record.update(state="failed", stage="Failed", error=str(exc),
                                   result={"ok": False, "error": str(exc)}, can_cancel=False)
         finally:

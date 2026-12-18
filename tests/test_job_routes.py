@@ -51,6 +51,56 @@ class JobRoutesTest(unittest.TestCase):
         self.result = page.locator('#repatch-result')
         self.activity = page.locator('#job-activity')
 
+    def test_activity_retains_actual_stage_and_trace_disclosure(self):
+        page = self.page
+        page.set_viewport_size({'width': 1024, 'height': 768})
+        page.emulate_media(reduced_motion='reduce')
+        page.evaluate("""async () => {
+            jobs = [{id:'export-a',project,kind:'export',label:'Export A',state:'running',
+                     stage:'Encoding texture Body',updated:1,current:2,total:5,can_cancel:true,
+                     export_trace:[{phase:'prepare',state:'ended',offset_ms:0,duration_ms:250},
+                                   {phase:'build',state:'running',offset_ms:250}]}];
+            await AtelierJobs.refresh();
+        }""")
+        expect(self.activity.locator('.activity-summary')).to_have_text('Building assets · 2 / 5')
+        self.activity.click()
+        trace = page.locator('.job-trace')
+        summary = trace.locator('summary')
+        summary.focus()
+        page.keyboard.press('Enter')
+        expect(trace).to_have_attribute('open', '')
+        expect(trace).to_contain_text('0.25 s')
+        expect(trace.locator('.job-trace-bar')).to_have_count(1)
+        expect(trace).not_to_contain_text('Packing')
+        page.evaluate("""async () => {
+            Object.assign(jobs[0], {stage:'Packing mod containers…',current:0,total:0,updated:2});
+            Object.assign(jobs[0].export_trace[1], {state:'ended',duration_ms:900});
+            jobs[0].export_trace.push({phase:'pack',state:'running',offset_ms:1150});
+            await AtelierJobs.refresh();
+        }""")
+        expect(summary).to_be_focused()
+        expect(trace).to_have_attribute('open', '')
+        expect(trace).to_contain_text('Packing files')
+        expect(trace.locator('.job-trace-bar')).to_have_count(2)
+        first, second = trace.locator('.job-trace-bar').evaluate_all(
+            "(bars) => bars.map(bar => parseFloat(bar.style.getPropertyValue('--trace-offset')))"
+        )
+        self.assertEqual(first, 0)
+        self.assertAlmostEqual(second, 250 / 1150 * 100)
+        expect(self.activity.locator('.activity-summary')).to_have_text('Packing files')
+        page.evaluate("""async () => {
+            Object.assign(jobs[0], {state:'failed',stage:'Failed',error:'Pack failed',updated:3});
+            Object.assign(jobs[0].export_trace[2], {state:'failed',duration_ms:1200});
+            await AtelierJobs.refresh();
+        }""")
+        expect(trace).to_have_attribute('open', '')
+        expect(trace).to_contain_text('Failed · 1.20 s')
+        expect(page.locator('.job-recovery')).to_be_visible()
+        expect(self.activity.locator('.activity-summary')).to_be_hidden()
+        page.keyboard.press('Enter')
+        expect(trace).not_to_have_attribute('open', '')
+        expect(summary).to_be_focused()
+
     def test_folder_chrome_is_stationary_even_for_an_immediate_result(self):
         page = self.page
         # Start at the first layout, not after Playwright has waited for any

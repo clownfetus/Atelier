@@ -1267,6 +1267,8 @@ def build_mod(mod_name, tex_items, mat_items, out_dir, force=True, curve_items=N
                 sources.extend(container_files(pak[:-4]))
         jobs.checkpoint()
         if not private_output:
+            if relay_assets:
+                jobs.export_phase("publish")
             jobs.begin_publication()
         from atelier.mod_inputs import publish_mod
         result["artifacts"] = publish_mod(sources, out_dir, before_replace=before_replace)
@@ -1299,6 +1301,8 @@ def _build_mod_staged(mod_name, tex_items, mat_items, out_dir, force=True, curve
     stage = stage_dir
     os.makedirs(stage)
     applied, skipped = [], []
+    if relay_assets:
+        jobs.export_phase("build")
     # A model uploaded with its material bundle must keep those dependencies even
     # when a caller builds only the mesh row. The material builder includes each
     # content-addressed custom texture beside the edited material package.
@@ -1380,6 +1384,8 @@ def _build_mod_staged(mod_name, tex_items, mat_items, out_dir, force=True, curve
     staged_any = bool(applied)   # anything that must go through create_mod_iostore (small assets)
     audio_out = []
     if audio_items:
+        if relay_assets:
+            jobs.export_phase("pack")
         jobs.progress("Packing Wwise audio mod…")
         from atelier.handlers.audio import build_audio_pak
         audio_pak_name = f"{mod_name}_Audio_9999999_P.pak" if staged_any else f"{mod_name}_9999999_P.pak"
@@ -1393,6 +1399,8 @@ def _build_mod_staged(mod_name, tex_items, mat_items, out_dir, force=True, curve
         return {"ok": False, "error": "nothing staged: " + "; ".join(skipped), "skipped": skipped}
     os.makedirs(out_dir, exist_ok=True)
     if staged_any:
+        if relay_assets:
+            jobs.export_phase("pack")
         jobs.progress("Packing mod containers…")
         packed = uat(["create_mod_iostore", os.path.abspath(base), os.path.abspath(stage), "--usmap", USMAP])
         if not packed or packed.returncode or not os.path.isfile(base + ".utoc"):

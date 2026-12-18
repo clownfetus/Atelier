@@ -2240,6 +2240,7 @@ def _install_mod_payload(body):
     os.makedirs(out_dir, exist_ok=True)
     try:
         with key_lock('export-review-install'):
+            jobs.export_phase('prepare')
             tex_items, mat_items, curve_items, vfx_items, mesh_items, audio_items = \
                 _split_export_items(items)
             names = _export_names(mod_name, mixed_audio=bool(audio_items and len(audio_items) < len(items)),
@@ -2266,6 +2267,7 @@ def _install_mod_payload(body):
             if body.get("release_kit") and resp["ok"]:
                 project_name = os.path.basename(get_import_root().rstrip("/\\")) or "Project"
                 try:
+                    jobs.export_phase("kit")
                     resp["release_kit"] = _write_export_kit(
                         out_dir, mod_name, reviewed_kit, project_name=project_name,
                         built_variants=[{
@@ -2283,6 +2285,7 @@ def _install_mod_payload(body):
                 except Exception as error:
                     return {**resp, "ok": False, "built": True, "kit_failed": True, "error": str(error)}
             if mods and pak:
+                jobs.export_phase("install-check")
                 return _review_built_install(resp, mod_name, out_dir, mods, body.get('replacement_check'))
             return resp
     except Exception as e:

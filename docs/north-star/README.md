@@ -24,3 +24,12 @@ The comparison prototype illustrated an offline, simulated v1.2.23. It is a refe
 The app maintains the neutral surfaces, sentence-case labels, keyboard focus, theme semantics and layouts defined in the [design system](../DESIGN_SYSTEM.md). Check light and dark, Full/Calm/Off, OS reduced motion, forced colours, rapidly reversed state changes and a compact window before changing those rules.
 
 External flow references: [Photoroom Studio Shot](https://inspicado.com/journey/dc962dd8-e6a0-4553-9939-ac906e1fd84b/4ad06fac-2a24-40ec-9dea-fd55573c4a7f) keeps the asset visible through editing and save; [Notion export](https://inspicado.com/journey/d0969dd1-620a-4e6c-a196-6ef989c7b86b/0ad8a7dc-c9cf-40c2-a20d-00d36cc576e6) makes the next action clear but leaves the original surface. The captures show sequence, not production timing. The original Atelier sheet governs art and choreography.
+
+### Activity stage visibility
+
+With Activity closed, a running job in the current project shows its real stage
+and, if recorded, its count. Expanding a standard export’s **Stage timings**
+keeps the same job and recovery action in view; it never shows stages that were
+not entered or estimates a duration for interrupted work. Disclosure is
+optional and separate from the export assembly and its final contact. Motion
+Off must convey the same stages, outcomes and timings with no reveal animation.

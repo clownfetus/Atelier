@@ -269,3 +269,43 @@
     flex: none; min-height: max-content; overflow: visible;
   }
 }
+
+/* Compact worker status stays on the original Activity control. Nothing floats
+   over the viewer or competes with the export assembly. */
+.activity-caption { display: grid; text-align: start; min-width: 0; }
+.activity-summary {
+  display: flex; inline-size: 21ch; white-space: nowrap;
+  color: var(--muted); font: var(--studio-type-detail);
+}
+.activity-phase { overflow: hidden; text-overflow: ellipsis; }
+.activity-count { flex-shrink: 0; white-space: pre; font-variant-numeric: tabular-nums; }
+@media (max-width: 1100px) {
+  .activity-summary { inline-size: 20ch; font-size: var(--studio-text-micro); }
+}
+@media (max-width: 360px) {
+  .activity-summary { inline-size: 15ch; }
+}
+.job-trace { margin-top: 10px; }
+.job-trace summary { width: fit-content; padding-block: 4px; cursor: pointer; }
+.job-trace-list { list-style: none; margin: 4px 0 0; padding-inline-start: 10px; border-inline-start: 1px solid var(--border); }
+.job-trace-stage { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding-block: 3px; }
+.job-trace-scale, .job-trace-duration { color: var(--muted); font-variant-numeric: tabular-nums; }
+.job-trace-stage[data-phase-state="running"] { font-weight: 600; }
+.job-trace-stage[data-phase-state="failed"] .job-trace-duration { color: var(--status-warning-text, var(--text)); }
+.job-trace-track { position: relative; grid-column: 1 / -1; block-size: 3px; background: var(--border); }
+.job-trace-bar {
+  position: absolute; inset-inline-start: var(--trace-offset); inline-size: var(--trace-duration);
+  inset-block: 0; background: var(--muted); border-radius: var(--studio-shape-full);
+}
+.job-trace-stage[data-phase-state="failed"] .job-trace-bar { background: var(--status-warning-text, var(--text)); }
+@media (forced-colors: active) {
+  .job-trace-track, .job-trace-bar { forced-color-adjust: none; }
+  .job-trace-track { background: Canvas; outline: 1px solid CanvasText; }
+  .job-trace-bar { background: CanvasText; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion-mode="off"], [data-motion="reduce"]) .job-trace[open] > .job-trace-list {
+    animation: job-trace-in var(--studio-motion-fast) var(--studio-easing) both;
+  }
+}
+@keyframes job-trace-in { from { opacity: .5; translate: 0 -2px; } }

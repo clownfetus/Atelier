@@ -376,6 +376,11 @@ reopen a live comparison.
 Open **Activity** to see progress, results and warnings, or cancel work before
 files are written to their final destination. Interrupted jobs are recorded
 when you reopen the app. Entries marked **This session** are temporary.
+The Activity button shows the current stage even when closed, with a count
+only when the job reports one. On a standard export, open **Stage timings**
+to see the stages the worker reached and their recorded durations. An
+interrupted stage without a recorded end has no duration. These are diagnostic
+timings, not an estimate of when the export will finish.
 
 For an earlier export, choose **View this result** on its Activity row.
 It shows the recorded outcome, not your current selection. It does not
