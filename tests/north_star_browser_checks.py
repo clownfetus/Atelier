@@ -151,19 +151,25 @@ def run_relay(page, report=None):
       startRelay();
     }""")
 
-    def event(kind, path, sequence, age):
-        page.evaluate('args => relayEvent(...args)', [kind, path, sequence, age])
+    def event(kind, path, sequence, age, pause=None):
+        page.evaluate("""([kind, path, sequence, age, pause]) => {
+          relayEvent(kind, path, sequence, age);
+          if (pause === null) return;
+          const node = document.querySelector('[data-export-relay-flight="' + kind + '"]');
+          const animation = node.getAnimations()[0];
+          animation.pause();
+          animation.currentTime = pause;
+        }""", [kind, path, sequence, age, pause])
 
     assert not flight.count()
     event('mesh', 'X/Meshes/Body', 1, 1)
     assert not flight.count(), "A shared filename must not qualify as exact match"
-    event('mesh', 'B/Meshes/Body', 2, 2)
+    event('mesh', 'B/Meshes/Body', 2, 2, 0 if report else None)
     expect(flight).to_have_count(1)
     expect(flight).to_have_attribute('data-export-relay-flight','mesh')
     expect(page.locator('#export-job-stage .export-relay-label')).to_have_attribute('title','B/Meshes/Body')
     if report:
         # Freeze only local visual evidence; production uses live SVG with WAAPI.
-        flight.evaluate("(node) => {const animation = node.getAnimations()[0]; animation.pause(); animation.currentTime=0;}")
         for at in (0, 90, 170, 250, 289):
             flight.evaluate("(node, t) => {node.getAnimations()[0].currentTime=t;}", at)
             page.screenshot(path=str(report/f'export-relay-mesh-{at:03}.png'))
@@ -186,11 +192,10 @@ def run_relay(page, report=None):
       });
       observer.observe(host, {attributes:true, attributeFilter:['data-relay-fitting']});
     }""")
-    event('texture', 'A/Textures/T_A', 3, 3)
+    event('texture', 'A/Textures/T_A', 3, 3, 140)
     expect(flight).to_have_count(1)
     expect(flight).to_have_attribute('data-export-relay-flight','texture')
     assert mesh_shape.bounding_box() == settled_mesh, 'The mesh holds its pose during the approach'
-    flight.evaluate("(node) => {const a=node.getAnimations()[0]; a.pause(); a.currentTime=140;}")
     if report:
         page.screenshot(path=str(report/'export-relay-texture-140.png'))
     # Duplicate and out-of-order snapshots must keep that one flight.
@@ -216,12 +221,10 @@ def run_relay(page, report=None):
     peer.evaluate('(node) => node.getAnimations({subtree:true}).forEach(a => a.finish())')
     expect(stage).not_to_have_attribute('data-relay-fitting', '')
 
-    event('material', 'A/Materials/MI_A', 4, 4)
+    event('material', 'A/Materials/MI_A', 4, 4, 140)
     expect(flight).to_have_attribute('data-export-relay-flight','material')
     if report:
-        flight.evaluate("(node) => {const a=node.getAnimations()[0]; a.pause(); a.currentTime=140;}")
         page.screenshot(path=str(report/'export-relay-material-140.png'))
-        flight.evaluate("(node) => node.getAnimations()[0].play()")
     before = stage.bounding_box()
     page.evaluate("""() => {
       const host = document.querySelector('.export-review-stage');
@@ -231,6 +234,7 @@ def run_relay(page, report=None):
       }).observe(host, {attributes:true, attributeOldValue:true, attributeFilter:['data-north-star-beat']});
       relayEvent(null, null, 0, 5); // no fake item while packing
       AtelierExportReview.finish(relayFixture, {ok:true, pak_path:'exports/Relay.pak'});
+      document.querySelector('[data-export-relay-flight="material"]').getAnimations()[0].play();
     }""")
     expect(modal.get_by_role('button', name='Show exported files')).to_be_enabled()
     expect(flight).to_have_count(0)
