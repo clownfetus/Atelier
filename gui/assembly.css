@@ -91,6 +91,9 @@
 .assembly-selection-route { display:flex; align-items:center; gap:inherit; flex:1; min-width:0; overflow:hidden; }
 .assembly-selection-route > * { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #viewport-box #assembly-surface-toggle { pointer-events:auto; flex:none; padding-inline:var(--studio-space-2); white-space:nowrap; }
+.assembly-isolation-status { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); }
+#viewport-box #assembly-isolation-restore { pointer-events:auto; flex:none; padding-inline:var(--studio-space-2); white-space:nowrap; }
+
 .assembly-surface-marker { position:absolute; width:1px; height:1px; pointer-events:none; z-index:2; color:var(--text); }
 .assembly-surface-marker::before { content:''; display:block; position:absolute; left:-4px; top:-4px; width:8px; height:8px; border:2px solid var(--text); border-radius:50%; background:var(--bg2); }
 .assembly-surface-route { display:grid; gap:var(--studio-space-1); position:absolute; margin:0;

@@ -17,12 +17,26 @@ window.__assembly = {
  refresh:()=>refreshAssemblyMeshes(new Set(meshMeta.map(meta=>meta.game_rel))),
  orbitAndOpen:()=>{controls.rotateLeft(.12);const before=window.__assembly.state();document.querySelector('#assembly-material-context .assembly-primary').click();return before;},
  state:()=>({camera:camera.position.toArray(),target:controls.target.toArray(),selected:selectedMaterial,raf,
+   draft:JSON.stringify(edited), visible:modelRoot.children.map(child=>child.visible),
    form:lobbyShape, handoffPending:!!libraryHandoff?.busy, mesh:matData[selectedMaterial]?.mesh_game_rel, instance:assembly.selectedSurface()?.object?.uuid,
    canvas:[renderer.domElement.width,renderer.domElement.height,renderer.domElement.clientWidth,renderer.domElement.clientHeight],
    surface:assembly.selectedSurface()?.object?.name,project:viewportProject,decodes:window.__assemblyDecodes||0}),
  point:(name)=>{const world=name ? modelRoot.getObjectByName(name).getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(0,1.5,.3);
    const p=world.project(camera),r=renderer.domElement.getBoundingClientRect();
    return {x:r.x+(p.x+1)*r.width/2,y:r.y+(1-p.y)*r.height/2};},
+};
+window.__assembly.watchDraw = () => {
+  if (window.__assembly.restoreDraw) return;
+  const render = renderer.render;
+  renderer.render = function(...args) {
+    const names = [];
+    modelRoot.traverseVisible(node => {
+      if (node.isMesh && node.layers.test(camera.layers)) names.push(node.name);
+    });
+    window.__assembly.drawn = names;
+    return render.apply(this, args);
+  };
+  window.__assembly.restoreDraw = () => { renderer.render = render; window.__assembly.restoreDraw = null; };
 };
 loader.loadAsync = async url=>{
  window.__assemblyDecodes=(window.__assemblyDecodes||0)+1;
@@ -42,7 +56,45 @@ loader.loadAsync = async url=>{
 '''
 
 
-def run_assembly_checks(context, url, report, checks, *, audit_only=False):
+def check_surface_isolation(tab, report, checks, material_saves):
+    tab.evaluate('__assembly.watchDraw()')
+    writes = len(material_saves)
+    torso = tab.get_by_role('button', name='Body 01', exact=True)
+    torso.focus()
+    tab.keyboard.press('Enter')
+    tab.wait_for_function("__assembly.state().surface === 'Torso fixture'")
+    before = tab.evaluate('__assembly.state()')
+    toggle = tab.get_by_role('button', name='Isolate surface in preview', exact=True)
+    expect(toggle).to_be_enabled(timeout=4000)
+    toggle.focus()
+    tab.keyboard.press('Enter')
+    restore = tab.get_by_role('button', name='Restore view', exact=True)
+    expect(restore).to_be_focused()
+    expect(tab.locator('#assembly-isolation-status')).to_contain_text('Preview only')
+    tab.wait_for_function("JSON.stringify(__assembly.drawn) === JSON.stringify(['Torso fixture'])")
+    during = tab.evaluate('__assembly.state()')
+    assert all(before[key] == during[key] for key in ('camera', 'target', 'draft', 'visible'))
+    assert len(material_saves) == writes
+    tab.screenshot(path=str(report/'assembly-isolated-surface.png'))
+    tab.keyboard.press('Escape')
+    expect(restore).to_be_hidden()
+    expect(torso).to_be_focused()
+    tab.wait_for_function("__assembly.drawn?.includes('Arm fixture 1')")
+    assert tab.locator('#viewport-overlay').evaluate("node => node.classList.contains('active')")
+    tab.emulate_media(reduced_motion='reduce')
+    toggle.click()
+    expect(restore).to_be_focused()
+    tab.wait_for_function("JSON.stringify(__assembly.drawn) === JSON.stringify(['Torso fixture'])")
+    restore.click()
+    tab.wait_for_function("__assembly.drawn?.includes('Arm fixture 1')")
+    assert len(material_saves) == writes
+    assert tab.evaluate('__assembly.state()').get('camera') == before['camera']
+    tab.emulate_media(reduced_motion='no-preference')
+    tab.evaluate('__assembly.restoreDraw()')
+    checks.append('Exact preview-only surface isolation leaves camera, draft, model visibility and saved data unchanged; keyboard and reduced motion can restore it')
+
+
+def run_assembly_checks(context, url, report, checks, *, audit_only=False, isolation_only=False):
     tab = context.new_page()
     tab.set_viewport_size({'width':1600, 'height':1000})
     errors, thumbnails, effects_reads, material_saves = [], [], [], []
@@ -115,16 +167,19 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False):
         return point
 
     try:
-        tab.goto(url); tab.wait_for_function('window.__assembly && window.atelierProject?.()')
+        tab.goto(url,wait_until='domcontentloaded'); tab.wait_for_function('window.__assembly && window.atelierProject?.()')
         tab.wait_for_selector('#grid-area .card')
-        if not audit_only:
+        if not audit_only and not isolation_only:
             check_target_discovery(tab, report, checks)
         tab.evaluate("localStorage.setItem('atelier.assembly','0')")
         open_mesh = "mesh=>AtelierViewport.openMesh(mesh,'Assembly verification · synthetic mannequin')"
-        tab.evaluate(open_mesh, 'Meshes/SK_StandaloneFixture')
-        tab.wait_for_selector('.assembly-section')
-        assert tab.locator('#viewport-workspace-label').text_content() == 'Assembly View'
-        tab.locator('#viewport-close').click()
+        if not isolation_only:
+            tab.evaluate(open_mesh, 'Meshes/SK_StandaloneFixture')
+            tab.wait_for_selector('.assembly-section')
+            assert tab.locator('#viewport-workspace-label').text_content() == 'Assembly View'
+            tab.locator('#viewport-close').click()
+        else:
+            tab.evaluate("document.querySelectorAll('#project-overlay,#setup-overlay').forEach(n=>n.classList.remove('active'))")
         tab.evaluate(open_mesh, MESH)
         tab.wait_for_selector('.assembly-section')
         tab.wait_for_function("document.getElementById('viewport-canvas').getAttribute('aria-busy')==='false'")
@@ -139,6 +194,9 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False):
                 tab.locator('#settings-theme').select_option(theme, force=True)
                 run_scoped_a11y_audit(tab, report, checks, 'assembly-inspector', theme)
             assert not errors, errors
+            return
+        if isolation_only:
+            check_surface_isolation(tab, report, checks, material_saves)
             return
         summon = 'Characters/1029/1029001/Weapons/Demon/Meshes/SK_WP_1029001_Demon'
         tab.locator('#viewport-close').click()
@@ -212,6 +270,7 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False):
         tab.emulate_media(reduced_motion='no-preference')
         tab.evaluate('window.__watchMeshFlight.disconnect()')
         checks.append('A keyboard-selected mesh sends one exact teal piece to the visible section without moving camera or focus; interruption and reduced motion keep selection still')
+        check_surface_isolation(tab, report, checks, material_saves)
 
         tab.evaluate("""() => {
           window.__bindingPulses = [];

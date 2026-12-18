@@ -29,7 +29,7 @@ export function createAssemblyView(api) {
   let meshHandoff = null, cancelMeshFlight = null;
   let labelHit = null, labelPinned = false;
   let geometryCollapsed = false, compactSidebarOpen = false, texturesCollapsed = false, resizeState = null;
-  let lastGeometrySection = null;
+  let lastGeometrySection = null, isolationOpener = null;
   const compactSidebar = matchMedia('(max-width:960px)');
   // Honour an explicit shelf choice, otherwise give short windows the canvas first.
   const shortStudio = matchMedia('(max-height:680px)');
@@ -88,7 +88,16 @@ export function createAssemblyView(api) {
   labelToggle.setAttribute('aria-pressed', 'false');
   const surfaceLabel = make('div', null, 'assembly-surface-marker');
   surfaceLabel.id = 'assembly-surface-label'; surfaceLabel.hidden = true;
-  selection.append(selectionRoute, labelToggle); stage.append(selection, surfaceLabel);
+  const isolationStatus = make('span', null, 'assembly-isolation-status');
+  isolationStatus.id = 'assembly-isolation-status';
+  isolationStatus.setAttribute('role', 'status');
+  isolationStatus.hidden = true;
+  const restorePreview = make('button', 'Restore view');
+  restorePreview.id = 'assembly-isolation-restore';
+  restorePreview.type = 'button'; restorePreview.hidden = true;
+  restorePreview.setAttribute('aria-describedby', 'assembly-isolation-status');
+  restorePreview.addEventListener('click', () => restoreIsolation(true));
+  selection.append(selectionRoute, isolationStatus, restorePreview, labelToggle); stage.append(selection, surfaceLabel);
   const focusPanel = make('button', 'Geometry & Effects', 'assembly-geometry-reopen'); focusPanel.id = 'assembly-geometry-reopen';
   focusPanel.type = 'button'; focusPanel.setAttribute('aria-controls', geometry.id); stage.append(focusPanel);
 
@@ -108,6 +117,29 @@ export function createAssemblyView(api) {
   function ownership(path, custom = false) { return custom ? 'Project image' : projectRecord(path) ? 'In project' : 'Game original'; }
   function currentSection() { return hitSection(sections, surface) || sections.find(section => section.name === api.state().selected) || null; }
   function selectedInfo() { return api.state().data[api.state().selected]; }
+
+  function syncIsolation() {
+    const section = api.previewIsolation?.active();
+    const text = section ? 'Preview only · ' + (section.object.name || section.owner.name || api.label(section.name)) +
+      ' · Group ' + (section.groupIndex + 1) : '';
+    isolationStatus.hidden = restorePreview.hidden = !section;
+    selectionRoute.hidden = !!section;
+    if (isolationStatus.textContent !== text) {
+      isolationStatus.textContent = text;
+      isolationStatus.title = text;
+    }
+    if (!section) isolationOpener = null;
+  }
+
+  function restoreIsolation(returnFocus = false) {
+    const origin = isolationOpener;
+    if (!api.previewIsolation?.clear()) return false;
+    if (returnFocus) {
+      const row = [...$('assembly-sections').querySelectorAll('.assembly-section')].find(control => control.dataset.section === origin);
+      (row?.checkVisibility() ? row : $('viewport-canvas')).focus({preventScroll:true});
+    }
+    return true;
+  }
   function choose(section, fromRow = false) {
     const changedSection = currentSection()?.id !== section.id;
     surface = section; texture = null; materialFocus = false;
@@ -198,7 +230,20 @@ export function createAssemblyView(api) {
     modelActions.append(make('summary', 'Model actions'), edits);
     if (api.canSwapHair?.(info) && info.mesh_game_rel === picked.mesh_game_rel)
       edits.prepend(button('Swap hair', () => api.replaceMesh(picked.mesh_game_rel, true)));
-    actions.append(uv, modelActions); detail.append(actions);
+    actions.append(uv);
+    const exact = hitSection(sections, surface);
+    if (exact?.id === picked.id && api.previewIsolation?.canSet(exact)) {
+      const isolate = button('Isolate surface in preview', () => {
+        if (!api.previewIsolation.set(exact)) return;
+        isolationOpener = exact.id;
+        clearLink(); clearSurfaceLabel();
+        restorePreview.focus({preventScroll:true});
+      });
+      isolate.title = 'Show only this surface without changing the mod';
+      isolate.disabled = api.previewIsolation.active()?.id === exact.id;
+      actions.append(isolate);
+    }
+    actions.append(modelActions); detail.append(actions);
 
     // The selected-surface controls take room from the list. Reveal the chosen row after they have been laid out.
     const row = list.querySelector('.assembly-section[aria-pressed="true"]');
@@ -787,7 +832,7 @@ export function createAssemblyView(api) {
       lastMaterial = state.selected;
     }
     if (surface && !hitSection(sections, surface)) { surface = null; clearLink(); }
-    renderGeometry(); renderMaterial(); renderTextures(); renderEffects(); updateRelationships();
+    syncIsolation(); renderGeometry(); renderMaterial(); renderTextures(); renderEffects(); updateRelationships();
     api.signalChanged?.();
     if (focusedReveal && !focusedReveal.isConnected && document.activeElement === document.body) {
       libraryRevealControl(revealBinding)?.focus({preventScroll:true});
@@ -877,7 +922,7 @@ export function createAssemblyView(api) {
   mountResize(resourceResize, '--assembly-material-width', 260, 460, -1);
   function setPanelsVisible(visible) {
     if (panels.getAttribute('aria-expanded') === String(visible)) return;
-    if (!visible) { clearLink(); clearSurfaceLabel(); }
+    if (!visible) { restoreIsolation(); clearLink(); clearSurfaceLabel(); }
     panels.setAttribute('aria-expanded', String(visible));
     panels.textContent = visible ? 'Hide panels' : 'Show panels';
     box.classList.toggle('assembly-panels-hidden', !visible);
@@ -890,7 +935,7 @@ export function createAssemblyView(api) {
   function setActive(value) {
     active = !!value; box.classList.toggle('is-assembly', active);
     geometry.hidden = shelf.hidden = context.hidden = resourceResize.hidden = selection.hidden = focusPanel.hidden = materialBrowse.hidden = !active;
-    if (!active) { clearSurfaceLabel(); returnedBinding = null; updateReturnedFile(); clearLink(); clearThumbnailWork(); effectsRequest?.abort(); effectsRequest = null; api.highlight(null); }
+    if (!active) { restoreIsolation(); clearSurfaceLabel(); returnedBinding = null; updateReturnedFile(); clearLink(); clearThumbnailWork(); effectsRequest?.abort(); effectsRequest = null; api.highlight(null); }
     else { shelfSignature = ''; layout(); sync(); }
   }
   function reset() {
@@ -922,7 +967,7 @@ export function createAssemblyView(api) {
   window.addEventListener('atelier:project-assets', schedule);
   window.addEventListener('pagehide', () => { reset(); cancelAnimationFrame(syncFrame); });
   setActive(false);
-  return {setActive, setPanelsVisible, sync:schedule, reset, canEditCandidate, resolveLibraryBinding, resolveReviewedSlot, restoreLibraryBinding, clearWorklight:clearLink, clearSurfaceLabel, surfacePicked(hit) {
+  return {setActive, setPanelsVisible, sync:schedule, syncIsolation, restoreIsolation, reset, canEditCandidate, resolveLibraryBinding, resolveReviewedSlot, restoreLibraryBinding, clearWorklight:clearLink, clearSurfaceLabel, surfacePicked(hit) {
     clearLink(); clearSurfaceLabel();
     if (hit.point) labelHit = hit;
     surface = hit; texture = null; materialFocus = false; lastMaterial = hit.name;

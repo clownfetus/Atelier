@@ -477,6 +477,11 @@ when available, switch between **Original** and **Edited**, or drag the
 **Assembly View**’s panels (toggleable via **Hide panels**) to inspect the
 selected surface’s material and texture slots.
 
+Select an exact surface in **Assembly → Geometry** and choose **Isolate
+surface in preview** to inspect it without reframing the camera. Choose **Restore
+view** or press **Escape** to return to the previous view. Isolation
+does not change saved visibility, material edits or mod exports.
+
 Open a recolour from its own costume tile. When the game assigns it a shared
 body, Studio loads that body with the selected costume’s materials. Costumes
 can use their own diffuse textures, colours applied through a ColorID mask, or both.

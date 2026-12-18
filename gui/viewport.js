@@ -9,6 +9,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import './viewport-skinning.js';
 import { createPreviewGltfLoader } from './viewport-preview-gltf.js';
 import { createViewportInspection } from './viewport-inspection.js';
+import { createViewportIsolation } from './viewport-isolation.js';
 import { createViewportAnimation } from './viewport-animation.js';
 import { createViewportFloor, paintNorthScan } from './viewport-effects.js';
 import { galleryShade } from './viewport-gallery.js';
@@ -88,6 +89,18 @@ const selection = createStudioSelection(() => ({
   selected:selectedMaterial, materials:matData, objects, metadata:meshMeta, generation,
   loading:materialTask, pending:modelLoading || hasPendingEdits() || recolour.pending(),
 }), section => { inspection.selectSurface(section); pickMaterial(section.name, false, section); });
+const isolationExclusions = ['viewport-showcase', 'viewport-original', 'viewport-wipe',
+  'viewport-regions', 'viewport-qa-ghost', 'viewport-qa-backfaces', 'viewport-qa-stress', 'viewport-skin-vfx-toggle'];
+const surfaceIsolation = createViewportIsolation({
+  root:() => modelRoot,
+  scope:() => ({
+    project:viewportProject, generation, form:lobbyShape, meshes:objects, metadata:meshMeta,
+    enabled:!!assembly?.active() && $('viewport-overlay').classList.contains('active') &&
+      viewportProject === window.atelierProject?.() && !modelLoading && !materialTask &&
+      !inspection?.capturing() && !isolationExclusions.some(id => $(id)?.matches('[aria-pressed=true],[aria-expanded=true]')),
+  }),
+  changed:() => { assembly?.syncIsolation(); assembly?.sync(); invalidateFrame(); },
+});
 const taskRail = createStudioTaskRail();
 let compactStudio;
 const recolour = createViewportRecolour({
@@ -574,6 +587,7 @@ function init() {
     beginGalleryLoad,
     fetch:(url, options) => materialFetch(url, options), texture:materialTexture, url:projectUrl, hex:linToHex,
     tintOriginal, textureRoles, applySurface, pickMaterial, label:materialLabel, notify:note, resize:onResize,
+    withSurfaceIsolation:surfaceIsolation.run,
     pickingArea:() => artwork.active() || areaProof?.picking(),
     pickArea:hit => artwork.active() ? artwork.pick(hit) : areaProof?.pick(hit),
     pickingColour:() => recolour.picking(),
@@ -607,6 +621,7 @@ function init() {
     pickingColour:() => recolour.picking(),
     pickDiffuseUV:(u, v) => recolour.handlePick({materialName: selectedMaterial, u, v}),
     sectionControl:name=>matData[name] ? sectionEye(name) : null,
+    previewIsolation:surfaceIsolation,
     projectAssets:()=>window.AtelierAssetEditors?.projectAssets() || [],
     signalChanged:refreshSignalRail,
     choose:(name,surface)=>{inspection.selectSurface(surface);pickMaterial(name,false,surface);},
@@ -748,7 +763,7 @@ function animate(now) {
       scanning = true;
     }
   }
-  const moving = inspection.render();
+  const moving = surfaceIsolation.run(() => inspection.render());
   skinVfx.drawGuide(camera, $('viewport-showcase').getAttribute('aria-pressed') !== 'true');
   if (moving || scanning || animation.playing()) invalidateFrame();
   if (!raf) lastFrame = 0;
@@ -857,6 +872,7 @@ function setViewportLoaderState(state) {
 }
 
 function clearModel() {
+  surfaceIsolation.clear();
   artwork.unmount();
   areaProof?.unmount();
   selection.clear();
@@ -1198,6 +1214,7 @@ function selectPreviewMesh(value) {
 
 async function changeObjects(targets, apply, {automatic=false, attachments=true, requireAll=false}={}) {
   if(modelLoading || saving || visibilityBusy.size || inspection?.capturing()){buildObjectPanel();return;}
+  surfaceIsolation.clear();
   const gen=generation;
   const pending=targets.filter(object=>!object.loaded);
   const before=new Set(Object.keys(matsByName));
@@ -1543,6 +1560,9 @@ function tintOriginal(material, data) {
 
 function pickMaterial(name, openEditor = true, surface = null, textureSlot = null) {
   if (matData[name]?.preview_game_rel) return;
+  const isolated = surfaceIsolation.active();
+  if (isolated && (isolated.name !== name || surface && (isolated.object !== surface.object ||
+      (surface.faceIndex ?? -1) * 3 < isolated.start || (surface.faceIndex ?? -1) * 3 >= isolated.end))) surfaceIsolation.clear();
   if (surface) assembly?.surfacePicked(surface);
   else { assembly?.clearWorklight(); assembly?.clearSurfaceLabel(); }
   if (!matData[name]) {
@@ -1747,6 +1767,7 @@ function editAssemblyMesh(gameRel, hairSwap = false) {
 }
 
 async function refreshAssemblyMeshes(changed) {
+  surfaceIsolation.clear();
   const gen = generation;
   const replacements = [];
   modelLoading = true;inspection.setLoading(true);refreshBlenderBtn();
@@ -3261,6 +3282,7 @@ window.addEventListener('keydown', e => {
     const menu = document.querySelector('#viewport-box .vp-menu[open]');
     if (menu) {menu.open=false;menu.querySelector('summary').focus();return;}
     if (skinVfx?.dismiss()) return;
+    if (assembly?.restoreIsolation(true)) return;
     if (compactStudio?.dismissPanels()) return;
     close();
   }
@@ -3446,6 +3468,12 @@ function workspaceSkinId() {
 
 window.AtelierViewport = { open, openMesh, openReviewedSlot, close, mount,
   sessionSelection:selection.sessionSelection, restoreSelection:selection.restoreSelection, canShowOnModel, showLibraryAsset, hasPendingEdits, focusPendingEdits,captureModPoster, reloadMaterials, hotReloadTexture, workspaceSkinId, label:materialLabel };
+
+// Expressive presets, comparison and captures show the complete costume.
+$('viewport-box').addEventListener('click', event => {
+  if (event.target.closest?.('#viewport-capture-menu .vp-capture-panel button,' +
+      isolationExclusions.map(id => '#' + id).join(','))) surfaceIsolation.clear();
+}, true);
 
 // Pointer or keyboard interaction takes precedence over the load reveal.
 $('viewport-box').addEventListener('pointerdown', stopTextureScan, true);

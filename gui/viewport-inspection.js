@@ -81,7 +81,8 @@ export function createViewportInspection(api) {
     syncProofDisclosure();
   });
   const raycaster = new THREE.Raycaster(), pointer = new THREE.Vector2();
-  const surfaceAtRay = createViewportPicking(raycaster, modelRoot);
+  const pickSurfaceAtRay = createViewportPicking(raycaster, modelRoot);
+  const surfaceAtRay = () => api.withSurfaceIsolation ? api.withSurfaceIsolation(pickSurfaceAtRay) : pickSurfaceAtRay();
   let hoverFrame = 0, hoverTimer = 0, pendingHover = null, lastHover = -Infinity;
   let down = null, opener = null, assetsLoading = false;
   let related = null;
