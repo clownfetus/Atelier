@@ -223,6 +223,15 @@
   font:var(--studio-text-detail)/1.4 var(--studio-mono);
   color:var(--text);
 }
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  :root[data-motion-mode=full] #workspace .vp-target-details[open][data-revealing] > .vp-target-content {
+    animation:vp-material-details-reveal 150ms var(--studio-easing);
+  }
+}
+@keyframes vp-material-details-reveal {
+  from { opacity:.68; transform:translateY(-3px); }
+  to { opacity:1; transform:translateY(0); }
+}
 #workspace .vp-quick-colour {
   display:grid;
   grid-template-columns:88px minmax(0,1fr);

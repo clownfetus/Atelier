@@ -2407,14 +2407,28 @@ function buildMaterialInspector(names = Object.keys(matData)) {
       details.open = !!detailsOpen;
       const summary = document.createElement('summary');
       summary.textContent = 'Material details';
+      const content = document.createElement('div');
+      content.className = 'vp-target-content';
+      // Native disclosure owns visibility and focus. Only a deliberate open
+      // gets the reveal; restoring a still-open material after a refresh does not.
+      summary.addEventListener('click', () => {
+        details.toggleAttribute('data-revealing', !details.open && !document.hidden &&
+          window.AtelierMotionPolicy?.mode() === 'full');
+      });
+      const settleReveal = event => {
+        if (event.animationName === 'vp-material-details-reveal') details.removeAttribute('data-revealing');
+      };
+      content.addEventListener('animationend', settleReveal);
+      content.addEventListener('animationcancel', settleReveal);
       const path = document.createElement('code');
       path.textContent = info.game_rel;
-      details.append(summary, path);
+      content.append(path);
       if (info.slot_name || Number.isInteger(info.slot_index)) {
         const slot = document.createElement('p');
         slot.textContent = ['Slot', Number.isInteger(info.slot_index) ? info.slot_index : '', info.slot_name].filter(value => value !== '' && value != null).join(' ');
-        details.append(slot);
+        content.append(slot);
       }
+      details.append(summary, content);
       advancedHost.append(details);
     }
     const state = document.createElement('span'); state.className = 'vp-selection-state vp-draft-state';

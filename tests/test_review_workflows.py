@@ -40,6 +40,68 @@ class ReviewWorkflows(unittest.TestCase):
             folder.mkdir(exist_ok=True, parents=True)
             page.screenshot(path=str(folder / (name + '.png')))
 
+    def test_model_studio_material_details_reveal_locally_and_close_on_keyboard(self):
+        page = self.open_page("""
+        window.__materialDetailsTest = {
+          open() {
+            const host = $('workspace-stage');
+            $('workspace').hidden = host.hidden = false;
+            AtelierViewport.mount(host);
+            $('viewport-overlay').classList.add('active');
+            const name = 'MI_Cape';
+            matData = {[name]: {game_rel:'Characters/Fixture/Materials/MI_Cape',
+              slot_name:'Cape', slot_index:2, colors:[], scalars:[]}};
+            selectedMaterial = name;
+            buildMaterialInspector();
+            $('viewport-guided-advanced').open = true;
+          },
+          rebuild: () => buildMaterialInspector(),
+        };
+        """)
+        page.set_viewport_size({'width': 900, 'height': 600})
+        page.emulate_media(reduced_motion='no-preference', forced_colors='none')
+        page.wait_for_function('!!window.__materialDetailsTest')
+        page.evaluate("""() => {
+          document.querySelectorAll('#project-overlay,#setup-overlay,#update-overlay').forEach(node=>node.classList.remove('active'));
+          document.documentElement.dataset.motionMode='full';
+          __materialDetailsTest.open();
+        }""")
+        details = page.locator('.vp-target-details')
+        summary = details.locator('summary')
+        stage = page.locator('#viewport-stage')
+        expect(details.locator('code')).to_be_hidden()
+        proof = summary.evaluate("""summary => {
+          const details=summary.parentElement, stage=document.getElementById('viewport-stage');
+          summary.focus({preventScroll:true});
+          const bounds=stage.getBoundingClientRect().toJSON();
+          summary.click();
+          const names=details.getAnimations({subtree:true}).map(animation=>animation.animationName);
+          const opened=stage.getBoundingClientRect().toJSON();
+          summary.click();
+          return {names,bounds,opened,closed:!details.open,hasFocus:document.activeElement===summary};
+        }""")
+        self.assertIn('vp-material-details-reveal', proof['names'])
+        self.assertEqual(proof['bounds'],proof['opened'])
+        self.assertTrue(proof['closed'] and proof['hasFocus'])
+        expect(details.locator('code')).to_be_hidden()
+        page.wait_for_function("document.querySelector('.vp-target-details').getAnimations({subtree:true}).length === 0")
+        summary.press('Enter')
+        expect(details.locator('code')).to_have_text('Characters/Fixture/Materials/MI_Cape')
+        expect(details.locator('code')).to_be_visible()
+        page.evaluate('__materialDetailsTest.rebuild()')
+        expect(details.locator('code')).to_be_visible()
+        self.assertEqual(details.evaluate('d=>d.getAnimations({subtree:true}).length'),0)
+        expect(stage).to_be_visible()
+        for motion, colours in [('reduce','none'),('no-preference','active')]:
+            page.emulate_media(reduced_motion=motion,forced_colors=colours)
+            summary.press('Enter')
+            expect(details.locator('code')).to_be_hidden()
+            summary.press('Enter')
+            expect(details.locator('code')).to_be_visible()
+            expect(summary).to_be_focused()
+            self.assertEqual(details.evaluate('d=>d.getAnimations({subtree:true}).length'),0)
+        self.save_proof(page,'model-studio-material-details-compact')
+
     def test_saved_looks_compare_then_restore_framing_without_changing_a_draft(self):
         from assembly_browser_checks import HOOK, MESH
         from atelier import view_references
