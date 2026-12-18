@@ -268,7 +268,15 @@
   min-height: min(50vh, 390px);
   text-align: center;
 }
-.material-ball-hero h3 { justify-self: start; margin: 0; font: var(--studio-type-label); color: var(--text); }
+.material-hero-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
+.material-hero-head [hidden] { display: none; }
+.material-hero-head h3 { margin: 0; font: var(--studio-type-label); color: var(--text); }
+.material-hero-peek[aria-pressed="true"] {
+  border-color: var(--acc);
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}
+.material-hero-peek[aria-disabled="true"] { opacity: .65; cursor: default; }
 .material-hero-plate {
   display: grid;
   place-items: center;

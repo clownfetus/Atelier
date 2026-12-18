@@ -6,7 +6,7 @@ import unittest
 from urllib.parse import parse_qs, urlsplit
 
 from PIL import Image, ImageChops
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 
 GUI = Path(__file__).resolve().parents[1] / 'gui'
@@ -154,6 +154,158 @@ class MaterialBallBrowserTest(unittest.TestCase):
             self.assertFalse(unavailable['ok'])
             self.assertIn('unchanged', unavailable['reason'])
             self.assertIsNone(blocked.evaluate('asset => AtelierMaterialBall.cached(asset,"A")', TARGET))
+
+
+    def test_peek_uses_the_verified_saved_frame_without_mutating_the_draft(self):
+        requests, pending = [], []
+        version = 'one'
+
+        def fixture(route):
+            request = route.request
+            assert request.method == 'GET', 'Peeking must not write material or project data'
+            path = urlsplit(request.url).path
+            if path == '/':
+                route.fulfill(content_type='text/html', body=HTML + '''
+                  <script src="/static/material-ball-ui.js"></script>
+                  <div id="material-overlay" class="overlay active">
+                    <div id="mat-stage"></div><input aria-label="Unrelated text">
+                  </div>
+                  <script>
+                    let edit = {colors:[{name:'Base Color Tint',rgba:[.1,.8,.2,1]}]};
+                    const host = document.getElementById('mat-stage');
+                    function openPeek(gameRel) {
+                      AtelierMaterialBallUI.hero(host,{gameRel,project:atelierProject(),
+                        draft:()=>edit,current:()=>true});
+                      AtelierMaterialBallUI.update(host,true);
+                    }
+                  </script>''')
+            elif path == '/static/material-ball-render.js':
+                # Keep this interaction regression deterministic under concurrent smoke runs.
+                # The test above exercises the actual GPU renderer, including draw(null).
+                route.fulfill(content_type='text/javascript', body='''
+                    export async function prepare(spec, get, guard) {
+                        for (const url of Object.values(spec.maps)) {
+                            if (!(await get(url)).ok) throw Error('No verified map');
+                        }
+                        function draw(canvas, draft) {
+                            guard();
+                            const tint = draft?.colors?.[0]?.rgba || spec.options.tint;
+                            const ctx = canvas.getContext('2d');
+                            ctx.fillStyle = 'rgb(' + tint.slice(0, 3).map(c=>Math.round(c*255)).join(',') + ')';
+                            ctx.fillRect(0, 0, canvas.width, canvas.height);
+                        }
+                        return {draw, dispose(){}, standalone() {
+                            const canvas = document.createElement('canvas');
+                            draw(canvas, null);
+                            return canvas.toDataURL();
+                        }};
+                    }''')
+            elif path.startswith('/static/'):
+                file = (GUI / path.removeprefix('/static/')).resolve()
+                self.assertTrue(file.is_relative_to(GUI))
+                route.fulfill(path=file, content_type='text/javascript')
+            elif path == '/api/material_ball':
+                game_rel = parse_qs(urlsplit(request.url).query)['game_rel'][0]
+                owner_project = request.headers['x-atelier-project']
+                requests.append((owner_project, game_rel))
+                if game_rel == 'Missing':
+                    return route.fulfill(json={'ok':False,'reason':'No verified saved surface'})
+                if version == 'hold':
+                    pending.append(route)
+                    return
+                route.fulfill(json={'ok':True, 'game_rel':game_rel, 'revision':version,
+                    'maps':{'basecolour':'/api/texture_png?game_rel=base&max_dim=256'},
+                    'options':{'tint':[1,.3,.15], 'roughness':.6, 'metallic':0, 'normalStrength':1}})
+            elif path == '/api/texture_png':
+                route.fulfill(content_type='image/png', body=map_bytes('base'))
+            else:
+                route.fulfill(status=404)
+
+        with sync_playwright() as pw, pw.chromium.launch(args=[
+            '--disable-background-networking',
+            '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1',
+            '--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader',
+        ]) as browser:
+            page = browser.new_page(reduced_motion='reduce', forced_colors='active')
+            page.route('**/*', lambda route: fixture(route)
+                       if urlsplit(route.request.url).hostname == '127.0.0.1' else route.abort())
+            page.goto('http://127.0.0.1:8127/', wait_until='domcontentloaded')
+            page.evaluate('gameRel => openPeek(gameRel)', TARGET)
+            frame = page.locator('#mat-stage canvas')
+            status = page.locator('#mat-stage [role=status]')
+            expect(frame).to_be_visible()
+            draft = frame.evaluate('canvas=>canvas.toDataURL()')
+            peek = page.get_by_role('button',name='Peek at saved')
+            expect(peek).to_be_visible(timeout=1500)
+            expect(peek).to_have_attribute('aria-pressed','false')
+            peek.focus()
+            before = frame.bounding_box()
+            page.keyboard.down('p')
+            expect(peek).to_have_attribute('aria-pressed','true')
+            expect(status).to_have_text('Saved preview · your draft is unchanged')
+            saved = frame.evaluate('canvas=>canvas.toDataURL()')
+            self.assertNotEqual(saved, draft)
+            self.assertEqual(frame.evaluate("c=>Array.from(c.getContext('2d').getImageData(0,0,1,1).data)"),
+                             [255,77,38,255])
+            self.assertEqual(frame.bounding_box(), before, 'The sphere must stay in the same place')
+            self.assertEqual(page.evaluate('edit.colors[0].rgba'), [.1,.8,.2,1])
+            self.assertIsNone(page.evaluate('AtelierMaterialBallUI.snapshot(host)'),
+                              'Never use peek pixels for a save receipt')
+            page.keyboard.up('p')
+            expect(status).to_have_text('Live preview · unsaved changes')
+            self.assertEqual(frame.evaluate('canvas=>canvas.toDataURL()'), draft)
+            expect(peek).to_be_focused()
+
+            peek.press('Enter')
+            expect(status).to_have_text('Saved preview · your draft is unchanged')
+            self.assertEqual(frame.evaluate('canvas=>canvas.toDataURL()'), saved)
+            page.keyboard.press('Escape')
+            expect(status).to_have_text('Live preview · unsaved changes')
+            expect(peek).to_be_focused()
+            peek.click()
+            expect(status).to_have_text('Saved preview · your draft is unchanged')
+            page.evaluate('dispatchEvent(new Event("blur"))')
+            expect(status).to_have_text('Live preview · unsaved changes')
+
+            text = page.get_by_role('textbox',name='Unrelated text')
+            text.press('p')
+            expect(text).to_have_value('p')
+            expect(peek).to_have_attribute('aria-pressed','false')
+            self.assertEqual(requests, [('A',TARGET)], 'All peeks reuse the one verified renderer')
+
+            peek.click()
+            expect(status).to_have_text('Saved preview · your draft is unchanged')
+            page.evaluate('edit.colors[0].rgba = [.8,.1,.3,1]; AtelierMaterialBallUI.update(host,true)')
+            expect(status).to_have_text('Live preview · unsaved changes')
+            latest = frame.evaluate('canvas=>canvas.toDataURL()')
+            self.assertNotIn(latest, (draft, saved))
+            peek.click()
+            expect(status).to_have_text('Saved preview · your draft is unchanged')
+            version = 'hold'
+            page.evaluate('AtelierMaterialBall.invalidate("A")')
+            expect(peek).to_have_attribute('aria-pressed','false')
+            expect(peek).to_be_focused()
+            self.assertEqual(frame.evaluate('canvas=>canvas.toDataURL()'), latest,
+                             'Version refresh must remove old saved pixels immediately')
+            expect(peek).to_have_attribute('aria-disabled','true')
+            # Bound the wait for the replacement manifest, and test a verified fallback.
+            for _ in range(50):
+                if pending:
+                    break
+                page.wait_for_timeout(20)
+            self.assertTrue(pending)
+            version = 'two'
+            pending.pop().fulfill(json={'ok':False,'reason':'No verified saved surface'})
+            expect(status).to_have_text('No verified saved surface')
+            expect(peek).to_have_attribute('aria-disabled','true')
+            expect(frame).to_be_hidden()
+
+            page.evaluate('project = "B"; AtelierMaterialBallUI.projectChanged(project)')
+            expect(page.locator('#mat-stage')).to_be_hidden()
+            page.evaluate('openPeek("Missing")')
+            expect(status).to_have_text('No verified saved surface')
+            expect(peek).to_have_count(0)
+            self.assertEqual(page.evaluate('edit.colors[0].rgba'), [.8,.1,.3,1])
 
 
 if __name__ == "__main__":

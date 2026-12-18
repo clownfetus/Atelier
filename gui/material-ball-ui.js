@@ -111,8 +111,18 @@
     const stage = document.createElement('section');
     stage.className = 'material-ball-hero';
     stage.setAttribute('aria-label', 'Material preview');
+    const head = document.createElement('div');
+    head.className = 'material-hero-head';
     const heading = document.createElement('h3');
     heading.textContent = 'Material preview';
+    const peek = document.createElement('button');
+    peek.type = 'button';
+    peek.className = 'btn btn-small material-hero-peek';
+    peek.textContent = 'Peek at saved';
+    peek.hidden = true;
+    peek.setAttribute('aria-pressed', 'false');
+    peek.setAttribute('aria-keyshortcuts', 'P');
+    head.append(heading, peek);
     const plate = document.createElement('div');
     plate.className = 'material-hero-plate';
     const canvas = document.createElement('canvas');
@@ -130,19 +140,74 @@
     const note = document.createElement('p');
     note.className = 'material-hero-note';
     note.textContent = 'Preview lighting · supported surface settings only';
-    stage.append(heading, plate, status, note);
+    const hint = document.createElement('span');
+    hint.textContent = ' · Focus Peek at saved and hold P, or toggle it.';
+    hint.hidden = true;
+    note.append(hint);
+    stage.append(head, plate, status, note);
     host.append(stage);
     host.hidden = false;
 
+    const lifecycle = new AbortController();
+    const events = {signal:lifecycle.signal};
     let controller, live, frame, ready = false, dirty = false, lastDraft;
-    const owner = {project, refresh, snapshot, update:changed => { dirty = changed; schedule(); }, dispose};
+    let peekMode, peekSignature, draftFrame;
+    const owner = {project, refresh, snapshot, update(changed) {
+      dirty = changed;
+      if (peekMode && peekSignature !== JSON.stringify(draft())) stopPeek();
+      schedule();
+    }, dispose};
     heroes.set(host, owner);
     const owns = () => heroes.get(host) === owner && host.isConnected && current() &&
       window.atelierProject?.() === project;
     const announce = message => { if (status.textContent !== message) status.textContent = message; };
+    const draftLabel = () => dirty ? 'Live preview · unsaved changes' : 'Live preview · saved values';
+
+    function startPeek(mode) {
+      if (peekMode || !ready || peek.hidden || !owns() || canvas.hidden || document.hidden) return;
+      peekMode = mode;
+      peekSignature = JSON.stringify(draft());
+      peek.setAttribute('aria-pressed', 'true');
+      schedule();
+    }
+    function stopPeek(repaint = true) {
+      if (!peekMode) return;
+      peekMode = null;
+      peekSignature = null;
+      peek.setAttribute('aria-pressed', 'false');
+      if (draftFrame && owns()) {
+        // A saved manifest can be invalidated before its replacement arrives.
+        // Restore the draft pixels without asking the now-stale renderer.
+        const context = canvas.getContext('2d');
+        context.clearRect(0, 0, canvas.width, canvas.height);
+        context.drawImage(draftFrame, 0, 0);
+      }
+      draftFrame = null;
+      if (ready && owns()) announce(draftLabel());
+      if (repaint) schedule();
+    }
+    peek.addEventListener('click', () => peekMode ? stopPeek() : startPeek('toggle'), events);
+    peek.addEventListener('keydown', event => {
+      if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey ||
+          event.metaKey || event.shiftKey || stage.closest('[inert]')) return;
+      if (event.key === 'Escape' && peekMode) {
+        event.preventDefault();
+        event.stopPropagation();
+        stopPeek();
+      } else if (event.key.toLowerCase() === 'p' && !event.repeat) {
+        event.preventDefault();
+        startPeek('hold');
+      }
+    }, events);
+    peek.addEventListener('keyup', event => {
+      if (event.key.toLowerCase() === 'p' && peekMode === 'hold') stopPeek();
+    }, events);
+    peek.addEventListener('blur', () => stopPeek(), events);
+    window.addEventListener('blur', () => stopPeek(), events);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) stopPeek(); }, events);
 
     function snapshot() {
-      if (!owns() || !ready || canvas.hidden || lastDraft !== JSON.stringify(draft())) return null;
+      if (!owns() || !ready || peekMode || canvas.hidden || lastDraft !== JSON.stringify(draft())) return null;
       const rect = canvas.getBoundingClientRect();
       const x = rect.left + rect.width/2, y = rect.top + rect.height/2;
       if (!rect.width || !canvas.contains(document.elementFromPoint(x,y))) return null;
@@ -161,8 +226,13 @@
       lastDraft = undefined;
     }
 
-    function dispose() { drop(); }
+    function dispose() {
+      lifecycle.abort();
+      draftFrame = null;
+      drop();
+    }
     function fallbackOnly(message) {
+      peek.setAttribute('aria-disabled', 'true');
       canvas.hidden = true;
       fallback.removeAttribute('hidden');
       announce(message);
@@ -175,11 +245,24 @@
         const values = draft();
         const signature = JSON.stringify(values);
         try {
-          if (signature !== lastDraft) { live.draw(values); lastDraft = signature; }
+          if (!draftFrame && signature !== lastDraft) { live.draw(values); lastDraft = signature; }
+          if (peekMode && !draftFrame) {
+            const copy = document.createElement('canvas');
+            copy.width = canvas.width;
+            copy.height = canvas.height;
+            copy.getContext('2d').drawImage(canvas, 0, 0);
+            // No draft overrides: draw this exact saved manifest with the
+            // same maps, camera and lighting as the working sphere.
+            live.draw(null);
+            draftFrame = copy;
+          }
           canvas.hidden = false;
           fallback.setAttribute('hidden', '');
-          announce(dirty ? 'Live preview · unsaved changes' : 'Live preview · saved values');
+          if (peek.hidden) peek.hidden = hint.hidden = false;
+          if (peek.hasAttribute('aria-disabled')) peek.removeAttribute('aria-disabled');
+          announce(peekMode ? 'Saved preview · your draft is unchanged' : draftLabel());
         } catch (_) {
+          stopPeek(false);
           ready = false;
           drop();
           fallbackOnly('Preview unavailable. Your material edits are unchanged.');
@@ -187,6 +270,8 @@
       });
     }
     async function refresh() {
+      stopPeek(false);
+      peek.setAttribute('aria-disabled', 'true');
       ready = false;
       drop();
       if (!owns()) return;
@@ -212,6 +297,11 @@
     refresh();
   }
 
+  function projectChanged(project) {
+    const host = document.getElementById('mat-stage'), owner = heroes.get(host);
+    if (owner && owner.project !== project) clearHero(host);
+  }
+
   window.addEventListener('atelier:material-ball-invalidated', event => {
     const main = heroes.get(document.getElementById('mat-stage'));
     if (main?.project === event.detail?.project) main?.refresh();
@@ -220,5 +310,6 @@
       if (owner?.project === event.detail?.project) owner.invalidate();
     }
   });
-  window.AtelierMaterialBallUI = Object.freeze({panel, unmount, hero, clearHero, snapshot:host => heroes.get(host)?.snapshot(), update:(host, dirty) => heroes.get(host)?.update(dirty)});
+  window.AtelierMaterialBallUI = Object.freeze({panel, unmount, hero, clearHero, projectChanged,
+    snapshot:host => heroes.get(host)?.snapshot(), update:(host, dirty) => heroes.get(host)?.update(dirty)});
 })();

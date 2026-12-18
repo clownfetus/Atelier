@@ -5397,6 +5397,7 @@ function _applyActiveProject(name) {
     window.AtelierTrayFilters?.closeProfiles();
   }
   _activeProjectName = name;
+  window.AtelierMaterialBallUI?.projectChanged(name);
   window.AtelierJobs?.projectChanged?.();
   window.AtelierExportReview?.projectChanged?.(name);
   renderTrayProgress();
