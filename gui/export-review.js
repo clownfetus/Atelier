@@ -17,6 +17,144 @@
   }
   function settleNorthStar() { endNorthStar?.(); endNorthStar = null; }
   const playingNorthStar = () => stageHost?.dataset.northStar === 'playing';
+  const relayParts = new Set(['texture', 'mesh', 'material']);
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const relayPolicy = matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)');
+  let relayLayer, relayFlight, relayFinal, relayPending;
+  const protectedFinal = () => playingNorthStar() || !!relayFinal;
+  function canRelay() {
+    return !relayPolicy.matches && !document.hidden && window.AtelierNorthStar?.mode() === 'full'
+      && overlay.classList.contains('active');
+  }
+  function clearRelay() {
+    relayFinal = relayPending = null; relayFlight?.stop();
+    relayLayer?.remove(); relayLayer = null;
+    stageHost?.removeAttribute('data-relaying');
+  }
+  function relaySvg() {
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('viewBox', '0 0 440 310');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    return svg;
+  }
+  function makeRelayLayer() {
+    const contactPiece = window.AtelierNorthStar?.stageContactPiece;
+    if (!contactPiece) return null;
+    const svg = relaySvg();
+    svg.classList.add('export-relay-layer');
+    for (const kind of relayParts) {
+      const piece = contactPiece(kind);
+      piece.dataset.relaySocket = kind;
+      svg.append(piece);
+    }
+    stageHost.append(svg);
+    return svg;
+  }
+  function flyRelay(source, kind, valid) {
+    if (relayFlight || !canRelay() || typeof Element.prototype.animate !== 'function') return;
+    const helper = window.AtelierAssetHandoff;
+    const scroll = panel.querySelector('.export-review-scroll');
+    const point = helper?.visiblePoint(source, {clip:[panel, scroll]});
+    if (!point || !source.parentElement.contains(document.elementFromPoint(point.x, point.y))) return;
+    relayLayer ||= makeRelayLayer();
+    const socket = relayLayer?.querySelector('[data-relay-socket="' + kind + '"]');
+    const box = stageHost.getBoundingClientRect(), target = socket?.getBoundingClientRect();
+    if (!target?.width || !helper?.visiblePoint(stageHost, {clip:[panel]})) return;
+    const x = target.left + target.width / 2, y = target.top + target.height / 2;
+    if (Math.hypot(point.x - x, point.y - y) < 24) return;
+    const flight = relaySvg();
+    flight.dataset.exportRelayFlight = kind;
+    const arriving = socket.cloneNode(true);
+    arriving.removeAttribute('data-relay-socket');
+    arriving.removeAttribute('data-docked');
+    flight.append(arriving);
+    const delta = (px, py, scale) => 'translate3d(' + (px - x) + 'px,' + (py - y) + 'px,0) scale(' + scale + ')';
+    const origin = delta(point.x, point.y, Math.min(.55, 17 / Math.max(target.width, target.height)));
+    Object.assign(flight.style, {left:box.left+'px', top:box.top+'px', width:box.width+'px', height:box.height+'px',
+      transformOrigin:(x-box.left)+'px '+(y-box.top)+'px', transform:origin});
+    stageHost.dataset.relaying = '';
+    document.body.append(flight);
+    let animation, frame, finished = false;
+    const stillValid = () => (relayFinal ? relayFinal.valid() : valid()) && canRelay();
+    const done = (landed = false) => {
+      if (finished) return;
+      finished = true;
+      relayFlight = null;
+      cancelAnimationFrame(frame);
+      if (landed && stillValid()) socket.dataset.docked = '';
+      flight.remove();
+      animation?.cancel();
+      if (relayFinal) relayFinal.play();
+      else flushRelay();
+    };
+    relayFlight = {stop:() => done(), speed:() => animation?.updatePlaybackRate(2.4)};
+    try {
+      animation = flight.animate([
+        {transform:origin, opacity:.84},
+        {transform:delta(point.x + (x-point.x)*.78, point.y + (y-point.y)*.78 - 14, .73), opacity:1, offset:.68},
+        {transform:delta(x, y, 1), opacity:1},
+      ], {duration:290, fill:'forwards', easing:'cubic-bezier(.22,.72,.23,1)'});
+      animation.finished.then(() => done(true), () => done());
+      const verify = () => {
+        if (!stillValid()) return done();
+        frame = requestAnimationFrame(verify);
+      };
+      frame = requestAnimationFrame(verify);
+    } catch (_) { done(); }
+  }
+  function flushRelay() {
+    if (relayFlight || !relayPending) return;
+    const {owner, jobId, item, sequence, marker} = relayPending;
+    relayPending = null;
+    if (!canRelay() || owner !== current || owner.relayActive !== sequence) return;
+    const row = [...owner.slip.querySelectorAll('[data-relay-path]')].find(node =>
+      node.dataset.relayPath === item.game_rel && node.dataset.relayKind === item.file_type);
+    const view = panel.querySelector('.export-review-scroll');
+    const point = window.AtelierAssetHandoff?.visiblePoint(row, {clip:[panel, view]});
+    const visible = point && row.parentElement.contains(document.elementFromPoint(point.x, point.y));
+    flyRelay(visible ? row : marker, item.file_type, () =>
+      current === owner && owner.jobId === jobId && owner.snapshot.project === window.atelierProject() && busy);
+  }
+  function updateRelay(job) {
+    if (current.format !== 'standard' || current.snapshot.batch || !current.slip ||
+        !Number.isFinite(job.updated) || job.updated < (current.relayUpdated ?? -Infinity)) return;
+    current.relayUpdated = job.updated;
+    const event = job.state === 'running' ? job.export_asset : null;
+    const stage = document.getElementById('export-job-stage');
+    if (!stage) return;
+    if (!event || !relayParts.has(event.kind) || !Number.isSafeInteger(event.sequence) || event.sequence < 1) {
+      // Packing/publication has no asset identity. Let the last observed
+      // departure finish rather than claiming a new item or tearing it down.
+      relayPending = null;
+      if (stage.textContent !== job.stage) stage.textContent = job.stage;
+      return;
+    }
+    if (event.sequence <= (current.relaySeen ?? 0)) return;
+    current.relaySeen = event.sequence;
+    const matches = current.snapshot.included.filter(item =>
+      item.file_type === event.kind && item.game_rel === event.game_rel && !item.reason);
+    const item = matches.length === 1 ? matches[0] : null;
+    current.relayActive = item ? event.sequence : null;
+    relayPending = null;
+    if (!item) {
+      stage.textContent = job.stage;
+      return;
+    }
+    const marker = window.AtelierMotion?.microPiece?.(event.kind, 16);
+    const label = el('span', job.stage, 'export-relay-label');
+    label.title = item.game_rel;
+    const sameName = current.snapshot.included.some(other => other !== item &&
+      other.file_type === item.file_type && fileName(other.game_rel) === fileName(item.game_rel));
+    if (sameName) label.textContent = job.stage + ' · ' + item.game_rel;
+
+    stage.replaceChildren(...(marker ? [marker, label] : [label]));
+    if (!canRelay() || job.updated < (current.relayAfter ?? -Infinity)) return;
+    // Keep the accepted departure continuous. One pending slot holds only
+    // the latest still-current start; misses are never replayed or queued.
+    relayPending = {owner:current, jobId:job.id, item, sequence:event.sequence, marker};
+    flushRelay();
+  }
   const receiptButtons = [];
   const recent = new Map();
   const keyOf = job => JSON.stringify([job.project, job.id]);
@@ -49,7 +187,14 @@
     };
     header.addEventListener('animationend', clearWorklight);
     header.addEventListener('animationcancel', clearWorklight);
+    relayPolicy.addEventListener('change', clearRelay);
+    document.addEventListener('visibilitychange', () => {
+      if (busy && current) current.relayAfter = Date.now() / 1000;
+      if (document.hidden) clearRelay();
+    });
+    window.addEventListener('resize', clearRelay);
     window.addEventListener('atelier:preferences', () => {
+      if (!canRelay()) clearRelay();
       panel.removeAttribute('data-worklight');
       // A density/theme refresh is not a motion cut. Let the exact-row
       // acknowledgement keep playing unless Full has actually been disabled.
@@ -89,7 +234,7 @@
       else if (event.shiftKey && document.activeElement === panel) {
         event.preventDefault(); last.focus();
       } else if (event.shiftKey && document.activeElement === first || !event.shiftKey && document.activeElement === last) {
-        if (playingNorthStar()) return;
+        if (protectedFinal()) return;
         event.preventDefault();
         if (panel.getAttribute('aria-modal') === 'true') (event.shiftKey ? last : first).focus();
         else hide();
@@ -98,7 +243,7 @@
     // Ordinary review is a supporting pane. A deliberate click in the editor
     // returns to that exact tool; only an explicit close cuts the final click.
     document.addEventListener('pointerdown', event => {
-      if (!overlay.classList.contains('active') || playingNorthStar() || panel.contains(event.target) ||
+      if (!overlay.classList.contains('active') || protectedFinal() || panel.contains(event.target) ||
           panel.getAttribute('aria-modal') === 'true' || event.target.closest('.overlay.active')) return;
       if (busy) hiddenByUser = true;
       returnToActivity = null;
@@ -146,7 +291,10 @@
   }
   function show() {
     const opening = !overlay.classList.contains('active');
-    if (opening) opener = document.activeElement;
+    if (opening) {
+      opener = document.activeElement;
+      if (busy && current?.relayAfter) current.relayAfter = Date.now() / 1000;
+    }
     hiddenByUser = false;
     overlay.classList.add('active'); panel.focus();
     if (opening) announce();
@@ -161,7 +309,8 @@
   function closeDialog(restoreFocus = true) {
     if (!overlay.classList.contains('active')) return;
     window.AtelierConflictCompare?.close();
-    settleNorthStar();
+    settleNorthStar(); clearRelay();
+    if (busy && current) current.relayAfter = Date.now() / 1000;
     overlay.classList.remove('active');
     panel.removeAttribute('data-worklight');
     announce();
@@ -232,6 +381,10 @@
   }
   function reset(heading, state, {stageState = state, result = false, complete = false} = {}) {
     settleNorthStar();
+    const preserveRelay = complete && current?.fresh && canRelay() && relayLayer &&
+      (relayFlight || relayLayer.querySelector('[data-docked]'));
+    if (preserveRelay) { relayPending = null; relayLayer.remove(); } // glyph remounts in the same box
+    else clearRelay();
     restoreOverwrite();
     title.textContent = heading; body.replaceChildren(); actions.replaceChildren();
     count.hidden = true; report.hidden = true; report.replaceChildren();
@@ -255,7 +408,24 @@
         ? window.AtelierMotionPolicy?.mode() : 'off';
     const freshWorking = mode === 'full' && glyph?.state === 'busy';
     showStage(stageState, result);
-    if (freshWorking) endNorthStar = window.AtelierNorthStar?.playStage(stageHost);
+    if (freshWorking && preserveRelay && relayLayer) {
+      stageHost.append(relayLayer);
+      const owner = current;
+      const valid = () => current === owner && owner.snapshot.project === window.atelierProject();
+      const play = () => {
+        const contacts = [...relayLayer.querySelectorAll('[data-docked]')].map(node => node.dataset.relaySocket);
+        if (valid() && canRelay() && contacts.length) {
+          endNorthStar = window.AtelierNorthStar?.playStage(stageHost, {contacts});
+        }
+        clearRelay();
+      };
+      if (relayFlight) {
+        relayFinal = {valid, play};
+        // Immediately expose the receipt, let the in-flight piece finish from
+        // its current pose in ~120ms max, then play from the matched contact.
+        relayFlight.speed();
+      } else play();
+    } else if (freshWorking) endNorthStar = window.AtelierNorthStar?.playStage(stageHost);
     if (mode === 'calm') panel.dataset.worklight = mode;
   }
   // The glyph is decorative; status text stays the accessible record of the build.
@@ -435,6 +605,14 @@
       const mark = el('span', undefined, 'export-review-stitch');
       mark.setAttribute('aria-hidden', 'true');
       label.prepend(mark);
+    }
+    if (!item.reason && relayParts.has(item.file_type)) {
+      const marker = window.AtelierMotion?.microPiece?.(item.file_type, 16);
+      if (marker) {
+        marker.dataset.relayPath = item.game_rel;
+        marker.dataset.relayKind = item.file_type;
+        heading.append(marker);
+      }
     }
     if (item.reason && item.selected) label.classList.add('export-review-asset-blocked');
     heading.append(el('strong', assetName(item)), label);
@@ -1105,6 +1283,7 @@
     },
     projectChanged(project) {
       if (!overlay) return;
+      if (current?.snapshot.project !== project) clearRelay();
       updateReceipt(busy && current?.snapshot.project === project ? 'View export progress'
         : lastResult?.snapshot.project === project ? resultLabel(lastResult.result) : '');
     },
@@ -1181,14 +1360,15 @@
       if (current?.snapshot !== snapshot) return;
       busy = true;
       current.jobId = null;
+      current.relaySeen = 0; current.relayUpdated = -Infinity; current.relayActive = null;
       reset(snapshot.batch ? 'Building profile variants…' : 'Building mod…', 'busy');
+      const stage = el('p', 'Starting…'); stage.id = 'export-job-stage'; stage.setAttribute('role','status'); body.append(stage);
       metadata(snapshot);
       const message = snapshot.batch ? 'Building each saved selection profile in the export folder.'
         : snapshot.copyToMods ? 'Building the selected saved edits, then checking for conflicts in your mods folder.'
         : 'Building the selected saved edits in the export folder.';
       body.append(el('p', message));
       body.append(el('p', 'This operation has no percentage estimate. You can hide this window; the build will continue.'));
-      const stage = el('p', 'Starting…'); stage.id = 'export-job-stage'; stage.setAttribute('role','status'); body.append(stage);
       reviewedSelection();
       const cancel = button('Cancel export', async () => {
         try {
@@ -1210,11 +1390,13 @@
         window.AtelierJobs?.bindHandoff?.(job);
       }
       this.jobProgress(job);
+      updateRelay(job);
     },
     jobProgress(job) {
-      if (!busy || current?.snapshot?.project !== job.project || current.jobId !== job.id) return;
+      if (!busy || current?.snapshot?.project !== job.project || current.jobId !== job.id ||
+          (Number.isFinite(job.updated) && job.updated < (current.relayUpdated ?? -Infinity))) return;
       const stage = document.getElementById('export-job-stage');
-      if (stage) stage.textContent = job.stage;
+      if (stage && !stage.querySelector('.export-relay-label')) stage.textContent = job.stage;
       const cancel = document.getElementById('export-job-cancel');
       if (cancel) cancel.disabled = !job.can_cancel || job.state === 'cancelling';
     },
@@ -1242,7 +1424,7 @@
       current.fresh = false;
       if (visible) {
         show();
-        if (!playingNorthStar()) window.AtelierNorthContinuity?.acknowledge(body);
+        if (!playingNorthStar() && !relayFinal) window.AtelierNorthContinuity?.acknowledge(body);
       }
     },
     isBusy: () => busy,

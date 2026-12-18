@@ -413,6 +413,47 @@ class Cases(unittest.TestCase):
         self.assertIsNone(entry["OriginalStructHeader"])
         self.assertEqual(info["OriginalStructHeader"],{"keep":True})
 
+    def test_export_relay_is_exact_monotonic_and_not_recorded_in_activity(self):
+        reached = threading.Event()
+        advance = threading.Event()
+        stages = [
+            ("mesh", "Characters/A/Meshes/Same"),
+            ("material", "Characters/B/Materials/Same"),
+            ("texture", "Characters/C/Textures/Same"),
+        ]
+
+        def work(job):
+            for kind, path in stages:
+                J.progress("Working on Same", export_asset=(kind, path))
+                reached.set()
+                if not advance.wait(4):
+                    return {"ok": False}
+                advance.clear()
+            J.begin_publication()
+            reached.set()
+            if not advance.wait(4):
+                return {"ok": False}
+            return {"ok": True}
+
+        record = self.submit(work)
+        for n, (kind, path) in enumerate(stages, 1):
+            self.assertTrue(reached.wait(4))
+            reached.clear()
+            snapshot = self.manager.snapshot(record["id"], "A")
+            self.assertEqual(snapshot["export_asset"], {"kind":kind, "game_rel":path, "sequence":n})
+            self.assertNotIn("export_asset", self.manager.history("A")["jobs"][0])
+            persisted = self.manager.directory / (record["id"] + ".json")
+            self.assertNotIn("export_asset", json.loads(persisted.read_text(encoding="utf-8")))
+            with self.assertRaises(ValueError):
+                self.manager.snapshot(record["id"], "B")
+            advance.set()
+        self.assertTrue(reached.wait(4))
+        self.assertNotIn("export_asset", self.manager.snapshot(record["id"], "A"))
+        advance.set()
+        result = self.wait(record)
+        self.assertEqual(result["state"], "succeeded")
+        self.assertNotIn("export_asset", result)
+
     def test_background_http_export_keeps_legacy_result_and_owner(self):
         project_root = str(self.project.parent)
         with patch.multiple(C, PROJECTS_ROOT=project_root), patch.object(R,"PROJECTS_ROOT",project_root), \

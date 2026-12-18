@@ -2251,7 +2251,8 @@ def _install_mod_payload(body):
                                before_replace=_export_guard(body, names),
                                curve_items=curve_items, vfx_items=vfx_items,
                                mesh_items=mesh_items, audio_items=audio_items,
-                               asset_opts=_project_meta.get_asset_opts(get_import_root()))
+                               asset_opts=_project_meta.get_asset_opts(get_import_root()),
+                               relay_assets=True)
             if not result.get("ok"):
                 return {"ok": False, "error": result.get("error", "build failed")}
             pak = result.get("pak")

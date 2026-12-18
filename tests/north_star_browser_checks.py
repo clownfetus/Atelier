@@ -118,6 +118,143 @@ def run(page, report=None):
     assert page.evaluate("confirmOutcome") is False
     expect(page.locator('#mat-close')).to_be_focused()
 
+    run_relay(page, report)
+
+
+def run_relay(page, report=None):
+    modal = page.locator('.export-review-modal')
+    canvas = modal.locator('canvas.north-star-stage')
+    flight = page.locator('[data-export-relay-flight]')
+    sockets = modal.locator('[data-relay-socket][data-docked]')
+    stage = modal.locator('.export-review-stage')
+    page.evaluate("document.querySelector('#material-overlay').classList.remove('active')")
+    page.evaluate("""() => {
+      const make = (game_rel, file_type) => ({game_rel, file_type, name:game_rel.split('/').pop(), selected:true});
+      window.relayItems = [
+        make('A/Meshes/Body','mesh'), make('B/Meshes/Body','mesh'),
+        make('A/Textures/T_A','texture'),
+        {...make('A/Materials/MI_A','material'), selected:false, includedWithModel:true}
+      ];
+      window.startRelay = () => {
+        const assets = relayItems;
+        window.relayFixture = {project:atelierProject(), modName:'Relay fixture',
+          included:assets, items:assets, excluded:[], profiles:[], groups:[], skipped:0, copyToMods:false};
+        window.relayTimeOrigin = Date.now()/1000;
+        AtelierExportReview.open(relayFixture, {});
+        AtelierExportReview.start(relayFixture);
+      };
+      window.relayEvent = (kind, path, sequence, updated, project=atelierProject(), id='relay-fixture') => {
+        const job = {id, project, updated:relayTimeOrigin+updated/1000, kind:'export', state:'running', stage:path ? 'Building ' + path.split('/').pop() : 'Packing…'};
+        if (path) job.export_asset = {kind, game_rel:path, sequence};
+        AtelierExportReview.attachJob(relayFixture, job);
+      };
+      startRelay();
+    }""")
+
+    def event(kind, path, sequence, age):
+        page.evaluate('args => relayEvent(...args)', [kind, path, sequence, age])
+
+    assert not flight.count()
+    event('mesh', 'X/Meshes/Body', 1, 1)
+    assert not flight.count(), "A shared filename must not qualify as exact match"
+    event('mesh', 'B/Meshes/Body', 2, 2)
+    expect(flight).to_have_count(1)
+    expect(flight).to_have_attribute('data-export-relay-flight','mesh')
+    expect(page.locator('#export-job-stage .export-relay-label')).to_have_attribute('title','B/Meshes/Body')
+    if report:
+        # Freeze only local visual evidence; production uses live SVG with WAAPI.
+        flight.evaluate("(node) => {const animation = node.getAnimations()[0]; animation.pause(); animation.currentTime=0;}")
+        for at in (0, 90, 170, 250, 289):
+            flight.evaluate("(node, t) => {node.getAnimations()[0].currentTime=t;}", at)
+            page.screenshot(path=str(report/f'export-relay-mesh-{at:03}.png'))
+        flight.evaluate("(node) => node.getAnimations()[0].play()")
+    expect(flight).to_have_count(0)
+    expect(sockets).to_have_count(1)
+    expect(sockets).to_have_attribute('data-relay-socket','mesh')
+    settled_mesh = sockets.bounding_box()
+    event('texture', 'A/Textures/T_A', 3, 3)
+    expect(flight).to_have_count(1)
+    expect(flight).to_have_attribute('data-export-relay-flight','texture')
+    assert sockets.bounding_box() == settled_mesh, 'The mesh stays docked while a texture arrives'
+    if report:
+        flight.evaluate("(node) => {const a=node.getAnimations()[0]; a.pause(); a.currentTime=140;}")
+        page.screenshot(path=str(report/'export-relay-texture-140.png'))
+        flight.evaluate("(node) => node.getAnimations()[0].play()")
+    # Duplicate and out-of-order snapshots must keep that one flight.
+    event('texture', 'A/Textures/T_A', 3, 3)
+    event('mesh', 'B/Meshes/Body', 2, 2)
+    expect(flight).to_have_count(1)
+    expect(flight).to_have_attribute('data-export-relay-flight','texture')
+    expect(sockets).to_have_count(2)
+
+    event('material', 'A/Materials/MI_A', 4, 4)
+    expect(flight).to_have_attribute('data-export-relay-flight','material')
+    if report:
+        flight.evaluate("(node) => {const a=node.getAnimations()[0]; a.pause(); a.currentTime=140;}")
+        page.screenshot(path=str(report/'export-relay-material-140.png'))
+        flight.evaluate("(node) => node.getAnimations()[0].play()")
+    before = stage.bounding_box()
+    page.evaluate("""() => {
+      relayEvent(null, null, 0, 5); // no fake item while packing
+      AtelierExportReview.finish(relayFixture, {ok:true, pak_path:'exports/Relay.pak'});
+    }""")
+    expect(modal.get_by_role('button', name='Show exported files')).to_be_enabled()
+    expect(flight).to_have_count(0)
+    expect(canvas).to_be_visible()
+    expect(stage).to_have_attribute('data-north-star-beat','contact')
+    assert stage.bounding_box() == before
+    assert sockets.count() == 0, "The contact canvas exclusively owns finishing"
+    if report:
+        page.screenshot(path=str(report/'export-relay-contact.png'))
+    expect(canvas).to_have_count(0, timeout=4000)
+    modal.get_by_role('button', name='Close', exact=True).click()
+    page.evaluate('startRelay()')
+    modal.get_by_role('button', name='Hide', exact=True).click()
+    event('texture', 'A/Textures/T_A', 1, 1)
+    page.locator('#export-last-result').evaluate('button => button.click()')
+    event('texture', 'A/Textures/T_A', 1, 1)
+    expect(flight).to_have_count(0)
+    expect(sockets).to_have_count(0)
+
+    page.emulate_media(reduced_motion='reduce')
+    event('mesh', 'B/Meshes/Body', 2, 2)
+    expect(flight).to_have_count(0)
+    expect(page.locator('#export-job-stage')).to_contain_text('B/Meshes/Body')
+    page.evaluate("AtelierExportReview.finish(relayFixture, {ok:false,error:'Sample failure'})")
+    expect(canvas).to_have_count(0)
+    expect(modal.get_by_role('heading', name='Export failed')).to_be_visible()
+    page.emulate_media(reduced_motion='no-preference')
+
+    # Only the latest still-active event may follow the accepted departure.
+    modal.get_by_role('button', name='Close', exact=True).click()
+    viewport = page.viewport_size
+    page.set_viewport_size({'width':405, 'height':395})
+    page.evaluate("""() => {
+      startRelay();
+      relayEvent('mesh','B/Meshes/Body',1,1);
+      const node = document.querySelector('[data-export-relay-flight=mesh]');
+      window.relayFirst = node;
+      node?.getAnimations()[0].pause();
+      relayEvent('texture','A/Textures/T_A',2,2);
+      relayEvent('material','A/Materials/MI_A',3,3);
+    }""")
+    expect(flight).to_have_attribute('data-export-relay-flight','mesh')
+    expect(page.locator('#export-job-stage .export-relay-label')).to_have_attribute('title','A/Materials/MI_A')
+    assert flight.evaluate('node => window.relayFirst === node')
+    flight.evaluate('(node) => node.getAnimations()[0].finish()')
+    expect(flight).to_have_attribute('data-export-relay-flight','material')
+    compact_stage = stage.bounding_box()
+    page.evaluate("AtelierExportReview.finish(relayFixture,{ok:true,pak_path:'Compact.pak'})")
+    expect(canvas).to_be_visible()
+    expect(stage).to_have_attribute('data-north-star-beat','contact')
+    assert stage.bounding_box() == compact_stage
+    assert not modal.locator('[data-relay-socket]').count()
+    if report:
+        page.screenshot(path=str(report/'export-relay-compact-contact.png'))
+    modal.get_by_role('button', name='Close', exact=True).click()
+    expect(canvas).to_have_count(0)
+    page.set_viewport_size(viewport)
+
 
 def run_shader(page):
     """Compile the actual standard-material shader, measure no idle tint."""

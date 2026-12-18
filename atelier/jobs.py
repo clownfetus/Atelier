@@ -98,10 +98,10 @@ def cancellable_lock(lock):
         lock.release()
 
 
-def progress(stage, current_count=None, total=None, *, folder_check=None):
+def progress(stage, current_count=None, total=None, *, folder_check=None, export_asset=None):
     job = current()
     if job:
-        job.update(stage, current_count, total, folder_check=folder_check)
+        job.update(stage, current_count, total, folder_check=folder_check, export_asset=export_asset)
 
 
 def begin_publication(stage="Publishing exported files…"):
@@ -124,16 +124,24 @@ class Job:
         self.cancelled = threading.Event()
         self.thread = None
         self.skip_event = None
+        self.export_sequence = 0
+        self.export_asset = None
 
     def checkpoint(self):
         if self.cancelled.is_set():
             raise Cancelled()
 
-    def update(self, stage, current_count=None, total=None, *, folder_check=None):
+    def update(self, stage, current_count=None, total=None, *, folder_check=None, export_asset=None):
         self.checkpoint()
         with self.manager.lock:
             if not (self.record.get("skip_mod") or {}).get("pending"):
                 self.record["stage"] = stage
+            self.export_asset = None
+            if self.record["kind"] == "export" and export_asset is not None:
+                kind, game_rel = export_asset
+                if kind in ("texture", "mesh", "material") and isinstance(game_rel, str) and game_rel:
+                    self.export_sequence += 1
+                    self.export_asset = {"kind": kind, "game_rel": game_rel, "sequence": self.export_sequence}
             if current_count is not None:
                 self.record["current"] = current_count
             if total is not None:
@@ -145,6 +153,7 @@ class Job:
     def begin_publication(self, stage):
         with self.manager.lock:
             self.checkpoint()
+            self.export_asset = None
             self.record.update(can_cancel=False, stage=stage)
             self.manager.save(self.record)
 
@@ -278,7 +287,13 @@ class JobManager:
             record = self.records.get(job_id)
             if not record or record.get("project") != project:
                 raise ValueError("Job not found in this project")
-            return copy.deepcopy(record)
+            snapshot = copy.deepcopy(record)
+            job = self.live.get(job_id)
+            # The current asset is a momentary foreground cue, not a history,
+            # a completion receipt, or another persisted copy of the asset path.
+            if record["state"] == "running" and job and job.export_asset:
+                snapshot["export_asset"] = dict(job.export_asset)
+            return snapshot
 
     def list(self, project):
         return self.history(project)["jobs"]
