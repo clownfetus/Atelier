@@ -241,7 +241,7 @@ def _check_colour_id_links(context, url, report, checks):
     tab.route('**/api/asset_opts', option)
     tab.route('**/api/imported', lambda r: r.fulfill(json=[]))
     tab.route('**/api/import_texture', lambda r: (imports.append(r.request.url), r.fulfill(json={'ok': False})))
-    tab.route('**/api/dye_info?*', lambda r: r.fulfill(json={'dyeable': True, 'used': {'2': 1}}))
+    tab.route('**/api/dye_info?*', lambda r: r.fulfill(json={'dyeable': True, 'used': {'2': 1}, 'coverage': {'2': 100}}))
     for pattern in ('thumb?*', 'assembly_thumbnail?*', 'dye_preview', 'dye_overlay?*'):
         tab.route('**/api/' + pattern, picture)
     try:
@@ -269,6 +269,7 @@ def _check_colour_id_links(context, url, report, checks):
         expect(tab.locator('.dye-legend')).to_be_visible()
         tab.emulate_media(reduced_motion='reduce')
         legend = tab.get_by_role('button',name='Region 2',exact=True)
+        expect(legend).to_have_accessible_description('100%')
         before_nav = tab.evaluate('materialSaveSnapshot(matEditor)')
         tab.evaluate("""() => {
           window.__regionScroll = [];

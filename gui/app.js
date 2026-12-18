@@ -2059,11 +2059,12 @@ function _dyeLegendHtml(m) {
     const editable = Number.isInteger(index) && index > 0 &&
       m.colors.some(c => Number(dyeRegion.exec(c.name)?.[1]) === index);
     const tag = editable ? "button" : "div";
-    return `<${tag} class="dye-legend-row ${undy ? "undyed" : editable ? "" : "is-static"}" ${editable ? `type="button" onclick="matFocusRegion(${index}, event)"` : ""}>
+    const labelId = editable ? `mat-dye-region-${index}` : "";
+    return `<${tag} class="dye-legend-row ${undy ? "undyed" : editable ? "" : "is-static"}" ${editable ? `type="button" aria-labelledby="${labelId}" ${pct != null ? `aria-describedby="${labelId}-coverage"` : ""} onclick="matFocusRegion(${index}, event)"` : ""}>
       <span class="dye-sw" style="background:${sw}"></span>
-      <span class="dye-legend-name">${undy ? "Undyed" : "Region " + k}</span>
+      <span class="dye-legend-name" ${editable ? `id="${labelId}"` : ""}>${undy ? "Undyed" : "Region " + k}</span>
       ${curSw}
-      <span class="dye-legend-pct">${pct != null ? pct + "%" : ""}</span>
+      <span class="dye-legend-pct" ${editable && pct != null ? `id="${labelId}-coverage"` : ""}>${pct != null ? pct + "%" : ""}</span>
     </${tag}>`;
   }).join("");
   return `<div class="dye-legend">${rows}</div>`;
