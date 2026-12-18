@@ -195,6 +195,10 @@
   border: 0; padding: 0; background: transparent; overflow-wrap: anywhere;
 }
 #repatch-overlay .repatch-reviewed { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
+#repatch-overlay .repatch-previous-check {
+  margin-block-start: 8px; padding-block-start: 4px; border-block-start: 1px solid var(--border);
+}
+#repatch-overlay .repatch-previous-check > p { margin-block: 2px 4px; color: var(--muted); }
 #repatch-overlay .repatch-mod-list {
   max-height: min(38dvh, 345px); min-height: 48px; flex: 1 1 auto;
   scrollbar-gutter: stable; scroll-padding: 6px; padding-inline: 4px;

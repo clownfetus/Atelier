@@ -419,11 +419,33 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False):
         checks.append('Unverified references show the save target before exposing colour controls. Connected texture slots still require verified references')
         tab.locator('.assembly-section').filter(has_text='Body').first.click()
         tab.wait_for_selector('.assembly-texture-card')
-        tab.get_by_role('button',name='Inspect UVs',exact=True).click()
+        uv_opener = tab.get_by_role('button', name='Inspect UVs', exact=True)
+        uv_before = tab.evaluate('__assembly.state()')
+        held_uv = []
+        uv_module = '**/static/viewport-uv.js'
+        tab.route(uv_module, lambda route: held_uv.append(route))
+        try:
+            with tab.expect_request(uv_module):
+                uv_opener.press('Enter')
+            expect(tab.locator('.vp-uv-module-status')).to_have_text('Loading UV X-Ray…')
+            tab.locator('#viewport-uv-toggle').press('Escape')
+            expect(uv_opener).to_be_focused()
+            assert tab.locator('#viewport-uv-panel').is_hidden()
+            held_uv.pop().continue_()
+        finally:
+            for route in held_uv:
+                route.abort()
+            tab.unroute(uv_module)
+        uv_opener.press('Enter')
         tab.wait_for_selector('#viewport-uv-content:not([hidden])')
         assert 'Torso fixture' in tab.locator('#viewport-uv-mesh').inner_text()
-        tab.locator('#viewport-uv-toggle').click()
+        assert tab.locator('#viewport-uv-toggle').evaluate('el => el === document.activeElement')
+        tab.locator('#viewport-uv-scroll').press('Escape')
+        assert tab.locator('#viewport-uv-panel').is_hidden()
+        assert uv_opener.evaluate('el => el === document.activeElement')
         before = tab.evaluate('__assembly.state()')
+        assert before['selected'] == uv_before['selected'] and before['camera'] == uv_before['camera']
+        checks.append('Escape dismisses UV X-Ray in place and returns focus to Inspect UVs without changing the selected section or camera')
         model_actions = tab.locator('.assembly-model-actions')
         assert tab.get_by_role('button', name='Replace model', exact=True).is_hidden()
         model_actions.get_by_text('Model actions', exact=True).click()

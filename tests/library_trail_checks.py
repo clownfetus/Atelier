@@ -324,7 +324,7 @@ def run_resume(context, url, report, checks):
             tab.evaluate("""() => {
                 window.sessions = [];
                 AtelierViewport.open = async (...args) => {
-                  sessions.push(args.slice(0,4)); document.getElementById('viewport-overlay').classList.add('active');
+                  sessions.push(args.slice(0,4)); document.getElementById('viewport-overlay').classList.add('active'); return 1;
                 };
                 AtelierViewport.close = async () => {document.getElementById('viewport-overlay').classList.remove('active');return true;};
                 AtelierViewport.restoreSelection = async snapshot => {sessions.push(snapshot);return true;};

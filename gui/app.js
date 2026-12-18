@@ -302,13 +302,13 @@ async function openRosterSkin(skin, tile, section = null) {
     if (!Array.isArray(meshes)) throw Error(meshes?.error || 'The costume models could not be read.');
     if (meshes.length) {
       const studio = window.AtelierViewport;
-      await studio?.open(skinId, skin.name, section?.mesh_game_rel || null, section?.material_set || null,
+      const opened = await studio?.open(skinId, skin.name, section?.mesh_game_rel || null, section?.material_set || null,
         lobby ? {forms:result.forms, shape:section.form} : null, {discoveredMeshes: meshes, current, sourceTile: tile});
       // The viewport verifies the primitive and binding after its own material
       // load. Never select by name or overrule someone already using the model.
-      const canResume = () => current() && !interacted && viewport.classList.contains('active');
-      if (section && canResume() && !await studio.restoreSelection?.(section) && canResume() &&
-          !studio.hasPendingEdits?.() && await studio.close({navigate:false}) && current()) {
+      const canResume = () => opened != null && current() && !interacted && viewport.classList.contains('active');
+      if (section && canResume() && !await studio.restoreSelection?.(section, canResume) && canResume() &&
+          !studio.hasPendingEdits?.() && await studio.close({navigate:false, current:canResume, preserveRosterIntent:true}) && current()) {
         void pushNav({path:skin.path});
         toast('The previous section has changed. Choose another in the costume folder.', 'info');
       }

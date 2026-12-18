@@ -153,6 +153,7 @@ function updateHeroLogo(id = heroId) {
 }
 window.addEventListener('atelier:catalogue-updated', () => { if (heroId) updateHeroLogo(); });
 let generation = 0;   // bumped on every clear/open; async texture loads bail if it changed under them
+let sceneIntent = 0;
 let materialGeneration = 0, saving = false, viewportProject = '';
 const liveDyeTextures = new Map(), baselineMaps = new Map();
 let pbrDetailOn = false, pbrRevision = 0;
@@ -300,6 +301,14 @@ function materialFetch(url, options = {}, load = materialLoad) {
 function sceneFetch(url,options={}) {
   const load=modelLoad;
   return projectFetch(url,load?{...options,headers:{...options.headers,'X-Atelier-Preview':load.id}}:options,load?.project??viewportProject);
+}
+
+// Scene ownership starts with the request, not with its eventual confirmation
+// or form discovery. A slow route must not reopen a scene the user has left.
+function beginSceneIntent(external = () => true) {
+  if (!external()) return () => false;
+  const ticket = ++sceneIntent, project = window.atelierProject?.() || '';
+  return () => ticket === sceneIntent && project === (window.atelierProject?.() || '') && external();
 }
 
 async function materialTexture(url, load = materialLoad) {
@@ -513,7 +522,7 @@ function init() {
   scene.add(modelRoot);
   animation = createViewportAnimation({
     objects:()=>objects.filter(object=>object.root.visible && object.kind !== 'weapon'),
-    fetch:sceneFetch, frame:()=>{if(!preserveAnimationCamera)frameCamera();}, notify:note, changed:()=>inspection?.refresh(),
+    fetch:sceneFetch, frame:()=>{if(!preserveAnimationCamera)inspection?.frameIfFit();}, notify:note, changed:()=>inspection?.refresh(),
     companions:() => {
       const pair = peniForms();
       const pilot = pair && objects[pair.pilot];
@@ -850,6 +859,7 @@ function clearModel() {
   libraryHandoff = null;
   skinVfx?.setModel(null);
   connectedEditorPending = false; clearTimeout(assemblyRefreshTimer);
+  preserveAnimationCamera = false;
   modelLoading=false;
   if (modelLoad) {
     const load=modelLoad;modelLoad=null;
@@ -1163,16 +1173,19 @@ function selectPreviewMesh(value) {
   if (value === 'both' && !pair) return;
   const selected = value === 'both' ? [pair.mech,pair.pilot] : [Number(value)];
   const targets = objects.filter((object,index) => value === 'all' || selected.includes(index) && object.kind !== 'weapon');
+  const gen = generation;
   changeObjects(targets, () => {
     for (const [index, object] of objects.entries()) {
       if (object.kind === 'weapon') { if (value === 'all') object.enabled = true; }
       else object.root.visible = object.loaded && (value === 'all' || selected.includes(index));
     }
     soloSnapshot = soloTarget = null;
+    selection.clear();
     selectedMaterial = null;
-  }, {automatic:true, requireAll:value === 'both'}).then(() => {
+  }, {automatic:true, requireAll:value === 'both'}).then(changed => {
+    if (!changed || gen !== generation) return;
     rememberWorkspace();
-    inspection?.weightedSettle?.();
+    if ($('viewport-view').value !== 'custom') inspection?.weightedSettle?.();
   });
   $('viewport-model-menu').open = false;
 }
@@ -1208,9 +1221,10 @@ async function changeObjects(targets, apply, {automatic=false, attachments=true,
     if(gen!==generation)return;
     if(attachments)syncAttachments();
     inspection?.clearMaterials();
-    buildObjectPanel();buildPanel();frameCamera();syncPreviewAnimation();
+    buildObjectPanel();buildPanel();inspection?.frameIfFit();syncPreviewAnimation();
     const names=Object.keys(matsByName).filter(name=>!before.has(name));
     if(names.length)await loadMaterials(currentSkin || meshSkin,{names,meshes:meshSlots.filter(mesh=>mesh.slots.some(slot=>names.includes(slot.key)))});
+    return gen === generation;
   } catch(error) {
     if(gen===generation)note('The selected part could not load: '+error.message,'warning');
   } finally {
@@ -1526,6 +1540,7 @@ function pickMaterial(name, openEditor = true, surface = null, textureSlot = nul
   if (surface) assembly?.surfacePicked(surface);
   else { assembly?.clearWorklight(); assembly?.clearSurfaceLabel(); }
   if (!matData[name]) {
+    selection.clear();
     selectedMaterial=assembly?.active() && matsByName[name] ? name : null;
     buildPanel();note('This part has no editable material parameters.', 'warning');return;
   }
@@ -1690,13 +1705,18 @@ async function openConnectedEditor(overlayId, openEditor, refresh = true) {
     materialReturnObserver?.disconnect(); materialReturnObserver = null;
     if (gen !== generation || project !== (window.atelierProject?.() || '')) return;
     $('viewport-overlay').classList.add('active'); requestAnimationFrame(onResize);
+    // Return focus as soon as Studio is available, not after the network
+    // refresh, when the user may already have moved to another control.
+    if (document.activeElement === document.body || overlay?.contains(document.activeElement)) {
+      $('viewport-canvas').focus({preventScroll:true});
+    }
     invalidateFrame();
     try {
       if (typeof refresh === 'function') await refresh();
       else if (refresh) {assembly?.invalidateReferences();await loadMaterials(chromaSkin || meshSkin);}
     } catch(error) {if(gen===generation)note(error.message || 'The preview could not refresh.','warning');}
     finally {
-      if (gen === generation) {animation.resume(playing);inspection.selectSurface(assembly?.selectedSurface());assembly?.sync();$('viewport-canvas').focus();}
+      if (gen === generation) {animation.resume(playing);inspection.selectSurface(assembly?.selectedSurface());assembly?.sync();}
     }
   };
   materialReturnObserver = new MutationObserver(resume);
@@ -1721,7 +1741,7 @@ function editAssemblyMesh(gameRel, hairSwap = false) {
 }
 
 async function refreshAssemblyMeshes(changed) {
-  const gen = generation, selection = matData[selectedMaterial];
+  const gen = generation;
   const replacements = [];
   modelLoading = true;inspection.setLoading(true);refreshBlenderBtn();
   preserveAnimationCamera = true;
@@ -1736,6 +1756,11 @@ async function refreshAssemblyMeshes(changed) {
       replacements.push({object,meta,gltf,rig});
     }
     if(!replacements.length)return;
+    if (hasPendingEdits() || recolour.pending()) {
+      note('The replacement was saved. Finish your current edits, then reopen the preview to see it.', 'warning');
+      return;
+    }
+    const selectedSlot = matData[selectedMaterial], selectionCurrent = selection.checkpoint();
     animation.reset();inspection.clearMaterials();clearLiveDyes();
     for(const {object,meta,gltf,rig} of replacements) {
       const old=object.root, materials=new Set();
@@ -1756,8 +1781,8 @@ async function refreshAssemblyMeshes(changed) {
     for(const object of objects) if(object.loaded)animation.register({scene:object.root,animations:object.animations});
     syncAttachments();assembly?.invalidateReferences();await loadMaterials(chromaSkin || meshSkin);
     if(gen!==generation)return;
-    if(selection && Number.isInteger(selection.slot_index)) {
-      const match=Object.keys(matData).find(key=>matData[key].mesh_game_rel===selection.mesh_game_rel && matData[key].slot_index===selection.slot_index);
+    if(selectionCurrent() && selectedSlot && Number.isInteger(selectedSlot.slot_index)) {
+      const match=Object.keys(matData).find(key=>matData[key].mesh_game_rel===selectedSlot.mesh_game_rel && matData[key].slot_index===selectedSlot.slot_index);
       selectedMaterial=match || null;
     }
     const body=objects.findIndex(object=>object.root.visible && object.kind!=='weapon');
@@ -1765,8 +1790,7 @@ async function refreshAssemblyMeshes(changed) {
     if(gen===generation){buildObjectPanel();buildPanel();note('Replacement loaded · camera preserved','success');}
   } finally {
     for(const {gltf,installed} of replacements)if(!installed)disposeTree(gltf.scene);
-    preserveAnimationCamera=false;
-    if(gen===generation){modelLoading=false;inspection.setLoading(!!materialTask);refreshBlenderBtn();buildObjectPanel();assembly?.sync();}
+    if(gen===generation){preserveAnimationCamera=false;modelLoading=false;inspection.setLoading(!!materialTask);refreshBlenderBtn();buildObjectPanel();assembly?.sync();}
   }
 }
 
@@ -1901,9 +1925,15 @@ async function buildChromaPicker(skinId, meshGameRel) {
       + `${s.meshes ? `, ${s.meshes} mesh` : ', no mesh'}`;
     return option;
   }));
+  let change = 0;
   sel.onchange = async () => {
-    if (!(await canLeave())) { sel.value = chromaSkin || skinId; return; }
-    chromaSkin = sel.value;
+    const value = sel.value, ticket = ++change;
+    const allowed = await canLeave();
+    // This select is reused across scenes. A closed prompt may belong to
+    // another costume, or to an option the user has since changed.
+    if (gen !== generation || ticket !== change || sel.value !== value) return;
+    if (!allowed) { sel.value = chromaSkin || skinId; return; }
+    chromaSkin = value;
     showStudioIdentity(chromaSkin, sel.selectedOptions[0]?.textContent);
     $('viewport-status').textContent = `Materials: ${sel.selectedOptions[0]?.textContent || chromaSkin}`;
     loadMaterials(chromaSkin);
@@ -1952,7 +1982,7 @@ async function loadMaterialSet(skinId, load, additions=null) {
     clearLiveDyes(); baselineMaps.clear();
     matData = {}; edited = {};
   }
-  const pendingSelection = selectedMaterial;
+  const pendingSelection = selectedMaterial, selectionCurrent = selection.checkpoint();
   buildPanel();
   const slots = additions?.names || Object.keys(matsByName);
   const bindings = additions?.meshes || meshSlots;
@@ -2082,7 +2112,7 @@ async function loadMaterialSet(skinId, load, additions=null) {
     if (shadow) texJobs.push(applyMatTexture(name, shadow.path, 'aoMap', shadow.version, shadow.url));
   }
   if (hiddenSection) inspection?.frameIfFit();
-  selectedMaterial = pendingSelection;
+  if (!additions && selectionCurrent()) selectedMaterial = pendingSelection;
   buildPanel();   // parameters are ready; textures may still be in flight
 
   if (!texJobs.length) {
@@ -2747,6 +2777,10 @@ async function saveEdits() {
   const draft = edited, gen = generation, project = viewportProject;
   const submitted = JSON.parse(JSON.stringify(edited));
   const targets = Object.fromEntries(names.map(name => [name, matData[name]]));
+  if (Object.values(targets).some(target => !target?.game_rel)) {
+    note('Could not verify the material to save. Your unsaved edits are retained.', 'warning');
+    return;
+  }
   const labels = Object.fromEntries(names.map(name => [name, materialLabel(name)]));
   const attemptedPaths = new Set();
   const saveMessage = $('viewport-save-message');
@@ -2789,7 +2823,11 @@ async function saveEdits() {
   } finally {
     try { stopBadge?.(); } catch (_) {}
   }
-  const ownsView = gen === generation && edited === draft && project === viewportProject;
+  if (ok && project === (window.atelierProject?.() || '')) {
+    try { await window.loadSidebar?.(); }
+    catch (error) { console.warn('Saved material; project list could not refresh', error); }
+  }
+  const ownsView = stillCurrent();
   const newerEdits = ownsView && Object.values(edited).some(params => Object.keys(params).length);
   const failedLabels = failed.map(name => labels[name]);
   const failedTarget = failedLabels[0] && ` ${failedLabels[0]}${failedLabels.length > 1 ? ` and ${failedLabels.length - 1} more` : ''} did not save.`;
@@ -2801,7 +2839,6 @@ async function saveEdits() {
     : `Saved recolours to ${ok} material${ok !== 1 ? 's' : ''}`;
   const state = failed.length || newerEdits ? 'warning' : 'success';
   const currentProject = project === (window.atelierProject?.() || '');
-  if(currentProject && ok)await window.loadSidebar?.();
   // The singleton saving guard forbids another save until this operation finishes.
   saving = false;
   // Only the originating view owns its controls; old results keep their own notification.
@@ -2883,9 +2920,10 @@ function showStudioIdentity(skinId, title, sourceTile) {
   window.AtelierViewportIdentity?.show(skinId, heroId, sourceTile);
 }
 
-async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=null, intent=null) {
+async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=null, intent=null, ownsIntent=null) {
+  const current = ownsIntent || beginSceneIntent(intent?.current);
   if (!intent) window.atelierCancelRosterOpen?.();
-  if (!(await canLeave()) || (intent && !intent.current())) return;
+  if (!current() || !(await canLeave()) || !current()) return;
   // Capture the card before Studio obscures the Library. Never retain its DOM node in the loader.
   const origin = intent?.sourceTile?.isConnected ? intent.sourceTile.getBoundingClientRect() : null;
   init();
@@ -2919,7 +2957,7 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
     if (!meshes.length) {
       setViewportLoaderState('empty');
       $('viewport-loading-msg').textContent = 'No meshes found for this skin.';
-      return;
+      return gen;
     }
     if(preferredMesh&&!meshes.some(mesh=>mesh.game_rel===preferredMesh))meshes.push({name:preferredMesh.split('/').pop(),game_rel:preferredMesh,kind:/\/weapons\//i.test(preferredMesh)?'weapon':'body'});
     const order=mesh=>mesh.kind==='weapon' ? 10+(mesh.game_rel===preferredMesh?-2:/_[lr]$/i.test(mesh.name)?-1:0) : mesh.game_rel===preferredMesh?-1:0;
@@ -2944,7 +2982,7 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
       setViewportLoaderState('error');
       const failed=objects.find(object=>object.loadError);
       $('viewport-loading-msg').textContent = 'Failed to load meshes. '+(failed?`${failed.name}: ${failed.loadError}`:'No body mesh found.');
-      return;
+      return gen;
     }
     body.root.visible=true;
     frameCamera();
@@ -2972,6 +3010,7 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
     if (gen !== generation) return;
     setViewportLoaderState('error');
     $('viewport-loading-msg').textContent = 'Error: ' + e.message;
+    return gen;
   } finally {
     if(gen===generation) {modelLoading=false;if(!materialTask)inspection.setLoading(false);}
   }
@@ -2984,8 +3023,9 @@ async function openMesh(gameRel, name, skinId) {
   const summon = /^Characters\/1029\/(1029\d{3})\/Weapons\/Demon\/Meshes\/SK_WP_\1_Demon$/i
     .test(gameRel.replaceAll('\\', '/'));
   if (skin && !summon) return open(skin,name,gameRel);
+  const current = beginSceneIntent();
   window.atelierCancelRosterOpen?.();
-  if (!(await canLeave())) return;
+  if (!(await canLeave()) || !current()) return;
   init();
   viewportProject = window.atelierProject?.() || '';
   loader.setRequestHeader({ 'X-Atelier-Project': encodeURIComponent(viewportProject) });
@@ -3100,8 +3140,10 @@ function rememberWorkspace() {
     model:lobbyShape===null ? meshMeta[body]?.game_rel || '' : '',material_set:chromaSkin || ''});
 }
 
-async function close({navigate=true}={}) {
-  if (!(await canLeave())) return false;
+async function close({navigate=true, current:external, preserveRosterIntent=false}={}) {
+  const current = beginSceneIntent(external);
+  if (!current() || !(await canLeave()) || !current()) return false;
+  if (!preserveRosterIntent) window.atelierCancelRosterOpen?.();
   if (inited) { clearModel(); trimTextureCache(0); }
   window.AtelierMotion?.viewportPoster?.end();
   $('viewport-overlay').classList.remove('active');
@@ -3300,12 +3342,19 @@ window.addEventListener('atelier:asset-updated', event => {
 });
 
 async function openReviewedSlot(project, skin, target, guided = false, title = skin) {
-  const current = () => window.atelierProject?.() === project;
-  if (!current() || !/^\d{7}$/.test(skin)) return false;
+  if (window.atelierProject?.() !== project || !/^\d{7}$/.test(skin)) return false;
   if (hasPendingEdits() || recolour?.pending() || skinVfx?.dirty() || connectedEditorPending || inspection?.capturing()) {
     window.toast?.('Finish the current model edit before opening a different slot.', 'warning');
     return false;
   }
+  const ownsIntent = beginSceneIntent();
+  const controller = new AbortController();
+  let interacted = false;
+  const current = () => ownsIntent() && !interacted;
+  for (const type of ['pointerdown', 'keydown', 'wheel']) {
+    $('viewport-overlay').addEventListener(type, () => { interacted = true; }, {capture:true, signal:controller.signal});
+  }
+  window.atelierCancelRosterOpen?.();
   try {
     let lobby = null;
     if (target.view === 'lobby') {
@@ -3322,7 +3371,7 @@ async function openReviewedSlot(project, skin, target, guided = false, title = s
       $('viewport-overlay').classList.contains('active');
     let gen = generation;
     if (!inScene() || !meshMeta.some((m,i) => m.game_rel === target.mesh && objects[i]?.root.visible)) {
-      gen = await open(skin, title, target.mesh, null, lobby, {current});
+      gen = await open(skin, title, target.mesh, null, lobby, {current}, current);
     }
     if (!inScene() || gen !== generation) return false;
     if (materialTask) await materialTask;
@@ -3342,6 +3391,8 @@ async function openReviewedSlot(project, skin, target, guided = false, title = s
   } catch (error) {
     if (current()) window.toast?.(error.message, 'warning');
     return false;
+  } finally {
+    controller.abort();
   }
 }
 

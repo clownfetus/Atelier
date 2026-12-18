@@ -87,6 +87,21 @@ export function createViewportInspection(api) {
   let related = null;
   // The inspector module, CPU wireframe and source image are requested only on opening UV X-Ray.
   let uvInspector = null, uvSurface = null, uvOpen = false, uvRequest = 0;
+  let uvOpener = null;
+  const uvPanel = $('viewport-uv-panel'), uvToggle = $('viewport-uv-toggle'), matSection = $('viewport-mat-section');
+  function uvMessage(text, kind = 'info') {
+    const status = document.createElement('p');
+    status.className = 'vp-uv-module-status';
+    status.dataset.kind = kind;
+    status.setAttribute('role', 'status');
+    uvPanel.replaceChildren(status);
+    status.textContent = text;
+  }
+  function returnUVFocus() {
+    const target = uvOpener?.isConnected && uvOpener.getClientRects().length && !uvOpener.matches(':disabled')
+      ? uvOpener : uvToggle;
+    target.focus({preventScroll:true});
+  }
   // Lightweight 3D surface reticle for live 2D UV → 3D mesh registration loupe.
   const uvMarker = new THREE.Mesh(
     new THREE.RingGeometry(0.65, 1.0, 24),
@@ -139,28 +154,52 @@ export function createViewportInspection(api) {
     }
     uvMarker.visible = false;
   }
-  async function openUV() {
+  async function openUV({restoreFocus = false} = {}) {
     invalidate();
     if (showcaseMode && !uvOpen) return;
     const request = ++uvRequest;
+    if (!uvOpen) {
+      const focused = document.activeElement;
+      uvOpener = matSection.contains(focused) || focused?.closest('.assembly-geometry-actions') ? focused : uvToggle;
+    }
     uvOpen = !uvOpen;
     if (uvOpen) api.cancelPickColour?.();
-    $('viewport-uv-toggle').setAttribute('aria-expanded', String(uvOpen));
-    $('viewport-uv-panel').hidden = !uvOpen; $('viewport-mat-section').hidden = uvOpen;
-    if (!uvOpen) { uvMarker.visible = false; uvInspector?.clear(); return; }
+    uvToggle.setAttribute('aria-expanded', String(uvOpen));
+    uvPanel.hidden = !uvOpen; matSection.hidden = uvOpen;
+    if (!uvOpen) {
+      uvMarker.visible = false;
+      uvInspector?.clear();
+      if (restoreFocus) returnUVFocus();
+      uvOpener = null;
+      return;
+    }
+    if (uvOpener !== uvToggle && document.activeElement !== uvToggle) uvToggle.focus({preventScroll:true});
     try {
       if (!uvInspector) {
+        uvMessage('Loading UV X-Ray…');
         const {createUVInspector} = await import('./viewport-uv.js');
         if (request !== uvRequest || !uvOpen) return;
-        uvInspector = createUVInspector({host:$('viewport-uv-panel'), fetch:api.fetch, materials:api.materials, label:api.label, onUvHover:showUvMarker});
+        uvInspector = createUVInspector({host:uvPanel, fetch:api.fetch, materials:api.materials, label:api.label, onUvHover:showUvMarker});
       }
       uvInspector.select(uvSurface);
-    } catch (error) {
-      if (request === uvRequest) $('viewport-uv-panel').textContent = `UV X-Ray unavailable: ${error.message}`;
+    } catch {
+      if (request !== uvRequest) return;
+      const text = 'UV X-Ray could not load. Close UV X-Ray to return to the material controls.';
+      const status = $('viewport-uv-status');
+      if (uvInspector && status && !status.closest('[hidden]')) {
+        status.textContent = text; status.dataset.kind = 'warning';
+      } else if (!uvInspector) uvMessage(text, 'warning');
     }
   }
   function clearUV() { clearHover(); uvSurface = null; uvMarker.visible = false; uvInspector?.clear(); }
-  $('viewport-uv-toggle').addEventListener('click', openUV);
+  uvToggle.addEventListener('click', () => openUV());
+  function dismissUV(event) {
+    if (!uvOpen || event.defaultPrevented || event.key !== 'Escape' ||
+        !(uvPanel.contains(event.target) || event.target === uvToggle || event.target === renderer.domElement)) return;
+    event.preventDefault(); event.stopPropagation();
+    void openUV({restoreFocus:true});
+  }
+  $('viewport-box').addEventListener('keydown', dismissUV);
   window.addEventListener('pagehide', () => { clearUV(); uvMarker.geometry.dispose(); uvMarker.material.dispose(); }, {once:true});
   const reducedMotion = (window.AtelierMotionPolicy?.query() || matchMedia('(prefers-reduced-motion: reduce)'));
   const effects = createViewportEffects({renderer,scene,camera,modelRoot,grid,reduced:reducedMotion});
@@ -1611,7 +1650,7 @@ export function createViewportInspection(api) {
     $('viewport-overlay').classList.add('active');
     requestAnimationFrame(() => { if ($('viewport-overlay').classList.contains('active')) renderer.domElement.focus({preventScroll:true}); });
   }
-  function closed() { savedLooks?.close(); pinnedProof = null; syncComparisonChrome(); gameStage.use(''); clearUV(); meshQa?.clearAll(); showcaseDuo?.clear(); capture?.abort(); handoffs.reset(); finishCamera(false); if (opener?.isConnected) opener.focus({preventScroll:true}); }
+  function closed() { savedLooks?.close(); pinnedProof = null; syncComparisonChrome(); gameStage.use(''); if (uvOpen) void openUV(); clearUV(); meshQa?.clearAll(); showcaseDuo?.clear(); capture?.abort(); handoffs.reset(); finishCamera(false); if (opener?.isConnected) opener.focus({preventScroll:true}); }
   function keydown(event) {
     if (event.defaultPrevented || document.querySelector('#material-overlay.active')) return;
     if (event.key === 'Tab') {

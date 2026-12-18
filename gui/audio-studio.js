@@ -194,12 +194,14 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
 
   let audioVersion = 0;
   let pendingSeek = null;
+  let playbackIssue = null;
 
   function stopPlayback({ keepPosition = false } = {}) {
     state.auditionTime = keepPosition ? auditionPosition() : 0;
     pendingSeek = null;
     ++audioVersion;
     ++auditionRevision;
+    playbackIssue = null;
     if (rafId) {
       cancelAnimationFrame(rafId);
       rafId = 0;
@@ -242,6 +244,10 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     });
     audioEl.addEventListener('error', () => {
       if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+      if (audioEl.error && audioEl.dataset.srcKey === auditionKey()) {
+        audioEl.pause();
+        setPlaybackIssue('This preview could not play. Select Play to retry or switch recording.');
+      }
       updateTransportReadout();
     });
     return audioEl;
@@ -311,7 +317,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
 
   function prepareAudition(el, url) {
     const key = auditionKey();
-    if (el.dataset.srcKey === key) return;
+    if (el.dataset.srcKey === key && !el.error) return;
     pendingSeek = {key, at: auditionPosition()};
     el.dataset.srcKey = key;
     el.src = url;
@@ -319,14 +325,15 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
 
   async function togglePlay() {
     const el = ensureAudioEl();
-    if (!el.paused) {
+    if (!el.paused && !el.error) {
       state.auditionTime = auditionPosition();
+      ++auditionRevision;
       el.pause();
       return;
     }
     const url = activeAudioUrl();
     if (!url) {
-      setStatus('No preview audio available for this version yet.');
+      setPlaybackIssue('No preview audio is available for this recording yet.');
       return;
     }
     if (el.ended || auditionPosition() >= auditionDuration()) {
@@ -334,11 +341,16 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       if (el.readyState && el.dataset.srcKey === auditionKey()) el.currentTime = 0;
     }
     const revision = ++auditionRevision;
+    setPlaybackIssue('');
     prepareAudition(el, url);
     el.loop = state.loop;
     try { await el.play(); }
-    catch (err) {
-      if (revision === auditionRevision) setStatus(`Playback unavailable: ${err.message}`);
+    catch {
+      if (revision === auditionRevision) {
+        el.pause();
+        updateTransportReadout();
+        setPlaybackIssue('This preview could not play. Select Play to retry or switch recording.');
+      }
     }
   }
 
@@ -365,16 +377,28 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     dlg.querySelector('#' + focusId)?.focus({preventScroll: true});
   }
 
+  function syncWaveNotice() {
+    const notice = dlg?.querySelector('.as-wave-notice');
+    if (!notice) return;
+    const clip = state.loadingClip ? null : state.clip;
+    const issue = clip && (state.version === 'original' ? clip.original_error
+      : state.mixError || (!state.pendingWavUrl && clip.edited_error));
+    const text = issue || (clip && playbackIssue?.key === auditionKey() && playbackIssue?.text) || '';
+    if (notice.textContent !== text) notice.textContent = text;
+  }
+
+  function setPlaybackIssue(text) {
+    playbackIssue = text ? {key:auditionKey(), text} : null;
+    syncWaveNotice();
+  }
+
   // A/B changes only the preview. Keep the waveform, mix controls and focus in place.
   function syncAudition() {
     const clip = state.clip;
     const original = state.version === 'original';
     dlg.querySelector('#as-ver-orig').setAttribute('aria-pressed', String(original));
     dlg.querySelector('#as-ver-edit').setAttribute('aria-pressed', String(!original));
-    const notice = dlg.querySelector('.as-wave-notice');
-    const issue = original ? clip.original_error : state.mixError || (!state.pendingWavUrl && clip.edited_error);
-    notice.hidden = !issue;
-    notice.textContent = issue || '';
+    syncWaveNotice();
     const origLufs = clip.original_wave?.lufs;
     const editLufs = activeWave()?.lufs;
     const lufsParts = [];
@@ -1338,6 +1362,16 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     dlg.querySelector('#as-undo').addEventListener('click', () => stepMixHistory('undo'));
     dlg.querySelector('#as-redo').addEventListener('click', () => stepMixHistory('redo'));
     dlg.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        const note = e.target.closest('.as-subtitle-editor, #as-edit-sub-btn');
+        const search = e.target.closest('.as-sub-search-drawer, #as-find-sub-btn');
+        if ((note && state.subEditorOpen) || (search && state.subSearchOpen)) {
+          e.preventDefault(); e.stopPropagation();
+          if (note) dlg.querySelector('#as-cancel-sub-btn').click();
+          else dlg.querySelector('#as-find-sub-btn').click();
+          return;
+        }
+      }
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.defaultPrevented &&
           !e.target.closest('textarea, input:not([type=range]):not([type=checkbox]), [contenteditable], .as-browser')) {
         const key = e.key.toLowerCase();
@@ -2059,13 +2093,13 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       <span class="as-wave-loading" role="status" hidden><span class="spinner" aria-hidden="true"></span>Loading waveform and subtitle…</span>
       <div class="as-transport">
         <div class="as-transport-left">
-          <button type="button" class="as-play-btn" id="as-play-btn" title="Play or pause (Space)">${PLAY_SVG}<span>Play</span></button>
+          <button type="button" class="as-play-btn" id="as-play-btn" title="Play or pause (Space)" aria-describedby="as-wave-notice">${PLAY_SVG}<span>Play</span></button>
           <button type="button" class="btn" id="as-loop-btn" aria-pressed="${state.loop}" title="Loop playback"><i data-lucide="refresh-cw" size="13"></i> Loop</button>
           <span class="as-time" id="as-time">0:00.00 / 0:00.00</span>
         </div>
         <span class="as-lufs-readout" id="as-lufs-readout"></span>
       </div>
-      <div class="as-wave-notice" hidden></div>
+      <div id="as-wave-notice" class="as-wave-notice" role="status" aria-atomic="true"></div>
     `;
 
     waveCard.querySelector('#as-play-btn').addEventListener('click', togglePlay);
@@ -2153,7 +2187,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       heading.append(label);
       stage.prepend(heading);
       stage.scrollTop = 0;
-      waveCard.querySelector('.as-wave-notice').hidden = true;
+      syncWaveNotice();
       dlg.querySelector('#as-lufs-readout').textContent = '';
       window.AtelierIcons?.createIcons({nodes:[waveCard]});
       placeTransport();

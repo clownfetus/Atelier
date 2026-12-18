@@ -141,6 +141,12 @@
   // Repatch workers report the ordinal of the item being processed. The last
   // package is not complete until the result arrives; verification has no count.
   function repatchProgress(job) {
+    const scan = job.label === 'Check mods folder' && job.folder_check;
+    if (job.state === 'running' && scan && Number.isInteger(scan.total) && scan.total > 0 &&
+        Number.isInteger(scan.completed) && scan.completed >= 0 && scan.completed <= scan.total) {
+      return {total: scan.total, position: scan.name && scan.completed < scan.total ? scan.completed + 1 : 0,
+        completed: scan.completed};
+    }
     const total = Number(job.total), position = Number(job.current);
     if (job.state !== 'running' || job.can_cancel === false || !Number.isInteger(total) || total <= 1 ||
         job.current == null || !Number.isInteger(position) || position < 0 || position > total) return null;
@@ -432,11 +438,14 @@
     const stage = el('span', undefined, 'job-stage');
     const file = el('span', undefined, 'job-file');
     const counts = el('span', undefined, 'job-count');
+    const findings = el('span', undefined, 'muted job-scan-findings');
+    findings.hidden = true;
     currentFile.append(ordinal, stage, file);
     detail.append(currentFile, counts);
     const bar = el('progress');
     const actions = el('div', undefined, 'job-actions');
     header.append(line, detail, actions);
+    actions.before(findings);
     target.replaceChildren(header);
     const cancel = inActivity && cancelAction(initial, phase);
     if (inActivity) {
@@ -448,6 +457,7 @@
     function update(job) {
       const label = job.label || initial.label;
       const single = label === 'Repatch mod';
+      const scan = label === 'Check mods folder' && job.folder_check;
       const count = repatchProgress(job);
       const candidate = job.state === 'running' && job.can_cancel !== false && job.skip_mod?.token ? job.skip_mod : null;
       put(name, label);
@@ -458,7 +468,12 @@
       put(ordinal, count?.position ? (single ? 'Asset ' : 'Mod ') + count.position + ' of ' + count.total + ' · ' : '');
       const step = job.stage || '';
       put(stage, step);
-      put(file, candidate?.name && !step.includes(candidate.name) ? candidate.name : '');
+      const modName = scan?.name || candidate?.name;
+      put(file, modName && !step.includes(modName) ? modName : '');
+      const interim = [scan?.already_fixed > 0 ? scan.already_fixed + ' already fixed' : '',
+        scan?.skipped > 0 ? scan.skipped + ' skipped' : ''].filter(Boolean).join(' · ');
+      put(findings, interim);
+      if (findings.hidden !== !interim) findings.hidden = !interim;
       put(counts, count ? count.completed + ' of ' + count.total + ' processed' : '');
       if (counts.hidden !== !count) counts.hidden = !count;
       if (count) {

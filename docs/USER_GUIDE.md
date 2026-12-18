@@ -216,8 +216,11 @@ out. **Select all** toggles the whole list. When you search by filename or filte
 by result, **Select all shown** affects only visible mods. The count includes
 any selected mods hidden by the filter. Check the count before saving.
 
-The check does not apply repairs. **Check again** starts a fresh scan. When
-eligible repairs are selected, **Save copies** is the suggested next step.
+The check does not apply repairs. While it runs, Atelier shows the current mod
+and how many it has processed. **Check again** starts a fresh scan. The previous
+report stays readable, but saving copies and replacing mods are unavailable
+until the new check finishes. When eligible repairs are selected, **Save copies**
+is the suggested next step.
 Review flagged rows and choose how to save the selected repairs.
 
 - **Save copies** is the default. It leaves the originals unchanged. Click

@@ -147,6 +147,117 @@ def run_viewport_loading_checks(page, context, url, report, checks):
             try: route.abort()
             except Exception: pass
         tab.close()
+    run_scene_continuity(context, url, checks)
+
+
+def run_scene_continuity(context, url, checks):
+    """Out-of-order responses must not reclaim the live viewport or its save target."""
+    from urllib.parse import parse_qs, urlsplit
+    tab = context.new_page()
+    stale, idle, saves, errors = [], [], [], []
+    tab.on('pageerror', lambda error: errors.append(str(error)))
+    a, b = '1029001', '1029002'
+
+    def mesh(skin):
+        return f'Characters/1029/{skin}/Meshes/Body'
+
+    def material(skin):
+        return f'Characters/1029/{skin}/Materials/MI_Body'
+
+    hook = r"""
+const decodedScene = loader.loadAsync;
+loader.loadAsync = async url => {
+  if (url.includes('1029001')) await new Promise(resolve => {window.releaseOlderScene=resolve;});
+  const gltf = await decodedScene(url);
+  const bone = new THREE.Bone(); bone.name = 'spine'; gltf.scene.add(bone);
+  return gltf;
+};
+window.continuityFixture = {
+  state: () => ({skin:meshSkin, selection:selectedMaterial, camera:camera.position.toArray(), target:controls.target.toArray()}),
+  noDamping: () => { controls.enableDamping=false; },
+  pendingSave: () => saving,
+};
+"""
+
+    def skins(route):
+        skin = parse_qs(urlsplit(route.request.url).query)['skin_id'][0]
+        route.fulfill(json=[{'name': 'Body', 'game_rel': mesh(skin)}])
+
+    def materials(route):
+        skin = route.request.post_data_json['skin_id']
+        route.fulfill(json={'ok': True, 'materials': {'MI_Body': {
+            'game_rel': material(skin), 'mesh_game_rel': mesh(skin),
+            'slot_index': 0, 'slot_name': 'Body', 'mapping_via': 'imports',
+            'colors': [{'name': 'Fixture tint', 'rgba': [1, 1, 1, 1]}],
+            'scalars': [], 'textures': {},
+        }}})
+
+    def save(route):
+        saves.append(route.request.post_data_json)
+        route.fulfill(json={'ok': True})
+
+    tab.route('**/static/viewport.js', lambda r: r.fulfill(content_type='text/javascript',
+              body=(ROOT/'gui/viewport.js').read_text(encoding='utf-8') + HOOK + hook))
+    tab.route('**/api/skin_meshes?*', skins)
+    tab.route('**/api/skin_materials', materials)
+    tab.route('**/api/skin_lobby_forms?*', lambda r: stale.append(r))
+    tab.route('**/api/browse_material_dirs?*', lambda r: r.fulfill(json={'dirs': []}))
+    tab.route('**/api/idle_animations?*', lambda r: r.fulfill(json={'ok': True, 'animations': [
+        {'label': 'Fixture idle', 'game_rel': 'Characters/1029/FixtureIdle', 'is_idle': True}]}))
+    tab.route('**/api/idle_animation', lambda r: idle.append(r))
+    tab.route('**/api/material_save', save)
+    try:
+        tab.goto(url)
+        tab.wait_for_function('window.continuityFixture && window.atelierProject?.()')
+        tab.evaluate("() => { window.olderScene = AtelierViewport.open('1029001','Older fixture'); }")
+        tab.wait_for_function('typeof releaseOlderScene === "function"')
+        with tab.expect_request('**/api/skin_lobby_forms?*'):
+            tab.evaluate("""mesh => {window.olderSlot = AtelierViewport.openReviewedSlot(
+                atelierProject(), '1029001', {view:'lobby', shape:'Lobby', mesh})
+                .then(result => {window.olderSlotResult = result;});}""", mesh(a))
+        with tab.expect_request('**/api/idle_animation'):
+            tab.evaluate("AtelierViewport.open('1029002','Current fixture')")
+        tab.wait_for_function("document.querySelector('#viewport-status').textContent === 'Materials ready'")
+        tab.locator('#assembly-material-browse').click()
+        tab.locator('.vp-material-select').click()
+        tab.locator('.vp-advanced > summary').click()
+        tab.locator('#viewport-material-editor input[type=color]').first.fill('#70459B')
+
+        tab.evaluate('continuityFixture.noDamping()')
+        canvas = tab.locator('#viewport-canvas').bounding_box()
+        before = tab.evaluate('continuityFixture.state()')
+        x, y = canvas['x'] + canvas['width'] / 2, canvas['y'] + canvas['height'] / 2
+        tab.mouse.move(x, y); tab.mouse.down(); tab.mouse.move(x+48, y+20, steps=4); tab.mouse.up()
+        tab.mouse.wheel(0, -160)
+        tab.wait_for_function("camera => continuityFixture.state().camera.some((value, i) => Math.abs(value-camera[i])>.001)",
+                              arg=before['camera'])
+        tab.wait_for_function("document.querySelector('#viewport-view').value === 'custom'")
+        current = tab.evaluate('continuityFixture.state()')
+        assert current['selection'] == 'MI_Body', current
+
+        # Both older opens and the current model's delayed idle may finish
+        # after the user has already worked on the current preview.
+        tab.evaluate("releaseOlderScene();olderScene")
+        stale[0].fulfill(json={'ok': True, 'forms': [{'shape': 'Lobby', 'meshes': [{'name': 'Body', 'game_rel': mesh(a)}]}]})
+        tab.wait_for_function('window.olderSlotResult === false')
+        idle[0].fulfill(json={'ok': True, 'version': 2, 'space': 'atelier-gltf-local', 'name': 'Fixture idle', 'duration':1,
+            'tracks':[{'bone':'spine', 'times':[0,1], 'positions':[0,0,0,0,1,0],
+                       'rotations':[0,0,0,1,0,0,0,1], 'scales':[1,1,1,1,1,1]}]})
+        tab.wait_for_function("document.querySelector('#viewport-play').getAttribute('aria-pressed') === 'true'")
+        observed = tab.evaluate('continuityFixture.state()')
+        assert observed['skin'] == b and observed['selection'] == current['selection'], observed
+        for field in ('camera', 'target'):
+            assert max(abs(a_v-b_v) for a_v,b_v in zip(current[field], observed[field])) < 1e-5, (field, current, observed)
+        tab.locator('#viewport-mat-save').click()
+        tab.wait_for_function("!continuityFixture.pendingSave() && document.querySelector('#viewport-status').textContent.includes('Saved recolours')")
+        assert len(saves) == 1 and saves[0]['game_rel'] == material(b), saves
+        assert not errors, errors
+        checks.append('Old Studio geometry and Lobby review cannot retake a newer model or save target; a late idle preserves its new orbit and zoom')
+    finally:
+        for route in stale + idle:
+            try: route.abort()
+            except Exception: pass
+        tab.close()
 
 
 def run_hero_artwork_checks(page, context, url, report, checks, *, reuse_page=False):

@@ -355,7 +355,30 @@ def run_audio_studio_checks(context, url, checks):
         with wave.open(test_wav, 'wb') as wav:
             wav.setparams((1, 2, 48000, 48000, 'NONE', 'not compressed'))
             wav.writeframes(bytes(96000))
-        tab.route('**/api/audio/wav?*', lambda route: route.fulfill(body=test_wav.getvalue(), content_type='audio/wav'))
+        preview_url = '**/api/audio/wav?*'
+
+        def unavailable(route):
+            route.fulfill(status=503, body='Preview unavailable')
+
+        tab.route(preview_url, unavailable)
+        studio.locator('#as-ver-orig').click()
+        tab.emulate_media(reduced_motion='reduce')
+        wave_notice = studio.locator('.as-wave-notice')
+        play = studio.get_by_role('button', name='Play', exact=True)
+        play.press('Enter')
+        expect(wave_notice).to_have_text('This preview could not play. Select Play to retry or switch recording.')
+        expect(wave_notice).to_have_attribute('role', 'status')
+        expect(wave_notice).to_be_in_viewport()
+        assert studio.locator('.as-wave-card').evaluate("el => getComputedStyle(el).transitionDuration") == '0s'
+        expect(play).to_be_focused()
+        tab.unroute(preview_url, unavailable)
+        tab.route(preview_url, lambda route: route.fulfill(body=test_wav.getvalue(), content_type='audio/wav'))
+        play.press('Enter')
+        expect(studio.get_by_role('button', name='Pause', exact=True)).to_be_visible()
+        expect(wave_notice).to_be_empty()
+        studio.get_by_role('button', name='Pause', exact=True).press('Enter')
+        tab.emulate_media(reduced_motion='no-preference')
+        checks.append('A failed waveform preview reports locally without motion; Play retries the same source and keeps keyboard focus')
         tab.route('**/api/audio/mix', lambda route: route.fulfill(
             body=test_wav.getvalue(), content_type='audio/wav',
             headers={'X-Atelier-Wave': '{"peaks":[0.1,0.2],"duration":1,"lufs":-20}'}))
@@ -642,7 +665,11 @@ def _check_subtitle_search(tab, studio, english_row, checks):
         tab.evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
         assert 'Result for new' in hits.inner_text(), hits.inner_text()
         assert 'Obsolete result' not in hits.inner_text()
-        checks.append('Audio subtitle search keeps the current query when an older request finishes later')
+        searchbox.press('Escape')
+        expect(searchbox).to_have_count(0)
+        expect(studio.locator('#as-find-sub-btn')).to_be_focused()
+        expect(studio).to_be_visible()
+        checks.append('Audio subtitle search ignores late results; Escape dismisses it in place and restores focus')
     finally:
         tab.unroute('**/api/audio/subtitles/search?*', search)
 

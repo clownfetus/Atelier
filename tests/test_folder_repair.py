@@ -75,6 +75,25 @@ class FolderRepairTests(unittest.TestCase):
     def run_folder(self, **kwargs):
         return routes._repatch_payload({"folder_repair": True, **kwargs})
 
+    def test_check_reports_completed_packages_and_defers_readiness_until_conflict_checks(self):
+        self.add("a_vfx")
+        self.add("b_outfit")
+        with patch.object(folder_repair, "_repair") as repair, patch.object(jobs, "progress") as progress:
+            def skip_first(package, row, *args):
+                if package.name.startswith("a_vfx"):
+                    row["skipped"] = "VFX-only mod"
+            repair.side_effect = skip_first
+            self.assertTrue(self.run_folder(folder_action="check")["ok"])
+        snapshots = [call.kwargs["folder_check"] for call in progress.call_args_list
+                     if "folder_check" in call.kwargs]
+        self.assertEqual([stage["completed"] for stage in snapshots], [0, 1, 2])
+        self.assertEqual([stage["total"] for stage in snapshots], [2, 2, 2])
+        self.assertTrue(snapshots[0]["name"].startswith("a_vfx"))
+        self.assertTrue(snapshots[1]["name"].startswith("b_outfit"))
+        self.assertEqual([stage["skipped"] for stage in snapshots], [0, 1, 1])
+        self.assertIsNone(snapshots[-1]["name"])
+        self.assertTrue(all("ready" not in stage for stage in snapshots))
+
     @staticmethod
     def selection(review):
         return {"folder_token": review["folder_token"],

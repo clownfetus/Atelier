@@ -177,9 +177,20 @@ def repair_folder(source, exports, work, *, prepared=None):
         output = Path(temporary, "copies")
         output.mkdir()
         unchecked_owners = []
+        already_fixed, skipped = 0, 0
+
+        def scan_progress(stage, completed, package=None):
+            if prepared is None:
+                if package is not None:
+                    jobs.progress(stage, completed + 1, len(packages))
+                return
+            jobs.progress(stage, completed if package is None else completed + 1, len(packages),
+                          folder_check={"name": package, "completed": completed, "total": len(packages),
+                                        "already_fixed": already_fixed, "skipped": skipped})
+
         for number, package in enumerate(packages, 1):
             jobs.checkpoint()
-            jobs.progress(f"Checking {package.name}…", number, len(packages))
+            scan_progress(f"Checking {package.name}…", number - 1, package.name)
             row = record(package.name)
             if prepared is not None:
                 prepared.append((package, row))
@@ -205,9 +216,12 @@ def repair_folder(source, exports, work, *, prepared=None):
                     # package into the unpublished batch; the outer rename is still atomic.
                     for name in row["files"]:
                         (private / name).rename(output / name)
+                already_fixed += bool(row.get("already_fixed")) and not row["issues"]
+                skipped += bool(row.get("skipped"))
 
         # A separate mod may already supply a material that the repair reintroduces.
         # Keep such copies apart from the ones without known conflicts.
+        scan_progress("Checking for conflicts and verifying the folder…", len(packages))
         batch = {"checked": len(rows), "saved": 0, "review": 0, "unchanged": 0, "links": 0}
         for row in rows:
             jobs.checkpoint()

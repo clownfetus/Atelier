@@ -98,10 +98,10 @@ def cancellable_lock(lock):
         lock.release()
 
 
-def progress(stage, current_count=None, total=None):
+def progress(stage, current_count=None, total=None, *, folder_check=None):
     job = current()
     if job:
-        job.update(stage, current_count, total)
+        job.update(stage, current_count, total, folder_check=folder_check)
 
 
 def begin_publication(stage="Publishing exported files…"):
@@ -129,7 +129,7 @@ class Job:
         if self.cancelled.is_set():
             raise Cancelled()
 
-    def update(self, stage, current_count=None, total=None):
+    def update(self, stage, current_count=None, total=None, *, folder_check=None):
         self.checkpoint()
         with self.manager.lock:
             if not (self.record.get("skip_mod") or {}).get("pending"):
@@ -138,6 +138,8 @@ class Job:
                 self.record["current"] = current_count
             if total is not None:
                 self.record["total"] = total
+            if folder_check is not None:
+                self.record["folder_check"] = folder_check
             self.manager.save(self.record)
 
     def begin_publication(self, stage):

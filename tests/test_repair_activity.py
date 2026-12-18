@@ -399,6 +399,53 @@ class RepairActivityTest(unittest.TestCase):
         expect(self.result).to_contain_text('Coat.utoc')
         expect(page.locator('#repatch-fix-folder')).to_be_enabled()
 
+    def test_folder_recheck_keeps_previous_results_read_only_and_reports_real_progress(self):
+        page = self.page
+        page.evaluate("""() => {
+            jobs.length = 0;
+            window.scans = [];
+            AtelierJobs.run = (url, options) => new Promise(resolve => {
+                scans.push({resolve, update: options.onUpdate, body: JSON.parse(options.body)});
+            });
+            openRepatcher();
+        }""")
+        check = page.locator('#repatch-batch')
+        fix = page.locator('#repatch-fix-folder')
+        replace = page.locator('#repatch-replace-folder')
+        check.press('Enter')
+        page.evaluate("""scans[0].resolve({ok:true,checked:1,fixable:1,folder_token:'old',packages:[
+            {id:'old-coat',name:'Old coat.utoc',ready:true,issues:[]}]})""")
+        expect(fix).to_be_enabled()
+        replace.check()
+        check.press('Enter')
+        previous = self.result.locator('.repatch-previous-check')
+        expect(previous).to_contain_text('Previous check')
+        expect(previous).to_contain_text('Old coat.utoc')
+        expect(previous.get_by_role('checkbox')).to_have_count(0)
+        expect(replace).to_be_disabled()
+        expect(fix).to_be_disabled()
+        page.evaluate("""scans[1].update({...folder, id:'second', stage:'Scanning material imports (12/64).',
+            current:12,total:64,folder_check:{name:'New cape.utoc',completed:2,total:3,already_fixed:1,skipped:1}})""")
+        expect(self.result.locator('.job-file')).to_have_text('New cape.utoc')
+        expect(self.result.locator('.job-count')).to_have_text('2 of 3 processed')
+        expect(self.result.locator('.job-scan-findings')).to_have_text('1 already fixed · 1 skipped')
+        expect(self.result.locator('progress')).to_have_attribute('max', '3')
+        expect(self.result.locator('progress')).to_have_attribute('value', '2')
+        expect(previous).to_be_visible()
+        page.evaluate("scans[1].resolve({ok:false,error:'Check stopped',cancelled:true})")
+        expect(self.result).to_contain_text('Check stopped')
+        expect(previous).to_contain_text('Old coat.utoc')
+        expect(fix).to_be_disabled()
+        check.press('Enter')
+        expect(fix).to_be_disabled()
+        page.evaluate("""scans[2].resolve({ok:true,checked:1,fixable:1,folder_token:'fresh',packages:[
+            {id:'new-cape',name:'New cape.utoc',ready:true,issues:[]}]})""")
+        expect(previous).to_have_count(0)
+        expect(fix).to_be_enabled()
+        fix.click()
+        self.assertEqual(page.evaluate('scans[3].body.folder_token'), 'fresh')
+        self.assertEqual(page.evaluate('scans[3].body.package_ids'), ['new-cape'])
+
     def test_receipt_unfolds_once_and_destination_only_moves_on_explicit_change(self):
         page = self.page
         page.evaluate("""() => {

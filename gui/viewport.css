@@ -202,8 +202,10 @@
 .vp-uv-opacity input { width:100%; accent-color:var(--acc); }
 .vp-uv-path { overflow-wrap:anywhere; user-select:text; color:var(--muted); }
 .vp-uv-coordinate { font-variant-numeric:tabular-nums; user-select:text; }
-#viewport-uv-status[data-kind=warning] { color:var(--status-warning-text); border-left:2px solid var(--status-warning); padding-left:8px; }
+#viewport-uv-status[data-kind=warning], .vp-uv-module-status[data-kind=warning] { color:var(--status-warning-text); border-left:2px solid var(--status-warning); padding-left:8px; }
 #viewport-uv-scroll { flex:1 0 200px; min-height:200px; max-height:420px; overflow:auto; padding:8px; border:1px solid var(--border2); border-radius:var(--studio-shape-small); background-color:#353b44; background-image:conic-gradient(#444c57 25%,transparent 0 50%,#444c57 0 75%,transparent 0); background-size:20px 20px; }
+#viewport-uv-scroll:focus-visible { outline:2px solid var(--acc); outline-offset:-3px; }
+@media (forced-colors: active) { #viewport-uv-scroll:focus-visible { outline-color:Highlight; } }
 #viewport-uv-sheet { position:relative; margin:auto; }
 #viewport-uv-sheet canvas { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
 #viewport-uv-resolution, #viewport-uv-panel .vp-uv-note { color:var(--muted); font-size:var(--studio-text-micro); }

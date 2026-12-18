@@ -3,7 +3,54 @@ import base64
 from urllib.parse import parse_qs, urlsplit
 
 
+def run_late_thumbnail_focus(context, url, checks):
+    target = context.new_page()
+    png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6mXcAAAAASUVORK5CYII=')
+    held = []
+    path = 'Fixture/Texture B'
+    entries = [{'type':'asset', 'file_type':'texture', 'name':f'Texture {letter}',
+                'rel_path':f'Fixture/Texture {letter}', 'game_rel':f'Fixture/Texture {letter}'}
+               for letter in 'AB']
+    target.route('**/api/browse?*', lambda r: r.fulfill(json=entries))
+    target.route('**/api/prefetch_thumbs', lambda r: r.fulfill(json={'ok': True}))
+    target.route('**/api/thumb_status', lambda r: r.fulfill(json={'ok': True}))
+
+    def thumbnail(route):
+        game_rel = parse_qs(urlsplit(route.request.url).query).get('game_rel')
+        if game_rel == [path]:
+            held.append(route)
+        else:
+            route.fulfill(body=png, content_type='image/png')
+
+    target.route('**/api/thumb?*', thumbnail)
+    try:
+        with target.expect_request(lambda r: urlsplit(r.url).path == '/api/thumb' and
+                                   parse_qs(urlsplit(r.url).query).get('game_rel') == [path]):
+            target.goto(url, wait_until='domcontentloaded')
+        cards = target.locator('#grid-area .card')
+        cards.filter(has_text='Texture A').focus()
+        target.keyboard.press('ArrowRight')
+        active = cards.filter(has_text='Texture B')
+        assert active.evaluate('card => card === document.activeElement')
+        assert active.locator('.card-thumb').get_attribute('data-preview-state') == 'loading'
+        target.evaluate('window.focusedBeforeThumbnail = document.activeElement')
+        assert held, 'Expected a pending image for the focused card'
+        for route in held:
+            route.fulfill(body=png, content_type='image/png')
+        target.wait_for_function("focusedBeforeThumbnail.querySelector('.card-thumb').dataset.previewState === 'ready'")
+        assert active.evaluate('card => card === focusedBeforeThumbnail && card === document.activeElement')
+        checks.append('A late Library thumbnail updates its image without replacing its keyboard-focused card')
+    finally:
+        for route in held:
+            try:
+                route.abort()
+            except Exception:
+                pass
+        target.close()
+
+
 def run_library_workflow_checks(page, context, url, report, checks):
+    run_late_thumbnail_focus(context, url, checks)
     from library_trail_checks import (run_history, run_focus, run_hover, run_scopes,
                                       run_resume, run_retry, run_keyboard_return)
     for check in (run_history, run_focus, run_hover, run_scopes, run_resume, run_retry, run_keyboard_return):
