@@ -10,7 +10,7 @@
     if (sizes.has(saved?.size)) prefs.size = saved.size;
     if (sorts.has(saved?.sort)) prefs.sort = saved.sort;
   } catch (_) {}
-  let orderBy = prefs.sort;
+  let orderBy = prefs.sort, finishPreviewFade;
   let type = 'all', status = 'all', callbacks = {}, previewDialog, previewOpener, previewReveal, previewReturn;
   let hudModulePromise = null;
   const UI_TEXTURE_RE = /(?:^|\/)(?:ui|nameplates?|sprays?|crosshairs?|reticles?)(?:\/|$)|(?:nameplateframe|playerheadframe|herohead|herogallery|killicon|item_kill|item_herohead|lordicon|abilityicon|skillicon|crosshair|reticle)/i;
@@ -301,10 +301,10 @@
     const card = event?.isTrusted && motion?.enabled() ? exactTextureCard(state) : null;
     const from = card && textureCardPoint(card) &&
       motion.visiblePoint(previewElement('stage'), {clip:[previewDialog]});
-    previewDialog.toggleAttribute('data-preview-local',
-      !!event?.isTrusted && !from && window.AtelierMotionPolicy?.allows(1) === true);
+    const local = !!event?.isTrusted && !from && window.AtelierMotionPolicy?.allows(1) === true;
+    previewDialog.toggleAttribute('data-preview-local', local);
     previewDialog.close();
-    clearPreview();
+    clearPreview({fade:local && CSS.supports('transition-behavior','allow-discrete') && CSS.supports('interactivity','inert')});
     restorePreviewFocus();
     // Focus is already restored. Never scroll or substitute another target
     // to make a decorative return work.
@@ -524,27 +524,53 @@
     renderPreview();
   }
 
-  function clearPreview() {
+  function clearPreview({fade = false} = {}) {
+    finishPreviewFade?.();
     clearPreviewPin();
-    previewState?.handoff?.stop?.();
-    if (previewState) {
-      const {isTexture, path, project, zoom, wipe, pan} = previewState;
+    const outgoing = previewState;
+    outgoing?.handoff?.stop?.();
+    if (outgoing) {
+      const {isTexture, path, project, zoom, wipe, pan} = outgoing;
       lastTextureView = isTexture && path ? {project, path, zoom, wipe, pan:pan || previewPan()} : null;
-      previewElement('frame').hidden = true;
     }
-    previewState?.abort.abort();
-    for (const layer of [previewState?.edited, previewState?.original].filter(Boolean)) {
+    outgoing?.abort.abort();
+    const layers = [outgoing?.edited, outgoing?.original].filter(Boolean);
+    for (const layer of layers) {
       clearTimeout(layer.timer);
       layer.image.onload = layer.image.onerror = null;
-      layer.image.removeAttribute('src');
-      layer.image.hidden = true;
-      layer.root.hidden = true;
-      layer.canvas.width = layer.canvas.height = 0;
+      if (layer.status !== 'loaded') layer.image.removeAttribute('src');
     }
-    const hudOverlay = previewDialog ? previewElement('hud-overlay') : null;
-    if (hudOverlay) { hudOverlay.hidden = true; hudOverlay.replaceChildren(); }
     previewState = null;
     previewReveal?.destroy(); previewReveal = null;
+    const clearFrame = () => {
+      if (outgoing) previewElement('frame').hidden = true;
+      for (const layer of layers) {
+        layer.image.removeAttribute('src');
+        layer.image.hidden = true;
+        layer.root.hidden = true;
+        layer.canvas.width = layer.canvas.height = 0;
+      }
+      const hudOverlay = previewDialog ? previewElement('hud-overlay') : null;
+      if (hudOverlay) { hudOverlay.hidden = true; hudOverlay.replaceChildren(); }
+    };
+    if (!fade || !outgoing || previewElement('frame').hidden) { clearFrame(); return; }
+    // Retain only the previously rendered pixels for the native opacity exit.
+    // The dialog and requests already closed, and a reopen drains this first.
+    const onFinish = event => {
+      if (event.target === previewDialog && !event.pseudoElement && event.propertyName === 'opacity') finish();
+    };
+    const finish = () => {
+      if (finishPreviewFade !== finish) return;
+      finishPreviewFade = null;
+      clearTimeout(timer);
+      previewDialog.removeEventListener('transitionend',onFinish);
+      previewDialog.removeEventListener('transitioncancel',onFinish);
+      clearFrame();
+    };
+    finishPreviewFade = finish;
+    const timer = setTimeout(finish, (window.AtelierMotion?.exitMs || 120) + 40);
+    previewDialog.addEventListener('transitionend',onFinish);
+    previewDialog.addEventListener('transitioncancel',onFinish);
   }
 
   function syncPreviewToolbar() {

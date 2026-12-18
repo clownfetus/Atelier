@@ -178,6 +178,7 @@ def run_preview_offscreen_return(context, url, checks):
         card.focus()
         card.press('p')
         assert tab.locator('#library-preview-close').evaluate('button => document.activeElement === button')
+        tab.wait_for_function("!document.getElementById('library-preview-frame').hidden")
         offset = tab.evaluate("""() => {
           const area = document.getElementById('grid-area');
           area.scrollTop = 750;
@@ -188,6 +189,15 @@ def run_preview_offscreen_return(context, url, checks):
           const source = [...document.querySelectorAll('button.card')].find(card => card.dataset.libraryPath === p);
           return !source || source.getBoundingClientRect().bottom < document.getElementById('grid-area').getBoundingClientRect().top;
         }""", arg=path)
+        tab.evaluate("""() => {
+          const dialog = document.getElementById('library-preview');
+          const observer = new MutationObserver(() => {
+            if (dialog.open) return;
+            window.previewPixelsDuringClose = !document.getElementById('library-preview-frame').hidden;
+            observer.disconnect();
+          });
+          observer.observe(dialog, {attributes:true,attributeFilter:['open']});
+        }""")
         tab.keyboard.press('Escape')
         view = tab.evaluate("""() => ({
             active: document.activeElement.id, offset: document.getElementById('grid-area').scrollTop,
@@ -198,7 +208,9 @@ def run_preview_offscreen_return(context, url, checks):
                             flights=0, local=True), view
         assert tab.locator('#library-preview').evaluate("""dialog =>
           !CSS.supports('interactivity', 'inert') ||
-          (!dialog.open && getComputedStyle(dialog).transitionProperty.includes('opacity'))""")
+          (!dialog.open && getComputedStyle(dialog).transitionProperty.includes('opacity') &&
+           window.previewPixelsDuringClose === true)"""), 'The old image must remain visible for the brief local fade.'
+        tab.wait_for_function("document.getElementById('library-preview-frame').hidden")
         checks.append('Closing an offscreen texture Preview preserves the filtered scroll position and returns focus to search with a local fade, not a substitute hand-off')
     finally:
         tab.close()
