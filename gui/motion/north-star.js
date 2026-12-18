@@ -274,9 +274,9 @@
 
     for (let i = 0; i < 3; i++) {
       const tf = pos[i];
-      // The export-only contact continuation already has some pieces at the
-      // exact impact pose. Unobserved ones fade into the final brand mark,
-      // not a second rewind-and-assembly.
+      // A relay continuation shows the pieces already on the stage through
+      // the original fitting pose. Unobserved ones only resolve into the mark
+      // on confirmed success; they do not perform a fictitious arrival.
       const opacity = !docks || docks.has(i) ? 1 : smooth(age / 145);
       if (!opacity) continue;
       c.save();
@@ -503,24 +503,30 @@
   }
 
   const stageKinds = ['texture', 'mesh', 'material'];
-  // Export docking and the first continuation frame use the very same path,
-  // color, scale and spring-contact pose. Header playback is unchanged.
-  function stageContactPiece(kind) {
+  // The original pieces are aligned here but the mesh is still raised and
+  // the disc is out of its seat. Both SVG and Canvas share this exact pose.
+  const STAGE_FIT = 380;
+  function stageFitPiece(kind) {
     const id = stageKinds.indexOf(kind);
     if (id < 0) return null;
-    const ns = 'http://www.w3.org/2000/svg', tf = pose(IMPACT)[id];
+    const ns = 'http://www.w3.org/2000/svg', tf = pose(STAGE_FIT)[id];
     const group = document.createElementNS(ns, 'g');
     group.setAttribute('transform', 'translate(220 155) scale(.78) translate(-197.615 -130)');
+    const spring = document.createElementNS(ns, 'g');
+    spring.setAttribute('data-relay-spring', '');
     const shape = document.createElementNS(ns, id < 2 ? 'path' : 'circle');
     shape.setAttribute('fill', rgbCss(BASE_RGB[id]));
+    shape.setAttribute('transform', 'translate(' + tf.x + ' ' + tf.y + ') rotate(' +
+      (tf.rot * 180 / Math.PI) + ' ' + tf.px + ' ' + tf.py + ')');
     if (id < 2) {
       shape.setAttribute('d', SVG_PATHS[id]);
-      shape.setAttribute('transform', 'translate(' + tf.x + ' ' + tf.y + ')');
     } else {
       shape.setAttribute('r', '50');
-      shape.setAttribute('transform', 'translate(' + SEAM_X + ' ' + SEAM_Y + ') scale(.88 1.12)');
+      shape.setAttribute('cx', SEAM_X);
+      shape.setAttribute('cy', SEAM_Y);
     }
-    group.append(shape);
+    spring.append(shape);
+    group.append(spring);
     return group;
   }
 
@@ -539,8 +545,8 @@
     host.append(canvas);
     host.dataset.northStar = 'playing';
     const docked = new Set(contacts.map(kind => stageKinds.indexOf(kind)).filter(id => id >= 0));
-    const offset = docked.size ? IMPACT : 0;
-    host.dataset.northStarBeat = offset ? 'contact' : 'assembly';
+    const offset = docked.size ? STAGE_FIT : 0;
+    host.dataset.northStarBeat = offset ? 'fitting' : 'assembly';
     const control = new AbortController();
     const options = {signal: control.signal};
     let frame = 0;
@@ -560,6 +566,7 @@
     function tick(now) {
       const t = offset + Math.max(0, now - start);
       if (t >= T || !host.isConnected || !host.getClientRects().length || mode() !== 'full' || document.hidden) return stop();
+      if (offset && t >= IMPACT && host.dataset.northStarBeat === 'fitting') host.dataset.northStarBeat = 'contact';
       draw(context, {w:440, h:310, DPR:dpr, scale:.78, t, docks:docked.size ? docked : null,
         gain:1-smooth((t-1280)/(T-1280)),
         light:(root.dataset.glyphSurface || root.dataset.theme) === 'light'});
@@ -568,6 +575,6 @@
     try { tick(start); } catch (_) { stop(); return null; }
     return stop;
   }
-  window.AtelierNorthStar = Object.freeze({mount, playStage, stageContactPiece, mode});
+  window.AtelierNorthStar = Object.freeze({mount, playStage, stageFitPiece, mode});
   window.AtelierNorthStar.mount(document.querySelector('#topbar .studio-brand'));
 })();

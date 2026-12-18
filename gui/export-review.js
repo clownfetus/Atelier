@@ -20,14 +20,15 @@
   const relayParts = new Set(['texture', 'mesh', 'material']);
   const svgNS = 'http://www.w3.org/2000/svg';
   const relayPolicy = matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)');
-  let relayLayer, relayFlight, relayFinal, relayPending;
+  let relayLayer, relayFlight, relayFit, relayFinal, relayPending;
   const protectedFinal = () => playingNorthStar() || !!relayFinal;
   function canRelay() {
     return !relayPolicy.matches && !document.hidden && window.AtelierNorthStar?.mode() === 'full'
       && overlay.classList.contains('active');
   }
   function clearRelay() {
-    relayFinal = relayPending = null; relayFlight?.stop();
+    relayFinal = relayPending = null;
+    relayFit?.cancel(); relayFlight?.stop();
     relayLayer?.remove(); relayLayer = null;
     stageHost?.removeAttribute('data-relaying');
   }
@@ -39,20 +40,58 @@
     return svg;
   }
   function makeRelayLayer() {
-    const contactPiece = window.AtelierNorthStar?.stageContactPiece;
-    if (!contactPiece) return null;
+    const fitPiece = window.AtelierNorthStar?.stageFitPiece;
+    if (!fitPiece) return null;
     const svg = relaySvg();
     svg.classList.add('export-relay-layer');
     for (const kind of relayParts) {
-      const piece = contactPiece(kind);
+      const piece = fitPiece(kind);
       piece.dataset.relaySocket = kind;
       svg.append(piece);
     }
     stageHost.append(svg);
     return svg;
   }
+  function continueRelay() {
+    if (relayFlight || relayFit) return;
+    if (relayFinal) relayFinal.play();
+    else flushRelay();
+  }
+  function makeRoom(arriving) {
+    // Give the already landed pieces a small, one-shot physical response to
+    // the new piece. They all settle at the original animation's starting pose.
+    const nudge = {texture:[-12, 7], mesh:[15, -13], material:[5, 15]};
+    const moves = [];
+    for (const socket of relayLayer.querySelectorAll('[data-docked]')) {
+      if (socket === arriving) continue;
+      const [x, y] = nudge[socket.dataset.relaySocket];
+      const spring = socket.querySelector('[data-relay-spring]');
+      moves.push(spring.animate([
+        {transform:'translate(0px,0px)', easing:'cubic-bezier(.22,.68,.4,1)'},
+        {transform:'translate(' + x + 'px,' + y + 'px)', offset:.42, easing:'ease-in-out'},
+        {transform:'translate(' + -x*.12 + 'px,' + -y*.12 + 'px)', offset:.78, easing:'ease-out'},
+        {transform:'translate(0px,0px)'},
+      ], {duration:184}));
+    }
+    if (!moves.length) return;
+    stageHost.dataset.relayFitting = '';
+    const fit = {
+      speed:() => moves.forEach(move => move.updatePlaybackRate(2.4)),
+      cancel:() => {
+        relayFit = null;
+        stageHost.removeAttribute('data-relay-fitting');
+        moves.forEach(move => move.cancel());
+      },
+    };
+    relayFit = fit;
+    Promise.allSettled(moves.map(move => move.finished)).then(() => {
+      if (relayFit !== fit) return;
+      fit.cancel();
+      continueRelay();
+    });
+  }
   function flyRelay(source, kind, valid) {
-    if (relayFlight || !canRelay() || typeof Element.prototype.animate !== 'function') return;
+    if (relayFlight || relayFit || !canRelay() || typeof Element.prototype.animate !== 'function') return;
     const helper = window.AtelierAssetHandoff;
     const scroll = panel.querySelector('.export-review-scroll');
     const point = helper?.visiblePoint(source, {clip:[panel, scroll]});
@@ -60,7 +99,8 @@
     relayLayer ||= makeRelayLayer();
     const socket = relayLayer?.querySelector('[data-relay-socket="' + kind + '"]');
     const box = stageHost.getBoundingClientRect(), target = socket?.getBoundingClientRect();
-    if (!target?.width || !helper?.visiblePoint(stageHost, {clip:[panel]})) return;
+    if (!target?.width || socket.hasAttribute('data-docked') ||
+        !helper?.visiblePoint(stageHost, {clip:[panel]})) return;
     const x = target.left + target.width / 2, y = target.top + target.height / 2;
     if (Math.hypot(point.x - x, point.y - y) < 24) return;
     const flight = relaySvg();
@@ -82,11 +122,13 @@
       finished = true;
       relayFlight = null;
       cancelAnimationFrame(frame);
-      if (landed && stillValid()) socket.dataset.docked = '';
+      if (landed && stillValid()) {
+        socket.dataset.docked = '';
+        if (!relayFinal) makeRoom(socket);
+      }
       flight.remove();
       animation?.cancel();
-      if (relayFinal) relayFinal.play();
-      else flushRelay();
+      continueRelay();
     };
     relayFlight = {stop:() => done(), speed:() => animation?.updatePlaybackRate(2.4)};
     try {
@@ -104,7 +146,7 @@
     } catch (_) { done(); }
   }
   function flushRelay() {
-    if (relayFlight || !relayPending) return;
+    if (relayFlight || relayFit || !relayPending) return;
     const {owner, jobId, item, sequence, marker} = relayPending;
     relayPending = null;
     if (!canRelay() || owner !== current || owner.relayActive !== sequence) return;
@@ -419,11 +461,12 @@
         }
         clearRelay();
       };
-      if (relayFlight) {
+      if (relayFlight || relayFit) {
         relayFinal = {valid, play};
-        // Immediately expose the receipt, let the in-flight piece finish from
-        // its current pose in ~120ms max, then play from the matched contact.
-        relayFlight.speed();
+        // Expose the receipt immediately. Finish the movement already on screen,
+        // then continue through the original fitting and contact from that pose.
+        relayFlight?.speed();
+        relayFit?.speed();
       } else play();
     } else if (freshWorking) endNorthStar = window.AtelierNorthStar?.playStage(stageHost);
     if (mode === 'calm') panel.dataset.worklight = mode;

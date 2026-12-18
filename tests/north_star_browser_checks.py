@@ -171,21 +171,50 @@ def run_relay(page, report=None):
     expect(flight).to_have_count(0)
     expect(sockets).to_have_count(1)
     expect(sockets).to_have_attribute('data-relay-socket','mesh')
-    settled_mesh = sockets.bounding_box()
+    mesh_shape = stage.locator('[data-relay-socket="mesh"] path')
+    settled_mesh = mesh_shape.bounding_box()
+    page.evaluate("""() => {
+      const host = document.querySelector('.export-review-stage');
+      const observer = new MutationObserver(() => {
+        if (!host.hasAttribute('data-relay-fitting')) return;
+        for (const animation of host.getAnimations({subtree:true})) {
+          if (!animation.effect?.target?.closest('.export-relay-layer')) continue;
+          animation.pause();
+          animation.currentTime = 70;
+        }
+        observer.disconnect();
+      });
+      observer.observe(host, {attributes:true, attributeFilter:['data-relay-fitting']});
+    }""")
     event('texture', 'A/Textures/T_A', 3, 3)
     expect(flight).to_have_count(1)
     expect(flight).to_have_attribute('data-export-relay-flight','texture')
-    assert sockets.bounding_box() == settled_mesh, 'The mesh stays docked while a texture arrives'
+    assert mesh_shape.bounding_box() == settled_mesh, 'The mesh holds its pose during the approach'
+    flight.evaluate("(node) => {const a=node.getAnimations()[0]; a.pause(); a.currentTime=140;}")
     if report:
-        flight.evaluate("(node) => {const a=node.getAnimations()[0]; a.pause(); a.currentTime=140;}")
         page.screenshot(path=str(report/'export-relay-texture-140.png'))
-        flight.evaluate("(node) => node.getAnimations()[0].play()")
     # Duplicate and out-of-order snapshots must keep that one flight.
     event('texture', 'A/Textures/T_A', 3, 3)
     event('mesh', 'B/Meshes/Body', 2, 2)
     expect(flight).to_have_count(1)
     expect(flight).to_have_attribute('data-export-relay-flight','texture')
+    flight.evaluate("(node) => node.getAnimations()[0].finish()")
+    # A real arrival moves the pieces already present, rather than painting
+    # three inert sockets and jumping to the finished brand mark.
     expect(sockets).to_have_count(2)
+    peer = stage.locator('[data-relay-socket="mesh"][data-docked]')
+    expect(stage).to_have_attribute('data-relay-fitting', '')
+    moved_mesh = mesh_shape.bounding_box()
+    assert abs(moved_mesh['x'] - settled_mesh['x']) + abs(moved_mesh['y'] - settled_mesh['y']) > 1, (
+        settled_mesh, moved_mesh, peer.evaluate("""node => {
+          const spring = node.querySelector('[data-relay-spring]');
+          return [getComputedStyle(spring).transform, spring.getAnimations().map(a => [a.currentTime,a.playState])];
+        }""")
+    )
+    if report:
+        page.screenshot(path=str(report/'export-relay-peer-fit.png'))
+    peer.evaluate('(node) => node.getAnimations({subtree:true}).forEach(a => a.finish())')
+    expect(stage).not_to_have_attribute('data-relay-fitting', '')
 
     event('material', 'A/Materials/MI_A', 4, 4)
     expect(flight).to_have_attribute('data-export-relay-flight','material')
@@ -195,13 +224,22 @@ def run_relay(page, report=None):
         flight.evaluate("(node) => node.getAnimations()[0].play()")
     before = stage.bounding_box()
     page.evaluate("""() => {
+      const host = document.querySelector('.export-review-stage');
+      window.relayBeats = [];
+      new MutationObserver(items => {
+        for (const item of items) window.relayBeats.push(item.oldValue);
+      }).observe(host, {attributes:true, attributeOldValue:true, attributeFilter:['data-north-star-beat']});
       relayEvent(null, null, 0, 5); // no fake item while packing
       AtelierExportReview.finish(relayFixture, {ok:true, pak_path:'exports/Relay.pak'});
     }""")
     expect(modal.get_by_role('button', name='Show exported files')).to_be_enabled()
     expect(flight).to_have_count(0)
     expect(canvas).to_be_visible()
+    expect(stage).to_have_attribute('data-north-star-beat','fitting')
+    if report:
+        page.screenshot(path=str(report/'export-relay-final-fit.png'))
     expect(stage).to_have_attribute('data-north-star-beat','contact')
+    assert page.evaluate('relayBeats.includes("fitting") && !relayBeats.includes("assembly")')
     assert stage.bounding_box() == before
     assert sockets.count() == 0, "The contact canvas exclusively owns finishing"
     if report:
