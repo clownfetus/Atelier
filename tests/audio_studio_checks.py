@@ -411,6 +411,28 @@ def run_audio_studio_checks(context, url, checks):
         expect(seek).to_be_focused()
         expect(seek).to_be_in_viewport()
         expect(seek).to_have_attribute('aria-valuenow', '50')
+        burst = seek.evaluate("""async control => {
+          // Synchronously send a burst through the existing keyboard seek
+          // handler. Observe the real canvas so a throttled label alone
+          // cannot pass this check.
+          await new Promise(resolve=>requestAnimationFrame(resolve));
+          const proto = CanvasRenderingContext2D.prototype;
+          const draw = proto.fillRect;
+          let waveformDraws = 0;
+          proto.fillRect = function(...args) {
+            if (this.canvas.id === 'as-wave-canvas' && args[0] === 0 && args[1] === 0) waveformDraws++;
+            return draw.apply(this, args);
+          };
+          try {
+            for (let i=0; i<16; i++) control.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight', bubbles:true}));
+            const immediate = {value: control.getAttribute('aria-valuenow'), draws:waveformDraws,
+              text:document.getElementById('as-time').textContent};
+            await new Promise(resolve=>requestAnimationFrame(resolve));
+            return {...immediate, nextDraws:waveformDraws};
+          } finally { proto.fillRect = draw; }
+        }""")
+        assert burst == {'value':'66','text':'0:00.66 / 0:01.00','draws':0,'nextDraws':1}, burst
+        checks.append('A burst of audio seeks updates the actual playhead and numeric readout immediately and paints one waveform frame')
         x, y = bounds['x'] + 10, bounds['y'] + bounds['height'] / 2
         tab.mouse.move(x, y)
         tab.mouse.down()

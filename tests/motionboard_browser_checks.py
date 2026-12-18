@@ -141,6 +141,23 @@ def run_motionboard_checks(page, context, url, report, checks):
                 tab.emulate_media(forced_colors='none', reduced_motion='no-preference')
             assert tab.evaluate('_vfxSnapshot(vfxEditor)') == before
             checks.append('Keyboard selection uses the same still edge on the VFX track and inspector in standard and reduced-motion forced colours')
+            sample = tab.evaluate("""() => {
+              const now = performance.now; performance.now = () => 5000;
+              try {
+                const row = document.querySelector('.mb-track[data-track-key="3"]');
+                row.querySelector('.mb-track-select').click();
+                const range = document.getElementById('mb-scrub');
+                const value = row.querySelector('.mb-track-value');
+                return [0, .5, 1].map(position => {
+                  range.value = position;
+                  range.dispatchEvent(new Event('input', {bubbles:true}));
+                  return [Number(value.textContent), document.getElementById('mb-clock').textContent];
+                });
+              } finally { performance.now = now; }
+            }""")
+            assert [point[0] for point in sample] == [1,.5,0], sample
+            assert [point[1].split()[0] for point in sample] == ['0.000','0.500','1.000'], sample
+            checks.append('The selected track value and clock follow successive scrub inputs before any frame or release')
             check_plot_scrubbing(tab, report, checks)
             from studio_drag_probe import drag_probe
             playhead = tab.locator('#mb-scrub')

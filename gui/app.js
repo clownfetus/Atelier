@@ -2034,7 +2034,7 @@ async function dyeDownload() {
 
 // The legend is the half of the ID-mask answer a picture alone can't give: which NUMBER on the map
 // is which "Region N" row, how much of the skin it covers, and what colour it is set to right now.
-// Clicking a row jumps to that region's colour controls.
+// Activate an editable region to jump to its existing colour controls.
 function dyeRegionSummary(m) {
   if (!m.dyeInfo) return "";
   return m.dyeUsed.length ? `regions ${m.dyeUsed.join(", ")}` : "no regions in mask";
@@ -2055,12 +2055,16 @@ function _dyeLegendHtml(m) {
     const curSw = (!undy && cur)
       ? `<span class="dye-sw" style="background:${_rgbHex(cur[0], cur[1], cur[2], Math.max(cur[0], cur[1], cur[2], 1))}" title="current Region ${k} ColorA"></span>`
       : "";
-    return `<div class="dye-legend-row ${undy ? "undyed" : ""}" ${undy ? "" : `onclick="matFocusRegion(${k})"`}>
+    const index = Number(k);
+    const editable = Number.isInteger(index) && index > 0 &&
+      m.colors.some(c => Number(dyeRegion.exec(c.name)?.[1]) === index);
+    const tag = editable ? "button" : "div";
+    return `<${tag} class="dye-legend-row ${undy ? "undyed" : editable ? "" : "is-static"}" ${editable ? `type="button" onclick="matFocusRegion(${index}, event)"` : ""}>
       <span class="dye-sw" style="background:${sw}"></span>
       <span class="dye-legend-name">${undy ? "Undyed" : "Region " + k}</span>
       ${curSw}
       <span class="dye-legend-pct">${pct != null ? pct + "%" : ""}</span>
-    </div>`;
+    </${tag}>`;
   }).join("");
   return `<div class="dye-legend">${rows}</div>`;
 }
@@ -2307,22 +2311,25 @@ function dyeView(mode) {
   dyeRefresh(0);
 }
 
-function matFocusRegion(idx) {
-  if (!matEditor) return;
-  const re = new RegExp("^Region\\s+" + idx + "\\s*-");
-  const i  = (matEditor.colors || []).findIndex(c => re.test(c.name || ""));
-  if (i < 0) return;
-  const row = document.getElementById("matrow" + i);
-  if (!row) return;
-  const group = row.closest("details"); if (group) group.open = true;
-  row.scrollIntoView({ block: "center", behavior: "smooth" });
-  // flash every parameter of the region, not just the first — a region is ColorA + ColorB + channels
-  (matEditor.colors || []).forEach((c, j) => {
-    if (!re.test(c.name || "")) return;
-    const r = document.getElementById("matrow" + j);
-    if (!r) return;
-    r.classList.remove("flash"); void r.offsetWidth; r.classList.add("flash");
+function matFocusRegion(idx, event) {
+  if (!matEditor || !Number.isInteger(idx) || idx < 1) return;
+  const choices = matEditor.colors.flatMap(({name}, i) => {
+    if (Number(dyeRegion.exec(name)?.[1]) !== idx) return [];
+    const row = document.getElementById("matrow" + i), field = document.getElementById("mathx" + i);
+    return row && field && !field.disabled && !row.closest("[hidden]") ? [{name,row,field}] : [];
   });
+  const target = choices.find(({name}) => /-\s*ColorA$/i.test(name)) || choices[0];
+  if (!target) {
+    const status = document.getElementById("mat-status");
+    if (status) status.textContent = `Region ${idx} is hidden by the current parameter filters.`;
+    return;
+  }
+  const group = target.row.closest("details");
+  if (group) group.open = true;
+  const smooth = event?.detail > 0 && window.AtelierMotionPolicy?.mode() === "full";
+  target.row.scrollIntoView({block:"center",behavior:smooth ? "smooth" : "instant"});
+  // The parameter's existing focus handler sets the persistent palette target.
+  target.field.focus({preventScroll:true});
 }
 
 function matColourParameterHtml(c, i, expanded, label = "") {

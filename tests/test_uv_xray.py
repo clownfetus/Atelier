@@ -70,7 +70,7 @@ class UVGeometry(unittest.TestCase):
             script.write_text(r'''
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-const {uvChannels,uvSection,uvPoint,buildUVLayout,drawUVLayout,mappingIssue,textureSources,hairUVSource} = await import(process.argv[2]);
+const {uvChannels,uvSection,uvPoint,buildUVLayout,drawUVLayout,mappingIssue,textureSources,hairUVSource,projectUVPoint} = await import(process.argv[2]);
 const hair = {slot:'ShadowColor (UV1)', game_rel:'Fixture/Hair/Colour', texture_class:'Texture2D'};
 const shine = {slot:'AnisotropyBrightness', game_rel:'Fixture/Hair/Shine', texture_class:'Texture2D'};
 const bound = {game_rel:'Fixture/MI_Hair', mapping_via:'imports', texture_sources:[hair,shine]};
@@ -93,6 +93,19 @@ assert.deepEqual(uvSection(hit),{start:0,end:3,section:0});
 assert.ok(Math.abs(uvPoint(hit,0).u-.2)<1e-6);assert.ok(Math.abs(uvPoint(hit,0).v-1/3)<1e-6);
 assert.ok(Math.abs(uvPoint(hit,1).u-1/3)<1e-6);assert.ok(Math.abs(uvPoint(hit,1).v-.5)<1e-6);
 const layout = buildUVLayout(hit,0), commands = [];
+const projected = new THREE.Vector3();
+// The actual vertex accessor may apply morph and skin transforms. A raw
+// position lookup would incorrectly leave this reticle at bind-pose origin.
+mesh.getVertexPosition = (vertex,target) => target.set(vertex,2,3);
+mesh.position.x = 4; mesh.updateMatrixWorld();
+assert.equal(projectUVPoint(mesh,layout,.2,1/3,projected),true);
+assert.ok(projected.distanceTo(new THREE.Vector3(5,2,3))<1e-6);
+assert.equal(projectUVPoint(mesh,layout,.9,.9,projected),false);
+mesh.material = material;
+for(let i=0;i<3;i++) geometry.getAttribute('uv').setXY(i+3,original[i*2],original[i*2+1]);
+assert.equal(projectUVPoint(mesh,buildUVLayout(hit,0),.2,1/3,projected),false,'Overlapping islands at disjoint mesh points cannot pick an arbitrary point');
+for(let i=0;i<3;i++) geometry.getAttribute('uv').setXY(i+3,original[(i+3)*2],original[(i+3)*2+1]);
+mesh.material = [material];
 const context = {beginPath(){},stroke(){},moveTo(x,y){commands.push([x,y])},lineTo(x,y){commands.push([x,y])}};
 drawUVLayout(context,layout,100,50);
 assert.equal(commands.length,4,'Only the clicked section is exported, even when both groups share the same material');
@@ -201,6 +214,7 @@ loader.loadAsync = async () => {
 };
 window.__uvTest = {
   ready:()=>!modelLoading && !materialTask && !!window.__uvMesh?.material[0].map,
+  camera:()=>[...camera.position.toArray(), ...controls.target.toArray()],
   point(section=0){
     const mesh=window.__uvMesh,position=mesh.geometry.getAttribute('position'),p=new THREE.Vector3();
     for(let i=section*3;i<section*3+3;i++)p.add(new THREE.Vector3().fromBufferAttribute(position,i));
@@ -230,7 +244,8 @@ window.__uvTest = {
             page.on('pageerror',lambda error:errors.append(str(error)))
             page.on('request',lambda request:modules.append(request.url) if '/static/viewport-uv.js' in request.url else None)
             page.route('**/static/viewport.js',lambda route:route.fulfill(body=(ROOT/'gui/viewport.js').read_text(encoding='utf-8')+hook,content_type='text/javascript'))
-            page.goto(url); page.wait_for_function('window.__uvTest && window.atelierProject?.()')
+            page.goto(url, wait_until='domcontentloaded', timeout=60000)
+            page.wait_for_function('window.__uvTest && window.atelierProject?.()', timeout=60000)
             page.evaluate("AtelierViewport.open('1029001','UV X-Ray — synthetic geometry')")
             page.wait_for_function('__uvTest.ready()')
             page.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
@@ -250,6 +265,14 @@ window.__uvTest = {
             self.assertIn('Fixture/T_Color',page.inner_text('#viewport-uv-source-path'))
             self.assertEqual(len(requests),loaded,'The already loaded source image is reused without a second decode')
             self.assertEqual(page.evaluate('__uvTest.gpu()'),gpu,'UV inspection must not allocate GPU textures')
+            camera_before = page.evaluate('() => __uvTest.camera()')
+            point = page.evaluate('__uvTest.point(0)'); page.mouse.move(point['x'] + 1,point['y'])
+            page.wait_for_selector('#viewport-uv-hover:not([hidden])',timeout=4000)
+            point = page.evaluate('__uvTest.point(1)'); page.mouse.move(point['x'],point['y'])
+            page.locator('#viewport-uv-hover').wait_for(state='hidden', timeout=4000)
+            self.assertIn('Click to inspect UVs', page.inner_text('#viewport-hover'))
+            self.assertIn('Geometry section 0', page.inner_text('#viewport-uv-mesh'))
+            self.assertEqual(page.evaluate('() => __uvTest.camera()'),camera_before)
             from studio_drag_probe import drag_probe
             page.locator('#viewport-uv-edited').press('c', timeout=3000)
             split = page.locator('#viewport-uv-split')

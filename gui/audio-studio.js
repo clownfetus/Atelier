@@ -46,7 +46,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
   let dlg = null;
   let auditionDetent = null;
   let audioEl = null;
-  let rafId = 0;
+  let rafId = 0, seekWaveformFrame = 0;
   let catalogTask = null;
   let catalogueId;
   let initialSheetLoad;
@@ -202,6 +202,8 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     ++audioVersion;
     ++auditionRevision;
     playbackIssue = null;
+    cancelAnimationFrame(seekWaveformFrame);
+    seekWaveformFrame = 0;
     if (rafId) {
       cancelAnimationFrame(rafId);
       rafId = 0;
@@ -365,8 +367,18 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     state.auditionTime = at;
     pendingSeek = {key: auditionKey(), at};
     applyAuditionSeek();
-    drawWaveform();
     updateTransportReadout();
+    scheduleSeekWaveform();
+  }
+
+  function scheduleSeekWaveform() {
+    // The real seek and its accessible position are immediate. High-rate
+    // drag/key input should not redraw the entire waveform between frames.
+    if (rafId || seekWaveformFrame) return;
+    seekWaveformFrame = requestAnimationFrame(() => {
+      seekWaveformFrame = 0;
+      if (dlg?.open && !rafId) drawWaveform();
+    });
   }
 
   function chooseAudition(version, focusId) {

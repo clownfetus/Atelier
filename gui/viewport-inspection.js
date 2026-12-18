@@ -110,49 +110,17 @@ export function createViewportInspection(api) {
   uvMarker.visible = false;
   uvMarker.renderOrder = 999;
   scene.add(uvMarker);
-  const _uvA = new THREE.Vector3(), _uvB = new THREE.Vector3(), _uvC = new THREE.Vector3();
-  function showUvMarker(payload) {
-    invalidate();
-    if (!payload || !uvOpen || showcaseMode) { uvMarker.visible = false; return; }
-    const { u, v, layout, surface } = payload;
-    const geom = surface?.object?.geometry;
-    const pos = geom?.getAttribute('position');
-    if (!pos || !layout?.attribute) { uvMarker.visible = false; return; }
-    const { attribute, index, start, end } = layout;
-    for (let i = start; i < end; i += 3) {
-      const i0 = index ? index.getX(i) : i;
-      const i1 = index ? index.getX(i + 1) : i + 1;
-      const i2 = index ? index.getX(i + 2) : i + 2;
-      const u0 = attribute.getX(i0), v0 = attribute.getY(i0);
-      const u1 = attribute.getX(i1), v1 = attribute.getY(i1);
-      const u2 = attribute.getX(i2), v2 = attribute.getY(i2);
-      const minU = Math.min(u0, u1, u2), maxU = Math.max(u0, u1, u2);
-      const minV = Math.min(v0, v1, v2), maxV = Math.max(v0, v1, v2);
-      if (u < minU - 1e-4 || u > maxU + 1e-4 || v < minV - 1e-4 || v > maxV + 1e-4) continue;
-      const d00 = (u1 - u0) * (u1 - u0) + (v1 - v0) * (v1 - v0);
-      const d01 = (u1 - u0) * (u2 - u0) + (v1 - v0) * (v2 - v0);
-      const d11 = (u2 - u0) * (u2 - u0) + (v2 - v0) * (v2 - v0);
-      const d20 = (u - u0) * (u1 - u0) + (v - v0) * (v1 - v0);
-      const d21 = (u - u0) * (u2 - u0) + (v - v0) * (v2 - v0);
-      const denom = d00 * d11 - d01 * d01;
-      if (Math.abs(denom) < 1e-10) continue;
-      const bw = (d11 * d20 - d01 * d21) / denom;
-      const cw = (d00 * d21 - d01 * d20) / denom;
-      const aw = 1 - bw - cw;
-      if (aw >= -0.02 && bw >= -0.02 && cw >= -0.02) {
-        _uvA.fromBufferAttribute(pos, i0);
-        _uvB.fromBufferAttribute(pos, i1);
-        _uvC.fromBufferAttribute(pos, i2);
-        const world = _uvA.multiplyScalar(aw).addScaledVector(_uvB, bw).addScaledVector(_uvC, cw).applyMatrix4(surface.object.matrixWorld);
-        uvMarker.position.copy(world);
-        const dist = camera.position.distanceTo(world);
-        uvMarker.scale.setScalar(Math.max(0.004, dist * 0.012));
-        uvMarker.quaternion.copy(camera.quaternion);
-        uvMarker.visible = true;
-        return;
-      }
+  function showUvMarker(point) {
+    const visible = Boolean(point && uvOpen && !showcaseMode);
+    if (!visible && !uvMarker.visible) return;
+    uvMarker.visible = visible;
+    if (visible) {
+      uvMarker.position.copy(point);
+      const dist = camera.position.distanceTo(point);
+      uvMarker.scale.setScalar(Math.max(0.004, dist * 0.012));
+      uvMarker.quaternion.copy(camera.quaternion);
     }
-    uvMarker.visible = false;
+    invalidate();
   }
   async function openUV({restoreFocus = false} = {}) {
     invalidate();
