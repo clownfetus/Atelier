@@ -89,6 +89,20 @@
 @media (hover: none) { .library-preview-button { opacity: 1; pointer-events: auto; } }
 #library-preview { width: min(920px, calc(100vw - 48px)); max-height: calc(100vh - 48px); margin: auto; padding: 0; border: 1px solid var(--border); border-top: 3px solid var(--atelier-texture); border-radius: var(--studio-shape-dialog); background: var(--bg2); color: var(--text); box-shadow: var(--studio-shadow); overflow: hidden; }
 #library-preview::backdrop { background: var(--studio-scrim); }
+/* Lost or clipped card: leave locally instead of inventing a return path.
+   The native dialog still closes and restores focus immediately. */
+@supports (transition-behavior: allow-discrete) and (interactivity: inert) {
+  :root:is([data-motion-mode=full],[data-motion-mode=calm]) #library-preview[data-preview-local] {
+    translate: none;
+    transition: opacity var(--studio-motion-exit) var(--studio-easing),
+      display var(--studio-motion-exit) allow-discrete, overlay var(--studio-motion-exit) allow-discrete;
+  }
+  :root:is([data-motion-mode=full],[data-motion-mode=calm]) #library-preview[data-preview-local]::backdrop {
+    transition: opacity var(--studio-motion-exit) var(--studio-easing);
+  }
+  #library-preview[data-preview-local]:not([open]),
+  #library-preview[data-preview-local]:not([open])::backdrop { opacity: 0; }
+}
 .library-preview-flight-layer {
   position: fixed; inset: 0; width: auto; height: auto; margin: 0; padding: 0;
   border: 0; overflow: hidden; background: transparent; pointer-events: none;

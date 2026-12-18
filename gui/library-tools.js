@@ -118,6 +118,9 @@
     area.addEventListener('focusin', event => {
       const button = event.target;
       if (!button.matches('.card, .library-preview-button')) return;
+      // Preview returns manage their own visible focus target without moving
+      // the current Library viewport.
+      if (previewReturn && !previewDialog?.open) return;
       // The virtualiser owns focus while recycling rows. Re-centring its old
       // offscreen tab stop here would undo a deliberate scroll on resize.
       if (button.closest('.grid')?._libraryWindow && (!event.relatedTarget || area.contains(event.relatedTarget))) return;
@@ -298,6 +301,8 @@
     const card = event?.isTrusted && motion?.enabled() ? exactTextureCard(state) : null;
     const from = card && textureCardPoint(card) &&
       motion.visiblePoint(previewElement('stage'), {clip:[previewDialog]});
+    previewDialog.toggleAttribute('data-preview-local',
+      !!event?.isTrusted && !from && window.AtelierMotionPolicy?.allows(1) === true);
     previewDialog.close();
     clearPreview();
     restorePreviewFocus();
@@ -502,10 +507,10 @@
       clearTimeout(layer.timer);
       layer.status = 'loaded';
       renderPreview();
-      if (layer === state.edited && !image.hidden && !state.inspected && !state.handoff) {
+      if (layer === state.edited && !image.hidden && !state.inspected && !state.handoff &&
+          window.AtelierMotionPolicy?.allows(1)) {
         previewReveal?.destroy();
-        previewReveal = window.AtelierPolish?.play(image, [{clipPath: 'inset(0 0 100% 0)'}, {clipPath: 'inset(0)'}],
-          window.AtelierMotion.unfoldMs, window.AtelierMotion.ease.unfold);
+        previewReveal = window.AtelierPolish?.play(image, [{opacity:0}, {opacity:1}], 120);
       }
     };
     image.onerror = () => {
@@ -573,18 +578,23 @@
 
   function restorePreviewFocus() {
     previewReturn?.button.removeAttribute('data-preview-active');
-    if (previewOpener?.isConnected && previewOpener.getClientRects().length) {
+    if (!previewReturn && previewOpener?.isConnected && previewOpener.getClientRects().length) {
       previewOpener.focus({preventScroll: true});
-    } else if (previewReturn && previewReturn.project === window.atelierProject?.() && !document.getElementById('body')?.hidden) {
-      const {key} = previewReturn;
-      const grid = document.querySelector('#grid-area > .grid');
-      const replacement = grid && [...grid.querySelectorAll('.card[data-library-path]')]
-        .find(button => button.dataset.libraryPath === key);
-      if (replacement) replacement.focus({preventScroll: true});
-      else if (!grid?._libraryWindow?.focusPath(key)) document.getElementById('search-input')?.focus({preventScroll: true});
+    } else if (previewReturn && previewReturn.project === window.atelierProject?.() && document.body.dataset.page === 'library') {
+      const {key, path, kind, previewButton} = previewReturn;
+      const area = document.getElementById('grid-area');
+      const matches = [...area.querySelectorAll('button.card[data-library-path]')].filter(button => {
+        const item = items.get(button);
+        return button.dataset.libraryPath === key && (item?.game_rel || item?.rel_path) === path &&
+          (item?.file_type || item?.type) === kind;
+      });
+      const card = matches.length === 1 ? matches[0] : null;
+      const original = card === previewReturn.button ? previewOpener : null;
+      const replacement = previewButton ? card?.parentElement.querySelector(':scope > .library-preview-button') : card;
+      const visible = node => !!window.AtelierAssetHandoff?.visiblePoint(node, {clip:[area, document.getElementById('explorer')]});
+      const target = [original, replacement, card].find(visible) || document.getElementById('search-input');
+      target?.focus({preventScroll:true});
     }
-    const active = document.activeElement;
-    if (active?.closest('#grid-area')) reveal(active);
     previewOpener = previewReturn = null;
   }
 
@@ -723,7 +733,11 @@
     previewOpener = opener;
     const button = opener?.closest?.('button.card[data-library-path]')
       || opener?.parentElement?.querySelector(':scope > button.card[data-library-path]');
-    previewReturn = button ? {button, key:button.dataset.libraryPath, project:window.atelierProject?.()} : null;
+    previewDialog.removeAttribute('data-preview-local');
+    const item = items.get(button);
+    previewReturn = button?.closest('#grid-area') ? {button, key:button.dataset.libraryPath,
+      path, kind:item?.file_type || item?.type, previewButton:opener.matches('.library-preview-button'),
+      project:window.atelierProject?.()} : null;
     button?.setAttribute('data-preview-active','');
 
     const img = previewElement('edited').querySelector('img');

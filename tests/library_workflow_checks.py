@@ -141,6 +141,65 @@ def run_texture_piece_handoff(context, url, report, checks):
             assert card.evaluate('button => button === document.activeElement')
             assert tab.evaluate('textureFlights.length') == count
         checks.append('Blue texture hand-offs use exact visible card and inspector endpoints, return with keyboard or pointer Back, and never animate a substitute or motion-off preview')
+
+    finally:
+        tab.close()
+
+
+def run_preview_offscreen_return(context, url, checks):
+    tab = context.new_page()
+    png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6mXcAAAAASUVORK5CYII=')
+    path = 'Fixture/Textures/T_A'
+    assets = [dict(type='asset',file_type='texture',name=f'Texture {i:03}',
+                   game_rel=f'Fixture/Textures/T_{i}',rel_path=f'Fixture/Textures/T_{i}')
+              for i in range(80)]
+    assets.insert(0,dict(type='asset',file_type='texture',name='Texture A',game_rel=path,rel_path=path))
+    tab.route('**/api/browse?*', lambda route: route.fulfill(json=assets))
+    tab.route('**/api/thumb?*', lambda route: route.fulfill(body=png, content_type='image/png'))
+    tab.route('**/api/texture_png?*', lambda route: route.fulfill(body=png, content_type='image/png'))
+    tab.route('**/api/prefetch_thumbs', lambda route: route.fulfill(json={'ok': True}))
+    tab.route('**/api/thumb_status', lambda route: route.fulfill(json={'ok': True}))
+    tab.add_init_script("""(() => {
+      window.previewReturns = 0;
+      const animate = Element.prototype.animate;
+      Element.prototype.animate = function (...parts) {
+        if (this.matches('[data-asset-flight][data-direction=back]')) previewReturns++;
+        return animate.call(this,...parts);
+      };
+    })()""")
+    try:
+        tab.goto(url, wait_until='domcontentloaded')
+        tab.locator('#settings-motion').select_option('full', force=True)
+        tab.locator('#search-scope').click()
+        field = tab.locator('#search-input')
+        field.fill('Texture')
+        tab.locator('#library-type').select_option('texture')
+        card = tab.locator(f'#grid-area button.card[data-library-path="{path}"]')
+        card.focus()
+        card.press('p')
+        assert tab.locator('#library-preview-close').evaluate('button => document.activeElement === button')
+        offset = tab.evaluate("""() => {
+          const area = document.getElementById('grid-area');
+          area.scrollTop = 750;
+          return area.scrollTop;
+        }""")
+        assert offset > 0
+        tab.wait_for_function("""p => {
+          const source = [...document.querySelectorAll('button.card')].find(card => card.dataset.libraryPath === p);
+          return !source || source.getBoundingClientRect().bottom < document.getElementById('grid-area').getBoundingClientRect().top;
+        }""", arg=path)
+        tab.keyboard.press('Escape')
+        view = tab.evaluate("""() => ({
+            active: document.activeElement.id, offset: document.getElementById('grid-area').scrollTop,
+            query: document.getElementById('search-input').value, type: document.getElementById('library-type').value,
+            flights: previewReturns, local: document.querySelector('#library-preview').hasAttribute('data-preview-local'),
+        })""")
+        assert view == dict(active='search-input', offset=offset, query='Texture', type='texture',
+                            flights=0, local=True), view
+        assert tab.locator('#library-preview').evaluate("""dialog =>
+          !CSS.supports('interactivity', 'inert') ||
+          (!dialog.open && getComputedStyle(dialog).transitionProperty.includes('opacity'))""")
+        checks.append('Closing an offscreen texture Preview preserves the filtered scroll position and returns focus to search with a local fade, not a substitute hand-off')
     finally:
         tab.close()
 
@@ -148,6 +207,7 @@ def run_texture_piece_handoff(context, url, report, checks):
 def run_library_workflow_checks(page, context, url, report, checks):
     run_late_thumbnail_focus(context, url, checks)
     run_texture_piece_handoff(context, url, report, checks)
+    run_preview_offscreen_return(context, url, checks)
     from library_trail_checks import (run_history, run_focus, run_hover, run_scopes,
                                       run_resume, run_retry, run_keyboard_return)
     for check in (run_history, run_focus, run_hover, run_scopes, run_resume, run_retry, run_keyboard_return):
