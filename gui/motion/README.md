@@ -64,7 +64,12 @@ exposes `mode()`, `tier()` and `allows(n)` (Full is 3, Calm 1, Off 0) and sets
 Calm keeps the shape and the colour of each result without the flourish; Off shows stills.
 
 Settings also has Preview motion (`motion-preview.js`): real glyphs at 16, 48 and 128 px, the five
-states, the three loaders and the logo's entrance. `AtelierFoley.click()` (`foley.js`) is the
+states, the three loaders and the logo's entrance. **Inspect logo assembly** uses
+`AtelierNorthStar.drawPreview` for explicit playback and still frames. The camera is
+local to Settings. The header uses `mount` and a fresh clean export uses `playStage`
+while its live `data-glyph-tier` is `stage`. See the [North Star](../../docs/north-star/README.md).
+
+`AtelierFoley.click()` (`foley.js`) is the
 optional success click, off by default. It plays at Stage and Inline in Full motion only, and
 glyphs finishing together click once.
 
@@ -113,7 +118,12 @@ edited corner, a plain triangle in the charge colour on edited rows, cards and p
 hide and reduced motion release active effects. View Transition names are transient and cleaned up
 after completion or cancellation. The request or close a transition belongs to never waits for it.
 
-`AtelierPolish.seat()` also seats saved edits in the Workspace's Your mod dock, including Undo;
+`AtelierAIMotion.trace()` in `../ai-motion.js` owns the clipped bracket in Linked colours,
+the Mod tray line or update edge and the return line in Review mod. Each is a single
+decorative layer in Full. The tray compares paths within a project before choosing
+a row or one summary cue. The review waits for explicit inclusion and revalidation.
+
+`AtelierPolish.seat()` seats saved edits in the Workspace's Your mod dock, including Undo;
 an existing edit only reseats when its saved version changes. `foldAway()` is the tray's inert
 departing copy, reused by Restore and unpinning. Newly pinned folders get the short settle;
 filters, label refreshes and initial hydration do not replay it. Quick Preview reuses the
@@ -131,6 +141,7 @@ Each flag runs one part of `tests/browser_smoke.py --report-dir <folder>`:
 
 | Flag | Covers |
 | --- | --- |
+| `--north-star-only` | Brand controls, close-up, receipt tier changes, interrupted playback and the original identity sheet checksum |
 | `--glyph-only` | Planner and clearance baselines, the glyph's promises and Preview motion, on the bare page in `tests/glyph_fixture.py` |
 | `--assembly-only` | Glyph states, tiers and mounting rules in the app |
 | `--glyph-surfaces-only` | Spinners, toasts, empty grids, Activity and the counted ring |

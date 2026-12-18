@@ -23,6 +23,7 @@ BROWSER_SUITES = {
     "shared_identity_checks.py": "--shared-identity-only",
     "texture_workflow_checks.py": "--texture-workflows-only",
     "browser_smoke.py": None,
+    "north_star_browser_checks.py": "--north-star-only",
     "benchmark_journey_checks.py": "--benchmark-journey-only",
     "material_bulk_browser_checks.py": "--material-bulk-only",
     "motionboard_browser_checks.py": "--motionboard-only",
@@ -62,6 +63,9 @@ def main():
                 shutil.copy2(ROOT / name, checkout / name)
             if suite in ("browser_smoke.py", "surfaces_checks.py"):
                 shutil.copytree(ROOT / "docs" / "review", checkout / "docs" / "review")
+            if suite in ("browser_smoke.py", "fluid_work_checks.py", "north_star_browser_checks.py"):
+                reference = Path("docs/north-star/reference")
+                shutil.copytree(ROOT / reference, checkout / reference)
             if suite in ("browser_smoke.py", "category_icon_checks.py"):
                 artwork = Path("docs/motion-v2/assets")
                 shutil.copytree(ROOT / artwork, checkout / artwork)

@@ -11,11 +11,21 @@ The comparison prototype illustrated an offline, simulated v1.2.23. It is a refe
 | Surface | Acceptance |
 | --- | --- |
 | Header | Click, Enter or Space replays the original three shapes, spring and 570 ms contact. The compact mark uses a resampled screen to avoid subpixel noise. Escape cancels; no steady-state frames or layout shifts. |
-| Review and export | Review, checking, overwrite decision, build and receipt keep the same review surface. The original pulse plays once on a fresh, visible, clean completion. Receipt text, paths and actions are immediate. Copy failure, skips, cancellation and reopened results do not replay. |
+| Review and export | Review, checking, overwrite decision, build and receipt keep the same review surface. The original pulse plays once when a visible build reaches clean success in Full on a Stage glyph (height at least 96 px). A smaller tier immediately restores the still glyph. Enlarging it again never restarts playback. Receipt text, paths and actions are immediate. Copy failure, skips, cancellation and reopened results do not replay. |
+| Settings → Behaviour & motion → Preview motion | Open **Inspect logo assembly** to see a still. In Full, replay, pause, seek or compare **Contact close-up** at the same instant. Escape settles the mark and leaves focus in Settings. |
+| Linked colours | On **Review changes**, one 320 ms bracket groups the linked rows. Unlink rows, swatches and values stay still. Back, Save and close clear it. |
+| Mod tray | One new visible path gets one 520 ms line. A confirmed update can mark a row edge for 200 ms, even when unticked. Batches and hidden arrivals use one summary cue. Preserve the live selection. |
+| Review mod | After **Include linked textures** and revalidation, label each confirmed row. The first path gets a 320 ms return line alongside the stitch. A remaining blocker takes priority. Refresh and history stay quiet. |
 | Library and material editor | The existing card supplies the reveal origin and gets focus back on close. A discard question changes the owning editor or inspector and preserves the uncommitted draft on Cancel. Keep unrelated safety prompts unchanged. |
 | Texture load | Apply a bounded, model-surface-only sweep over the current load. No cooked textures, maps, or saved colours change; pointer/keyboard interaction and completed or superseded loads win immediately. |
 | Repatch | Preserve the existing check/save actions and reviewed package context. Never duplicate interactive controls. Show progress honestly, keep recoverable errors visible, and reserve a small contact accent for confirmed clean repair. |
 | Preferences | Full gets one-shot expressive moments; Calm keeps still success and small acknowledgements; Off, OS reduced motion and forced colours keep functional states without these effects. No new ambient or idle animation. |
+
+## Checking the implementation
+
+Keep the identity sheet intact. Its artwork and timeline also drive the [production renderer](../../gui/motion/north-star.js). The optional camera centres on the disc from 140 to 550 ms, holds through contact at 570 ms and the halftone at 710 ms, then pulls back from 960 to 1,580 ms. The mark finishes flat at 1,800 ms. Only Settings moves the camera.
+
+Use `python tests/browser_smoke.py --north-star-only --report-dir <folder>` for keyboard replay, inspection, the 95/96 px boundary, mid-play tier changes and quiet outcomes. Use `--working-panels-only` for linked texture review, `--retired-only` for repeat saves and `--polish-only` for tray filters and batches. Run `python tests/run_checks.py --suite test_linked_colours.py` for linked edits. These checks use controlled fixtures. A preview or retry cannot declare success. Only the current operation's real result can.
 
 The app maintains the neutral surfaces, sentence-case labels, keyboard focus, theme semantics and layouts defined in the [design system](../DESIGN_SYSTEM.md). Check light and dark, Full/Calm/Off, OS reduced motion, forced colours, rapidly reversed state changes and a compact window before changing those rules.
 

@@ -39,3 +39,33 @@
   border-color: var(--acc);
   box-shadow: inset 0 0 0 1px var(--acc);
 }
+
+#assembly-preview summary {
+  cursor: pointer;
+  font: var(--studio-type-label);
+  padding-block: 6px;
+}
+#assembly-preview canvas {
+  display: block;
+  margin: 6px auto;
+  width: min(100%, 440px);
+  background: var(--bg);
+  border-radius: var(--studio-shape-medium);
+}
+/* Leave room for the playhead and frame buttons above the fixed Settings footer. */
+@media (max-height: 680px) {
+  #assembly-preview canvas { width: min(100%, 44dvh); }
+}
+#assembly-preview .motion-preview-buttons {
+  align-items: center;
+  margin-block: 8px;
+}
+#assembly-preview select { width: auto; }
+#assembly-preview [data-play] { flex: 0 0 11ch; }
+#assembly-preview input { flex: 1 1 120px; min-width: 72px; }
+#assembly-preview .assembly-time {
+  width: 8ch;
+  font: var(--studio-type-detail);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}

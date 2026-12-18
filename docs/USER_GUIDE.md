@@ -77,7 +77,11 @@ In short windows, Audio & Voice Studio switches between **Browse sounds** and
 **Clip editor** with playback and **Save edit** at the bottom. VFX Motionboard
 lets you switch between **Timeline**, **Track properties** and **Preview** while
 keeping **Save** visible.
-Motion is available in Full, Calm and Off, with optional sounds.
+Choose **Full**, **Calm** or **Off** under **Settings → Behaviour & motion**.
+With Full motion, open **Preview motion → Inspect logo assembly** to replay the
+Atelier mark. Choose **Contact close-up** to follow the disc. Drag the slider
+or select **Impact** or **Halftone** to hold a frame. Press Escape to return
+to the finished mark. Motion sounds are optional.
 
 ## Open a cooked mod
 

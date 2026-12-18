@@ -115,41 +115,109 @@
     return 'var(--energy-sky)';
   }
 
+  // Each cue owns a single clipped layer. The checked state, artwork, row box and text stay put.
+  const canTrace = () => !document.hidden && window.AtelierNorthStar?.mode() === 'full';
+  function trace(owner, kind, scroller, colour) {
+    if (!owner?.isConnected || !owner.animate || !canTrace()) return;
+    const linked = kind === 'links', update = kind === 'update';
+    const {standardMs, panelMs, travelMs, ease} = window.AtelierMotion;
+    const duration = update ? standardMs : kind === 'arrival' ? travelMs : panelMs;
+    const clip = document.createElement('span'), ink = document.createElement('span');
+    clip.className = 'north-trace';
+    clip.dataset.trace = kind;
+    clip.setAttribute('aria-hidden', 'true');
+    if (colour) clip.style.color = colour;
+    const scrollTop = scroller?.scrollTop;
+    if (linked) {
+      // A review may contain 128 edits. Bound the animated layer to the visible links.
+      const height = scroller.getBoundingClientRect().bottom - owner.getBoundingClientRect().top;
+      if (height <= 0) return;
+      clip.style.maxHeight = height + 'px';
+    }
+    clip.append(ink);
+    owner.append(clip);
+    const frames = linked ? [{transform:'scaleY(0)'}, {transform:'scaleY(1)'}]
+      : update ? [{opacity:0}, {opacity:1, offset:.25}, {opacity:0}]
+      : [{transform:'translateX(-100%)'}, {transform:'translateX(0)'}, {transform:'translateX(24%)'}];
+    const animation = ink.animate(frames, {duration, easing: linked ? ease.standard : 'linear'});
+    const controller = new AbortController();
+    const options = {signal:controller.signal};
+    function stop() {
+      controller.abort();
+      animation.cancel();
+      clip.remove();
+    }
+    function cut() { if (!canTrace()) stop(); }
+    window.addEventListener('atelier:preferences', cut, options);
+    window.addEventListener('atelier:inks', cut, options);
+    window.addEventListener('resize', stop, options);
+    document.addEventListener('visibilitychange', cut, options);
+    scroller?.addEventListener('scroll', () => { if (scroller.scrollTop !== scrollTop) stop(); }, options);
+    animation.finished.then(stop, stop);
+    return stop;
+  }
+
   // A render can detach and re-append every row. Compare saved project paths, never rendered rows,
   // display names, or a server token that may be refreshed for the same asset.
   let traySnapshot = null, arrival = null;
   function stopArrival() {
-    if (!arrival) return;
-    clearTimeout(arrival.timer);
-    arrival.owner.classList.remove(arrival.cue);
-    arrival.owner.style.removeProperty('--tray-impact-colour');
+    arrival?.();
     arrival = null;
   }
-  function trayItems(project, items) {
+  function trayRow(path, kind, colour) {
+    const list = document.getElementById('sidebar-list');
+    if (!path || !list || document.getElementById('tray-controls')?.hidden) return;
+    const row = list.querySelector(`.sb-item[data-game-rel="${CSS.escape(path)}"]`);
+    if (!row) return;
+    const bounds = list.getBoundingClientRect(), rect = row.getBoundingClientRect();
+    if (!rect.height || rect.top < bounds.top || rect.bottom > bounds.bottom) return;
+    return trace(row, kind, list, colour);
+  }
+  function trayUpdate(path) {
+    if (!canTrace() || !traySnapshot?.paths.has(path) || traySnapshot.project !== window.atelierProject()) return;
+    stopArrival();
+    arrival = trayRow(path, 'update');
+  }
+  function trayItems(project, items, savedPath) {
     const before = project && traySnapshot?.project === project ? traySnapshot.paths : null;
-    if (!before || !items.length) stopArrival();
+    stopArrival();
     if (!project) { traySnapshot = null; return; }
     const paths = new Set();
-    let added;
+    let added, count = 0;
     for (const item of items) {
       const path = item.game_rel || item.token;
-      if (!path) continue;
+      if (!path || paths.has(path)) continue;
       paths.add(path);
-      if (before && !before.has(path) && (!added || (!added.selected && item.selected))) added = item;
+      if (!before || before.has(path)) continue;
+      count++;
+      if (!added || (!added.selected && item.selected)) added = item;
     }
     traySnapshot = {project, paths};
-    if (!added || !isFull()) return;
-    // One signal per batch: the strip when available, otherwise the review edge. Never both.
-    const type = window.AtelierMotion?.normalisePieceType?.(added.file_type) || 'other';
-    const segment = added.selected && !document.getElementById('tray-controls')?.hidden &&
-      document.querySelector(`#tray-composition .mod-comp-seg[data-piece="${type}"]`);
-    const owner = segment || document.getElementById('sidebar-footer');
-    if (!owner) return;
-    stopArrival();
-    const cue = segment ? 'is-ripple' : 'is-tray-impact';
-    if (!segment) owner.style.setProperty('--tray-impact-colour', pieceColour(type));
-    owner.classList.add(cue);
-    arrival = {owner, cue, timer: setTimeout(stopArrival, window.AtelierMotion.standardMs + 80)};
+    if (!before || (!added && !savedPath) || !canTrace()) return;
+    // renderSidebar restores scroll and focus in its preceding microtask.
+    queueMicrotask(() => {
+      if (traySnapshot?.paths !== paths || !canTrace() || project !== window.atelierProject()) return;
+      if (!added) return trayUpdate(savedPath);
+      const type = window.AtelierMotion?.normalisePieceType?.(added.file_type) || 'other';
+      if (count === 1) {
+        arrival = trayRow(added.game_rel, 'arrival', pieceColour(type));
+        if (arrival) return;
+      }
+      // A batch or an unavailable destination gets just one existing summary cue.
+      const segment = added.selected && !document.getElementById('tray-controls')?.hidden &&
+        document.querySelector(`#tray-composition .mod-comp-seg[data-piece="${type}"]`);
+      const owner = segment || document.getElementById('sidebar-footer');
+      if (!owner) return;
+      const cue = segment ? 'is-ripple' : 'is-tray-impact';
+      if (!segment) owner.style.setProperty('--tray-impact-colour', pieceColour(type));
+      owner.classList.add(cue);
+      const timer = setTimeout(stopArrival, window.AtelierMotion.standardMs + 80);
+      arrival = () => {
+        clearTimeout(timer);
+        owner.classList.remove(cue);
+        owner.style.removeProperty('--tray-impact-colour');
+      };
+    });
   }
 
   function init() {
@@ -241,7 +309,8 @@
       }).observe(setupRows, { attributes: true, subtree: true, attributeFilter: ['data-state'], attributeOldValue: true });
     }
 
-    const cutArrival = () => { if (!isFull()) stopArrival(); };
+    const cutArrival = () => { if (!canTrace()) stopArrival(); };
+    window.addEventListener('atelier:inks', cutArrival);
     window.AtelierMotionPolicy?.query?.().addEventListener('change', cutArrival);
     matchMedia('(forced-colors: active)').addEventListener('change', cutArrival);
     document.addEventListener('visibilitychange', cutArrival);
@@ -370,6 +439,9 @@
     pinArc,
     sweepViewportHead,
     trayItems,
+    trayUpdate,
+    stopArrival,
+    trace,
     pulseClass,
   });
 })();
