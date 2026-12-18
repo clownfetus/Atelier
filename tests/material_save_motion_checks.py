@@ -1,5 +1,6 @@
 """Material save feedback and originating-draft safety, with intercepted save requests only."""
 from pathlib import Path
+import re
 from time import monotonic
 from urllib.parse import quote
 
@@ -528,6 +529,70 @@ def run_material_save_motion_checks(page, context, url, report, checks):
         assert card_stills.count() == 0
         assert material_page.locator('#grid-area .card').count() == 4
         checks.append('Editor centres the live sphere, updates draft and revert before saving, keeps compact actions and isolates safe Library stills, Colour ID, fallback and stale requests')
+        # A persisted sample becomes a copper disc and lands at the exact tray row.
+        material_page.set_viewport_size({'width': 1400, 'height': 900})
+        response.update(payload={'ok':True,'inten_saved':True}, defer=False, abort=False)
+        imports[:] = [
+            {'token':'sphere-one','game_rel':'Fixture/MI_SavedSphere','name':'Saved sample','file_type':'material','selected':True},
+            {'token':'sphere-decoy','game_rel':'Other/MI_SavedSphere','name':'Same name','file_type':'material','selected':True},
+        ]
+        clear_toasts()
+        await_mode = """() => {
+          document.documentElement.dataset.motionMode='full';
+          window.sphereFlights=[];
+          const animate=Element.prototype.animate;
+          Element.prototype.animate=function(frames, options){
+            const a=animate.call(this,frames,options);
+            if(this.matches('[data-asset-flight="sphere"]')) {
+              const path=this.dataset.destination;
+              const thumb=[...document.querySelectorAll('#sidebar-list .sb-item')].find(el=>el.dataset.gameRel===path)?.querySelector('.sb-thumb');
+              sphereFlights.push({path, frames, tray:thumb?.getBoundingClientRect().toJSON(),
+                sample:!!this.querySelector('canvas'), disk:!!this.querySelector('svg[data-piece="material"]')});
+              a.updatePlaybackRate(.15);
+            }
+            return a;
+          };
+        }"""
+        material_page.evaluate(await_mode)
+        open_editor('MI_SavedSphere')
+        canvas.wait_for()
+        material_page.evaluate("""() => {
+          matEditor.colors[0].rgba[0]=.75; _matRefreshDirty();
+        }""")
+        material_page.wait_for_function('ballDraws.at(-1)?.colors[0]?.rgba[0] === .75')
+        source = canvas.bounding_box()
+        material_page.evaluate('saveMaterial()')
+        wait_editor_closed()
+        material_page.wait_for_function('sphereFlights.length === 1',timeout=4000)
+        launched = material_page.evaluate('sphereFlights[0]')
+        assert launched['sample'] and launched['disk'] and launched['path'] == 'Fixture/MI_SavedSphere'
+        positions = launched['frames']
+        def anchored(frame, x, y):
+            transform = frame['transform']
+            actual = [float(v) for v in re.findall(r'(-?[\d.]+)px', transform)[:2]]
+            assert len(actual) == 2 and abs(actual[0] - x) < 2 and abs(actual[1] - y) < 2, (actual, x, y, launched)
+        anchored(positions[0], source['x'] + source['width']/2 - 8, source['y'] + source['height']/2 - 8)
+        exact = launched['tray']
+        anchored(positions[-1], exact['left'] + exact['width']/2 - 8, exact['top'] + exact['height']/2 - 8)
+        assert 'scale(1)' in positions[1]['transform'], 'Shrink must finish before the disc travels'
+        material_page.keyboard.press('Tab')
+        assert material_page.locator('[data-asset-flight="sphere"]').count() == 0
+
+        # Reduced motion and rejected writes must not create a flying copy.
+        for reduced in (True, False):
+            clear_toasts()
+            material_page.emulate_media(reduced_motion='reduce' if reduced else 'no-preference')
+            response['payload'] = {'ok':True,'inten_saved':True} if reduced else {'ok':False,'error':'Fixture rejected'}
+            open_editor('MI_SavedSphere')
+            canvas.wait_for()
+            material_page.evaluate("matEditor.colors[0].rgba[0]=.85; _matRefreshDirty()")
+            material_page.evaluate('saveMaterial()')
+            if reduced: wait_editor_closed()
+            else:
+                material_page.get_by_text('Error: Fixture rejected',exact=True).first.wait_for()
+                material_page.evaluate('closeMaterialEditor(true)')
+            assert material_page.evaluate('sphereFlights.length') == 1
+        checks.append('A confirmed editor save shrinks a copy into the copper disc and lands at its exact tray thumbnail; reduced motion and failures never fly')
         assert not errors, errors
     finally:
         material_page.unroute_all(behavior='ignoreErrors')

@@ -135,11 +135,22 @@
     host.hidden = false;
 
     let controller, live, frame, ready = false, dirty = false, lastDraft;
-    const owner = {project, refresh, update:changed => { dirty = changed; schedule(); }, dispose};
+    const owner = {project, refresh, snapshot, update:changed => { dirty = changed; schedule(); }, dispose};
     heroes.set(host, owner);
     const owns = () => heroes.get(host) === owner && host.isConnected && current() &&
       window.atelierProject?.() === project;
     const announce = message => { if (status.textContent !== message) status.textContent = message; };
+
+    function snapshot() {
+      if (!owns() || !ready || canvas.hidden || lastDraft !== JSON.stringify(draft())) return null;
+      const rect = canvas.getBoundingClientRect();
+      const x = rect.left + rect.width/2, y = rect.top + rect.height/2;
+      if (!rect.width || !canvas.contains(document.elementFromPoint(x,y))) return null;
+      const copy = document.createElement('canvas');
+      copy.width = copy.height = 160;
+      copy.getContext('2d').drawImage(canvas, 0, 0, 160, 160);
+      return {canvas:copy, width:rect.width, from:{x,y}};
+    }
 
     function drop() {
       controller?.abort();
@@ -209,5 +220,5 @@
       if (owner?.project === event.detail?.project) owner.invalidate();
     }
   });
-  window.AtelierMaterialBallUI = Object.freeze({panel, unmount, hero, clearHero, update:(host, dirty) => heroes.get(host)?.update(dirty)});
+  window.AtelierMaterialBallUI = Object.freeze({panel, unmount, hero, clearHero, snapshot:host => heroes.get(host)?.snapshot(), update:(host, dirty) => heroes.get(host)?.update(dirty)});
 })();

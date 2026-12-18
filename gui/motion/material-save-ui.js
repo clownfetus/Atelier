@@ -213,5 +213,51 @@
     return complete;
   }
 
-  window.AtelierMaterialSaveFeedback = Object.freeze({toast, saving, beginTrayReceipt});
+  // The editor closes normally. Only its exact last rendered frame may carry
+  // forward, and only while the same tray projection still owns the save.
+  function beginSphereReceipt(project, gameRel, host, stillCurrent) {
+    const motion = window.AtelierAssetHandoff;
+    if (!full() || !motion?.enabled() || foreground()) return null;
+    const sample = window.AtelierMaterialBallUI?.snapshot(host);
+    if (!sample) return null;
+    const {list, row, thumb:thumbnail} = presentation();
+    if (!list?.getClientRects().length || list.closest('[hidden]')) return null;
+    const begun = epoch;
+    const intent = new AbortController();
+    let frame, timer;
+    const abandon = () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+      intent.abort();
+    };
+    for (const type of ['keydown','pointerdown','wheel','resize','pagehide'])
+      window.addEventListener(type, abandon, {capture:true, signal:intent.signal});
+    timer = setTimeout(abandon, 600);
+    const current = () => begun === epoch && stillCurrent() && window.atelierProject?.() === project &&
+      presentation().list === list && !foreground();
+    const complete = () => {
+      if (intent.signal.aborted || !current() || !motion.enabled() || document.querySelector('[data-asset-flight]')) {
+        abandon(); return;
+      }
+      const rows = [...list.querySelectorAll(row + '[data-file-type="material"]')].filter(node => node.dataset.gameRel === gameRel);
+      const thumb = rows.length === 1 && rows[0].querySelector(thumbnail);
+      if (!thumb?.isConnected) { abandon(); return; }
+      const point = () => visible(thumb) && motion.visiblePoint(thumb, {clip:[list]});
+      // A closing overlay can still paint above the new row for a frame.
+      // Nothing flies until the actual row can receive the landing.
+      const to = point();
+      if (!to) { frame = requestAnimationFrame(complete); return; }
+      abandon();
+      const valid = () => {
+        if (!current()) return false;
+        const anchor = point();
+        return !!anchor && Math.hypot(anchor.x - to.x, anchor.y - to.y) <= 2;
+      };
+      motion.fly({piece:'material', from:sample.from, to, valid, sample, destination:gameRel});
+    };
+    complete.dispose = abandon;
+    return complete;
+  }
+
+  window.AtelierMaterialSaveFeedback = Object.freeze({toast, saving, beginTrayReceipt, beginSphereReceipt});
 })();

@@ -56,6 +56,12 @@ map request per edit. The Model Studio inspector remains a compact, deliberate
 saved-state preview. The actual texture supplies the colour, not the brand
 palette. Unsupported surfaces keep the labelled fallback and existing tools.
 
+- A clean changed save in the full editor may copy the exact last live sphere
+  frame as the editor closes normally. The copy shrinks into the canonical
+  copper disc, then flies to the exact visible tray item after its refresh.
+  No replay on older responses, a hidden or filtered tray, no-op saves,
+  unsaved newer edits, failed or partial writes, or reduced motion. Neither
+  a slow tray nor an unavailable sphere delays saving or steals focus.
 - Do not render at startup, on grid scroll, or when a Materials folder opens.
   A cached still uses saved values only and may appear on its individual card without a redraw
   of the grid. Keep folder emblems, Colour ID, and normal card actions.

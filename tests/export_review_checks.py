@@ -269,12 +269,15 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         assert stage.get_attribute('data-atelier-motion') == 'glyph'
         assert stage.get_attribute('data-glyph-state') == 'busy' and stage.get_attribute('data-glyph-tier') == 'stage'
         assert stage.get_attribute('data-glyph-asset') is None, 'A build handles several asset types, so it shows Working'
-        assert stage.bounding_box()['height'] == 216
+        desktop_stage = stage.bounding_box()
+        assert abs(desktop_stage['height'] - desktop_stage['width'] * 310 / 440) < 1
         review.wait_for_timeout(900)
         review.screenshot(path=str(report / 'working-export-busy.png'))
         review.set_viewport_size({'width': 1024, 'height': 640})
-        assert stage.bounding_box()['height'] == 164
-        assert stage.locator('svg').bounding_box()['height'] == 164
+        compact_stage = stage.bounding_box()
+        assert 96 <= compact_stage['width'] < desktop_stage['width']
+        assert abs(compact_stage['height'] - compact_stage['width'] * 310 / 440) < 1
+        assert abs(stage.locator('svg').bounding_box()['height'] - compact_stage['height']) < 1
         action_box = overlay.locator('.export-review-actions').bounding_box()
         assert action_box['y'] >= 0 and action_box['y'] + action_box['height'] <= 640
         review.screenshot(path=str(report / 'working-export-compact.png'))
@@ -312,7 +315,8 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         assert 'mat MI_Body' not in overlay.inner_text()
         warning_box = warning.bounding_box()
         glyph_box = overlay.locator('.export-review-stage').bounding_box()
-        assert glyph_box['height'] == 156 and glyph_box['x'] > warning_box['x'] + warning_box['width']
+        assert abs(glyph_box['height'] - desktop_stage['height']) < 1
+        assert glyph_box['x'] > warning_box['x'] + warning_box['width']
         assert 'D:/Fixture/exported/Review.pak' in overlay.inner_text()
         review.evaluate("""Object.defineProperty(navigator, 'clipboard', {configurable:true, value:{
           writeText: async text => { window.copiedDiagnostics = text; }

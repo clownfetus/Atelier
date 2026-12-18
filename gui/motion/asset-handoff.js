@@ -22,38 +22,58 @@
     return {x, y};
   }
 
-  function fly({piece, from, to, host = document.body, valid = () => true, direction = 'in', onDone}) {
+  function fly({piece, from, to, host = document.body, valid = () => true, direction = 'in', onDone, sample, destination}) {
     stop();
     const inView = point => Number.isFinite(point?.x) && Number.isFinite(point?.y) &&
       point.x >= 8 && point.y >= 8 && point.x <= innerWidth - 8 && point.y <= innerHeight - 8;
     if (!enabled() || !host?.isConnected || !valid() || !inView(from) || !inView(to) ||
         Math.hypot(to.x - from.x, to.y - from.y) < 12) return null;
-    const shape = window.AtelierMotion?.microPiece?.(piece, 16);
-    if (!shape || typeof shape.animate !== 'function') return null;
-    shape.dataset.assetFlight = '';
+    const disk = window.AtelierMotion?.microPiece?.(piece, 16);
+    if (!disk || typeof disk.animate !== 'function') return null;
+    const shape = sample ? document.createElement('span') : disk;
+    shape.dataset.assetFlight = sample ? 'sphere' : '';
     shape.dataset.direction = direction;
+    if (sample) {
+      shape.dataset.destination = destination;
+      shape.dataset.piece = piece;
+      shape.setAttribute('aria-hidden', 'true');
+      Object.assign(shape.style, {display:'grid', width:'16px', height:'16px'});
+      for (const child of [sample.canvas, disk])
+        Object.assign(child.style, {gridArea:'1 / 1', width:'16px', height:'16px', pointerEvents:'none'});
+      shape.append(sample.canvas, disk);
+    }
     Object.assign(shape.style, {position:'fixed', zIndex:'10000', left:'0', top:'0', pointerEvents:'none'});
     const pose = (x, y, scale) => `translate3d(${x - 8}px, ${y - 8}px, 0) scale(${scale})`;
-    const transform = pose(from.x, from.y, .85);
+    const transform = pose(from.x, from.y, sample ? sample.width / 16 : .85);
     shape.style.transform = transform;
     host.append(shape);
     let animation, raf, finished = false;
+    const layers = [];
     function cancel() {
       if (finished) return;
       finished = true;
       if (active === cancel) active = null;
       cancelAnimationFrame(raf);
       animation?.cancel();
+      for (const layer of layers) layer.cancel();
       shape.remove();
       onDone?.();
     }
     try {
+      const duration = sample ? 410 : direction === 'back' ? 180 : 235;
       animation = shape.animate([
         {transform},
-        {transform:pose(from.x + (to.x - from.x) * .83, from.y + (to.y - from.y) * .83, 1), offset:.78},
+        ...(sample ? [{transform:pose(from.x, from.y, 1), offset:.45}] : []),
+        {transform:pose(from.x + (to.x - from.x) * .83, from.y + (to.y - from.y) * .83, 1), offset:sample ? .83 : .78},
         {transform:pose(to.x, to.y, .68)},
-      ], {duration:direction === 'back' ? 180 : 235, easing:window.AtelierMotion.ease.standard});
-    } catch (_) { shape.remove(); return null; }
+      ], {duration, easing:window.AtelierMotion.ease.standard});
+      if (sample) {
+        const fade = (node, from, to) => node.animate([
+          {opacity:from}, {opacity:from, offset:.26}, {opacity:to, offset:.45}, {opacity:to},
+        ], {duration, fill:'both'});
+        layers.push(fade(sample.canvas, 1, 0), fade(disk, 0, 1));
+      }
+    } catch (_) { cancel(); return null; }
     active = cancel;
     animation.finished.then(cancel, cancel);
     function verify() {

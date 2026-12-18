@@ -1,7 +1,7 @@
 /* Export review and read-only job receipts. No build logic or credentials live here. */
 (function () {
   'use strict';
-  let overlay, panel, banner, koStamp, body, title, count, report, actions, opener, stageHost, glyph = null;
+  let overlay, panel, banner, body, title, count, report, actions, opener, stageHost, glyph = null;
   let current = null, busy = false, lastResult = null, preferredFormat = 'standard', includeReleaseKit = false, bannerToken = 0;
   let hiddenByUser = false, glyphStill = false, endNorthStar = null;
   let bannerOwner = null, bannerSource = '', inlineOverwrite = null;
@@ -16,6 +16,7 @@
     inlineOverwrite = null;
   }
   function settleNorthStar() { endNorthStar?.(); endNorthStar = null; }
+  const playingNorthStar = () => stageHost?.dataset.northStar === 'playing';
   const receiptButtons = [];
   const recent = new Map();
   const keyOf = job => JSON.stringify([job.project, job.id]);
@@ -42,9 +43,6 @@
     panel.setAttribute('aria-labelledby', 'export-review-title'); panel.tabIndex = -1;
     banner = el('div', undefined, 'export-review-banner');
     banner.setAttribute('aria-hidden', 'true'); banner.hidden = true;
-    koStamp = el('span', undefined, 'export-review-ko');
-    koStamp.setAttribute('aria-hidden', 'true'); koStamp.hidden = true;
-    banner.append(koStamp);
     const header = el('div', undefined, 'export-review-header');
     const clearWorklight = event => {
       if (event.animationName === 'export-worklight') panel.removeAttribute('data-worklight');
@@ -71,7 +69,9 @@
     actions.setAttribute('role', 'group');
     actions.setAttribute('aria-label', 'Export actions');
     stageHost = el('div', undefined, 'export-review-stage');
-    content.append(stageHost, body, report);
+    const scroll = el('div', undefined, 'export-review-scroll');
+    scroll.append(body, report);
+    content.append(stageHost, scroll);
     panel.append(banner, header, context, content, actions); overlay.append(panel); document.body.append(overlay);
     addReceiptButton('install-btn', 'export-last-result', 'btn export-last-result');
     addReceiptButton('workspace-review', 'workspace-export-result', 'at-btn at-btn--quiet');
@@ -89,15 +89,16 @@
       else if (event.shiftKey && document.activeElement === panel) {
         event.preventDefault(); last.focus();
       } else if (event.shiftKey && document.activeElement === first || !event.shiftKey && document.activeElement === last) {
+        if (playingNorthStar()) return;
         event.preventDefault();
         if (panel.getAttribute('aria-modal') === 'true') (event.shiftKey ? last : first).focus();
         else hide();
       }
     });
     // Ordinary review is a supporting pane. A deliberate click in the editor
-    // returns to that exact tool; a genuine install decision keeps its scrim.
+    // returns to that exact tool; only an explicit close cuts the final click.
     document.addEventListener('pointerdown', event => {
-      if (!overlay.classList.contains('active') || panel.contains(event.target) ||
+      if (!overlay.classList.contains('active') || playingNorthStar() || panel.contains(event.target) ||
           panel.getAttribute('aria-modal') === 'true' || event.target.closest('.overlay.active')) return;
       if (busy) hiddenByUser = true;
       returnToActivity = null;
@@ -120,6 +121,7 @@
         show();
         resume?.();
       } else if (lastResult?.snapshot.project === window.atelierProject()) {
+        if (current === lastResult && overlay.classList.contains('active')) { panel.focus(); return; }
         current = lastResult; renderResult(); show();
       }
     });
@@ -168,7 +170,7 @@
     else (receiptButtons.find(receipt => receipt.getClientRects().length) ||
       document.getElementById('install-btn'))?.focus();
   }
-  function updateBanner(snapshot, state) {
+  function updateBanner(snapshot) {
     const token = ++bannerToken;
     if (snapshot !== bannerOwner) {
       bannerOwner = snapshot;
@@ -176,7 +178,6 @@
       banner.hidden = true;
       banner.style.removeProperty('--export-banner');
     }
-    koStamp.hidden = true; koStamp.style.removeProperty('--export-ko');
     const items = snapshot?.included || [];
     const heroes = new Set(), skins = new Set();
     for (const item of items) {
@@ -213,17 +214,6 @@
     };
     probe.onerror = next;
     if (!bannerSource) next();
-    if (singleHero && (state === 'success' || state === 'warning')) {
-      const koUrl = '/api/catalogue/hero/' + hero + '/kill';
-      const koProbe = new Image(); koProbe.decoding = 'async';
-      koProbe.onload = () => {
-        if (token !== bannerToken) return;
-        koStamp.style.setProperty('--export-ko', `url("${koUrl}")`);
-        koStamp.hidden = false;
-        banner.hidden = false;
-      };
-      koProbe.src = koUrl;
-    }
   }
   function updateContext() {
     const {project, modName, included} = current.snapshot;
@@ -251,12 +241,13 @@
     overlay.toggleAttribute('data-decision',decision);
     updateContext();
     panel.removeAttribute('aria-describedby');
-    panel.querySelector('.export-review-content').scrollTop = 0;
+    panel.querySelector('.export-review-scroll').scrollTop = 0;
     panel.dataset.state = state; panel.setAttribute('aria-busy', String(state === 'busy'));
     panel.toggleAttribute('data-history', !!current?.history);
     panel.toggleAttribute('data-still', !!result && !current?.fresh);
     panel.dataset.jobId = current?.jobId || '';
-    if (current.bannerState !== state) updateBanner(current.snapshot, state);
+    // Costume art belongs to review; it must not load in or compete on the click stage.
+    if (state === 'review' && current.bannerState !== state) updateBanner(current.snapshot);
     current.bannerState = state;
     panel.removeAttribute('data-worklight');
     const mode = complete && current?.fresh && overlay.classList.contains('active') &&
@@ -265,16 +256,16 @@
     const freshWorking = mode === 'full' && glyph?.state === 'busy';
     showStage(stageState, result);
     if (freshWorking) endNorthStar = window.AtelierNorthStar?.playStage(stageHost);
-    if (complete && current?.fresh && mode === 'full' && !endNorthStar) panel.dataset.worklight = mode;
     if (mode === 'calm') panel.dataset.worklight = mode;
   }
-  // The build runs in the glyph, which then forms its result. Decorative only; the progress bar and
-  // status text stay the accessible record of the build.
+  // The glyph is decorative; status text stays the accessible record of the build.
   function showStage(state, terminal = false) {
     if (!/^(busy|success|warning|error|info)$/.test(state) || !window.AtelierMotion?.glyph) {
       glyph?.destroy(); glyph = null;
+      panel.removeAttribute('data-stage');
       return;
     }
+    panel.setAttribute('data-stage', '');
     // Full motion carries the working glyph into a fresh, clean success.
     // Calm uses the header cue; warnings and saved receipts use settled glyphs.
     const still = state !== 'busy' && (terminal || !current?.fresh);
@@ -284,7 +275,7 @@
       glyph = window.AtelierMotion.glyph.mount(stageHost, {state, size: state === 'busy' ? 216 : 156, still});
       glyphStill = still;
     } catch (_) {
-      glyph = null; stageHost.replaceChildren();
+      glyph = null; stageHost.replaceChildren(); panel.removeAttribute('data-stage');
     }
   }
   const exportLabel = copyToMods => copyToMods ? 'Export and install' : 'Export mod';
@@ -1228,7 +1219,7 @@
       if (cancel) cancel.disabled = !job.can_cancel || job.state === 'cancelling';
     },
     finish(snapshot, result) {
-      if (current?.snapshot !== snapshot) return;
+      if (current?.snapshot !== snapshot || (!busy && current.result)) return;
       const visible = overlay.classList.contains('active');
       busy = false; current.resume = null; current.result = result; current.fresh = visible; lastResult = current;
       if (current.jobId) {
@@ -1251,7 +1242,7 @@
       current.fresh = false;
       if (visible) {
         show();
-        window.AtelierNorthContinuity?.acknowledge(body);
+        if (!playingNorthStar()) window.AtelierNorthContinuity?.acknowledge(body);
       }
     },
     isBusy: () => busy,

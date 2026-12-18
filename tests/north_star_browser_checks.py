@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CANON = "a5b5bbe5324a032971234af3dd72c6f75bc7ad4532117c0c3800bbe44fbacd59"
 
 
-def run(page):
+def run(page, report=None):
     brand = page.locator('#topbar .studio-brand')
     page.evaluate("document.querySelectorAll('#project-overlay,#setup-overlay').forEach(e=>e.classList.remove('active'))")
     expect(brand).to_have_attribute("role", "button")
@@ -39,10 +39,34 @@ def run(page):
     ok={"ok":True, "pak_path":"exports/North_Star_Fixture_P.pak", "skipped":[]}
     stage=page.locator('.export-review-stage')
     start()
+    before = stage.bounding_box()
+    if report:
+        page.screenshot(path=str(report / 'export-stage-building.png'))
     finish(ok)
+    assert stage.bounding_box() == before, 'The stage must not move from building to receipt'
+    assert page.locator('.export-review-modal').evaluate(
+        "(panel) => getComputedStyle(panel, '::after').animationName === 'none'"
+    ), 'Do not restart an old rim pulse underneath the canonical click'
     expect(page.get_by_role('button', name='Show exported files')).to_be_enabled()
     expect(stage.locator("canvas.north-star-stage")).to_be_visible()
+    assert page.evaluate("""p => {
+      const original = document.querySelector('canvas.north-star-stage');
+      const scroll = document.querySelector('.export-review-scroll');
+      scroll.dispatchEvent(new WheelEvent('wheel', {bubbles:true, deltaY:120}));
+      window.dispatchEvent(new Event('atelier:preferences'));
+      document.body.dispatchEvent(new PointerEvent('pointerdown', {bubbles:true}));
+      AtelierExportReview.finish(northFixture,p); // repeated worker completion
+      document.querySelector('#export-last-result').click(); // already open
+      return original === document.querySelector('canvas.north-star-stage') && !!original;
+    }""", ok), 'Feedback, wheel, click-away and duplicate result must not interrupt the same canvas'
+    if report:
+        # Canonical contact is 570 ms into the one-shot replay.
+        page.wait_for_timeout(620)
+        page.screenshot(path=str(report / 'export-stage-contact.png'))
     expect(stage.locator("canvas.north-star-stage")).to_have_count(0, timeout=4000)
+    assert stage.bounding_box() == before, 'The settled mark must keep the same stage'
+    if report:
+        page.screenshot(path=str(report / 'export-stage-settled.png'))
     assert page.locator('.export-review-modal[data-worklight]').count() == 0
     page.locator('.export-review-modal').get_by_role('button', name='Close', exact=True).click()
     page.locator("#export-last-result").evaluate("button=>button.click()")
@@ -57,6 +81,25 @@ def run(page):
     page.evaluate("p=>AtelierExportReview.finish(northFixture,p)",ok)
     page.locator("#export-last-result").evaluate("button=>button.click()")
     expect(stage.locator("canvas.north-star-stage")).to_have_count(0)
+    # A narrow, short surface still reserves its stage while receipt copy scrolls.
+    viewport = page.viewport_size
+    page.set_viewport_size({'width': 405, 'height': 395})
+    start()
+    compact = stage.bounding_box()
+    finish(ok)
+    assert stage.bounding_box() == compact
+    assert page.evaluate("""() => {
+      const panel = document.querySelector('.export-review-modal');
+      const body = panel.querySelector('.export-review-body');
+      const report = panel.querySelector('.export-review-report');
+      return report.getBoundingClientRect().top >= body.getBoundingClientRect().bottom;
+    }"""), 'Compact receipts scroll; diagnostics must not overlap the output path'
+    expect(stage.locator("canvas.north-star-stage")).to_be_visible()
+    if report:
+        page.screenshot(path=str(report / 'export-stage-compact.png'))
+    page.locator('.export-review-modal').get_by_role('button', name='Close', exact=True).click()
+    expect(stage.locator("canvas.north-star-stage")).to_have_count(0)
+    page.set_viewport_size(viewport)
     page.emulate_media(reduced_motion="reduce")
     start()
     finish(ok)
