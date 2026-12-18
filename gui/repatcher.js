@@ -221,7 +221,8 @@
     const focusTarget = back.hidden ? document.getElementById("repatch-close") : back;
     focusTarget.focus({preventScroll: true});
     document.getElementById("repatch-result").scrollIntoView({block: "nearest"});
-    if (recognise && tab) window.AtelierNorthContinuity?.destination(tab, focusTarget);
+    const motion = window.AtelierNorthContinuity;
+    if (recognise && tab && motion?.mode() === "full") motion.destination(tab, focusTarget);
   }
 
   function openRepatcher(options) {

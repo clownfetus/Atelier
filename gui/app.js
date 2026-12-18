@@ -1661,6 +1661,7 @@ function materialDirtyCount() {
 function _matRefreshDirty() {
   if (!matEditor) return;
   const n = materialDirtyCount(), busy = _materialSaving.has(matEditor);
+  window.AtelierMaterialBallUI?.update(document.getElementById("mat-stage"), n > 0);
   const badge = document.getElementById("mat-dirty");
   if (badge) {
     badge.textContent = n ? `Unsaved changes · ${n} parameter${n === 1 ? "" : "s"}` : "All changes saved";
@@ -1874,7 +1875,7 @@ async function openMaterialEditor(item, prepared = null) {
   window.AtelierAssetRefs?.clearMaterialBanner();
   clearTimeout(_dyeTimer); ++_dyePreviewRevision;
   const ov = document.getElementById("material-overlay");
-  window.AtelierMaterialBallUI?.unmount(ov.querySelector('.material-ball-panel'));
+  window.AtelierMaterialBallUI?.clearHero(document.getElementById('mat-stage'));
   document.getElementById("mat-body").inert = false;
   document.getElementById("mat-title").textContent = item.partLabel || item.name;
   document.getElementById("mat-sub").textContent = item.game_rel || "";
@@ -1906,9 +1907,9 @@ async function openMaterialEditor(item, prepared = null) {
   }
   _matRemember(matEditor, res.original);
   const openedEditor = matEditor;
-  const ball = window.AtelierMaterialBallUI?.panel(null, {gameRel:item.game_rel, project,
+  window.AtelierMaterialBallUI?.hero(document.getElementById('mat-stage'), {gameRel:item.game_rel, project,
+    draft:() => ({colors:openedEditor.colors, scalars:openedEditor.scalars}),
     current:() => matEditor === openedEditor && ov.classList.contains('active')});
-  if (ball) document.getElementById('mat-body').before(ball);
   renderMatEditor();
   dyeRefresh(0);
   stopWorking('success');
@@ -2358,7 +2359,7 @@ function matColourGroupsHtml(colors, expanded, direct) {
   const featured = new Map(), groups = new Map();
   const names = colors.map(c => String(c.name ?? "").toLowerCase().replace(/[\s_-]+/g, ""));
   for (const [pattern, label] of [
-    [/^(?:basetint|basecolor|basecolour|maincolor|maincolour|albedo(?:color)?|diffuse(?:color)?|tint)$/, "Material tint"],
+    [/^(?:basetint|basecolortint|basecolourtint|basecolor|basecolour|maincolor|maincolour|albedo(?:color)?|diffuse(?:color)?|tint)$/, "Material tint"],
     [/^(?:extra)?specular(?:tint|color|colour)$/, "Specular tint"],
     [/^(?:emissive|glow)(?:tint|color|colour)$/, "Glow colour"],
   ]) {
@@ -2918,7 +2919,7 @@ async function closeMaterialEditor(force = false) {
   if (img?.dataset.url) URL.revokeObjectURL(img.dataset.url);
   const overlay = document.getElementById('material-overlay');
   _decorateMaterialHead('');
-  window.AtelierMaterialBallUI?.unmount(overlay.querySelector('.material-ball-panel'));
+  window.AtelierMaterialBallUI?.clearHero(document.getElementById('mat-stage'));
   if (window.AtelierContinuity) window.AtelierContinuity.closeEditor(overlay);
   else overlay.classList.remove('active');
   matEditor = null;

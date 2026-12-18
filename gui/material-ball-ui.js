@@ -96,11 +96,118 @@
     return node;
   }
 
+  const heroes = new WeakMap();
+  function clearHero(host) {
+    if (!host) return;
+    heroes.get(host)?.dispose();
+    heroes.delete(host);
+    host.replaceChildren();
+    host.hidden = true;
+  }
+
+  function hero(host, {gameRel, project, current, draft}) {
+    clearHero(host);
+    if (!gameRel || !project) return;
+    const stage = document.createElement('section');
+    stage.className = 'material-ball-hero';
+    stage.setAttribute('aria-label', 'Material preview');
+    const heading = document.createElement('h3');
+    heading.textContent = 'Material preview';
+    const plate = document.createElement('div');
+    plate.className = 'material-hero-plate';
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 384;
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', 'Live material sphere under preview lighting');
+    canvas.hidden = true;
+    const fallback = window.AtelierMotion?.microPiece?.('material', 62) || document.createElement('span');
+    fallback.classList.add('material-ball-fallback');
+    fallback.setAttribute('aria-hidden', 'true');
+    plate.append(canvas, fallback);
+    const status = document.createElement('p');
+    status.className = 'material-ball-caption';
+    status.setAttribute('role', 'status');
+    const note = document.createElement('p');
+    note.className = 'material-hero-note';
+    note.textContent = 'Preview lighting · supported surface settings only';
+    stage.append(heading, plate, status, note);
+    host.append(stage);
+    host.hidden = false;
+
+    let controller, live, frame, ready = false, dirty = false, lastDraft;
+    const owner = {project, refresh, update:changed => { dirty = changed; schedule(); }, dispose};
+    heroes.set(host, owner);
+    const owns = () => heroes.get(host) === owner && host.isConnected && current() &&
+      window.atelierProject?.() === project;
+    const announce = message => { if (status.textContent !== message) status.textContent = message; };
+
+    function drop() {
+      controller?.abort();
+      live?.dispose();
+      live = null;
+      cancelAnimationFrame(frame);
+      frame = null;
+      lastDraft = undefined;
+    }
+
+    function dispose() { drop(); }
+    function fallbackOnly(message) {
+      canvas.hidden = true;
+      fallback.removeAttribute('hidden');
+      announce(message);
+    }
+    function schedule() {
+      if (!ready || frame != null || !owns()) return;
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        if (!ready || !owns()) return;
+        const values = draft();
+        const signature = JSON.stringify(values);
+        try {
+          if (signature !== lastDraft) { live.draw(values); lastDraft = signature; }
+          canvas.hidden = false;
+          fallback.setAttribute('hidden', '');
+          announce(dirty ? 'Live preview · unsaved changes' : 'Live preview · saved values');
+        } catch (_) {
+          ready = false;
+          drop();
+          fallbackOnly('Preview unavailable. Your material edits are unchanged.');
+        }
+      });
+    }
+    async function refresh() {
+      ready = false;
+      drop();
+      if (!owns()) return;
+      const next = controller = new AbortController();
+      // Keep the last exact frame visible during a save on the same editor.
+      if (canvas.hidden) announce('Preparing material preview…');
+      try {
+        const result = await window.AtelierMaterialBall?.live(gameRel, project, {signal:next.signal, canvas});
+        if (next.signal.aborted || !owns()) { result?.dispose?.(); return; }
+        if (!result?.ok) {
+          fallbackOnly(result?.reason || 'A sphere preview is not available for this material.');
+          return;
+        }
+        live = result;
+        ready = true;
+        schedule();
+        window.dispatchEvent(new CustomEvent('atelier:material-ball-ready', {detail:{gameRel, project}}));
+      } catch (error) {
+        if (!next.signal.aborted && owns() && error?.name !== 'AbortError')
+          fallbackOnly('Preview unavailable. Your material edits are unchanged.');
+      }
+    }
+    refresh();
+  }
+
   window.addEventListener('atelier:material-ball-invalidated', event => {
+    const main = heroes.get(document.getElementById('mat-stage'));
+    if (main?.project === event.detail?.project) main?.refresh();
     for (const node of document.querySelectorAll('.material-ball-panel')) {
       const owner = state.get(node);
       if (owner?.project === event.detail?.project) owner.invalidate();
     }
   });
-  window.AtelierMaterialBallUI = Object.freeze({panel, unmount});
+  window.AtelierMaterialBallUI = Object.freeze({panel, unmount, hero, clearHero, update:(host, dirty) => heroes.get(host)?.update(dirty)});
 })();

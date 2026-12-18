@@ -1,4 +1,4 @@
-// Optional local previews. Nothing fetches or loads Three.js until Preview material is pressed.
+// Local previews. No requests until a material editor or preview is opened.
 (() => {
   'use strict';
   const retained = new Map(), byRevision = new Map();
@@ -36,7 +36,7 @@
     return image;
   }
 
-  async function open(gameRel, project, {signal} = {}) {
+  async function open(gameRel, project, {signal, canvas} = {}) {
     const epoch = projectEpoch.get(project) || 0;
     const guard = () => {
       if (signal?.aborted || (projectEpoch.get(project) || 0) !== epoch || window.atelierProject?.() !== project) throw stale();
@@ -64,6 +64,19 @@
         byRevision.delete(previous.revisionKey);
       }
       const image = byRevision.get(revisionKey);
+      if (canvas) {
+        rendererModule ||= import('./material-ball-render.js').catch(error => { rendererModule = null; throw error; });
+        const renderer = await rendererModule;
+        const prepared = await renderer.prepare(spec, get, guard);
+        try {
+          guard();
+          if (!image) {
+            const src = prepared.standalone();
+            retain(assetKey, revisionKey, Object.freeze({ok:true, src, hasColourId:false, project, assetKey, revisionKey}));
+          }
+          return {ok:true, draw:draft => prepared.draw(canvas, draft), dispose:prepared.dispose};
+        } catch (error) { prepared.dispose(); throw error; }
+      }
       if (image) return retain(assetKey, revisionKey, image);
       const task = tail.then(async () => {
         guard();
@@ -87,5 +100,5 @@
   }
 
   window.addEventListener('atelier:asset-updated', event => invalidate(event.detail?.project));
-  window.AtelierMaterialBall = Object.freeze({open, cached, invalidate});
+  window.AtelierMaterialBall = Object.freeze({open, live:open, cached, invalidate});
 })();

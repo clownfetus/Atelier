@@ -97,10 +97,21 @@ function texture(image, role) {
   return value;
 }
 
-export async function paint(spec, get, guard) {
-  const bitmaps = {};
-  const maps = {};
-  let material;
+const key = name => String(name).toLowerCase().replace(/[^a-z0-9]/g, '');
+const bound = (value, fallback, limit = 1) =>
+  Number.isFinite(value) ? Math.max(0, Math.min(limit, value)) : fallback;
+
+// Draw only on state changes; the same uploaded maps serve the draft and saved still.
+export async function prepare(spec, get, guard) {
+  const bitmaps = {}, maps = {};
+  let material, closed = false;
+  const release = () => {
+    if (closed) return;
+    closed = true;
+    material?.dispose();
+    for (const value of Object.values(maps)) value.dispose();
+    for (const bitmap of Object.values(bitmaps)) bitmap.close();
+  };
   try {
     const results = await Promise.allSettled(Object.entries(spec.maps).map(async ([role, url]) => {
       bitmaps[role] = await imageFor(url, get);
@@ -108,25 +119,57 @@ export async function paint(spec, get, guard) {
     guard();
     const failed = results.find(result => result.status === 'rejected');
     if (failed) throw failed.reason;
-    const {render, scene, camera, ball} = studio();
     for (const [role, bitmap] of Object.entries(bitmaps)) maps[role] = texture(bitmap, role);
-    const {tint, roughness, metallic, normalStrength} = spec.options;
-    material = new THREE.MeshStandardMaterial({color:new THREE.Color().setRGB(...tint),
-      map:maps.basecolour, normalMap:maps.normal, normalScale:new THREE.Vector2(normalStrength, normalStrength),
-      roughnessMap:maps.orm, metalnessMap:maps.orm, aoMap:maps.orm, roughness, metalness:metallic});
-    ball.material = material;
-    render.render(scene, camera);
-    if (render.getContext().isContextLost()) { dispose(); throw new Error('Material preview lost its graphics context.'); }
-    const src = render.domElement.toDataURL('image/webp', .88);
-    if (!src.startsWith('data:image/')) throw new Error('Material raster unavailable.');
-    return src;
-  } finally {
-    material?.dispose();
-    for (const value of Object.values(maps)) value.dispose();
-    for (const bitmap of Object.values(bitmaps)) bitmap.close();
-    clearTimeout(expire);
-    if (rig) expire = setTimeout(dispose, 15_000);
+    material = new THREE.MeshStandardMaterial({map:maps.basecolour, normalMap:maps.normal,
+      roughnessMap:maps.orm, metalnessMap:maps.orm, aoMap:maps.orm});
+    function renderFrame(draft, size) {
+      guard();
+      if (closed) throw new Error('Material preview closed.');
+      const {tint, roughness, metallic, normalStrength} = spec.options;
+      const colors = Object.fromEntries((draft?.colors || []).map(row => [key(row.name), row.rgba]));
+      const scalars = Object.fromEntries((draft?.scalars || []).map(row => [key(row.name), row.value]));
+      const rgb = colors.basecolortint || colors.basetint || tint;
+      material.color.setRGB(...tint.map((base, index) => bound(rgb[index], base, 8)));
+      material.normalScale.setScalar(bound(scalars.normalintensity, normalStrength, 2));
+      material.roughness = bound(scalars.roughness, roughness);
+      material.metalness = bound(scalars.metallic ?? scalars.metailic, metallic);
+      const {render, scene, camera, ball} = studio();
+      if (render.domElement.width !== size) render.setSize(size, size, false);
+      try {
+        ball.material = material;
+        render.render(scene, camera);
+        if (render.getContext().isContextLost()) { dispose(); throw new Error('Material preview lost its graphics context.'); }
+        return render.domElement;
+      } finally {
+        ball.material = null;
+        clearTimeout(expire);
+        if (rig) expire = setTimeout(dispose, 15_000);
+      }
+    }
+    return {
+      draw(canvas, draft) {
+        const source = renderFrame(draft, canvas.width);
+        const context = canvas.getContext('2d', {alpha:true});
+        context.clearRect(0, 0, canvas.width, canvas.height);
+        context.drawImage(source, 0, 0);
+      },
+      standalone() {
+        const src = renderFrame(null, SIZE).toDataURL('image/webp', .88);
+        if (!src.startsWith('data:image/')) throw new Error('Material raster unavailable.');
+        return src;
+      },
+      dispose:release,
+    };
+  } catch (error) {
+    release();
+    throw error;
   }
+}
+
+export async function paint(spec, get, guard) {
+  const prepared = await prepare(spec, get, guard);
+  try { return prepared.standalone(); }
+  finally { prepared.dispose(); }
 }
 
 window.addEventListener('pagehide', dispose);

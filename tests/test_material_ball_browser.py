@@ -106,6 +106,28 @@ class MaterialBallBrowserTest(unittest.TestCase):
             delta = ImageChops.difference(*decoded).convert('L')
             self.assertGreater(sum(delta.histogram()[12:]), 1000, 'Different normal and ORM maps should change rendered pixels')
 
+            # Live edits repaint existing GPU maps without a network write or a changed Library still.
+            before = page.evaluate('asset => AtelierMaterialBall.cached(asset,"B").src', TARGET)
+            await_maps = len(maps)
+            pixels = page.evaluate('''async asset => {
+              const canvas = document.createElement('canvas');
+              canvas.width = canvas.height = 384;
+              const live = await AtelierMaterialBall.live(asset, 'B', {canvas});
+              live.draw();
+              const saved = canvas.toDataURL();
+              live.draw({colors:[{name:'Base Color Tint',rgba:[.1,.8,.2,1]}]});
+              const tinted = canvas.toDataURL();
+              live.draw({scalars:[{name:'Roughness',value:.15},{name:'Metallic',value:.6}]});
+              const edited = canvas.toDataURL();
+              live.draw();
+              const undone = canvas.toDataURL();
+              live.dispose();
+              return {tintChanges:saved!==tinted, roughnessChanges:saved!==edited, restored:saved===undone};
+            }''', TARGET)
+            self.assertEqual(pixels, {'tintChanges': True, 'roughnessChanges': True, 'restored': True})
+            self.assertEqual(len(maps), await_maps + 3)
+            self.assertEqual(page.evaluate('asset => AtelierMaterialBall.cached(asset,"B").src', TARGET), before)
+
             # Replace a live asset while its manifest is in flight. Do not publish the old result.
             with page.expect_request(lambda req: 'game_rel=Slow' in req.url):
                 page.evaluate('''() => {

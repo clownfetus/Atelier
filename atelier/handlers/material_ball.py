@@ -79,7 +79,7 @@ def preview(payload, indexed, revision):
     options = {
         "tint": [bounded(c, 1, 8) for c in tint[:3]],
         "normalStrength": bounded(scalars.get("normalintensity"), 1, 2),
-        "roughness": 1 if "orm" in maps else bounded(scalars.get("roughness"), .65),
+        "roughness": bounded(scalars.get("roughness"), 1 if "orm" in maps else .65),
         "metallic": bounded(scalars.get("metallic", scalars.get("metailic")), 1 if "orm" in maps else 0),
     }
     material = {"maps": maps, "options": options, "game_rel": payload["game_rel"]}

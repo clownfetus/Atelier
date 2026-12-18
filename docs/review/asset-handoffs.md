@@ -47,14 +47,17 @@ assets separately before making platform or performance claims.
 ## Material identity in the editor and Library
 
 The copper disc is Atelier’s material symbol; a rendered sphere is a preview
-of **one exact saved material**, not a replacement for that symbol. Open it
-inside the existing material editor or Model Studio inspector. Use the same
-quiet, fixed-size plate for loading, completion and fallback. The actual
-texture supplies the colour, not the brand palette. The still does not rotate,
-compete with the asset handoff, move focus or open another window.
+of **one exact material**, not a replacement for that symbol. The full Material
+editor opens with a dedicated stage and a separate column of controls. On a
+compact window it stacks the stage and controls without hiding the save bar.
+A supported draft repaints as tint, roughness, metallic or normal intensity
+changes, including undo and revert, without a save, an idle loop or another
+map request per edit. The Model Studio inspector remains a compact, deliberate
+saved-state preview. The actual texture supplies the colour, not the brand
+palette. Unsupported surfaces keep the labelled fallback and existing tools.
 
 - Do not render at startup, on grid scroll, or when a Materials folder opens.
-  A cached, verified still may appear on its individual card without a redraw
+  A cached still uses saved values only and may appear on its individual card without a redraw
   of the grid. Keep folder emblems, Colour ID, and normal card actions.
 - Only show a map-backed still for a supported saved surface. Missing maps,
   unsupported shader behaviour or unavailable WebGL leave a clear explanation

@@ -411,7 +411,11 @@ def run_material_save_motion_checks(page, context, url, report, checks):
           const src = 'data:image/svg+xml,' + encodeURIComponent(
             '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="14" fill="peru"/></svg>');
           const cache = new Map(), key = (path, project) => JSON.stringify([path, project]);
-          window.ballCalls = [];
+          window.ballCalls = []; window.ballDraws = [];
+          const paint = (canvas,draft) => {
+            const context=canvas.getContext('2d'); context.fillStyle=draft?.colors?.[0]?.rgba?.[0] === .25 ? 'peru' : 'teal';
+            context.fillRect(0,0,canvas.width,canvas.height); ballDraws.push(draft);
+          };
           window.AtelierMaterialBall = {
             cached:(path,project)=>cache.get(key(path,project)),
             async open(path,project,{signal}) {
@@ -423,6 +427,10 @@ def run_material_save_motion_checks(page, context, url, report, checks):
               }
               const value={ok:true,src,label:path,hasColourId:path.endsWith('MI_Masked')};
               cache.set(key(path,project),value); return value;
+            },
+            async live(path,project,{signal,canvas}) {
+              const value = await this.open(path,project,{signal});
+              return value.ok ? {ok:true,draw:draft=>paint(canvas,draft),dispose(){}} : value;
             },
             invalidate(project) {
               for (const ident of cache.keys()) if (JSON.parse(ident)[1]===project) cache.delete(ident);
@@ -480,29 +488,46 @@ def run_material_save_motion_checks(page, context, url, report, checks):
         assert card_stills.evaluate("el=>el.closest('.card')._libraryCard.game_rel") == 'Fixture/MI_Body'
         assert material_page.evaluate('ballCalls.length') == 2
 
-        editor_ball = material_page.locator('#material-overlay .material-ball-panel')
+        editor_ball = material_page.locator('#material-overlay .material-ball-hero')
         open_editor('MI_Masked')
-        editor_ball.locator('summary').click()
-        editor_ball.locator('img').wait_for()
+        canvas = editor_ball.locator('canvas')
+        canvas.wait_for()
+        assert canvas.evaluate('el => el.getBoundingClientRect().width >= 230')
         assert card_stills.count() == 1, 'A cached masked still replaced its Library Colour ID'
+        edits = len(requests)
+        material_page.evaluate("""() => {
+          window.beforeDraftBall=ballDraws.length; matEditor.colors[0].rgba[0]=.8; _matRefreshDirty();
+        }""")
+        material_page.wait_for_function('ballDraws.length > beforeDraftBall && ballDraws.at(-1).colors[0].rgba[0] === .8')
+        assert len(requests) == edits, 'A live preview must not save changes'
+        material_page.evaluate('matRevertDraft()')
+        material_page.wait_for_function('ballDraws.at(-1).colors[0].rgba[0] === .25')
+        material_page.screenshot(path=str(report / 'material-sphere-centre.png'), animations='disabled')
+        material_page.set_viewport_size({'width': 640, 'height': 680})
+        assert canvas.evaluate('el => el.getBoundingClientRect().width >= 150 && el.getBoundingClientRect().right <= innerWidth')
+        assert canvas.evaluate('''el => {
+          const image = el.getBoundingClientRect();
+          const status = el.closest('section').querySelector('[role=status]').getBoundingClientRect();
+          return status.top >= image.bottom;
+        }''')
+        assert material_page.locator('#mat-save').is_visible()
         material_page.evaluate('closeMaterialEditor(true)')
         open_editor('MI_Missing')
-        editor_ball.locator('summary').click()
         editor_ball.get_by_text('This material is not supported.').wait_for()
         assert editor_ball.locator('.material-ball-fallback').is_visible()
         material_page.evaluate('closeMaterialEditor(true)')
         open_editor('MI_Slow')
-        editor_ball.locator('summary').click()
         material_page.wait_for_function('typeof lateBall === "function"')
         material_page.evaluate('closeMaterialEditor(true)')
         open_editor('MI_Replacement')
         material_page.evaluate('lateBall()')
-        assert not editor_ball.locator('img').is_visible()
+        canvas.wait_for()
         assert material_page.evaluate("!AtelierMaterialBall.cached('Fixture/MI_Slow','Save Ω')")
+        material_page.evaluate('closeMaterialEditor(true)')
         material_page.evaluate("AtelierMaterialBall.invalidate('Save Ω')")
         assert card_stills.count() == 0
         assert material_page.locator('#grid-area .card').count() == 4
-        checks.append('Material sphere opens explicitly for the exact Studio/editor target, caches safe Library stills only, and protects Colour ID, fallback and stale requests')
+        checks.append('Editor centres the live sphere, updates draft and revert before saving, keeps compact actions and isolates safe Library stills, Colour ID, fallback and stale requests')
         assert not errors, errors
     finally:
         material_page.unroute_all(behavior='ignoreErrors')

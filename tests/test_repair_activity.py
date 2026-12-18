@@ -46,7 +46,8 @@ class RepairActivityTest(unittest.TestCase):
                 return animate.call(this,frames,options);
             };
         }""")
-        for script in ('preferences.js', 'motion/timing.js', 'job-tools.js', 'repatcher.js'):
+        for script in ('preferences.js', 'motion/timing.js', 'motion/north-star.js', 'north-continuity.js',
+                       'job-tools.js', 'repatcher.js'):
             page.add_script_tag(path=GUI / script)
         page.evaluate("document.dispatchEvent(new Event('DOMContentLoaded'))")
         self.activity = page.locator('#job-activity')
@@ -122,7 +123,7 @@ class RepairActivityTest(unittest.TestCase):
         expect(self.result).to_contain_text('Verifying copies')
         expect(self.result.locator('progress')).to_have_count(0)
         expect(self.result.locator('.spinner')).to_have_count(1)
-        self.assertEqual(page.evaluate('cues'), [['repatch-bookmark', 140]])
+        self.assertEqual(page.evaluate('cues'), [['repatch-bookmark', 180]])
         page.locator('#repatch-close').click()
         page.evaluate('openRepatcher()')
         expect(marker).to_have_count(0)
@@ -135,7 +136,7 @@ class RepairActivityTest(unittest.TestCase):
         expect(ring).to_have_count(0)
         page.evaluate('openRepatcher()')
         expect(marker).to_have_count(0)
-        self.assertEqual(page.evaluate('cues'), [['repatch-bookmark', 140]])
+        self.assertEqual(page.evaluate('cues'), [['repatch-bookmark', 180]])
 
     def test_progress_and_dismissal_fit_the_header_and_dialog(self):
         page = self.page

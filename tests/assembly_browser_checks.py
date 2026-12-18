@@ -161,6 +161,16 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False):
         tab.locator('#viewport-material-search').fill('')
         browse.click()
         checks.append('Standalone and costume meshes open directly in Assembly, with surface search and the grouped material browser')
+        # Keyboard section selection can start thumbnail decoding before model clicks.
+        tab.evaluate("""() => {
+          window.__thumbOpenings=[];
+          const animate=Element.prototype.animate;
+          Element.prototype.animate=function(...args){
+            const result=animate.apply(this,args);
+            if(this.matches('.assembly-texture-preview img'))__thumbOpenings.push(result.effect.getKeyframes());
+            return result;
+          };
+        }""")
         tab.evaluate("""() => {
           window.__meshFlights = 0;
           window.__watchMeshFlight = new MutationObserver(records => {
@@ -203,15 +213,6 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False):
         tab.evaluate('window.__watchMeshFlight.disconnect()')
         checks.append('A keyboard-selected mesh sends one exact teal piece to the visible section without moving camera or focus; interruption and reduced motion keep selection still')
 
-        tab.evaluate("""() => {
-          window.__thumbOpenings=[];
-          const animate=Element.prototype.animate;
-          Element.prototype.animate=function(...args){
-            const result=animate.apply(this,args);
-            if(this.matches('.assembly-texture-preview img'))__thumbOpenings.push(result.effect.getKeyframes());
-            return result;
-          };
-        }""")
         tab.evaluate("""() => {
           window.__bindingPulses = [];
           // Pause at insertion, before a slow software-rendered frame can exhaust the whole stitch.
