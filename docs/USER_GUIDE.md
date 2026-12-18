@@ -648,6 +648,10 @@ is needed by a material in the Mod tray.
 3. **Save changes** copies just the changed values that match in Lobby.
    Check both paths in the Mod tray and tick both to export them together.
 
+When the sphere has a verified saved preview, focus **Peek at saved** and
+hold **P**, or click the button to toggle. Release **P** or press **Escape**
+to return to the draft. Peeking changes only the sphere preview.
+
 Editing the Lobby file directly leaves Gameplay alone. Restoring game defaults,
 replacing a material, assigning a texture and changing the dye switch apply
 only to the material you have open.
@@ -773,6 +777,11 @@ recordings and **Edited** to revisit saved changes.
 Use **↑** and **↓** to move through the list and **Space** to play or pause.
 Turn on **Autoplay** to hear each recording as you select it. **Extract
 original** downloads the selected source as a WAV or WEM.
+
+While playback is paused, choose **Skim** and move over the waveform, or use
+the separate **Skim position** slider with the keyboard. It plays a short
+preview without moving the playback position or changing the loop.
+Press **Escape** or toggle **Skim** off to leave it.
 
 **Verified game subtitle** means a named playback event leads to that recording
 alone, and the game’s voice table and translation agree on a single line for
