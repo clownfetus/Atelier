@@ -52,8 +52,8 @@ export function createShowcaseDuo({
   let duoGroup = null;
   let comparisonTextures = null, separation = null, intent = null;
   const savedPositions = new Map();
-  const systemStill = matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)');
-  const mayMove = () => !document.hidden && !systemStill.matches && window.AtelierMotionPolicy?.mode?.() === 'full';
+  const systemStill = globalThis.matchMedia?.('(prefers-reduced-motion: reduce), (forced-colors: active)');
+  const mayMove = () => !!systemStill && !!globalThis.document && !document.hidden && !systemStill.matches && globalThis.window?.AtelierMotionPolicy?.mode?.() === 'full';
 
   function settle() {
     intent?.abort();
