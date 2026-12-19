@@ -28,7 +28,11 @@ export function createSkinVfxEditor(fetchAssets, invalidate = () => {}) {
   const drafts = new Map();
   let model = null, draft = null, jointName = '', output = '', exporting = false;
   let searchTimer, searchRequest, fileRequest = 0;
-  let destinationRequest;
+  let destinationRequest, resolved = null, pendingGuide = null, guideCue = null;
+  const still = matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)');
+  const canCue = () => !document.hidden && !still.matches && window.AtelierMotionPolicy?.mode?.() === 'full';
+  const sameJoint = (a,b) => !!a && !!b && a.joint === b.joint && a.effect === b.effect &&
+    a.rig === b.rig && a.form === b.form;
   const modelKey = value => value ? value.project + '/' + value.skin : '';
   const entry = () => draft?.setup.entries[draft.selected];
   const opened = () => !panel.hidden;
@@ -98,24 +102,39 @@ export function createSkinVfxEditor(fetchAssets, invalidate = () => {}) {
     control('add').title = control('add').disabled ? 'Galacta supports up to 16 effects per setup.' : '';
   }
 
-  function refreshPlacement() {
+  function clearGuideCue() {
+    pendingGuide = null;
+    const cue = guideCue;
+    guideCue = null;
+    cue?.animation?.cancel();
+    cue?.ring.remove();
+  }
+
+  function refreshPlacement(deliberate = false) {
     invalidate();
     const effect = entry();
     const typed = effect?.bone.trim();
     const bones = model?.rig.nodes;
-    jointName = typed && (bones.has(typed) ? typed : [...bones.keys()].find(key => key.toLowerCase() === typed.toLowerCase())) || '';
+    jointName = typed && bones && (bones.has(typed) ? typed : [...bones.keys()].find(key => key.toLowerCase() === typed.toLowerCase())) || '';
     const visibleOnForm = !effect || effect.form === ALL_FORMS || effect.form === model.form;
     const message = !effect || !typed ? '' : !visibleOnForm ? 'Switch the preview mesh to Form ' + effect.form + ' to see placement.'
       : !jointName ? 'This bone is missing from the preview mesh.' : '';
     if (previewNote.textContent !== message) previewNote.textContent = message;
     previewNote.hidden = !message;
-    mirror.disabled = !jointName || !visibleOnForm || !effect.location.every(Number.isFinite) || !effect.rotation.every(Number.isFinite);
+    const placeable = !!effect && !!jointName && visibleOnForm && effect.location.every(Number.isFinite);
+    mirror.disabled = !placeable || !effect.rotation.every(Number.isFinite);
+    const next = placeable ? {joint:jointName,effect,rig:model.rig,form:model.form} : null;
+    if (!sameJoint(resolved,next)) {
+      clearGuideCue();
+      if (deliberate && opened() && canCue()) pendingGuide = next;
+    }
+    resolved = next;
   }
 
-  function edited() {
+  function edited(deliberate = false) {
     draft.dirty = true;
     validate();
-    refreshPlacement();
+    refreshPlacement(deliberate);
   }
 
   function showSystem() {
@@ -149,7 +168,7 @@ export function createSkinVfxEditor(fetchAssets, invalidate = () => {}) {
     form.value = effect?.form ?? ALL_FORMS;
   }
 
-  function renderEntry() {
+  function renderEntry(deliberate = false) {
     clearSearch();
     renderSelection();
     const effect = entry();
@@ -165,7 +184,7 @@ export function createSkinVfxEditor(fetchAssets, invalidate = () => {}) {
       });
     }
     renderForms();
-    refreshPlacement();
+    refreshPlacement(deliberate);
     validate();
   }
 
@@ -185,6 +204,8 @@ export function createSkinVfxEditor(fetchAssets, invalidate = () => {}) {
     inspector.classList.toggle('skin-vfx-open', value);
     guide.hidden = true;
     if (!value) {
+      clearGuideCue();
+      resolved = null;
       fileRequest++;
       clearSearch();
       destinationRequest?.abort();
@@ -313,7 +334,7 @@ export function createSkinVfxEditor(fetchAssets, invalidate = () => {}) {
   });
   name.addEventListener('input', () => { draft.setup.name = name.value; edited(); });
   mesh.addEventListener('input', () => { draft.setup.targetMesh = mesh.value.trim(); edited(); });
-  selection.addEventListener('change', () => { draft.selected = Number(selection.value); renderEntry(); });
+  selection.addEventListener('change', () => { draft.selected = Number(selection.value); renderEntry(true); });
   entryName.addEventListener('input', () => {
     entry().name = entryName.value;
     selection.selectedOptions[0].textContent = entryName.value.trim() || 'Effect ' + (draft.selected + 1);
@@ -333,9 +354,9 @@ export function createSkinVfxEditor(fetchAssets, invalidate = () => {}) {
     results.querySelector('button').focus();
   });
   system.addEventListener('input', () => { entry().system = system.value; edited(); showMatches(); });
-  bone.addEventListener('input', () => { entry().bone = bone.value; edited(); });
+  bone.addEventListener('input', () => { entry().bone = bone.value; edited(true); });
   loop.addEventListener('change', () => { entry().loop = loop.checked; edited(); });
-  form.addEventListener('change', () => { entry().form = Number(form.value); edited(); });
+  form.addEventListener('change', () => { entry().form = Number(form.value); edited(true); });
   control('add').addEventListener('click', () => addEffect());
   control('duplicate').addEventListener('click', () => addEffect(entry()));
   control('remove').addEventListener('click', () => {
@@ -349,7 +370,7 @@ export function createSkinVfxEditor(fetchAssets, invalidate = () => {}) {
     const effect = entry();
     Object.assign(effect, mirroredPlacement(model.rig, jointName, effect));
     draft.dirty = true;
-    renderEntry();
+    renderEntry(true);
   });
   function requestDownload(blob, filename) {
     const url = URL.createObjectURL(blob);
@@ -438,14 +459,47 @@ export function createSkinVfxEditor(fetchAssets, invalidate = () => {}) {
     }
   });
 
+  // Guide-only acknowledgment. All authored offsets, rotations, saved setup
+  // fields and projected guide coordinates have already reached the new socket.
+  function acknowledgeJoint(root) {
+    if (!pendingGuide) return;
+    const request = pendingGuide;
+    pendingGuide = null;
+    if (!sameJoint(request,resolved) || !canCue() || !Number.isFinite(root.x + root.y + root.z) ||
+        Math.abs(root.x) > 1 || Math.abs(root.y) > 1 || Math.abs(root.z) > 1) return;
+    const ring = element('span', null, 'skin-vfx-joint-cue');
+    ring.setAttribute('aria-hidden','true');
+    Object.assign(ring.style,{position:'absolute',inset:'-3px',border:'1px solid var(--atelier-mesh)',
+      borderRadius:'50%',pointerEvents:'none'});
+    guideBone.append(ring);
+    const cue = guideCue = {ring};
+    try {
+      cue.animation = ring.animate([
+        {transform:'scale(.78)',opacity:0},
+        {transform:'scale(1)',opacity:.9,offset:.22},
+        {transform:'scale(2.1)',opacity:0},
+      ],{duration:210,easing:'cubic-bezier(.19,.73,.38,1)'});
+      const done=()=>{ if (guideCue===cue) guideCue=null; ring.remove(); };
+      cue.animation.finished.then(done,done);
+    } catch { clearGuideCue(); }
+  }
+
+  const canvas = $('viewport-canvas');
+  for (const type of ['pointerdown','wheel','keydown'])
+    canvas?.addEventListener(type,clearGuideCue,{capture:true,passive:true});
+  document.addEventListener('visibilitychange',clearGuideCue);
+  window.addEventListener('atelier:preferences',clearGuideCue);
+  still.addEventListener('change',clearGuideCue);
+
   function drawGuide(camera, enabled) {
     const effect = entry();
     const joint = model?.rig.nodes.get(jointName);
     const draw = enabled && opened() && !inspector.hidden && joint && model.rig.root.visible
       && (effect.form === ALL_FORMS || effect.form === model.form) && effect.location.every(Number.isFinite);
-    if (!draw) { guide.hidden = true; return; }
+    if (!draw) { clearGuideCue(); guide.hidden = true; return; }
     const point = attachmentPoint(joint, effect.location).project(camera);
     if (point.z < -1 || point.z > 1 || Math.abs(point.x) > 1 || Math.abs(point.y) > 1) {
+      clearGuideCue();
       guide.hidden = true;
       return;
     }
@@ -462,6 +516,7 @@ export function createSkinVfxEditor(fetchAssets, invalidate = () => {}) {
     guideLink.style.top = ry + 'px';
     guideLink.style.width = Math.hypot(x - rx, y - ry) + 'px';
     guideLink.style.transform = 'rotate(' + Math.atan2(y - ry, x - rx) + 'rad)';
+    acknowledgeJoint(root);
   }
 
   return {

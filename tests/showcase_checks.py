@@ -264,6 +264,50 @@ window.__showcase={
         if not tab.locator('#viewport-settings-menu').evaluate('el=>el.open'):
             tab.locator('#viewport-settings-menu > summary').click()
         checks.append('Leaving Showcase cancels a comparison waiting for its first module load, even after re-entering Showcase')
+        separation = tab.evaluate(r'''async () => {
+          const T=await import('three'), {createShowcaseDuo,computeDuoOffsets}=await import('/static/viewport-showcase-compare.js');
+          const parent=new T.Group(), edited=new T.Group(), canvas=document.createElement('canvas');
+          const makeBox=()=>new T.Mesh(new T.BoxGeometry(1,2,.5),new T.MeshStandardMaterial());
+          edited.add(makeBox()); parent.add(edited);
+          let original=null, now=0, draws=0, fitted=[];
+          class Loader { async loadAsync(){original=new T.Group();original.add(makeBox());return {scene:original};} }
+          const setMode=mode=>{
+            const control=document.getElementById('settings-motion');
+            control.value=mode;control.dispatchEvent(new Event('change'));
+          };
+          const saved=document.getElementById('settings-motion').value;
+          const realNow=performance.now;
+          performance.now=()=>now;
+          const duo=createShowcaseDuo({THREE:T,GLTFLoader:Loader,modelRoot:parent,objects:()=>[{root:edited}],
+            primaryMeshRel:()=> 'Fixture/SK_Frame',materials:()=>({}),renderer:{domElement:canvas},
+            invalidate:()=>draws++,frame:(_, smooth)=>fitted.push([edited.position.x,original.parent.position.x,smooth]),
+          });
+          const points=()=>[edited.position.x,original.parent.position.x];
+          try {
+            setMode('full');await duo.toggle();
+            const start=points(), full=duo.state().separating;
+            now=85;const moving=duo.tick(), mid=points();
+            canvas.dispatchEvent(new PointerEvent('pointerdown'));
+            const stopped=points();
+            const dormant=!duo.tick()&&!duo.state().separating;
+            await duo.toggle();const originalX=edited.position.x;
+            setMode('calm');await duo.toggle();
+            const calm=points(), calmStatic=!duo.state().separating; await duo.toggle();
+            setMode('off');await duo.toggle();
+            const off=points(), offStatic=!duo.tick();
+            const targets=computeDuoOffsets(1), end=[targets.editedX,targets.originalX];
+            return {start,mid,end,full,moving,stopped,dormant,originalX,calm,calmStatic,off,offStatic,
+                fitted:fitted.filter(row=>row[0]===end[0]),draws};
+          } finally {
+            duo.clear(); performance.now=realNow; setMode(saved); edited.children[0].geometry.dispose();edited.children[0].material.dispose();
+          }
+        }''')
+        assert separation['full'] and separation['moving'] and separation['dormant'], separation
+        assert separation['start'][0] >= .5 and separation['start'][0] < separation['mid'][0] < separation['end'][0], separation
+        assert separation['stopped'] == separation['end'] == separation['calm'] == separation['off'], separation
+        assert separation['calmStatic'] and separation['offStatic'] and separation['originalX'] == 0, separation
+        assert len(separation['fitted']) == 3 and all(not row[2] for row in separation['fitted']), separation
+        checks.append('Showcase partitions pre-verified free space, settles exact axes before framing and clicks, restores the old root and stays still in Calm/Off')
         supported = tab.evaluate('__showcase.supportsBlocks()')
         for index, compressed_expected in enumerate((supported, False)):
             duo.click()

@@ -345,6 +345,7 @@ export function createViewportInspection(api) {
           renderer,
           fetchTexture: api.fetch,
           frame: (instant, preserve) => frame(instant, preserve),
+          invalidate,
           notify: (msg, kind) => api.notify?.(msg, kind),
           onChanged: syncShowcaseDuoUI,
         });
@@ -560,6 +561,9 @@ export function createViewportInspection(api) {
   }
 
   function frame(keepDirection = false, smooth = false, focusBox = null) {
+    // Fit/ground always use the authored arrangement, including a manual
+    // request while the optional separation is partway through.
+    if (showcaseDuo?.state().separating) showcaseDuo.settle();
     const parts = focusBox ? [focusBox] : worldBoxes();
     const box = parts.reduce((box,part)=>box.union(part),new THREE.Box3());
     if (box.isEmpty()) return;
@@ -1020,7 +1024,9 @@ export function createViewportInspection(api) {
 
   function render(showcase = false,comic=showcaseMode,canonical=false) {
     const captured=showcase;
-    const moving = () => !!cameraMove || !!weightedMotion || !!lightingMove || effects.moving() || (gameBackdrop() && gameStage.moving());
+    if (captured || canonical) showcaseDuo?.settle();
+    const separating = !captured && !canonical && showcaseDuo?.tick();
+    const moving = () => separating || !!cameraMove || !!weightedMotion || !!lightingMove || effects.moving() || (gameBackdrop() && gameStage.moving());
     if (captured || capture) finishLighting(); else updateLighting();
     if (captured || canonical || capture || showcaseMode) api.settleArtwork?.();
     effects.beginFrame();
@@ -1466,6 +1472,7 @@ export function createViewportInspection(api) {
   }
 
   async function captureTurnaroundSheet() {
+    showcaseDuo?.settle();
     if (capture || bounds().isEmpty() || !api.ready()) return;
     finishCamera();
     const controller = new AbortController(); capture = controller;
@@ -1629,6 +1636,7 @@ export function createViewportInspection(api) {
   }
 
   async function captureShowcase(turntable, shareCard = false) {
+    showcaseDuo?.settle();
     if (capture || bounds().isEmpty() || !api.ready()) return;
     finishCamera();
     const controller = new AbortController(); capture = controller;
@@ -1708,6 +1716,7 @@ export function createViewportInspection(api) {
     }
   }
   async function captureTurntableWebm() {
+    showcaseDuo?.settle();
     if (capture || bounds().isEmpty() || !api.ready()) return;
     finishCamera();
     const controller = new AbortController(); capture = controller;
@@ -1775,6 +1784,7 @@ export function createViewportInspection(api) {
   }
 
   async function captureSpecSheet() {
+    showcaseDuo?.settle();
     if (capture || bounds().isEmpty() || !api.ready() || !window.AtelierMotion?.composeSpecSheet) return;
     finishCamera();
     const controller = new AbortController(); capture = controller;
