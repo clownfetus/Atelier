@@ -555,13 +555,14 @@ def run_material_save_motion_checks(page, context, url, report, checks):
         retired = material_page.locator('#material-overlay')
         assert retired.get_attribute('data-asset-package-retired') == ''
         assert retired.evaluate("node=>getComputedStyle(node).display==='none' && !node.getClientRects().length")
-        material_page.evaluate(r'''() => {
-          for (const animation of document.getAnimations()) {
-            if (!animation.effect.target?.closest('[data-asset-flight],[data-asset-package]')) continue;
-            animation.pause(); animation.currentTime=78;
-          }
-        }''')
-        material_page.screenshot(path=str(report/'asset-material-retired-editor-fold.png'))
+        for label, progress in (('early',.13),('mid',.23),('sealed',.58)):
+            material_page.evaluate(r'''progress => {
+              for (const animation of document.getAnimations()) {
+                if (!animation.effect.target?.closest('[data-asset-flight],[data-asset-package]')) continue;
+                animation.pause(); animation.currentTime=progress*animation.effect.getTiming().duration;
+              }
+            }''',progress)
+            material_page.screenshot(path=str(report/f'asset-material-retired-editor-fold-{label}.png'))
         positions = launched['frames']
         def anchored(frame, x, y):
             transform = frame['transform']
@@ -570,7 +571,10 @@ def run_material_save_motion_checks(page, context, url, report, checks):
         anchored(positions[0], source['x'] + source['width']/2 - 8, source['y'] + source['height']/2 - 8)
         exact = launched['tray']
         anchored(positions[-1], exact['left'] + exact['width']/2 - 8, exact['top'] + exact['height']/2 - 8)
-        assert 'scale(1)' in positions[1]['transform'], 'Shrink must finish before the disc travels'
+        for folded in positions[1:4]:
+            anchored(folded, source['x'] + source['width']/2 - 8, source['y'] + source['height']/2 - 8)
+        assert positions[0]['transform'] == positions[1]['transform'], 'The sides start hinging before the copy compresses'
+        assert positions[2]['transform'] == positions[3]['transform'] and 'scale(1)' in positions[2]['transform'], 'A sealed disc holds before travelling'
         material_page.keyboard.press('Tab')
         assert material_page.locator('[data-asset-flight="sphere"]').count() == 0
         assert retired.get_attribute('data-asset-package-retired') is None
@@ -590,7 +594,7 @@ def run_material_save_motion_checks(page, context, url, report, checks):
                 material_page.get_by_text('Error: Fixture rejected',exact=True).first.wait_for()
                 material_page.evaluate('closeMaterialEditor(true)')
             assert material_page.evaluate('sphereFlights.length') == 1
-        checks.append('A confirmed editor save shrinks a copy into the copper disc and lands at its exact tray thumbnail; reduced motion and failures never fly')
+        checks.append('The confirmed editor sphere closes at its equator, holds as the copper disc and lands at its exact tray thumbnail; reduced motion and failures never fly')
         assert not errors, errors
     finally:
         material_page.unroute_all(behavior='ignoreErrors')

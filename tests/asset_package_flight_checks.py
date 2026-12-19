@@ -43,36 +43,60 @@ def check_asset_packages(page, report):
           window.previewSample=sample;
           if (packaging) p.style.visibility='hidden';
           const done=AtelierAssetHandoff.fly({piece:kind,from:sample.from,to,sample,packageBounds:packaging,
-            destination:'Fixture/'+kind,valid:()=>window.fullMode});
+            destination:'Fixture/'+kind,sourceArt:kind==='texture'?c:null,valid:()=>window.fullMode});
           if(!done)throw Error('No flight');
           window.moveOwner=document.querySelector('[data-asset-flight]');
           document.getAnimations().forEach(a=>{a.pause();a.currentTime=0});
         }""", kind)
         facts = page.evaluate(r"""kind=>{
           const owner=window.moveOwner, preview=owner.querySelector('[data-asset-sample]'), art=owner.querySelector('svg[data-piece]');
-          const move=owner.getAnimations()[0].effect.getKeyframes(), fold=preview.getAnimations()[0].effect.getKeyframes();
-          const point=window.previewSample.from;
+          const main=owner.getAnimations()[0], move=main.effect.getKeyframes(), point=window.previewSample.from;
+          const faces=[...owner.querySelectorAll('[data-asset-facet]')];
           const matches=(frame,x,y)=>{const [a,b]=Array.from(frame.transform.matchAll(/(-?[\d.]+)px/g),m=>+m[1]);return Math.abs(a-x+8)<1&&Math.abs(b-y+8)<1};
           const to=AtelierAssetHandoff.visiblePoint(document.querySelector('#target'));
           const shell=document.querySelector('[data-asset-package]'), fixed=shell?.getBoundingClientRect(), panel=document.querySelector('#panel').getBoundingClientRect();
-          const shellMatched=!shell || (!!shell.querySelector('[data-asset-package-edge="top"]') &&
-             ['left','top','width','height'].every(k=>Math.abs(fixed[k]-panel[k])<1));
+          const rails=shell?[...shell.querySelectorAll('[data-asset-package-edge]')]:[];
+          const shellMatched=!shell || (rails.length===4 && ['left','top','width','height'].every(k=>Math.abs(fixed[k]-panel[k])<1));
+          const holds=move.slice(0,4).every(frame=>matches(frame,point.x,point.y));
+          const noFade = [...faces,...rails].every(node=>node.getAnimations().every(animation=>
+             animation.effect.getKeyframes().every(frame=>!('opacity' in frame))));
           return {art:art.dataset.piece===kind, path:owner.dataset.destination==='Fixture/'+kind,
-             package:!!shell, shellMatched, sample:preview===window.previewSample.canvas,
-             anchored:matches(move[0],point.x,point.y)&&matches(move[1],point.x,point.y)&&matches(move.at(-1),to.x,to.y),
-             seal:fold[2].clipPath, hidden:getComputedStyle(art).visibility==='hidden'}
+             package:!!shell, shellMatched, noFade, sample:preview===window.previewSample.canvas,
+             anchored:holds&&matches(move.at(-1),to.x,to.y)&&move[1].transform===move[0].transform,
+             seal:faces.map(face=>face.dataset.assetFacet).join(','), facets:faces.length,
+             hidden:getComputedStyle(art).visibility==='hidden', duration:main.effect.getTiming().duration}
         }""", kind)
-        assert all(facts[k] for k in ('art','path','sample','anchored','hidden','shellMatched')), facts
+        assert all(facts[k] for k in ('art','path','sample','anchored','hidden','shellMatched','noFade')), facts
         assert facts['package'] == (kind!='texture'), facts
+        assert facts['facets'] == (2 if kind=='texture' else 3), facts
         signatures.append(facts['seal'])
-        for label, ms in (('source',0),('fold',78),('sealed',208),('travel',307),('contact',414)):
-            page.evaluate("ms=>document.getAnimations().forEach(a=>a.currentTime=ms)", ms)
+        for label, progress in (('source',0),('early',.13),('fold',.21),('sealed',.58),('travel',.78),('contact',.97)):
+            page.evaluate("ms=>document.getAnimations().forEach(a=>a.currentTime=ms)", progress*facts['duration'])
             assert page.evaluate("window.moveOwner===document.querySelector('[data-asset-flight]')")
-            if label == 'fold' and kind != 'texture':
-                assert page.evaluate("()=>{const width=document.querySelector('[data-asset-package]').getBoundingClientRect().width;return width>170&&width<430}")
+            if label == 'fold':
+                relative = page.evaluate("""()=>{
+                  const owner=window.moveOwner;
+                  const faces=[...owner.querySelectorAll('[data-asset-facet]')].map(node=>{
+                    const css=getComputedStyle(node), rect=node.getBoundingClientRect();
+                    return [css.transform,rect.width,rect.height]
+                  });
+                  const rails=[...document.querySelectorAll('[data-asset-package-edge]')].map(node=>getComputedStyle(node).transform);
+                  return {faces,rails,crease:getComputedStyle(owner.querySelector('[data-asset-crease]')).visibility};
+                }""")
+                matrix = relative['faces'][0][0]
+                assert matrix in ('none','matrix(1, 0, 0, 1, 0, 0)'), relative
+                assert any(abs(face[1]-relative['faces'][0][1])>8 or abs(face[2]-relative['faces'][0][2])>8
+                           for face in relative['faces'][1:]), relative
+                assert relative['crease']=='visible', relative
+                if kind!='texture':
+                    assert len(set(relative['rails']))==4, relative
+                else:
+                    assert page.evaluate("getComputedStyle(document.querySelector('#sample')).visibility==='hidden'")
             if label == 'sealed':
-                assert page.evaluate("getComputedStyle(window.moveOwner.querySelector('svg')).visibility==='visible'")
-                assert page.evaluate("getComputedStyle(window.moveOwner.querySelector('canvas')).visibility==='hidden'")
+                assert page.evaluate("getComputedStyle(window.moveOwner.querySelector('svg[data-piece]')).visibility==='visible'")
+                assert page.evaluate("getComputedStyle(window.moveOwner.querySelector('[data-asset-facet]')).visibility==='hidden'")
+                if kind=='texture':
+                    assert page.evaluate("getComputedStyle(document.querySelector('#sample')).visibility==='visible'")
             if report: page.screenshot(path=str(report / f'{kind}-{label}.png'))
         page.keyboard.press('Tab')
         assert not page.locator('[data-asset-flight],[data-asset-package]').count()
@@ -85,14 +109,19 @@ def check_asset_packages(page, report):
 def check_asset_package_routes(context, url, report, checks):
     """Exercise the real Library texture and fit acceptance hooks with isolated assets."""
     from io import BytesIO
-    from PIL import Image
+    from PIL import Image, ImageDraw
     from gltf_fixture import triangle_glb
 
     page = context.new_page()
     page.set_viewport_size({'width':1400,'height':1000})
     errors = []
     page.on('pageerror', lambda error: errors.append(str(error)))
-    png=BytesIO(); Image.new('RGB', (24, 12), '#ab85d8').save(png,'PNG')
+    png=BytesIO()
+    source_texture=Image.new('RGB',(96,72),'#493a69')
+    draw=ImageDraw.Draw(source_texture)
+    draw.polygon([(0,60),(24,17),(40,31),(72,8),(96,35),(96,72),(0,72)],fill='#ab85d8')
+    draw.line([(0,35),(30,52),(59,27),(96,50)],fill='#ebc9dd',width=3)
+    source_texture.save(png,'PNG')
     texture='Fixture/T_PackageReceipt'; mesh='Fixture/SK_PackageReceipt'
     rows=[{'token':'texture-package', 'game_rel':texture, 'name':'Receipt texture', 'file_type':'texture', 'selected':True}]
     ready={'texture':True}
@@ -134,18 +163,21 @@ def check_asset_package_routes(context, url, report, checks):
         return img.decode().then(()=>replaceTextureFromFile(new File(['fixture'],'Receipt.png',{type:'image/png'}),texture,atelierProject(),card));
       };
     }""", {'texture':texture,'mesh':mesh})
-    def capture(name, ms):
-        page.evaluate("""ms=>document.getAnimations().filter(a=>a.effect.target.closest('[data-asset-flight],[data-asset-package]'))
-            .forEach(a=>{a.pause();a.currentTime=ms})""",ms)
-        page.screenshot(path=str(report / name))
+    def capture(name):
+        for label, progress in (('early',.13),('mid',.23),('sealed',.58)):
+            page.evaluate("""progress=>document.getAnimations().filter(a=>a.effect.target.closest('[data-asset-flight],[data-asset-package],[data-asset-borrowed]'))
+                .forEach(a=>{a.pause();a.currentTime=progress*a.effect.getTiming().duration})""",progress)
+            page.screenshot(path=str(report / f'{name}-{label}.png'))
 
     page.evaluate('loadSidebar()')
     page.wait_for_selector('[data-token="texture-package"] .sb-thumb', state='visible')
     page.evaluate('__textureSave()')
     assert page.evaluate('__flights.length') == 1
     assert page.evaluate('__flights[0]') == {'piece':'texture','path':texture,'sample':True,'package':False}
-    capture('asset-texture-library-fold.png',78)
+    capture('asset-texture-library-fold')
+    assert page.locator('[data-asset-borrowed]').evaluate("node=>getComputedStyle(node).visibility==='visible'")
     page.keyboard.press('Tab')
+    assert not page.locator('[data-asset-borrowed]').count()
     ready['texture']=False
     page.evaluate('__textureSave()')
     assert page.evaluate('__flights.length')==1
@@ -172,7 +204,7 @@ def check_asset_package_routes(context, url, report, checks):
       const data=c.getContext('2d').getImageData(0,0,c.width,c.height).data, colours=new Set();
       for(let i=0;i<data.length;i+=16) colours.add((data[i]<<16)+(data[i+1]<<8)+data[i+2]);return colours.size}""")
     assert pixels>4, 'The real fit snapshot must show geometry, not an undrawn WebGL buffer'
-    capture('asset-mesh-retired-editor-fold.png',78)
+    capture('asset-mesh-retired-editor-fold')
     assert retired.evaluate("node=>!node.querySelector('.mesh-edit-modal').getClientRects().length")
     page.keyboard.press('Tab')
     assert retired.get_attribute('data-asset-package-retired') is None

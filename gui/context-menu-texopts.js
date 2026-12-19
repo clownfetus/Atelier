@@ -138,7 +138,7 @@ function _textureReplacementReceipt(origin, gameRel, project) {
       if (interrupted || result.game_rel !== gameRel || result.token !== rows[0].dataset.token ||
           !valid() || document.querySelector('[data-asset-flight]')) return false;
       return !!motion.fly({
-        piece:'texture', from, to, valid, sample,
+        piece:'texture', from, to, valid, sample, sourceArt:image,
         stateValid: current,
         observe: [grid, tray, origin, target].filter(Boolean),
         destination:gameRel,

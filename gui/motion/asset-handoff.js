@@ -67,18 +67,100 @@
       footer: Math.min(bottom-top, Math.max(0, footer ? bottom-footer.top : 42))};
   }
 
-  const fold = {
-    texture: {clip:'polygon(0 0,100% 0,100% 100%,0 100%)',
-      crease:'polygon(22% 2%,78% 2%,88% 84%,32% 98%)',
-      seal:'polygon(90% 0,100% 0,100% 100%,90% 100%)', transform:'rotate(-8deg) skewY(-9deg)'},
-    mesh: {clip:'polygon(0 0,100% 0,100% 100%,0 100%)',
-      crease:'polygon(25% 7%,57% 0,94% 100%,47% 86%)',
-      seal:'polygon(52% 0,52% 0,94% 100%,94% 100%)', transform:'rotate(9deg) skewX(8deg)'},
-    material: {clip:'circle(52% at 50% 50%)',
-      crease:'circle(52% at 50% 50%)', seal:'circle(0% at 50% 50%)', transform:'scale(.98,1.02)'},
+  // Planes are cut from one decoded preview. The pinned side stays flat
+  // while the free side visibly rotates around the crease. The shape doesn't
+  // move across the screen until the three brand-specific folds have sealed.
+  const packageTimings = Object.freeze({texture:570,mesh:610,material:570});
+  const sealAt=.55, launchAt=.64;
+  const planes = {
+    texture: [
+      ['paper-back','polygon(0 0,56% 0,56% 100%,0 100%)','56% 50%',.24,
+        'perspective(19px) rotateY(0deg)','perspective(19px) rotateY(-38deg) translateX(1px)'],
+      ['paper-flap','polygon(56% 0,100% 0,100% 100%,56% 100%)','56% 50%',.035,
+        'perspective(19px) rotateY(67deg)','perspective(19px) rotateY(168deg)'],
+    ],
+    mesh: [
+      ['chassis','polygon(34% 0,68% 0,78% 100%,43% 100%)','54% 50%',.29,
+        'perspective(20px) rotateZ(0deg)','perspective(20px) rotateZ(-13deg) scale(.87,1)'],
+      ['near-wing','polygon(0 0,34% 0,43% 100%,0 100%)','38% 52%',.035,
+        'perspective(19px) rotateY(-60deg) rotateZ(-11deg)','perspective(19px) rotateY(-133deg) rotateZ(-19deg) translateX(1px)'],
+      ['far-wing','polygon(68% 0,100% 0,100% 100%,78% 100%)','73% 49%',.1,
+        'perspective(19px) rotateY(54deg) rotateZ(8deg)','perspective(19px) rotateY(122deg) rotateZ(15deg) translateX(-1px)'],
+    ],
+    material: [
+      ['equator','inset(34% 0 34% 0)','50% 50%',.23,
+        'perspective(18px) rotateX(0deg)','perspective(18px) rotateX(20deg) scale(1,.43)'],
+      ['crown','inset(0 0 66% 0)','50% 34%',.045,
+        'perspective(18px) rotateX(59deg)','perspective(18px) rotateX(149deg)'],
+      ['base','inset(66% 0 0 0)','50% 66%',.10,
+        'perspective(18px) rotateX(-54deg)','perspective(18px) rotateX(-141deg)'],
+    ],
   };
 
-  function fly({piece, from, to, host = document.body, valid = () => true, stateValid = null, observe = [], direction = 'in', onDone, sample, packageBounds, destination}) {
+  const score = {
+    texture:'M8.8 0v16', mesh:'M5.6 0l1.45 16 M10.7 0l1.6 16',
+    material:'M1 5.6h14 M1 10.4h14',
+  };
+
+  function packageFaces(sample, piece) {
+    const face = sample.canvas, faces = [];
+    for (const [index, [name, clipPath, transformOrigin, lead, hinged, closed]] of planes[piece].entries()) {
+      const hinge = document.createElement('span'), pixels = index ? document.createElement('canvas') : face;
+      hinge.dataset.assetFacet = name;
+      Object.assign(hinge.style, {gridArea:'1 / 1', width:'16px', height:'16px', position:'relative', clipPath, transformOrigin, pointerEvents:'none'});
+      if (index) {
+        pixels.width=face.width; pixels.height=face.height;
+        const ctx=pixels.getContext('2d');
+        if (!ctx) return null;
+        ctx.drawImage(face, 0, 0);
+      } else pixels.dataset.assetSample = '';
+      Object.assign(pixels.style, {display:'block', width:'16px', height:'16px',
+        borderRadius:piece === 'material' ? '50%' : '0', pointerEvents:'none'});
+      hinge.append(pixels);
+      let mark;
+      if (!index) {
+        const svg='http://www.w3.org/2000/svg', path=document.createElementNS(svg,'path');
+        mark=document.createElementNS(svg,'svg');
+        mark.dataset.assetCrease='';
+        mark.setAttribute('viewBox','0 0 16 16');
+        path.setAttribute('d',score[piece]);
+        path.setAttribute('fill','none');
+        path.setAttribute('stroke','var(--atelier-'+piece+')');
+        path.setAttribute('stroke-width','.23');
+        mark.append(path);
+        Object.assign(mark.style,{position:'absolute',inset:'0',width:'16px',height:'16px',visibility:'hidden'});
+        hinge.append(mark);
+      }
+      faces.push({hinge,mark,lead,hinged,closed});
+    }
+    return faces;
+  }
+
+  function shellRails(shell, bounds, piece) {
+    // A whole plate outline at rest, assembled from two hinged leaves
+    // and two independently closing end caps. Keep opacity constant.
+    const width=bounds.width, height=bounds.height;
+    const header=Math.min(bounds.header||46,height*.31), footer=Math.min(bounds.footer||42,height*.29);
+    const mid=height-header-footer, hinge=width*.5, token='var(--atelier-'+piece+')';
+    return [
+      ['left-leaf',0,header,hinge,mid,'right center',.14,'rotateY(-64deg)','rotateY(-143deg)'],
+      ['right-leaf',hinge,header,width-hinge,mid,'left center',.025,'rotateY(71deg)','rotateY(151deg)'],
+      ['top-rail',0,0,width,header,'center bottom',.055,'rotateX(62deg)','rotateX(148deg)'],
+      ['bottom-rail',0,height-footer,width,footer,'center top',.1,'rotateX(-68deg)','rotateX(-149deg)'],
+    ].map(([kind,x,y,w,h,origin,lead,hinged,closed])=>{
+      const edge=document.createElement('span'), rail=kind.endsWith('rail');
+      edge.dataset.assetPackageEdge=kind;
+      Object.assign(edge.style,{position:'absolute',left:x+'px',top:y+'px',width:w+'px',height:h+'px',boxSizing:'border-box',
+        transformOrigin:origin, border:'1px solid color-mix(in srgb, '+token+' 63%, var(--studio-surface, #20202a))',
+        borderRadius:kind==='top-rail'?'12px 12px 0 0':kind==='bottom-rail'?'0 0 12px 12px':'0',
+        background:rail?'color-mix(in srgb, '+token+' 22%, var(--studio-surface, #20202a))':
+          'color-mix(in srgb, '+token+' 8%, var(--studio-surface, #20202a))'});
+      shell.append(edge);
+      return {edge,x,y,w,h,lead,hinged,closed};
+    });
+  }
+
+  function fly({piece, from, to, host = document.body, valid = () => true, stateValid = null, observe = [], direction = 'in', onDone, sample, sourceArt, packageBounds, destination}) {
     stop();
     const inView = point => Number.isFinite(point?.x) && Number.isFinite(point?.y) &&
       point.x >= 8 && point.y >= 8 && point.x <= innerWidth - 8 && point.y <= innerHeight - 8;
@@ -86,7 +168,7 @@
         Math.hypot(to.x - from.x, to.y - from.y) < 12) return null;
     const disk = window.AtelierMotion?.microPiece?.(piece, 16);
     if (!disk || typeof disk.animate !== 'function') return null;
-    const choreography = sample && fold[piece], retiring = packageBounds?.retiringRoot;
+    const choreography = sample && planes[piece], retiring = packageBounds?.retiringRoot;
     const isRetired = () => retiring?.isConnected && !retiring.classList.contains('active') &&
       !retiring.classList.contains('mounted');
     if (sample && (!choreography || !sample.canvas || !(sample.width > 0))) return null;
@@ -95,8 +177,10 @@
     shape.dataset.assetFlight = sample ? (piece === 'material' ? 'sphere' : piece) : '';
     shape.dataset.direction = direction;
     if (destination) shape.dataset.destination = destination;
-    let contact, shell;
+    let contact, shell, faces, rails;
     if (sample) {
+      faces=packageFaces(sample,piece);
+      if (!faces) return null;
       shape.dataset.piece = piece;
       shape.setAttribute('aria-hidden', 'true');
       Object.assign(shape.style, {display:'grid', width:'16px', height:'16px', isolation:'isolate'});
@@ -105,31 +189,18 @@
       Object.assign(contact.style, {gridArea:'1 / 1', width:'16px', height:'16px', borderRadius:piece==='material'?'50%':'5px',
         border:'1px solid currentColor', color:'var(--atelier-'+piece+')', boxSizing:'border-box',
         pointerEvents:'none', visibility:'hidden'});
-      for (const child of [disk, sample.canvas])
-        Object.assign(child.style, {gridArea:'1 / 1', width:'16px', height:'16px', pointerEvents:'none'});
-      disk.style.visibility = 'hidden';
-      sample.canvas.dataset.assetSample = '';
-      if (piece === 'material') sample.canvas.style.borderRadius = '50%';
-      shape.append(disk, sample.canvas, contact);
-      // Only a window that has already retired may leave this empty edge.
-      // Paint an inert shell, not a second screenshot of the UI or its text.
+      Object.assign(disk.style, {gridArea:'1 / 1', width:'16px', height:'16px', pointerEvents:'none', visibility:'hidden'});
+      shape.append(disk, ...faces.map(face=>face.hinge), contact);
+      // Only a window that has already retired sheds its inert frame; don't
+      // clone controls or text and don't repaint live/persistent editors.
       if (packageBounds) {
         shell = document.createElement('span');
         shell.dataset.assetPackage = piece;
         shell.setAttribute('aria-hidden','true');
         Object.assign(shell.style, {position:'fixed', zIndex:'var(--studio-layer-top, 10000)', pointerEvents:'none',
           left:packageBounds.left+'px', top:packageBounds.top+'px', width:packageBounds.width+'px',
-          height:packageBounds.height+'px', boxSizing:'border-box', border:'1px solid var(--atelier-'+piece+')',
-          borderRadius:packageBounds.radius || 'var(--studio-shape-medium, 12px)', overflow:'hidden',
-          background:'color-mix(in srgb, var(--studio-surface, #20202a) 88%, transparent)'});
-        for (const [edge, height] of [['top',packageBounds.header],['bottom',packageBounds.footer]]) {
-          const rail=document.createElement('span');
-          rail.dataset.assetPackageEdge=edge;
-          Object.assign(rail.style,{position:'absolute',left:0,right:0,[edge]:0,height:height+'px',
-            background:'color-mix(in srgb, var(--atelier-'+piece+') 13%, transparent)',
-            [edge==='top'?'borderBottom':'borderTop']:'1px solid color-mix(in srgb, var(--atelier-'+piece+') 35%, transparent)'});
-          shell.append(rail);
-        }
+          height:packageBounds.height+'px'});
+        rails=shellRails(shell,packageBounds,piece);
         host.append(shell);
       }
     }
@@ -144,7 +215,7 @@
     // action. Its discrete CSS exit must not paint behind the moving package.
     const ownsRetirement = !!shell && isRetired();
     if (ownsRetirement) retiring.setAttribute('data-asset-package-retired', '');
-    let animation, raf, finished = false;
+    let animation, raf, finished = false, borrowing = false;
     const layers = [];
     const lifecycle = new AbortController();
     const observers = [];
@@ -159,38 +230,56 @@
       for (const layer of layers) layer.cancel();
       shape.remove();
       shell?.remove();
+      if (borrowing) sourceArt.removeAttribute('data-asset-borrowed');
       if (ownsRetirement) retiring.removeAttribute('data-asset-package-retired');
       onDone?.();
     }
     try {
-      const duration = sample ? 430 : direction === 'back' ? 180 : 235;
-      const leg = sample ? .48 : .78;
+      const duration = sample ? packageTimings[piece] : direction === 'back' ? 180 : 235;
       animation = shape.animate([
         {transform},
-        ...(sample ? [{transform:pose(from.x, from.y, 1), offset:leg, easing:'cubic-bezier(.35, .06, .47, 1)'}] : []),
-        {transform:pose(from.x + (to.x - from.x) * .85, from.y + (to.y - from.y) * .85, 1), offset:sample ? .84 : .78},
+        ...(sample ? [
+          {transform, offset:.29, easing:'cubic-bezier(.37,.04,.32,1)'},
+          {transform:pose(from.x, from.y, 1), offset:sealAt},
+          {transform:pose(from.x, from.y, 1), offset:launchAt, easing:'cubic-bezier(.18,.62,.39,1)'},
+        ] : []),
+        {transform:pose(from.x + (to.x - from.x) * .89, from.y + (to.y - from.y) * .89, 1), offset:sample ? .89 : .78},
         {transform:pose(to.x, to.y, .68)},
       ], {duration, easing:sample ? 'linear' : window.AtelierMotion.ease.standard});
       if (sample) {
-        // The moving owner is the same before, during and after the fold.
-        // First shrink / crease the real frame, then seal with exact micro art.
-        const {clip,crease,seal,transform:foldTransform} = choreography;
+        // A Library card stays live. Only its exact pixels are borrowed for
+        // the fold beat. Restore them on the seal or immediately on cancel.
+        if (sourceArt?.isConnected) {
+          borrowing = true;
+          sourceArt.setAttribute('data-asset-borrowed', '');
+          layers.push(sourceArt.animate([
+            {visibility:'hidden'}, {visibility:'hidden',offset:sealAt},
+            {visibility:'visible',offset:sealAt+.002}, {visibility:'visible'},
+          ], {duration,fill:'both'}));
+        }
         const reveal = piece === 'material'
           ? ['circle(0% at 50% 50%)','circle(56% at 50% 50%)']
           : piece === 'mesh' ? ['inset(0 100% 0 0)','inset(0)'] : ['inset(0 0 100% 0)','inset(0)'];
+        for (const {hinge,mark,lead,hinged,closed} of faces) {
+          layers.push(hinge.animate([
+            {transform:'none', visibility:'visible'},
+            {transform:'none', visibility:'visible', offset:lead, easing:'cubic-bezier(.27,.04,.48,.87)'},
+            {transform:hinged, visibility:'visible', offset:.31},
+            {transform:closed, visibility:'visible', offset:.47},
+            {transform:closed, visibility:'visible', offset:.507},
+            {transform:closed, visibility:'hidden', offset:.51},
+            {transform:closed, visibility:'hidden'},
+          ], {duration, fill:'both'}));
+          if (mark) layers.push(mark.animate([
+            {visibility:'hidden'}, {visibility:'hidden',offset:.055}, {visibility:'visible',offset:.06},
+            {visibility:'visible',offset:.49}, {visibility:'hidden',offset:.51}, {visibility:'hidden'},
+          ], {duration,fill:'both'}));
+        }
         layers.push(
-          sample.canvas.animate([
-            {clipPath:clip, transform:'none', visibility:'visible'},
-            {clipPath:clip, transform:'none', visibility:'visible', offset:.14},
-            {clipPath:crease, transform:foldTransform, visibility:'visible', offset:.30},
-            {clipPath:seal, transform:foldTransform, visibility:'visible', offset:.41},
-            {clipPath:seal, transform:foldTransform, visibility:'hidden', offset:.415},
-            {clipPath:seal, transform:foldTransform, visibility:'hidden'},
-          ], {duration, fill:'both'}),
           disk.animate([
             {clipPath:reveal[0], visibility:'hidden'},
-            {clipPath:reveal[0], visibility:'hidden', offset:.385},
-            {clipPath:reveal[1], visibility:'visible', offset:leg},
+            {clipPath:reveal[0], visibility:'hidden', offset:.50},
+            {clipPath:reveal[1], visibility:'visible', offset:sealAt},
             {clipPath:reveal[1], visibility:'visible'},
           ], {duration, fill:'both'}),
           contact.animate([
@@ -200,17 +289,20 @@
             {visibility:'visible', opacity:0, transform:'scale(1.4)'},
           ], {duration, fill:'both'}),
         );
-        if (shell) {
-          const centreX=packageBounds.left+packageBounds.width/2, centreY=packageBounds.top+packageBounds.height/2;
-          layers.push(shell.animate([
-            {transform:'none', clipPath:'inset(0)', opacity:.94, easing:'cubic-bezier(.28,.06,.74,.29)'},
-            {transform:'translate('+((from.x-centreX)*.65)+'px, '+((from.y-centreY)*.65)+'px) scale(.59, .34)',
-              clipPath:'inset(10% 0)', opacity:.88, offset:.17, easing:'cubic-bezier(.3,.08,.28,1)'},
-            {transform:'translate('+(from.x-centreX)+'px, '+(from.y-centreY)+'px) scale(.15, .09)',
-              clipPath:'inset(24% 10%)', opacity:.45, offset:.33},
-            {transform:'translate('+(from.x-centreX)+'px, '+(from.y-centreY)+'px) scale(.035)', clipPath:'inset(47%)', opacity:0, offset:leg},
-            {opacity:0},
-          ], {duration, fill:'both'}));
+        if (rails) {
+          const pers='perspective('+Math.min(850, Math.max(packageBounds.width, packageBounds.height) * .95)+'px) ';
+          for (const {edge,x,y,w,h,lead,hinged,closed} of rails) {
+            const dx=from.x - packageBounds.left - x - w/2, dy=from.y - packageBounds.top - y - h/2;
+            const tuck=(x,y)=>'translate('+x+'px, '+y+'px) ';
+            layers.push(edge.animate([
+              {transform:pers+'rotateY(0deg)', visibility:'visible'},
+              {transform:pers+'rotateY(0deg)', visibility:'visible', offset:lead, easing:'cubic-bezier(.34,.08,.3,1)'},
+              {transform:tuck(dx*.16,dy*.16)+pers+hinged, visibility:'visible', offset:.28},
+              {transform:tuck(dx*.85,dy*.85)+pers+closed+' scale(.16,.24)', visibility:'visible', offset:.43},
+              {transform:tuck(dx,dy)+pers+closed+' scale(.025)', visibility:'hidden', offset:.50},
+              {visibility:'hidden'},
+            ], {duration, fill:'both'}));
+          }
         }
       }
     } catch (_) { cancel(); return null; }
