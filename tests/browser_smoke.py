@@ -304,7 +304,7 @@ def main():
                     fixture.set_viewport_size({'width':980,'height':444})
                     check_asset_packages(fixture, report)
                     fixture.close()
-                    checks.append('Three true pixel previews fold in place, seal as exact pieces and travel to their exact tray destination')
+                    checks.append('Real previews preserve their artwork; only retired surfaces reform around it into exact tray pieces')
                     check_asset_package_routes(context, url, report, checks)
                     run_material_save_motion_checks(context.new_page(), context, url, report, checks)
                     assert not errors, errors

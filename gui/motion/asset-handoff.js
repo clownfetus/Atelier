@@ -58,13 +58,11 @@
     const left=Math.max(0,rect.left), top=Math.max(0,rect.top);
     const right=Math.min(innerWidth,rect.right), bottom=Math.min(innerHeight,rect.bottom);
     if (right-left<24 || bottom-top<24) return null;
-    const header=node.querySelector('.mat-head, .mesh-edit-head, #mesh-edit-title, header')?.getBoundingClientRect();
-    const footer=node.querySelector('.mat-foot, .mesh-edit-footer, .modal-foot, footer')?.getBoundingClientRect();
     const style=getComputedStyle(node);
-    return {left,top,width:right-left,height:bottom-top, radius:style.borderRadius,
-      retiringRoot:node.closest('.overlay'),
-      header: Math.min(bottom-top, Math.max(0, header ? header.bottom-top : 46)),
-      footer: Math.min(bottom-top, Math.max(0, footer ? bottom-footer.top : 42))};
+    return {left,top,width:right-left,height:bottom-top,
+      radius: Math.max(0, parseFloat(style.borderTopLeftRadius)||0),
+      background:style.backgroundColor, border:style.borderTopColor,
+      retiringRoot:node.closest('.overlay')};
   }
 
   // Planes are cut from one decoded preview. The pinned side stays flat
@@ -136,28 +134,95 @@
     return faces;
   }
 
-  function shellRails(shell, bounds, piece) {
-    // A whole plate outline at rest, assembled from two hinged leaves
-    // and two independently closing end caps. Keep opacity constant.
-    const width=bounds.width, height=bounds.height;
-    const header=Math.min(bounds.header||46,height*.31), footer=Math.min(bounds.footer||42,height*.29);
-    const mid=height-header-footer, hinge=width*.5, token='var(--atelier-'+piece+')';
-    return [
-      ['left-leaf',0,header,hinge,mid,'right center',.14,'rotateY(-64deg)','rotateY(-143deg)'],
-      ['right-leaf',hinge,header,width-hinge,mid,'left center',.025,'rotateY(71deg)','rotateY(151deg)'],
-      ['top-rail',0,0,width,header,'center bottom',.055,'rotateX(62deg)','rotateX(148deg)'],
-      ['bottom-rail',0,height-footer,width,footer,'center top',.1,'rotateX(-68deg)','rotateX(-149deg)'],
-    ].map(([kind,x,y,w,h,origin,lead,hinged,closed])=>{
-      const edge=document.createElement('span'), rail=kind.endsWith('rail');
-      edge.dataset.assetPackageEdge=kind;
-      Object.assign(edge.style,{position:'absolute',left:x+'px',top:y+'px',width:w+'px',height:h+'px',boxSizing:'border-box',
-        transformOrigin:origin, border:'1px solid color-mix(in srgb, '+token+' 63%, var(--studio-surface, #20202a))',
-        borderRadius:kind==='top-rail'?'12px 12px 0 0':kind==='bottom-rail'?'0 0 12px 12px':'0',
-        background:rail?'color-mix(in srgb, '+token+' 22%, var(--studio-surface, #20202a))':
-          'color-mix(in srgb, '+token+' 8%, var(--studio-surface, #20202a))'});
-      shell.append(edge);
-      return {edge,x,y,w,h,lead,hinged,closed};
-    });
+  const contourSizes = Object.freeze({texture:42,mesh:46,material:42});
+  const contourSeal = .56, contourLaunch = .735;
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const contourPoints = 96;
+
+  // Use the actual canonical SVG outline as the final contour. Sampling both
+  // perimeters clockwise from their top edge keeps corners matched instead of
+  // twisting or splitting the editor into separate shutters.
+  function perimeter(path, topCentre) {
+    const length = path.getTotalLength();
+    if (!length) return null;
+    let start = 0, distance = Infinity;
+    for (let i=0; i<contourPoints; i++) {
+      const at = length*i/contourPoints, point = path.getPointAtLength(at);
+      const delta = Math.hypot(point.x-topCentre.x, point.y-topCentre.y);
+      if (delta<distance) { start=at; distance=delta; }
+    }
+    let points = Array.from({length:contourPoints}, (_,i)=>path.getPointAtLength((start+length*i/contourPoints)%length));
+    const area=points.reduce((sum,{x,y},i)=>{const next=points[(i+1)%points.length];return sum+x*next.y-y*next.x;},0);
+    if (area<0) points=[points[0],...points.slice(1).reverse()];
+    return points;
+  }
+
+  function contourShell(bounds, sample, disk, piece) {
+    const contourSize=contourSizes[piece], contourScale=contourSize/16;
+    const {width:w,height:h}=bounds, radius=Math.min(w/2,h/2,bounds.radius);
+    const rectangle=document.createElementNS(SVG_NS,'rect');
+    for(const [key,value] of Object.entries({width:w,height:h,rx:radius})) rectangle.setAttribute(key,value);
+    const primitive=disk.firstElementChild?.cloneNode();
+    if(!primitive) return null;
+    const measure=document.createElementNS(SVG_NS,'svg');
+    Object.assign(measure.style,{position:'fixed',left:'0',top:'0',width:'0',height:'0',visibility:'hidden',pointerEvents:'none'});
+    measure.setAttribute('aria-hidden','true');
+    measure.append(rectangle,primitive);
+    document.body.append(measure);
+    let start, outline;
+    try {
+      start=perimeter(rectangle,{x:w/2,y:0});
+      outline=perimeter(primitive,{x:8,y:primitive.hasAttribute('r') ? 1.8 : 1.5});
+    } catch (_) { return null; }
+    finally { measure.remove(); }
+    if(!start||!outline) return null;
+    const shell=document.createElement('span'), pixels=sample.canvas;
+    const cx=sample.from.x-bounds.left, cy=sample.from.y-bounds.top;
+    const accent='var(--atelier-'+piece+')';
+    const surface=bounds.background==='rgba(0, 0, 0, 0)' ? 'var(--studio-surface, #20202a)' : bounds.background;
+    const target=outline.map(({x,y})=>({x:cx+(x-8)*contourScale,y:cy+(y-8)*contourScale}));
+    const polygon = points => 'polygon('+points.map(({x,y})=>x.toFixed(2)+'px '+y.toFixed(2)+'px').join(',')+')';
+    function sweep(t, bend=0) {
+      return polygon(start.map(({x,y}, i) => {
+        const tail=(y/h-.5), side=(x/w-.5), next=target[i];
+        return {x:x+(next.x-x)*t+tail*w*bend, y:y+(next.y-y)*t+side*h*bend*.45};
+      }));
+    }
+    shell.dataset.assetPackage=piece;
+    shell.dataset.assetContour='';
+    shell.setAttribute('aria-hidden','true');
+    Object.assign(shell.style, {position:'fixed', zIndex:'var(--studio-layer-top, 10000)', pointerEvents:'none',
+      left:bounds.left+'px',top:bounds.top+'px',width:w+'px',height:h+'px', clipPath:polygon(start),
+      border:'1px solid '+bounds.border, boxSizing:'border-box',backgroundColor:surface});
+    pixels.dataset.assetSample='';
+    Object.assign(pixels.style,{position:'absolute',display:'block',maxWidth:'none',maxHeight:'none',
+      left:cx+'px',top:cy+'px',width:sample.width+'px',height:sample.height+'px',pointerEvents:'none',
+      transform:'translate(-50%, -50%)',borderRadius:piece==='material'?'50%':'0'});
+    shell.append(pixels);
+    return {shell, scale:contourScale, animate(duration) {
+      const options={duration,fill:'both'};
+      const held='cubic-bezier(.25,.74,.38,1)';
+      const tint=fraction=>'color-mix(in srgb, '+accent+' '+fraction+'%, '+surface+')';
+      const sx=Math.min(contourSize/sample.width,1), sy=Math.min(contourSize/sample.height,1);
+      const fit=(x,y)=>'translate(-50%, -50%) scale('+x+', '+y+')';
+      return [
+        shell.animate([
+          {clipPath:polygon(start), backgroundColor:surface, visibility:'visible', easing:'cubic-bezier(.3,.03,.44,1)'},
+          {clipPath:sweep(.20,-.083), backgroundColor:tint(13), visibility:'visible', offset:.16, easing:held},
+          {clipPath:sweep(.77,.034), backgroundColor:tint(39), visibility:'visible', offset:.38, easing:held},
+          {clipPath:polygon(target), backgroundColor:accent, visibility:'visible', offset:contourSeal-.006},
+          {clipPath:polygon(target), backgroundColor:accent, visibility:'hidden', offset:contourSeal},
+          {clipPath:polygon(target), backgroundColor:accent, visibility:'hidden'},
+        ],options),
+        pixels.animate([
+          {transform:fit(1,1), opacity:1},
+          {transform:fit(.96,.96), opacity:1, offset:.16, easing:held},
+          {transform:fit(Math.max(sx,.42),Math.max(sy,.42)), opacity:.94, offset:.38, easing:held},
+          {transform:fit(sx,sy), opacity:0, offset:contourSeal-.006},
+          {transform:fit(sx,sy), opacity:0},
+        ],options),
+      ];
+    }};
   }
 
   function fly({piece, from, to, host = document.body, valid = () => true, stateValid = null, observe = [], direction = 'in', onDone, sample, sourceArt, packageBounds, destination}) {
@@ -172,14 +237,17 @@
     const isRetired = () => retiring?.isConnected && !retiring.classList.contains('active') &&
       !retiring.classList.contains('mounted');
     if (sample && (!choreography || !sample.canvas || !(sample.width > 0))) return null;
-    if (retiring && !isRetired()) return null;
+    if (packageBounds && !isRetired()) return null;
+    const contour=packageBounds && sample ? contourShell(packageBounds,sample,disk,piece) : null;
+    if (packageBounds && !contour) return null;
     const shape = sample ? document.createElement('span') : disk;
     shape.dataset.assetFlight = sample ? (piece === 'material' ? 'sphere' : piece) : '';
     shape.dataset.direction = direction;
     if (destination) shape.dataset.destination = destination;
-    let contact, shell, faces, rails;
+    let contact, faces;
+    const shell=contour?.shell;
     if (sample) {
-      faces=packageFaces(sample,piece);
+      faces=contour ? [] : packageFaces(sample,piece);
       if (!faces) return null;
       shape.dataset.piece = piece;
       shape.setAttribute('aria-hidden', 'true');
@@ -190,24 +258,16 @@
         border:'1px solid currentColor', color:'var(--atelier-'+piece+')', boxSizing:'border-box',
         pointerEvents:'none', visibility:'hidden'});
       Object.assign(disk.style, {gridArea:'1 / 1', width:'16px', height:'16px', pointerEvents:'none', visibility:'hidden'});
+      if (contour) disk.style.filter='drop-shadow(0 0 1.6px color-mix(in srgb, var(--atelier-'+piece+') 65%, transparent))';
       shape.append(disk, ...faces.map(face=>face.hinge), contact);
-      // Only a window that has already retired sheds its inert frame; don't
-      // clone controls or text and don't repaint live/persistent editors.
-      if (packageBounds) {
-        shell = document.createElement('span');
-        shell.dataset.assetPackage = piece;
-        shell.setAttribute('aria-hidden','true');
-        Object.assign(shell.style, {position:'fixed', zIndex:'var(--studio-layer-top, 10000)', pointerEvents:'none',
-          left:packageBounds.left+'px', top:packageBounds.top+'px', width:packageBounds.width+'px',
-          height:packageBounds.height+'px'});
-        rails=shellRails(shell,packageBounds,piece);
-        host.append(shell);
-      }
+      // Never clone a live editor. The contour contains only a surface and
+      // the same sampled pixels; the real modal has already closed normally.
+      if (shell) host.append(shell);
     }
     Object.assign(shape.style, {position:'fixed', zIndex:'var(--studio-layer-top, 10000)', left:'0', top:'0', pointerEvents:'none'});
     const pose = (x, y, scale, scaleY = scale) => 'translate3d('+(x - 8)+'px, '+(y - 8)+'px, 0) '+
       (scaleY === scale ? 'scale('+scale+')' : 'scale('+scale+', '+scaleY+')');
-    const transform = pose(from.x, from.y, sample ? sample.width / 16 : .85,
+    const transform = contour ? pose(from.x,from.y,contour.scale) : pose(from.x, from.y, sample ? sample.width / 16 : .85,
       sample ? (sample.height || sample.width) / 16 : .85);
     shape.style.transform = transform;
     host.append(shape);
@@ -238,13 +298,17 @@
       const duration = sample ? packageTimings[piece] : direction === 'back' ? 180 : 235;
       animation = shape.animate([
         {transform},
-        ...(sample ? [
+        ...(contour ? [
+          {transform,offset:contourSeal},
+          {transform,offset:contourLaunch,easing:'cubic-bezier(.20,.61,.34,1)'},
+          {transform:pose(from.x+(to.x-from.x)*.81,from.y+(to.y-from.y)*.81,contour.scale*.89),offset:.91},
+        ] : sample ? [
           {transform, offset:.29, easing:'cubic-bezier(.37,.04,.32,1)'},
           {transform:pose(from.x, from.y, 1), offset:sealAt},
           {transform:pose(from.x, from.y, 1), offset:launchAt, easing:'cubic-bezier(.18,.62,.39,1)'},
         ] : []),
-        {transform:pose(from.x + (to.x - from.x) * .89, from.y + (to.y - from.y) * .89, 1), offset:sample ? .89 : .78},
-        {transform:pose(to.x, to.y, .68)},
+        ...(!contour ? [{transform:pose(from.x + (to.x - from.x) * .89, from.y + (to.y - from.y) * .89, 1), offset:sample ? .89 : .78}] : []),
+        {transform:pose(to.x, to.y, contour ? .83 : .68)},
       ], {duration, easing:sample ? 'linear' : window.AtelierMotion.ease.standard});
       if (sample) {
         // A Library card stays live. Only its exact pixels are borrowed for
@@ -276,7 +340,12 @@
           ], {duration,fill:'both'}));
         }
         layers.push(
-          disk.animate([
+          disk.animate(contour ? [
+            {visibility:'hidden'},
+            {visibility:'hidden',offset:contourSeal-.001},
+            {visibility:'visible',offset:contourSeal},
+            {visibility:'visible'},
+          ] : [
             {clipPath:reveal[0], visibility:'hidden'},
             {clipPath:reveal[0], visibility:'hidden', offset:.50},
             {clipPath:reveal[1], visibility:'visible', offset:sealAt},
@@ -289,21 +358,7 @@
             {visibility:'visible', opacity:0, transform:'scale(1.4)'},
           ], {duration, fill:'both'}),
         );
-        if (rails) {
-          const pers='perspective('+Math.min(850, Math.max(packageBounds.width, packageBounds.height) * .95)+'px) ';
-          for (const {edge,x,y,w,h,lead,hinged,closed} of rails) {
-            const dx=from.x - packageBounds.left - x - w/2, dy=from.y - packageBounds.top - y - h/2;
-            const tuck=(x,y)=>'translate('+x+'px, '+y+'px) ';
-            layers.push(edge.animate([
-              {transform:pers+'rotateY(0deg)', visibility:'visible'},
-              {transform:pers+'rotateY(0deg)', visibility:'visible', offset:lead, easing:'cubic-bezier(.34,.08,.3,1)'},
-              {transform:tuck(dx*.16,dy*.16)+pers+hinged, visibility:'visible', offset:.28},
-              {transform:tuck(dx*.85,dy*.85)+pers+closed+' scale(.16,.24)', visibility:'visible', offset:.43},
-              {transform:tuck(dx,dy)+pers+closed+' scale(.025)', visibility:'hidden', offset:.50},
-              {visibility:'hidden'},
-            ], {duration, fill:'both'}));
-          }
-        }
+        if (contour) layers.push(...contour.animate(duration));
       }
     } catch (_) { cancel(); return null; }
     active = cancel;

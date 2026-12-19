@@ -13,11 +13,11 @@ def check_asset_packages(page, report):
       body { margin:0;font:16px system-ui; } .at-micro-piece[data-piece=texture]{color:var(--atelier-texture)}
       .at-micro-piece[data-piece=mesh]{color:var(--atelier-mesh)}
       .at-micro-piece[data-piece=material]{color:var(--atelier-material)}
-      #panel { position:absolute;top:70px;left:58px;width:480px;height:310px;border:1px solid #454957;border-radius:18px;display:grid;place-content:center; }
+      .overlay:not(.active) #panel { visibility:hidden; } #panel { background:#202532; position:absolute;top:70px;left:58px;width:480px;height:310px;border:1px solid #454957;border-radius:18px;display:grid;place-content:center; }
       #sample { width:174px;height:168px; } #row { position:absolute;top:266px;right:80px;width:195px;height:54px;background:#272b35;border-radius:9px;display:flex;align-items:center;gap:9px;padding:4px 12px; }
       #target {display:block;width:38px;height:38px;background:#414652;border-radius:6px;}
       h1 {margin:18px 42px;font:600 17px system-ui;letter-spacing:.09em}
-      </style><h1>ATELIER / ASSET PACKAGE FLIGHT</h1><div id=panel><canvas id=sample width=174 height=168></canvas></div>
+      </style><h1>ATELIER / ASSET PACKAGE FLIGHT</h1><div id=fixture-overlay class="overlay active"><div id=panel><canvas id=sample width=174 height=168></canvas></div></div>
       <div id=row><span id=target></span><span>Exact Mod tray row</span></div>""")
     page.evaluate("window.AtelierMotionPolicy={mode:()=>window.fullMode ? 'full' : 'off'};window.fullMode=true; window.AtelierMotion={ease:{standard:'linear'}}")
     for name in ('enhancements.js', 'asset-handoff.js'):
@@ -26,7 +26,7 @@ def check_asset_packages(page, report):
     for kind in ('texture', 'mesh', 'material'):
         page.evaluate(r"""kind=>{
           const c=document.querySelector('#sample'), ctx=c.getContext('2d'), p=document.querySelector('#panel');
-          p.style.visibility='visible'; ctx.clearRect(0,0,c.width,c.height);
+          document.querySelector('#fixture-overlay').classList.add('active'); ctx.clearRect(0,0,c.width,c.height);
           if(kind==='texture'){
             ctx.fillStyle='#525888';ctx.fillRect(0,0,174,168);ctx.fillStyle='#b692b7';
             ctx.beginPath();ctx.moveTo(0,125);ctx.lineTo(49,24);ctx.lineTo(108,60);ctx.lineTo(174,11);ctx.lineTo(174,168);ctx.lineTo(0,168);ctx.fill();
@@ -41,7 +41,11 @@ def check_asset_packages(page, report):
           const sample=AtelierAssetHandoff.samplePixels(c), to=AtelierAssetHandoff.visiblePoint(document.querySelector('#target'));
           const packaging=kind==='texture' ? null : AtelierAssetHandoff.foldBounds(p);
           window.previewSample=sample;
-          if (packaging) p.style.visibility='hidden';
+          if (packaging) {
+            if (AtelierAssetHandoff.fly({piece:kind,from:sample.from,to,sample,packageBounds:packaging}))
+              throw Error('A live editor acquired retirement paint');
+            document.querySelector('#fixture-overlay').classList.remove('active');
+          }
           const done=AtelierAssetHandoff.fly({piece:kind,from:sample.from,to,sample,packageBounds:packaging,
             destination:'Fixture/'+kind,sourceArt:kind==='texture'?c:null,valid:()=>window.fullMode});
           if(!done)throw Error('No flight');
@@ -49,58 +53,56 @@ def check_asset_packages(page, report):
           document.getAnimations().forEach(a=>{a.pause();a.currentTime=0});
         }""", kind)
         facts = page.evaluate(r"""kind=>{
-          const owner=window.moveOwner, preview=owner.querySelector('[data-asset-sample]'), art=owner.querySelector('svg[data-piece]');
+          const owner=window.moveOwner, shell=document.querySelector('[data-asset-contour]');
+          const preview=(shell||owner).querySelector('[data-asset-sample]'), art=owner.querySelector('svg[data-piece]');
           const main=owner.getAnimations()[0], move=main.effect.getKeyframes(), point=window.previewSample.from;
           const faces=[...owner.querySelectorAll('[data-asset-facet]')];
           const matches=(frame,x,y)=>{const [a,b]=Array.from(frame.transform.matchAll(/(-?[\d.]+)px/g),m=>+m[1]);return Math.abs(a-x+8)<1&&Math.abs(b-y+8)<1};
           const to=AtelierAssetHandoff.visiblePoint(document.querySelector('#target'));
-          const shell=document.querySelector('[data-asset-package]'), fixed=shell?.getBoundingClientRect(), panel=document.querySelector('#panel').getBoundingClientRect();
-          const rails=shell?[...shell.querySelectorAll('[data-asset-package-edge]')]:[];
-          const shellMatched=!shell || (rails.length===4 && ['left','top','width','height'].every(k=>Math.abs(fixed[k]-panel[k])<1));
-          const holds=move.slice(0,4).every(frame=>matches(frame,point.x,point.y));
-          const noFade = [...faces,...rails].every(node=>node.getAnimations().every(animation=>
+          const fixed=shell?.getBoundingClientRect(), panel=document.querySelector('#panel').getBoundingClientRect();
+          const shellMatched=!shell || (shell.children.length===1 && ['left','top','width','height'].every(k=>Math.abs(fixed[k]-panel[k])<1));
+          const holds=move.slice(0,shell?3:4).every(frame=>matches(frame,point.x,point.y));
+          const noFade = [...faces,...(shell?[shell]:[])].every(node=>node.getAnimations().every(animation=>
              animation.effect.getKeyframes().every(frame=>!('opacity' in frame))));
+          const contour=shell?.getAnimations()[0].effect.getKeyframes();
+          const trueMorph=!shell || (new Set(contour.slice(0,4).map(frame=>frame.clipPath)).size===4 &&
+             contour.every(frame=>frame.clipPath.startsWith('polygon(')));
           return {art:art.dataset.piece===kind, path:owner.dataset.destination==='Fixture/'+kind,
-             package:!!shell, shellMatched, noFade, sample:preview===window.previewSample.canvas,
+             package:!!shell, shellMatched, noFade, trueMorph, sample:preview===window.previewSample.canvas,
              anchored:holds&&matches(move.at(-1),to.x,to.y)&&move[1].transform===move[0].transform,
              seal:faces.map(face=>face.dataset.assetFacet).join(','), facets:faces.length,
              hidden:getComputedStyle(art).visibility==='hidden', duration:main.effect.getTiming().duration}
         }""", kind)
-        assert all(facts[k] for k in ('art','path','sample','anchored','hidden','shellMatched','noFade')), facts
+        assert all(facts[k] for k in ('art','path','sample','anchored','hidden','shellMatched','noFade','trueMorph')), facts
         assert facts['package'] == (kind!='texture'), facts
-        assert facts['facets'] == (2 if kind=='texture' else 3), facts
-        signatures.append(facts['seal'])
+        assert facts['facets'] == (2 if kind=='texture' else 0), facts
+        if kind=='texture': signatures.append(facts['seal'])
         for label, progress in (('source',0),('early',.13),('fold',.21),('sealed',.58),('travel',.78),('contact',.97)):
             page.evaluate("ms=>document.getAnimations().forEach(a=>a.currentTime=ms)", progress*facts['duration'])
             assert page.evaluate("window.moveOwner===document.querySelector('[data-asset-flight]')")
-            if label == 'fold':
-                relative = page.evaluate("""()=>{
-                  const owner=window.moveOwner;
-                  const faces=[...owner.querySelectorAll('[data-asset-facet]')].map(node=>{
-                    const css=getComputedStyle(node), rect=node.getBoundingClientRect();
-                    return [css.transform,rect.width,rect.height]
-                  });
-                  const rails=[...document.querySelectorAll('[data-asset-package-edge]')].map(node=>getComputedStyle(node).transform);
-                  return {faces,rails,crease:getComputedStyle(owner.querySelector('[data-asset-crease]')).visibility};
-                }""")
-                matrix = relative['faces'][0][0]
-                assert matrix in ('none','matrix(1, 0, 0, 1, 0, 0)'), relative
-                assert any(abs(face[1]-relative['faces'][0][1])>8 or abs(face[2]-relative['faces'][0][2])>8
-                           for face in relative['faces'][1:]), relative
-                assert relative['crease']=='visible', relative
-                if kind!='texture':
-                    assert len(set(relative['rails']))==4, relative
-                else:
-                    assert page.evaluate("getComputedStyle(document.querySelector('#sample')).visibility==='hidden'")
+            if label == 'fold' and kind == 'texture':
+                assert page.evaluate("getComputedStyle(document.querySelector('#sample')).visibility==='hidden'")
+                assert page.evaluate("getComputedStyle(window.moveOwner.querySelector('[data-asset-crease]')).visibility==='visible'")
+            if label == 'fold' and kind != 'texture':
+                assert page.locator('[data-asset-contour]').evaluate("node=>getComputedStyle(node).visibility==='visible'")
+                assert page.locator('[data-asset-contour] canvas').evaluate("node=>Number(getComputedStyle(node).opacity)>.8")
             if label == 'sealed':
                 assert page.evaluate("getComputedStyle(window.moveOwner.querySelector('svg[data-piece]')).visibility==='visible'")
-                assert page.evaluate("getComputedStyle(window.moveOwner.querySelector('[data-asset-facet]')).visibility==='hidden'")
                 if kind=='texture':
+                    assert page.evaluate("getComputedStyle(window.moveOwner.querySelector('[data-asset-facet]')).visibility==='hidden'")
                     assert page.evaluate("getComputedStyle(document.querySelector('#sample')).visibility==='visible'")
+                else:
+                    assert page.locator('[data-asset-contour]').evaluate("node=>getComputedStyle(node).visibility==='hidden'")
+                    silhouette = page.locator('[data-asset-flight] svg').evaluate("""svg => {
+                      const r=svg.firstElementChild.getBoundingClientRect(), matrix=new DOMMatrixReadOnly(
+                        getComputedStyle(svg.parentElement).transform);
+                      return {width:r.width, height:r.height, frontFacing:matrix.b===0&&matrix.c===0&&matrix.a===matrix.d};
+                    }""")
+                    assert silhouette['width']>=27.5 and silhouette['height']>=32 and silhouette['frontFacing'], silhouette
             if report: page.screenshot(path=str(report / f'{kind}-{label}.png'))
         page.keyboard.press('Tab')
         assert not page.locator('[data-asset-flight],[data-asset-package]').count()
-    assert len(set(signatures)) == 3, signatures
+    assert signatures == ['paper-back,paper-flap'], signatures
     page.emulate_media(reduced_motion='reduce')
     assert page.evaluate("!AtelierAssetHandoff.enabled()")
     assert page.evaluate("AtelierAssetHandoff.fly({piece:'material',from:{x:120,y:120},to:{x:320,y:120}})") is None
@@ -142,7 +144,7 @@ def check_asset_package_routes(context, url, report, checks):
       Element.prototype.animate=function(frames,timing) {
         const a=animate.call(this,frames,timing);
         if(this.matches('[data-asset-flight]')){
-          __flights.push({piece:this.dataset.piece,path:this.dataset.destination,sample:!!this.querySelector('canvas'),
+          __flights.push({piece:this.dataset.piece,path:this.dataset.destination,sample:!!(this.querySelector('canvas')||document.querySelector('[data-asset-contour] canvas')),
             package:!!document.querySelector('[data-asset-package]')});
           a.updatePlaybackRate(.3);
         }
@@ -164,7 +166,7 @@ def check_asset_package_routes(context, url, report, checks):
       };
     }""", {'texture':texture,'mesh':mesh})
     def capture(name):
-        for label, progress in (('early',.13),('mid',.23),('sealed',.58)):
+        for label, progress in (('start',0),('early',.13),('mid',.33),('sealed',.595),('flight',.86),('arrival',.975)):
             page.evaluate("""progress=>document.getAnimations().filter(a=>a.effect.target.closest('[data-asset-flight],[data-asset-package],[data-asset-borrowed]'))
                 .forEach(a=>{a.pause();a.currentTime=progress*a.effect.getTiming().duration})""",progress)
             page.screenshot(path=str(report / f'{name}-{label}.png'))
@@ -200,11 +202,11 @@ def check_asset_package_routes(context, url, report, checks):
     retired=page.locator('#mesh-edit-overlay')
     assert retired.get_attribute('data-asset-package-retired') == ''
     assert retired.evaluate("node=>getComputedStyle(node).display==='none' && !node.getClientRects().length")
-    pixels=page.evaluate("""()=>{const c=document.querySelector('[data-asset-flight="mesh"] canvas');
+    pixels=page.evaluate("""()=>{const c=document.querySelector('[data-asset-contour=""][data-asset-package="mesh"] canvas');
       const data=c.getContext('2d').getImageData(0,0,c.width,c.height).data, colours=new Set();
       for(let i=0;i<data.length;i+=16) colours.add((data[i]<<16)+(data[i+1]<<8)+data[i+2]);return colours.size}""")
     assert pixels>4, 'The real fit snapshot must show geometry, not an undrawn WebGL buffer'
-    capture('asset-mesh-retired-editor-fold')
+    capture('asset-mesh-retired-editor-contour')
     assert retired.evaluate("node=>!node.querySelector('.mesh-edit-modal').getClientRects().length")
     page.keyboard.press('Tab')
     assert retired.get_attribute('data-asset-package-retired') is None
@@ -220,9 +222,16 @@ def check_asset_package_routes(context, url, report, checks):
     assert retired.evaluate("node=>getComputedStyle(node).display!=='none' && !!node.getClientRects().length")
     assert retired.get_attribute('data-asset-package-retired') is None
     assert not page.locator('[data-asset-package]').count()
+    # Ordinary dismissal itself is not a confirmed save.
+    previous_flights = page.evaluate('__flights.length')
+    page.keyboard.press('Tab')
+    retired.get_by_role('button',name='Close',exact=True).click()
+    page.wait_for_function("!document.querySelector('#mesh-edit-overlay.active')")
+    assert not page.locator('[data-asset-contour]').count()
+    assert page.evaluate('__flights.length') == previous_flights
     assert not errors, errors
     page.close()
-    checks.append('Confirmed texture and reviewed mesh use real rendered source pixels and exact rows; only the retiring fit gets a window shell')
+    checks.append('Confirmed texture and reviewed mesh use real rendered source pixels and exact rows; only the retiring fit gets a continuous window contour')
 
 
 if __name__ == '__main__':
@@ -234,4 +243,4 @@ if __name__ == '__main__':
         page=browser.new_page(viewport={'width':980,'height':444},reduced_motion='no-preference')
         check_asset_packages(page,args.report_dir)
         browser.close()
-    print('PASS: real pixels, three exact shapes and distinct folds, same owner through travel, and semantic cancellation')
+    print('PASS: real pixels, exact shapes, distinct window contours and semantic cancellation')

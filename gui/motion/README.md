@@ -79,7 +79,7 @@ glyphs finishing together click once.
 | --- | --- |
 | `export-feedback-ui.js` / `.css` | The Build button and operation toasts. A result holds 1.8 s, then the button's icon comes back |
 | `material-save-ui.js` / `.css` | The glyph beside a Save button while it runs, and its result in a toast |
-| `asset-handoff.js` | The texture has a paper hinge, the mesh has two angled wings and the sphere folds around its equator. Real preview planes hinge in place, seal as their exact piece and hold before one flight to the matching visible Mod tray row. Only a retiring editor leaves opaque, independently hinged frame rails. No verified source means no substitute flight. |
+| `asset-handoff.js` | An asset-only hand-off leaves the active editor and Library geometry in place. A normally retired editor reforms as one continuous contour around the actual sampled preview, then hands off at the same centre and size to its exact canonical SVG piece before one flight to the matching visible Mod tray row. No verified source means no substitute flight; an overdue tray refresh cannot resurrect a retired window. |
 | `toast-glyph.js` | A plain toast's icon becomes the small glyph, with the icon kept as the fallback |
 | `spinner-glyph.js` / `.css` | Every `.spinner` is the Micro glyph, working; the plain ring in `style.css` shows only if it can't mount |
 | `empty-glyph.js` / `.css` | The still glyph in empty places: the three pieces at rest, or the X when a place couldn't load |

@@ -533,7 +533,7 @@ def run_material_save_motion_checks(page, context, url, report, checks):
               const path=this.dataset.destination;
               const thumb=[...document.querySelectorAll('#sidebar-list .sb-item')].find(el=>el.dataset.gameRel===path)?.querySelector('.sb-thumb');
               sphereFlights.push({path, frames, tray:thumb?.getBoundingClientRect().toJSON(),
-                sample:!!this.querySelector('canvas'), disk:!!this.querySelector('svg[data-piece="material"]')});
+                sample:!!(this.querySelector('canvas')||document.querySelector('[data-asset-contour] canvas')), disk:!!this.querySelector('svg[data-piece="material"]')});
               a.updatePlaybackRate(.15);
             }
             return a;
@@ -555,14 +555,14 @@ def run_material_save_motion_checks(page, context, url, report, checks):
         retired = material_page.locator('#material-overlay')
         assert retired.get_attribute('data-asset-package-retired') == ''
         assert retired.evaluate("node=>getComputedStyle(node).display==='none' && !node.getClientRects().length")
-        for label, progress in (('early',.13),('mid',.23),('sealed',.58)):
+        for label, progress in (('start',0),('early',.13),('mid',.33),('sealed',.595),('flight',.86),('arrival',.975)):
             material_page.evaluate(r'''progress => {
               for (const animation of document.getAnimations()) {
                 if (!animation.effect.target?.closest('[data-asset-flight],[data-asset-package]')) continue;
                 animation.pause(); animation.currentTime=progress*animation.effect.getTiming().duration;
               }
             }''',progress)
-            material_page.screenshot(path=str(report/f'asset-material-retired-editor-fold-{label}.png'))
+            material_page.screenshot(path=str(report/f'asset-material-retired-editor-contour-{label}.png'))
         positions = launched['frames']
         def anchored(frame, x, y):
             transform = frame['transform']
@@ -571,10 +571,10 @@ def run_material_save_motion_checks(page, context, url, report, checks):
         anchored(positions[0], source['x'] + source['width']/2 - 8, source['y'] + source['height']/2 - 8)
         exact = launched['tray']
         anchored(positions[-1], exact['left'] + exact['width']/2 - 8, exact['top'] + exact['height']/2 - 8)
-        for folded in positions[1:4]:
+        for folded in positions[1:3]:
             anchored(folded, source['x'] + source['width']/2 - 8, source['y'] + source['height']/2 - 8)
-        assert positions[0]['transform'] == positions[1]['transform'], 'The sides start hinging before the copy compresses'
-        assert positions[2]['transform'] == positions[3]['transform'] and 'scale(1)' in positions[2]['transform'], 'A sealed disc holds before travelling'
+        assert positions[0]['transform'] == positions[1]['transform'], 'The canonical disc waits at the source until the contour seals'
+        assert positions[1]['transform'] == positions[2]['transform'] and 'scale(2.625)' in positions[2]['transform'], 'The face-on sealed disc holds at the morph endpoint before travelling'
         material_page.keyboard.press('Tab')
         assert material_page.locator('[data-asset-flight="sphere"]').count() == 0
         assert retired.get_attribute('data-asset-package-retired') is None
@@ -594,7 +594,14 @@ def run_material_save_motion_checks(page, context, url, report, checks):
                 material_page.get_by_text('Error: Fixture rejected',exact=True).first.wait_for()
                 material_page.evaluate('closeMaterialEditor(true)')
             assert material_page.evaluate('sphereFlights.length') == 1
-        checks.append('The confirmed editor sphere closes at its equator, holds as the copper disc and lands at its exact tray thumbnail; reduced motion and failures never fly')
+        clear_toasts()
+        open_editor('MI_SavedSphere')
+        canvas.wait_for()
+        material_page.keyboard.press('Escape')
+        wait_editor_closed()
+        assert material_page.evaluate('sphereFlights.length') == 1
+        assert not material_page.locator('[data-asset-contour]').count()
+        checks.append('A confirmed material save reforms the retiring editor and its live sphere into the exact copper disc; failure, reduced motion and Escape-only never morph')
         assert not errors, errors
     finally:
         material_page.unroute_all(behavior='ignoreErrors')

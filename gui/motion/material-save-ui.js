@@ -215,10 +215,17 @@
     if (!list?.getClientRects().length || list.closest('[hidden]')) return null;
     const begun = epoch;
     const intent = new AbortController();
-    let frame, timer, waitFrames = 0;
+    let frame, timer, waitFrames = 0, retiredAt;
+    const retiring=packageBounds?.retiringRoot;
+    const retirement=retiring && new MutationObserver(() => {
+      if (retiring.classList.contains('active') || retiring.classList.contains('mounted')) return;
+      retiredAt ??= performance.now();
+    });
+    retirement?.observe(retiring, {attributes:true,attributeFilter:['class']});
     const abandon = () => {
       cancelAnimationFrame(frame);
       clearTimeout(timer);
+      retirement?.disconnect();
       intent.abort();
     };
     for (const type of ['keydown','pointerdown','wheel','resize','pagehide'])
@@ -228,7 +235,10 @@
       presentation().list === list;
     const current = () => currentState() && !foreground();
     const complete = () => {
-      if (intent.signal.aborted || !current() || !motion.enabled() || document.querySelector('[data-asset-flight]')) {
+      // Don't resurrect the editor if its normal exit has visibly finished
+      // while a slow tray refresh was still in flight.
+      if (intent.signal.aborted || !current() || !motion.enabled() ||
+          (retiredAt!=null && performance.now()-retiredAt>=165) || document.querySelector('[data-asset-flight]')) {
         abandon(); return;
       }
       const rows = [...list.querySelectorAll(row + '[data-file-type="' + piece + '"]')].filter(node => node.dataset.gameRel === gameRel);
