@@ -147,21 +147,21 @@ export async function prepare(spec, get, guard) {
       material.normalScale.setScalar(bound(scalars.normalintensity, normalStrength, 2));
       material.roughness = bound(scalars.roughness, roughness);
       material.metalness = bound(scalars.metallic ?? scalars.metailic, metallic);
-      const {render, scene, camera, ball, key} = studio();
+      const {render, scene, camera, ball, key:keyLight} = studio();
       if (render.domElement.width !== size) render.setSize(size, size, false);
       const yaw = Number.isFinite(view?.yaw) ? view.yaw : DEFAULT_YAW;
       const pitch = Number.isFinite(view?.pitch) ? view.pitch : 0;
       const sweep = bound(view?.light, 0);
       try {
         // Preview-local: no change to the room lighting, mesh or material params.
-        if (sweep) key.position.set(-2.6 + 5.2*sweep, 3.1 - .8*sweep, 3.8);
+        if (sweep) keyLight.position.set(-2.6 + 5.2*sweep, 3.1 - .8*sweep, 3.8);
         ball.rotation.set(pitch, yaw, 0);
         ball.material = material;
         render.render(scene, camera);
         if (render.getContext().isContextLost()) { dispose(); throw new Error('Material preview lost its graphics context.'); }
         return render.domElement;
       } finally {
-        key.position.set(-2.6,3.1,3.8);
+        keyLight.position.set(-2.6,3.1,3.8);
         ball.rotation.set(0, DEFAULT_YAW, 0);
         ball.material = null;
         scheduleExpiry();
