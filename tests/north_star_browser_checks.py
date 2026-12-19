@@ -251,6 +251,13 @@ def run_relay(page, report=None):
     expect(sockets).to_have_count(1)
     expect(sockets).to_have_attribute('data-relay-socket','mesh')
     mesh_shape = stage.locator('[data-relay-socket="mesh"] path')
+    # A docked socket can still be completing its spring landing. Measure its
+    # real rest pose before starting the next flight and asserting it holds.
+    mesh_shape.evaluate("""async node => {
+      const spring = node.closest('[data-relay-spring]');
+      if (!spring) throw new Error('Mesh socket has no landing spring');
+      await Promise.allSettled(spring.getAnimations().map(animation => animation.finished));
+    }""")
     settled_mesh = mesh_shape.bounding_box()
     page.evaluate("""() => {
       const host = document.querySelector('.export-review-stage');
