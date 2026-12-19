@@ -1,6 +1,6 @@
 # Atelier user guide
 
-[Project overview](../README.md) · [Download Atelier](https://github.com/clownfetus/Atelier/releases/latest)
+[Project overview](../README.md) · [Documentation index](README.md) · [Download Atelier](https://github.com/clownfetus/Atelier/releases/latest)
 
 - [First-run setup](#first-run-setup) and [updates](#updates)
 - [Recolour your first costume](tutorials/first-recolour.md) and [build your first mod](#build-your-first-mod)

@@ -203,7 +203,7 @@ Browse the [skills index](.agents/skills/README.md) or start with the [agent wor
 
 ## Development
 
-[Run from source](docs/DEVELOPMENT.md#run-from-source) · [Maintainer handoff](docs/CONTRIBUTION_NOTES.md) · [Packaging](docs/PACKAGING.md) · [Release workflow](docs/automatic-releases.md)
+[Documentation index](docs/README.md) · [Run from source](docs/DEVELOPMENT.md#run-from-source) · [North Star](docs/north-star/README.md) · [Packaging](docs/PACKAGING.md) · [Release workflow](docs/automatic-releases.md)
 
 ## Credits
 

@@ -1,5 +1,7 @@
 # Handoff: Atelier motion system v2
 
+**Historical migration handoff.** The plan below describes its recorded base. Use the [current motion references](README.md#start-here-for-current-work) for new work rather than repeating this rollout.
+
 **Owner:** Thiago (design, every taste call) · **Builder:** Claude Code ·
 **Repo:** `clownfetus/Atelier`, planned against `main` at `eaf4ec8` (7 Nov 2026)
 

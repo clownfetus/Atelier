@@ -1,6 +1,16 @@
-# Atelier motion v2: handoff pack for Claude Code
+# Atelier motion v2: references and migration archive
 
-## Install
+## Start here for current work
+
+- Use the [North Star](../north-star/README.md) for the original identity replay, current surface acceptance criteria and targeted browser checks.
+- Use the [motion specification](SPEC.md) for the motion invariants, and the [surface map](SURFACE_MAP.md) and [implementation map](../../gui/motion/README.md) to find the owning code.
+- Follow the [design system](../DESIGN_SYSTEM.md) and [review index](../review/README.md) for current roles and evidence. A reference prototype is not a production dependency.
+
+The migration pack is already in the repository; do not unzip another copy into a working checkout or restart Phase 0. The instructions below describe the original rollout from the November 2026 baseline, and are retained for context.
+
+## Original migration instructions
+
+### Install
 
 Unzip this pack into the root of your Atelier checkout. It only adds files,
 and nothing existing is overwritten (checked against `main` at `eaf4ec8`):
@@ -24,13 +34,13 @@ docs/motion-v2/
 If you already have a `CLAUDE.md` at the repo root by then, merge the two
 rather than replacing yours.
 
-## Run
+### Run
 
 Open Claude Code in the repo root and paste the prompt from
 `docs/motion-v2/START_HERE.md`. It starts with Phase 0: walking you through the
 decisions.
 
-## Where you're needed
+### Where you're needed
 
 Claude Code will stop for you at six points: the decisions (P0.2), theme
 screenshots (P1.7), the new at-rest pose and small sizes (P2.8), a full

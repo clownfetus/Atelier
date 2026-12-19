@@ -2,7 +2,7 @@
 
 Atelier uses Bottle, vanilla JavaScript, Three.js and pywebview. Start with
 the [source launch steps](#run-from-source) and the [pinned prerequisites](#recreate-the-environment).
-For design decisions, see the [design system](DESIGN_SYSTEM.md).
+The [documentation index](README.md) points to the owner of each workflow. For interface changes use the [design system](DESIGN_SYSTEM.md) and [North Star acceptance criteria](north-star/README.md). For evidence tied to earlier versions, see [historical verification](#historical-verification).
 
 Run the full browser suite for interface changes. For focused checks,
 `tests/browser_smoke.py --glyph-only --report-dir <folder>` covers the assembly
@@ -636,6 +636,12 @@ rendering and the Galacta runtime remain separate checks.
   This state survives cache cleanup and Reset Local Data; older `_cache` flag files are migrated.
   When it is off the review shows Galacta's message and builds are refused. When it
   can't be fetched, the last value Atelier got is used.
+
+<a id="historical-verification"></a>
+
+---
+
+**Historical verification below.** These snapshots preserve commands and observations for the recorded versions and review setups. Use the [current environment](#recreate-the-environment), [agent runner register](ATELIER_AGENT_WORKFLOW.md#runner-and-link-register) and [release workflow](automatic-releases.md) for a new candidate. A passing historical check is not evidence for the current checkout.
 
 ## Phase 2 evidence
 
