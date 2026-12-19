@@ -120,7 +120,8 @@
       if(fit!==active || request.signal.aborted)return;
       const result=await showMeshFit({
         host:proofHost,scrub,readout:scrubTime,motion:motionStatus,rest,project,path:target.game_rel,
-        token:active.token,signal:request.signal,focusHair:active.hair,preserved:info.preserved_parts || [],materials:info.material_previews || []
+        token:active.token,signal:request.signal,focusHair:active.hair,preserved:info.preserved_parts || [],materials:info.material_previews || [],
+        rigProof:{skeleton_preserved:info.skeleton_preserved,rig_bones:info.rig_bones}
       });
       if(fit!==active || !result)return;
       active.ready=true;active.snapshot=result.snapshot;
