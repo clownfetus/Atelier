@@ -159,7 +159,9 @@ class ReviewWorkflows(unittest.TestCase):
         key = page.evaluate('__lookTest.change()')
         open_looks()
         expect(dialog).to_contain_text('material or texture recipe')
-        expect(dialog.locator('summary')).to_contain_text('changed material value')
+        expect(dialog.locator('details:not(.look-exact-links) > summary').first).to_contain_text('changed material value')
+        dialog.get_by_text('Matched materials and maps',exact=True).click()
+        expect(dialog.get_by_text('Material slots aren’t linked: camera, pose or visible geometry differ.')).to_be_visible()
         save('New trim')
         saved = view_references.list_saved(self.root,MESH,'gameplay')['looks']
         self.assertEqual([s['name'] for s in saved], ['New trim','First fitting'])

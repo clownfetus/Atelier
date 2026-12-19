@@ -1,5 +1,6 @@
 /* Still references are separate from the editable material and the original/edited wipe. */
 import { materialProofRows, materialProofSnapshot } from './viewport-proof.js';
+import {lookBinding, matchedLookBindings} from './viewport-look-bindings.js';
 
 const endpoint = '/api/project/view_references';
 const byId = id => document.getElementById(id);
@@ -39,7 +40,8 @@ async function snapshot(api) {
       const draft = edited[name]?.[colour.name] || colour.rgba;
       colour.rgba = [draft[0],draft[1],draft[2],draft[3] ?? 1];
     }
-    materials.push({name, ...params, path:info.game_rel || '', visible:!(info.hidden || info.preview_hidden)});
+    materials.push({name, ...params, path:info.game_rel || '',
+      visible:!(info.hidden || info.preview_hidden), binding:lookBinding(info)});
     links.push([name, info.mesh_game_rel, info.slot_index, info.preview_game_rel,
       Object.entries(info.textures || {}).sort(), Object.entries(info.tex_ver || {}).sort()]);
   }
@@ -86,6 +88,7 @@ export function createSavedLooks(api) {
       <label class="look-toggle"><input type="checkbox"> Slide to compare</label>
       <p class="look-warning" hidden></p>
       <details hidden><summary></summary><ul></ul></details>
+      <details class="look-exact-links" hidden><summary>Matched materials and maps</summary><p></p><ul></ul></details>
       <p class="muted">Restoring a view changes the camera, pose and lighting. Your edits and visible parts stay as they are.
         These stills stay local and are excluded from exports.</p>
     </div>
@@ -101,7 +104,7 @@ export function createSavedLooks(api) {
   const sides = [...dialog.querySelectorAll('select')], labels = [...dialog.querySelectorAll('.look-facts span')];
   const stills = one('.look-stills'), images = [...stills.querySelectorAll('img')];
   const toggle = one('.look-toggle input'), slider = one('input[type=range]');
-  const warn = one('.look-warning'), details = one('details');
+  const warn = one('.look-warning'), details = one('details'), exact = one('.look-exact-links');
   const remove = one('.look-remove'), cancel = one('.look-cancel'), restore = one('.look-restore');
   let session;
   const current = ctx => dialog.open && session === ctx && ctx.project === window.atelierProject() &&
@@ -160,6 +163,23 @@ export function createSavedLooks(api) {
     details.hidden = !diff.length;
     one('summary').textContent = diff.length+' changed material '+(diff.length === 1 ? 'value' : 'values');
     one('ul').replaceChildren(...diff.map(text=>{const li=document.createElement('li');li.textContent=text;return li;}));
+    const pair = matchedLookBindings(left.state,right.state);
+    exact.hidden = false;
+    exact.querySelector('p').textContent = pair.note;
+    exact.querySelector('ul').replaceChildren(...pair.rows.map(row => {
+      const item = document.createElement('li');
+      item.textContent = row.name+' · slot '+row.slot+' · '+row.path+' · '+row.mesh;
+      if (row.maps.length) {
+        const maps = document.createElement('ul');
+        for (const map of row.maps) {
+          const line = document.createElement('li');
+          line.textContent = map.slot+' · '+map.path+(map.changed ? ' · Different texture revision' : '');
+          maps.append(line);
+        }
+        item.append(maps);
+      }
+      return item;
+    }));
     remove.hidden = !left.id;
     restore.disabled = !left.id;
     toggle.disabled = !ctx.items.length;
@@ -180,7 +200,7 @@ export function createSavedLooks(api) {
         status.textContent = error.message;
         images.forEach(image=>image.removeAttribute('src'));
         labels.forEach(label=>label.textContent='');
-        warn.hidden = details.hidden = true;
+        warn.hidden = details.hidden = exact.hidden = true;
       }
     } finally { if (current(ctx)) busy(false); }
   }
