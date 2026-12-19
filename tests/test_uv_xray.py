@@ -234,6 +234,7 @@ window.__uvTest = {
   snapshot:()=>JSON.stringify({uv:Array.from(__uvMesh.geometry.getAttribute('uv').array),index:Array.from(__uvMesh.geometry.index.array),edited}),
   gpu:()=>renderer.info.memory.textures,
   reticle:()=>scene.getObjectByName('UV surface reticle').visible,
+  flipY:()=>__uvMesh.material[0].map.flipY,
   occlude(value){
     if (value) {
       const mesh=__uvMesh;
@@ -303,12 +304,13 @@ window.__uvTest = {
             # Verify the actual reticle, not just the 2D coordinates / label.
             canvas = page.locator('#viewport-uv-wire')
             box = canvas.bounding_box()
-            page.mouse.move(box['x'] + .2 * box['width'], box['y'] + box['height'] / 3)
+            local_y = box['y'] + box['height'] * (2/3 if page.evaluate('__uvTest.flipY()') else 1/3)
+            page.mouse.move(box['x'] + .2 * box['width'], local_y)
             page.wait_for_function('__uvTest.reticle()')
             page.evaluate('__uvTest.occlude(true)')
             page.wait_for_function('!__uvTest.reticle()')
             page.evaluate('__uvTest.occlude(false)')
-            page.mouse.move(box['x'] + .21 * box['width'], box['y'] + box['height'] / 3)
+            page.mouse.move(box['x'] + .21 * box['width'], local_y)
             page.wait_for_function('__uvTest.reticle()')
             from studio_drag_probe import drag_probe
             page.locator('#viewport-uv-edited').press('c', timeout=3000)

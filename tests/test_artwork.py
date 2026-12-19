@@ -60,10 +60,10 @@ class Placement(unittest.TestCase):
                 'new THREE.PlaneGeometry(1,1.2)').replace("[side*.59,1.58,0],0","[side*.59,1.58,0],1")
             hook += """
               window.__contactFrames = 0;
-              window.__watchContact = () => modelRoot.getObjectByName('Torso fixture').onBeforeRender =
+              window.__watchContact = () => { modelRoot.getObjectByName('Torso fixture').onBeforeRender =
                 (_renderer,_scene,_camera,_geometry,material) => {
-                  if (material.map?.name === 'Artwork review contact') window.__contactFrames++;
-                };
+                  if (material?.map?.name === 'Artwork review contact') window.__contactFrames++;
+                }; };
               window.__readyArtwork = () => !materialTask && !modelLoading && baselineMaps.size;
               window.__plane = () => {
                 const plane=modelRoot.getObjectByName('Torso fixture'), uv=plane.geometry.attributes.uv;
