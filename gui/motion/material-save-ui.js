@@ -140,7 +140,7 @@
     visibility.observe(surface, {attributes:true, attributeFilter:['hidden','inert','style']});
   visibility.observe(document.body, {attributes:true, attributeFilter:['data-page']});
 
-  function beginTrayReceipt(project, gameRel, current, sourceOptions) {
+  function beginTrayReceipt(project, gameRel, current) {
     const {list, row, thumb:thumbnail} = presentation();
     const surface = document.body.dataset.page === 'workspace' ? dock : tray;
     if (!project || !gameRel || !surface?.getClientRects().length || !list || !full()) return null;
@@ -160,26 +160,8 @@
       const rows = [...list.querySelectorAll(row + '[data-file-type="material"]')].filter(row => row.dataset.gameRel === gameRel);
       const thumb = rows.length === 1 && rows[0].querySelector(thumbnail);
       if (!visible(thumb) || document.querySelector('[data-asset-flight]')) return;
-      const motion = window.AtelierAssetHandoff;
-      const fromNode = sourceOptions?.().find(node => visible(node) && motion?.visiblePoint(node));
-      const from = motion?.visiblePoint(fromNode);
-      const to = motion?.visiblePoint(thumb, {clip:[list]});
-      if (from && to && Math.hypot(to.x - from.x, to.y - from.y) >= 12) {
-        cancelReceipt();
-        const unchanged = (point, anchor) => !!point && Math.hypot(point.x - anchor.x, point.y - anchor.y) <= 2;
-        const valid = () => current() && !foreground() && visible(fromNode) && visible(thumb) &&
-          (sourceOptions?.().includes(fromNode) ?? false) &&
-          unchanged(motion.visiblePoint(fromNode), from) &&
-          unchanged(motion.visiblePoint(thumb, {clip:[list]}), to);
-        const cancel = motion.fly({
-          piece:'material', from, to, valid,
-          stateValid: () => current() && (sourceOptions?.().includes(fromNode) ?? false) && fromNode.isConnected && thumb.isConnected,
-          observe: [list, fromNode, thumb, origin, document.getElementById('toast-area')].filter(Boolean),
-          onDone: () => { if (activeReceipt?.cancel === cancel) activeReceipt = null; },
-        });
-        if (cancel) activeReceipt = {cancel};
-        return;
-      }
+      // Inline material edits do not have a verified rendered sphere. A
+      // stationary confirmation is truthful; a title must not become a token.
       const piece = window.AtelierMotion?.microPiece?.('material', 16);
       if (!piece || typeof piece.animate !== 'function') return;
       cancelReceipt();
@@ -222,6 +204,13 @@
     if (!full() || !motion?.enabled() || foreground()) return null;
     const sample = window.AtelierMaterialBallUI?.snapshot(host);
     if (!sample) return null;
+    const panel = host?.closest('.modal');
+    return beginCapturedReceipt(project, gameRel, 'material', sample, stillCurrent, motion.foldBounds(panel));
+  }
+
+  function beginCapturedReceipt(project, gameRel, piece, sample, stillCurrent, packageBounds) {
+    const motion = window.AtelierAssetHandoff;
+    if (!full() || !motion?.enabled() || !gameRel || !sample || foreground()) return null;
     const {list, row, thumb:thumbnail} = presentation();
     if (!list?.getClientRects().length || list.closest('[hidden]')) return null;
     const begun = epoch;
@@ -234,7 +223,7 @@
     };
     for (const type of ['keydown','pointerdown','wheel','resize','pagehide'])
       window.addEventListener(type, abandon, {capture:true, signal:intent.signal});
-    timer = setTimeout(abandon, 600);
+    timer = setTimeout(abandon, piece === 'mesh' ? 2000 : 600);
     const currentState = () => begun === epoch && stillCurrent() && window.atelierProject?.() === project &&
       presentation().list === list;
     const current = () => currentState() && !foreground();
@@ -242,7 +231,7 @@
       if (intent.signal.aborted || !current() || !motion.enabled() || document.querySelector('[data-asset-flight]')) {
         abandon(); return;
       }
-      const rows = [...list.querySelectorAll(row + '[data-file-type="material"]')].filter(node => node.dataset.gameRel === gameRel);
+      const rows = [...list.querySelectorAll(row + '[data-file-type="' + piece + '"]')].filter(node => node.dataset.gameRel === gameRel);
       const thumb = rows.length === 1 && rows[0].querySelector(thumbnail);
       if (!thumb?.isConnected) { abandon(); return; }
       const point = () => visible(thumb) && motion.visiblePoint(thumb, {clip:[list]});
@@ -260,15 +249,16 @@
         return !!anchor && Math.hypot(anchor.x - to.x, anchor.y - to.y) <= 2;
       };
       motion.fly({
-        piece:'material', from:sample.from, to, valid,
+        piece, from:sample.from, to, valid, packageBounds,
         stateValid: () => currentState() && thumb.isConnected,
         observe: [list, thumb, document.getElementById('toast-area')].filter(Boolean),
         sample, destination:gameRel,
       });
     };
     complete.dispose = abandon;
+    complete.ready = () => !intent.signal.aborted && begun === epoch && motion.enabled();
     return complete;
   }
 
-  window.AtelierMaterialSaveFeedback = Object.freeze({toast, saving, beginTrayReceipt, beginSphereReceipt});
+  window.AtelierMaterialSaveFeedback = Object.freeze({toast, saving, beginTrayReceipt, beginSphereReceipt, beginCapturedReceipt});
 })();

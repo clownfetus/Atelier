@@ -162,7 +162,18 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
         return false;
       }).catch(error=>{if(disposed)return false;return false;});
     if(!bound && !disposed)motion.textContent='Motion: no compatible idle found. Only the rest pose is available.';
-    return {dispose, motionAvailable:bound};
+    // WebGL's drawing buffer is not preserved. Take the verified right-hand
+    // view immediately after one normal draw, before the editor retires it.
+    const snapshot = () => {
+      const source = renderer.domElement, handoff = window.AtelierAssetHandoff;
+      if (disposed || scenes.length !== 2 || !handoff?.enabled()) return null;
+      const r = source.getBoundingClientRect(), half = Math.floor(source.width/2);
+      if (!half || !r.height) return null;
+      draw();
+      return handoff.samplePixels(source,{rect:{left:r.left+r.width/2,top:r.top,width:r.width/2,height:r.height},
+        crop:[half,0,half,source.height]});
+    };
+    return {dispose, motionAvailable:bound, snapshot};
   }catch(error){
     dispose();
     if(signal.aborted)return;

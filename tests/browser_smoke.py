@@ -106,6 +106,7 @@ def main():
     parser.add_argument('--viewport-only', action='store_true', help='Run model inspection, capture, loading and material safety checks')
     parser.add_argument('--viewport-loading-only', action='store_true', help='Run viewport cancellation, roster avatar and hero logo checks')
     parser.add_argument('--polish-only', action='store_true', help='Run continuity, presentation preferences and truthful feedback checks')
+    parser.add_argument('--asset-package-only', action='store_true', help='Check confirmed asset packages and tray handoff')
     parser.add_argument('--motion-placements-only', action='store_true', help='Check asset/batch feedback, workspace slots, pins and preview reveals in every motion mode')
     parser.add_argument('--material-replacement-only', action='store_true', help='Run material replacement and existing editor safety checks')
     parser.add_argument('--editor-improvements-only', action='store_true', help='Check editor history, the texture inspector and the project palette')
@@ -296,6 +297,21 @@ def main():
                     (report / 'results.json').write_text(json.dumps({'checks': checks}, indent=2), encoding='utf-8')
                     for check in checks: print('PASS ' + check)
                     return
+                if args.asset_package_only:
+                    from asset_package_flight_checks import check_asset_packages, check_asset_package_routes
+                    from material_save_motion_checks import run_material_save_motion_checks
+                    fixture = context.new_page()
+                    fixture.set_viewport_size({'width':980,'height':444})
+                    check_asset_packages(fixture, report)
+                    fixture.close()
+                    checks.append('Three true pixel previews fold in place, seal as exact pieces and travel to their exact tray destination')
+                    check_asset_package_routes(context, url, report, checks)
+                    run_material_save_motion_checks(context.new_page(), context, url, report, checks)
+                    assert not errors, errors
+                    (report / 'results.json').write_text(json.dumps({'checks':checks,'page_errors':errors}, indent=2))
+                    for check in checks: print('PASS ' + check)
+                    browser.close(); return
+
                 if args.motion_placements_only:
                     from motion_placements_checks import run_motion_placements_checks
                     run_motion_placements_checks(context, url, report, checks)

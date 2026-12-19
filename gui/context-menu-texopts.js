@@ -120,15 +120,17 @@ function _textureReplacementReceipt(origin, gameRel, project) {
     return now.length === 1 && now[0] === rows[0];
   };
   if (!target || !current()) return null;
-  const from = point(source, grid), to = point(target, tray);
-  if (!from || !to || Math.hypot(to.x - from.x, to.y - from.y) < 12) return null;
+  const image = source.querySelector('img');
+  const sample = motion.samplePixels(image);
+  const sourcePoint = point(source, grid), from = sample?.from, to = point(target, tray);
+  if (!sourcePoint || !from || !to || Math.hypot(to.x - from.x, to.y - from.y) < 12) return null;
   const intent = new AbortController();
   const stop = () => intent.abort();
   for (const name of ['pointerdown','keydown','wheel','scroll','resize','pagehide','atelier:preferences'])
     window.addEventListener(name, stop, {capture:true, passive:true, signal:intent.signal});
   document.addEventListener('visibilitychange', stop, {signal:intent.signal});
   const held = (a, b) => a && Math.hypot(a.x - b.x, a.y - b.y) <= 2;
-  const valid = () => current() && held(point(source, grid), from) && held(point(target, tray), to);
+  const valid = () => current() && held(point(source, grid), sourcePoint) && held(point(target, tray), to);
   return {
     finish(result) {
       const interrupted = intent.signal.aborted;
@@ -136,7 +138,7 @@ function _textureReplacementReceipt(origin, gameRel, project) {
       if (interrupted || result.game_rel !== gameRel || result.token !== rows[0].dataset.token ||
           !valid() || document.querySelector('[data-asset-flight]')) return false;
       return !!motion.fly({
-        piece:'texture', from, to, valid,
+        piece:'texture', from, to, valid, sample,
         stateValid: current,
         observe: [grid, tray, origin, target].filter(Boolean),
         destination:gameRel,

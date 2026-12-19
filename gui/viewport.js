@@ -2847,19 +2847,9 @@ async function saveEdits() {
   const trayPath = savedMaterial ? targets[savedMaterial]?.game_rel : null;
   const receiptCurrent = () => stillCurrent() && materialStamp === materialGeneration && selection === selectedMaterial &&
     source.classList.contains('active') && source.classList.contains('mounted');
-  const sourceOptions = () => {
-    if (selection !== savedMaterial || matData[savedMaterial]?.game_rel !== trayPath) return [];
-    const editor = $('viewport-material-editor');
-    const exact = CSS.escape(savedMaterial);
-    return [
-      editor.dataset.material === savedMaterial && editor.querySelector('.vp-editor-title h3'),
-      source.querySelector(`.vp-mat[data-material="${exact}"] .vp-material-select[aria-pressed="true"] .vp-material-chip`),
-      source.querySelector(`.assembly-section[data-material="${exact}"][aria-pressed="true"]`),
-    ].filter(Boolean);
-  };
   let receipt;
   try {
-    if (receiptCurrent()) receipt = window.AtelierMaterialSaveFeedback?.beginTrayReceipt(project, trayPath, receiptCurrent, sourceOptions);
+    if (receiptCurrent()) receipt = window.AtelierMaterialSaveFeedback?.beginTrayReceipt(project, trayPath, receiptCurrent);
     stopBadge = window.AtelierMaterialSaveFeedback?.saving($('viewport-mat-save'), stillCurrent, 'material');
   } catch (_) { /* Optional presentation never blocks saving. */ }
   let ok = 0;

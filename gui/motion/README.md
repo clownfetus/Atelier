@@ -79,6 +79,7 @@ glyphs finishing together click once.
 | --- | --- |
 | `export-feedback-ui.js` / `.css` | The Build button and operation toasts. A result holds 1.8 s, then the button's icon comes back |
 | `material-save-ui.js` / `.css` | The glyph beside a Save button while it runs, and its result in a toast |
+| `asset-handoff.js` | Confirmed texture, reviewed mesh or live material pixels fold in place into their exact piece before one flight to the matching visible Mod tray row. Only a retiring editor leaves an inert panel shell. No verified source means no substitute flight. |
 | `toast-glyph.js` | A plain toast's icon becomes the small glyph, with the icon kept as the fallback |
 | `spinner-glyph.js` / `.css` | Every `.spinner` is the Micro glyph, working; the plain ring in `style.css` shows only if it can't mount |
 | `empty-glyph.js` / `.css` | The still glyph in empty places: the three pieces at rest, or the X when a place couldn't load |
@@ -146,6 +147,7 @@ Each flag runs one part of `tests/browser_smoke.py --report-dir <folder>`:
 | `--assembly-only` | Glyph states, tiers and mounting rules in the app |
 | `--glyph-surfaces-only` | Spinners, toasts, empty grids, Activity and the counted ring |
 | `--working-panels-only` | Export, material save and the viewport loader, with their real hooks |
+| `--asset-package-only` | Source pixels, package silhouette, exact tray routing, quiet fallback and retiring versus persistent editors |
 | `--surfaces-only` | Startup, the index failure notice, the update button and folder icons |
 | `--inks-dial-only` | Charge fitting on every preset and the Motion dial |
 | `--logo-only`, `--empty-assets-only` | The logo entrance and the Mod tray's empty state |

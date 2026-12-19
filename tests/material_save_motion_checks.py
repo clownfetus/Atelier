@@ -386,25 +386,11 @@ def run_material_save_motion_checks(page, context, url, report, checks):
         assert material_page.evaluate('assetFlights.length') == 0
         save.fulfill(json={'ok': True})
         material_page.evaluate('viewportSavePending')
-        assert material_page.evaluate('assetFlights.length') == 1, material_page.evaluate(r"""() => ({
-          local:assetReceipts, flight:assetFlights,
-          source:document.querySelector('.vp-editor-title h3')?.getBoundingClientRect()?.toJSON(),
-          target:document.querySelector('[data-token=receipt-body] .workspace-slot-visual')?.getBoundingClientRect()?.toJSON(),
-        })""")
-        assert material_page.evaluate(r"""() => {
-          const flight=assetFlights[0];
-          const from=AtelierAssetHandoff.visiblePoint(document.querySelector('.vp-editor-title h3'));
-          const to=AtelierAssetHandoff.visiblePoint(
-            document.querySelector('[data-token=receipt-body] .workspace-slot-visual'));
-          function matches(frame, point) {
-            const numbers=[...frame.matchAll(/(-?[\d.]+)px/g)].map(value=>Number(value[1]));
-            return Math.abs(numbers[0] - (point.x - 8)) < .1 && Math.abs(numbers[1] - (point.y - 8)) < .1;
-          }
-          return flight.kind==='material' && matches(flight.frames[0], from) &&
-            matches(flight.frames.at(-1), to) && assetReceipts.length===1;
-        }""")
-        material_page.locator('[data-asset-flight]').wait_for(state='detached')
-        checks.append('Visible exact selected material flies from the editor title to the exact tray destination, with no duplicate local receipt')
+        assert material_page.evaluate('assetFlights.length') == 0
+        assert material_page.evaluate('assetReceipts')[-1] == ['Fixture/MI_Body', True, 'material', 'true']
+        assert material_page.evaluate('assetReceipts.length') == 2
+        material_page.locator('.material-tray-receipt').wait_for(state='detached')
+        checks.append('An inline material save with no verified sphere confirms its exact row in place; a title never flies as a drawn stand-in')
         checks.append('Confirmed single material save contacts only the matching visible Workspace tray row; failure, non-Full modes, reduced motion, hidden/reopened surfaces and refresh never replay it')
         # Exercise the actual UI and routing with a deterministic renderer contract.
         # The renderer has separate coverage for real texture/raster output.
