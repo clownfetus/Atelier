@@ -206,7 +206,7 @@ export function createViewportInspection(api) {
   window.addEventListener('pagehide', () => { clearUV(); uvMarker.geometry.dispose(); uvMarker.material.dispose(); }, {once:true});
   const reducedMotion = (window.AtelierMotionPolicy?.query() || matchMedia('(prefers-reduced-motion: reduce)'));
   const effects = createViewportEffects({renderer,scene,camera,modelRoot,grid,reduced:reducedMotion});
-  let cameraMove = null, weightedMotion = null;
+  let cameraMove = null, weightedMotion = null, lightingMove = null;
   // Showcase keeps its own floor toggle so its default look stays floorless.
   let showcaseMode=false,showcaseBackdrop=null,showcaseGrid=false;
   // Inspection overlays would leak into Showcase captures, so Showcase disables them with a reason.
@@ -416,6 +416,7 @@ export function createViewportInspection(api) {
     const context=showcaseBackdrop.getContext('2d');if(context)window.AtelierShowcaseArt.draw(context,width,height,showcaseDrawOptions());
   }
   function setShowcase(value){
+    finishLighting();
     showcaseMode=!!value;$('viewport-showcase').setAttribute('aria-pressed',String(showcaseMode));
     $('viewport-stage').classList.toggle('vp-showcase',showcaseMode);showcaseBackdrop?.remove();showcaseBackdrop=null;
     const select=$('viewport-backdrop');
@@ -444,7 +445,16 @@ export function createViewportInspection(api) {
   }
   // The loaded appearance simply replaces the old one; Showcase rebuilds its toon variants from it.
   function materialize() { if(showcaseMode)setShowcase(true); }
-  reducedMotion.addEventListener('change', () => { if (reducedMotion.matches) finishCamera(); invalidate(); });
+  const settleDirectMotion = () => {
+    if (reviewMotionAllowed(3)) return;
+    if (cameraMove?.arc) finishCamera();
+    finishLighting();
+    invalidate();
+  };
+  reducedMotion.addEventListener('change', () => { if (reducedMotion.matches) finishCamera(); settleDirectMotion(); invalidate(); });
+  window.addEventListener('atelier:preferences', settleDirectMotion);
+  document.addEventListener('visibilitychange', settleDirectMotion);
+  matchMedia('(forced-colors: active)').addEventListener('change', settleDirectMotion);
   window.addEventListener('pagehide', () => {toonGradient.dispose();replacedCopy.dispose();}, {once:true});
 
   function worldBoxes() {
@@ -594,7 +604,22 @@ export function createViewportInspection(api) {
   const _yAxis = new THREE.Vector3(0, 1, 0), _weightedOff = new THREE.Vector3();
   const _axisInv = new THREE.Quaternion(), _axisVec = new THREE.Vector3(), _axisLastQ = new THREE.Quaternion(NaN, NaN, NaN, NaN);
   const _axisSpecs = [['x', 1, 0, 0], ['y', 0, 1, 0], ['z', 0, 0, 1]];
+  const _arcOrientation = new THREE.Quaternion();
+  const _arcOffset = new THREE.Vector3();
+  const _arcBack = new THREE.Vector3(0,0,1);
   function updateCamera() {
+    if (cameraMove?.arc) {
+      const arc = cameraMove.arc;
+      if (capture || !reviewMotionAllowed(3)) { finishCamera(); return; }
+      const t = Math.min(1, (performance.now() - cameraMove.start) / 220);
+      if (t >= 1) { finishCamera(); return; }
+      _arcOrientation.slerpQuaternions(arc.from, arc.to, t*t*(3-2*t));
+      // Orbit around the current subject target, never chord through it.
+      camera.position.copy(cameraMove.target).add(_arcOffset.copy(_arcBack)
+        .applyQuaternion(_arcOrientation).multiplyScalar(arc.distance));
+      camera.quaternion.copy(_arcOrientation);
+      return;
+    }
     if (cameraMove) {
       const t = Math.min(1,(performance.now()-cameraMove.start)/260), eased = 1-(1-t)**3;
       camera.position.lerpVectors(cameraMove.from,cameraMove.to,eased);
@@ -977,7 +1002,8 @@ export function createViewportInspection(api) {
 
   function render(showcase = false,comic=showcaseMode,canonical=false) {
     const captured=showcase;
-    const moving = () => !!cameraMove || !!weightedMotion || effects.moving() || (gameBackdrop() && gameStage.moving());
+    const moving = () => !!cameraMove || !!weightedMotion || !!lightingMove || effects.moving() || (gameBackdrop() && gameStage.moving());
+    if (captured || capture) finishLighting(); else updateLighting();
     effects.beginFrame();
     showcase ||= comic;
     if (!captured) { updateCamera(); updateAxes(); }
@@ -1077,7 +1103,36 @@ export function createViewportInspection(api) {
   });
   controls.addEventListener('start', () => { clearPoseGuide(); finishCamera(false); fitOnResize = false; view = 'custom'; $('viewport-view').value = view; clearHover(); });
 
-  function chooseView(value) { view = value; $('viewport-view').value = value; frame(); }
+  const orbitViews = new Set(['front','right','back','left']);
+  function chooseView(value) {
+    const select = $('viewport-view');
+    if (capture || !Object.hasOwn(directions, value)) { select.value = view; return; }
+    view = value; select.value = value;
+    if (!orbitViews.has(value) || bounds().isEmpty()) { frame(); return; }
+
+    finishCamera(false);
+    const target = controls.target.clone();
+    const start = camera.position.clone(), fromQ = camera.quaternion.clone();
+    const distance = start.distanceTo(target);
+    if (distance < 1e-6) { frame(); return; }
+    const up = new THREE.Vector3(0,1,0);
+    const to = target.clone().addScaledVector(_arcOffset.fromArray(directions[value]), distance);
+    const damping = controls.enableDamping;
+    controls.enableDamping = false; controls.update();
+    // Named view steps change direction, not the user's pan target or zoom.
+    // Prevent late automatic framing from silently replacing that decision.
+    fitOnResize = false;
+    const toQ = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(to, target, up));
+    controls.target.copy(target);
+    if (reviewMotionAllowed(3) && fromQ.angleTo(toQ) > 1e-4) {
+      camera.position.copy(start); camera.quaternion.copy(fromQ);
+      cameraMove = {start:performance.now(),to,target,up,damping,
+        arc:{from:fromQ,to:toQ,distance}};
+    } else {
+      camera.position.copy(to); camera.up.copy(up); controls.update(); controls.enableDamping = damping;
+    }
+    invalidate();
+  }
   $('viewport-view').addEventListener('change', event => chooseView(event.target.value));
   $('viewport-fit').addEventListener('click', () => frame(true,true));
   $('viewport-wireframe').addEventListener('click', () => { wireframe = !wireframe; $('viewport-wireframe').setAttribute('aria-pressed', String(wireframe)); invalidate(); });
@@ -1108,12 +1163,7 @@ export function createViewportInspection(api) {
     wakanda: { hemi: [0xfff6e5, 0x614934, .64], key: [0xfff1d2, 1.95, 1.1, 2.6, 1.4], fill: [0xffc98b, .68, -1.5, .8, -1.0], env: .62 },
     yggsgard: { hemi: [0xe0eeff, 0x4f3d22, .54], key: [0xffe19c, 1.78, 1.4, 2.2, 1.5], fill: [0x8cc8ff, .85, -1.6, 1.0, -1.2], env: .54 },
   };
-  function applyLighting(mode) {
-    const backdrops = $('viewport-backdrop');
-    if (mode === 'hero-gallery' && backdrops.value === 'gradient') backdrops.value = 'game';
-    else if (lighting === 'hero-gallery' && mode !== 'hero-gallery' && backdrops.value === 'game') backdrops.value = 'gradient';
-    lighting = mode;
-    const preset = LIGHT_PRESETS[mode] || LIGHT_PRESETS.studio;
+  function writeLightPreset(preset) {
     const [hemi, key, fill, rim] = lights;
     if (hemi) { hemi.color.setHex(preset.hemi[0]); hemi.groundColor?.setHex(preset.hemi[1]); hemi.intensity = preset.hemi[2]; }
     if (key) { key.color.setHex(preset.key[0]); key.intensity = preset.key[1]; key.position.set(preset.key[2], preset.key[3], preset.key[4]); }
@@ -1125,9 +1175,65 @@ export function createViewportInspection(api) {
     }
     scene.environmentIntensity = preset.env;
     renderer.toneMappingExposure = preset.exposure ?? 1;
+  }
+
+  function readLighting() {
+    return {
+      rig:lights.map(light => light && ({
+        colour:light.color.clone(), ground:light.groundColor?.clone(), position:light.position.clone(),
+        intensity:light.intensity, visible:light.visible,
+      })),
+      env:scene.environmentIntensity, exposure:renderer.toneMappingExposure,
+    };
+  }
+  const lerpLight = THREE.MathUtils.lerp;
+  function drawLighting(from, to, t) {
+    lights.forEach((light, index) => {
+      if (!light) return;
+      const a = from.rig[index], b = to.rig[index];
+      light.color.lerpColors(a.colour, b.colour, t);
+      if (a.ground && b.ground) light.groundColor.lerpColors(a.ground, b.ground, t);
+      light.position.lerpVectors(a.position, b.position, t);
+      light.intensity = lerpLight(a.intensity, b.intensity, t);
+      // At the endpoints, honour the authored visibility bit (including an
+      // invisible rim); only let it illuminate while its fade is nonzero.
+      light.visible = t === 1 ? b.visible : a.visible || b.visible;
+    });
+    scene.environmentIntensity = lerpLight(from.env, to.env, t);
+    renderer.toneMappingExposure = lerpLight(from.exposure, to.exposure, t);
+  }
+  function finishLighting() {
+    if (!lightingMove) return;
+    const {to} = lightingMove;
+    lightingMove = null;
+    drawLighting(to, to, 1);
+  }
+  function updateLighting() {
+    if (!lightingMove) return;
+    if (!reviewMotionAllowed(3)) { finishLighting(); return; }
+    const {start,from,to} = lightingMove;
+    const t = Math.min(1, (performance.now() - start) / 210);
+    if (t === 1) { finishLighting(); return; }
+    drawLighting(from, to, t*t*(3-2*t));
+  }
+  function applyLighting(mode, direct = false) {
+    const backdrops = $('viewport-backdrop');
+    const compatible = direct && mode !== lighting && !capture && !regions && !wireframe && api.ready() && reviewMotionAllowed(3) &&
+      backdrops.value !== 'game' && ![mode, lighting].includes('hero-gallery') &&
+      Object.hasOwn(LIGHT_PRESETS, mode) && Object.hasOwn(LIGHT_PRESETS, lighting);
+    const from = compatible ? readLighting() : null;
+    finishLighting();
+    if (mode === 'hero-gallery' && backdrops.value === 'gradient') backdrops.value = 'game';
+    else if (lighting === 'hero-gallery' && mode !== 'hero-gallery' && backdrops.value === 'game') backdrops.value = 'gradient';
+    lighting = mode;
+    writeLightPreset(LIGHT_PRESETS[mode] || LIGHT_PRESETS.studio);
+    if (from) {
+      lightingMove = {from,to:readLighting(),start:performance.now()};
+      drawLighting(from, from, 1);
+    }
     backdrop();
   }
-  $('viewport-lighting').addEventListener('change', event => applyLighting(event.target.value));
+  $('viewport-lighting').addEventListener('change', event => applyLighting(event.target.value, true));
   $('viewport-bloom').addEventListener('click', event => {
     const enabled = event.currentTarget.getAttribute('aria-pressed') !== 'true';
     invalidate();
@@ -1142,7 +1248,7 @@ export function createViewportInspection(api) {
     drawShowcase();
     refresh();
   }
-  $('viewport-backdrop').addEventListener('change',backdrop);
+  $('viewport-backdrop').addEventListener('change', () => { finishLighting(); backdrop(); });
   $('viewport-backdrop-color').addEventListener('input',backdrop); applyLighting($('viewport-lighting').value);
   for (const mode of ['edited','original','wipe']) $('viewport-' + mode).addEventListener('click', () => chooseComparison(mode));
   $('viewport-regions').addEventListener('click', toggleRegions);
@@ -1241,7 +1347,7 @@ export function createViewportInspection(api) {
       if (comparison !== 'edited' || regions || showcaseMode || uvOpen) {
         throw Error('Open the Edited view and close Regions, UV X-Ray or Showcase to compare looks.');
       }
-      finishCamera();
+      finishCamera(); finishLighting();
       renderPass();
       const source = renderer.domElement, scale = Math.min(1, 1280/Math.max(source.width,source.height));
       const canvas = document.createElement('canvas');
@@ -1700,7 +1806,7 @@ export function createViewportInspection(api) {
     clearPoseGuide();
     clearUV();
     showcaseDuo?.clear();
-    effects.clear(); finishCamera(false);
+    effects.clear(); finishCamera(false); finishLighting();
     revision++; requestedMode++;
     for (const pair of variants.values()) { pair.standard.dispose(); pair.flat.dispose();pair.toon.dispose(); }
     for (const material of originals.values()) material.dispose();
@@ -1733,7 +1839,7 @@ export function createViewportInspection(api) {
     $('viewport-overlay').classList.add('active');
     requestAnimationFrame(() => { if ($('viewport-overlay').classList.contains('active')) renderer.domElement.focus({preventScroll:true}); });
   }
-  function closed() { clearPoseGuide(); savedLooks?.close(); pinnedProof = null; syncComparisonChrome(); gameStage.use(''); if (uvOpen) void openUV(); clearUV(); meshQa?.clearAll(); showcaseDuo?.clear(); capture?.abort(); handoffs.reset(); finishCamera(false); if (opener?.isConnected) opener.focus({preventScroll:true}); }
+  function closed() { clearPoseGuide(); savedLooks?.close(); pinnedProof = null; syncComparisonChrome(); gameStage.use(''); if (uvOpen) void openUV(); clearUV(); meshQa?.clearAll(); showcaseDuo?.clear(); capture?.abort(); handoffs.reset(); finishCamera(false); finishLighting(); if (opener?.isConnected) opener.focus({preventScroll:true}); }
   function keydown(event) {
     if (event.defaultPrevented || document.querySelector('#material-overlay.active')) return;
     if (event.key === 'Tab') {
