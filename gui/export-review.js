@@ -715,6 +715,20 @@
     const heading = el('strong', 'Linked textures needed');
     heading.id = 'export-review-links-heading';
     warning.append(heading);
+    if (links.some(link => link.available)) {
+      const find = el('button', 'Find the fix', 'btn');
+      find.type = 'button';
+      const review = current;
+      find.addEventListener('click', () => {
+        const target = actions.querySelector('#export-review-include-links');
+        if (current !== review || review.snapshot.project !== window.atelierProject?.() || panel.dataset.state !== 'review' ||
+            !target || target.disabled || target.hidden) return;
+        target.focus();
+        if (document.activeElement === target)
+          window.AtelierAIMotion?.pulseClass(target, 'is-export-fix-target', 250);
+      });
+      warning.append(find);
+    }
     for (const link of links) {
       const line = el('p');
       line.append(el('code', link.material), ' needs ', el('code', link.target),

@@ -156,6 +156,7 @@ export function createAssemblyView(api) {
   }
   function selectTexture(source) {
     texture = source; updateRelationships(); renderTextureActions(); api.signalChanged?.(); pulse();
+    echoLinkedRows(source);
   }
 
   function renderGeometry() {
@@ -284,7 +285,10 @@ export function createAssemblyView(api) {
       return;
     }
 
-    const card = button('', () => { materialFocus = true; texture = null; updateRelationships(); renderTextureActions(); api.signalChanged?.(); pulse(); }, 'assembly-material-card');
+    const card = button('', () => {
+      materialFocus = true; texture = null; updateRelationships(); renderTextureActions(); api.signalChanged?.(); pulse();
+      echoLinkedRows();
+    }, 'assembly-material-card');
     card.disabled = !trusted;
     if (trusted) card.dataset.asset = info.game_rel;
     const swatch = make('span', null, 'assembly-material-swatch');
@@ -677,6 +681,35 @@ export function createAssemblyView(api) {
   labelToggle.addEventListener('keydown', event => {
     if (event.key === 'Escape' && labelPinned) { event.preventDefault(); event.stopPropagation(); labelToggle.click(); }
   });
+
+  // An explicit inspection can acknowledge the already marked, verified rows.
+  // Never infer a shared file from a thumbnail, material label or preview default;
+  // custom images belong to a single slot, even if their names match.
+  function echoLinkedRows(source = null) {
+    const {data, selected, loading} = api.state(), info = data[selected];
+    const mode = window.AtelierMotionPolicy?.mode();
+    if (!active || loading || document.hidden || geometryContent.hidden ||
+        panels.getAttribute('aria-expanded') === 'false' || stillWorklight.matches ||
+        !['calm', 'full'].includes(mode) || !verifiedBinding(info) ||
+        (source && (source.custom || !boundTextures(info).includes(source)))) return;
+    const names = new Set(source
+      ? Object.keys(data).filter(name => boundTextures(data[name]).some(item =>
+          !item.custom && assetKey(item.game_rel) === assetKey(source.game_rel)))
+      : relatedMaterials(data, info.game_rel));
+    const confirmed = sections.filter(section => section.material.visible && names.has(section.name));
+    if (confirmed.length < 2) return;
+    const ids = new Set(confirmed.map(section => section.id)), list = $('assembly-sections');
+    const clip = list.getBoundingClientRect();
+    for (const row of list.querySelectorAll('.assembly-section.is-related')) {
+      const r = row.getBoundingClientRect();
+      if (!ids.has(row.dataset.section) || !r.width || r.bottom <= clip.top || r.top >= clip.bottom) continue;
+      window.AtelierPolish?.play(row, [
+        {outline:'1px solid transparent', outlineOffset:'-2px'},
+        {outline:'1px solid var(--acc)', outlineOffset:'-2px', offset:0.28},
+        {outline:'1px solid transparent', outlineOffset:'-2px'},
+      ], mode === 'full' ? 290 : 150);
+    }
+  }
 
   function updateRelationships() {
     updateReturnedFile();

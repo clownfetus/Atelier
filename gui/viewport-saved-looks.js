@@ -251,6 +251,7 @@ export function createSavedLooks(api) {
       api.restore(ctx.left.state);
       ctx.restored = true;
       close();
+      if (pose === true) api.acknowledgePose?.();
       api.notify(pose ? 'View restored. Your edits are unchanged.' :
         'Camera and lighting restored. The pose could not be matched.', pose ? 'info' : 'warning');
     } catch (error) { if (current(ctx)) {status.textContent = error.message; busy(false);} }

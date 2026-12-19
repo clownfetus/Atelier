@@ -872,6 +872,7 @@ function setViewportLoaderState(state) {
 }
 
 function clearModel() {
+  $('viewport-canvas')?.classList.remove('is-variant-carried');
   surfaceIsolation.clear();
   artwork.unmount();
   areaProof?.unmount();
@@ -1923,7 +1924,7 @@ async function loadLobbyForms() {
 async function switchLobbyForm(event) {
   const shape = event.target.value || null;
   if (shape === lobbyShape || modelLoading) return;
-  await open(meshSkin, $('viewport-title').textContent, null, chromaSkin, {forms:lobbyForms, shape});
+  await open(meshSkin, $('viewport-title').textContent, null, chromaSkin, {forms:lobbyForms, shape}, {variantCarry:true});
   syncLobbyForms();
 }
 
@@ -2999,7 +3000,7 @@ function showStudioIdentity(skinId, title, sourceTile) {
 
 async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=null, intent=null, ownsIntent=null) {
   const current = ownsIntent || beginSceneIntent(intent?.current);
-  if (!intent) window.atelierCancelRosterOpen?.();
+  if (!intent || intent.variantCarry) window.atelierCancelRosterOpen?.();
   if (!current() || !(await canLeave()) || !current()) return;
   // Capture the card before Studio obscures the Library. Never retain its DOM node in the loader.
   const origin = intent?.origin || (intent?.sourceTile?.isConnected ? intent.sourceTile.getBoundingClientRect() : null);
@@ -3062,6 +3063,10 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
       return gen;
     }
     body.root.visible=true;
+    // Only the newly decoded form moves, not the selector or source card.
+    if (intent?.variantCarry && current()) {
+      window.AtelierAIMotion?.pulseClass($('viewport-canvas'), 'is-variant-carried', 180);
+    }
     frameCamera();
     assembly?.sync();
     setViewportLoaderState('ready');destroyViewportLoader();$('viewport-loading').style.display='none';

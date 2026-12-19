@@ -1540,11 +1540,14 @@ function _matHistoryApply(dir) {
   const snap = dir === "undo" ? _matHistory.undo() : _matHistory.redo();
   if (!snap) return true;
   const restoreFocus = _historyFocus("mat");
+  const priorRoughness = dir === 'undo' ? matEditor.scalars.findLast(row =>
+    String(row.name).toLowerCase().replace(/[^a-z0-9]/g, '') === 'roughness')?.value : undefined;
   matEditor.colors = snap.colors;
   matEditor.scalars = snap.scalars;
   renderMatEditor();
   dyeRefresh(0);
   _syncHistoryButtons("mat", _matHistory);
+  window.AtelierMaterialBallUI?.undoRoughness(document.getElementById('mat-stage'), priorRoughness);
   restoreFocus?.();
   return true;
 }
@@ -1962,16 +1965,27 @@ function _dyeOverrides() {
 }
 
 let _dyeTimer = null;
-// A dye preview arriving on its empty plate (the editor opening, or switching between Dyed and Region map)
-// opens downwards out of the plate's top edge, as library thumbnails do (P4b.7). A live colour drag swaps
-// the picture at once, and a repaint that shows the same picture again stays still.
+// First entry still unfolds from its fixed plate. An explicit switch between
+// Dyed and Region map dissolves in the verified image within the same crop.
 const _dyeShown = new WeakMap();
 function _dyeShow(editor, img, src, key) {
   const arriving = !img.currentSrc && _dyeShown.get(editor) !== key;
-  _dyeShown.set(editor, key);
-  if (arriving) img.addEventListener('load', () => window.AtelierPolish?.play(img, [{clipPath:'inset(0 0 100% 0)'}, {clipPath:'inset(0)'}],
-    window.AtelierMotion?.unfoldMs || 280, window.AtelierMotion?.ease?.unfold), {once:true});
+  const switchView = img.dataset.dyeSwitch;
+  delete img.dataset.dyeSwitch;
+  if (arriving || switchView) img.addEventListener('load', () => {
+    if (matEditor !== editor || !img.isConnected || img.getAttribute('src') !== src || !img.naturalWidth) return;
+    if (switchView) {
+      const mode = window.AtelierMotionPolicy?.mode();
+      if (editor.dyeOff || !editor.dyeMask || editor.dyeView !== switchView ||
+          !['calm', 'full'].includes(mode) || matchMedia('(forced-colors: active)').matches) return;
+      window.AtelierPolish?.play(img, [{opacity:0.25}, {opacity:1}], mode === 'full' ? 195 : 110);
+    } else {
+      window.AtelierPolish?.play(img, [{clipPath:'inset(0 0 100% 0)'}, {clipPath:'inset(0)'}],
+        window.AtelierMotion?.unfoldMs || 280, window.AtelierMotion?.ease?.unfold);
+    }
+  }, {once:true});
   img.src = src;
+  _dyeShown.set(editor, key);
 }
 function dyeRefresh(delay = 140) {
   if (!matEditor || !matEditor.dyeable) return;
@@ -2306,9 +2320,15 @@ async function matTexturesDownload() {
 }
 
 function dyeView(mode) {
-  if (!matEditor) return;
-  matEditor.dyeView = mode;
+  const editor = matEditor;
+  if (!editor || editor.dyeOff || !editor.dyeMask || !['preview', 'regions'].includes(mode) ||
+      (editor.dyeView || "preview") === mode) return;
+  editor.dyeView = mode;
+  const focus = document.activeElement?.matches('#mat-dye-preview-mode button');
   renderMatEditor();
+  const img = document.getElementById('dye-prev');
+  if (img) img.dataset.dyeSwitch = mode;
+  if (focus) document.getElementById(mode === 'regions' ? 'mat-dye-view-regions' : 'mat-dye-view-preview')?.focus({preventScroll:true});
   dyeRefresh(0);
 }
 
@@ -2528,12 +2548,12 @@ function renderMatEditor() {
     const reg  = m.dyeView === "regions";
     h += direct ? '<div class="mat-section">Undyed preview</div>'
       : `<div class="mat-section with-ctl">Dye preview <span id="mat-dye-used" class="mat-tag">${dyeRegionSummary(m)}</span>
-        <span class="seg">
-          <button class="seg-btn ${reg ? "" : "on"}" onclick="dyeView('preview')">Dyed</button>
-          <button class="seg-btn ${reg ? "on" : ""}" onclick="dyeView('regions')">Region map</button>
+        <span class="seg" id="mat-dye-preview-mode" role="group" aria-label="Dye preview">
+          <button id="mat-dye-view-preview" class="seg-btn ${reg ? "" : "on"}" aria-pressed="${!reg}" onclick="dyeView('preview')">Dyed</button>
+          <button id="mat-dye-view-regions" class="seg-btn ${reg ? "on" : ""}" aria-pressed="${reg}" onclick="dyeView('regions')"${m.dyeMask ? "" : " disabled"}>Region map</button>
         </span></div>`;
     h += `<div class="mat-row" style="align-items:flex-start;gap:16px">
-        <img id="dye-prev" alt="${direct ? "Undyed texture" : "Dye preview"}"
+        <img id="dye-prev" alt="${direct ? "Undyed texture" : reg ? "Colour region map" : "Dye preview"}"
              style="width:230px;height:230px;object-fit:contain;background:#0d0d10;border:1px solid var(--bd);border-radius:6px">
         <div style="flex:1;font-size:12px;line-height:1.5" class="muted">
           ${direct ? "Dyeing is off. Use the BaseColor slot below to choose your painted image."
@@ -4511,7 +4531,7 @@ window.AtelierModTray = {
 
 // ── clear individual / clear all ──────────────────────────────────────────────
 
-function _trashUndo(result, project, message) {
+function _trashUndo(result, project, message, exactItem) {
   const notice = toast(message, 'info', 10000, result.entry || '');
   if (!result.entry) return;
   const undo = document.createElement('button');
@@ -4527,7 +4547,20 @@ function _trashUndo(result, project, message) {
       });
       if (restored.game_rels?.length) window.AtelierMaterialBall?.invalidate(project);
       if (project === _activeProjectName && restored.game_rels?.length) {
-        await loadSidebar(); await renderGrid();
+        const loaded = await loadSidebar();
+        if (loaded && restored.ok && exactItem && project === _activeProjectName &&
+            restored.game_rels.includes(exactItem.game_rel)) {
+          const hits = Object.values(sidebarData).filter(item =>
+            item.game_rel === exactItem.game_rel && item.file_type === exactItem.file_type);
+          if (hits.length === 1) for (const row of document.querySelectorAll('#sidebar-list .sb-item, .workspace-slot')) {
+            if (row.dataset.token !== String(hits[0].token) || !row.getClientRects().length) continue;
+            const viewport = row.closest('#sidebar-list, #workspace')?.getBoundingClientRect();
+            const b = row.getBoundingClientRect();
+            if (viewport && b.bottom > viewport.top && b.top < viewport.bottom)
+              window.AtelierAIMotion?.pulseClass(row, 'is-confirmed-tray-undo', 210);
+          }
+        }
+        await renderGrid();
       }
       if (restored.ok) { notice.remove(); toast('Edits restored', 'success'); }
       else { undo.disabled = false; toast(restored.error || 'Could not restore edits', 'warning', 6000); }
@@ -4563,7 +4596,7 @@ async function performClearImported(item) {
       delete sidebarData[item.token];
       window.AtelierEmptyAssetsUI?.confirmed(project, Object.keys(sidebarData).length);
       renderSidebar();
-      _trashUndo(res, project, `Deleted: ${item.name}`);
+      _trashUndo(res, project, `Deleted: ${item.name}`, item);
       renderGrid().catch(() => {});
     } else {
       toast(`Delete failed: ${res.error}`, "warning");

@@ -346,7 +346,8 @@ def run_editor_motion_placements_checks(context, url, report, checks):
     tab.route('**/api/material_params?*', lambda route: route.fulfill(json={
         'ok': True, 'colors': [{'name': 'Region 1 - ColorA', 'rgba': [.25, .5, .75, 1]}], 'scalars': []}))
     tab.route('**/api/dye_info?*', lambda route: route.fulfill(json={
-        'dyeable': True, 'used': {'1': 1}, 'coverage': {'1': 100}, 'overlay': {'1': '#4F80CC'}, 'regions': {}}))
+        'dyeable': True, 'mask': 'Fixture/T_ColorID', 'used': {'1': 1}, 'coverage': {'1': 100},
+        'overlay': {'1': '#4F80CC'}, 'regions': {}}))
     tab.route('**/api/asset_opts?*', lambda route: route.fulfill(json={'ok': True, 'opts': {}}))
     tab.route('**/api/dye_preview', lambda route: route.fulfill(body=picture.getvalue(), content_type='image/png'))
     tab.route('**/api/dye_overlay?*', lambda route: route.fulfill(body=picture.getvalue(), content_type='image/png'))
@@ -417,10 +418,19 @@ def run_editor_motion_placements_checks(context, url, report, checks):
             if opened:
                 assert opened[0]['frames'][0]['clipPath'] == 'inset(0px 0px 100%)'
                 assert not any('opacity' in frame for frame in opened[0]['frames'])
-            tab.evaluate("__effects=[];dyeView('regions')")
+            crop = tab.locator('#dye-prev').evaluate("img=>[img.clientWidth,img.clientHeight,getComputedStyle(img).objectFit]")
+            tab.evaluate("__effects=[]")
+            tab.locator('#mat-dye-view-regions').focus()
+            tab.keyboard.press('Enter')
             tab.wait_for_function("document.getElementById('dye-prev')?.src.includes('dye_overlay') && __dyeLoaded()")
+            assert tab.locator('#mat-dye-view-regions').evaluate("button=>document.activeElement===button && button.getAttribute('aria-pressed')==='true'")
+            assert tab.locator('#dye-prev').get_attribute('alt') == 'Colour region map'
+            assert crop == tab.locator('#dye-prev').evaluate("img=>[img.clientWidth,img.clientHeight,getComputedStyle(img).objectFit]")
             tab.wait_for_timeout(50)
-            assert bool(effects()) == (mode != 'off'), mode
+            switched = effects()
+            assert bool(switched) == (mode != 'off'), mode
+            if switched:
+                assert switched[0]['frames'][0]['opacity'] == '0.25' and 'clipPath' not in switched[0]['frames'][0]
             tab.evaluate("__effects=[];dyeView('preview')")
             tab.wait_for_function("document.getElementById('dye-prev')?.dataset.url && __dyeLoaded()")
             tab.wait_for_timeout(50)

@@ -411,6 +411,54 @@
     window.AtelierMotion?.choiceDetent?.clear(previewElement('wipe-wrap'));
   }
 
+  // A bounded snapshot of the last drawn channel only, clipped by its original
+  // layer. It never controls channel state, focus, crop or comparison geometry.
+  let previewPeel = [];
+  const previewStill = window.matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)');
+  function clearPreviewPeel() {
+    previewPeel.forEach(snapshot => snapshot.remove());
+    previewPeel = [];
+    if (previewState) previewState.peelPending = null;
+  }
+  window.addEventListener('atelier:preferences', clearPreviewPeel);
+  previewStill.addEventListener('change', clearPreviewPeel);
+  document.addEventListener('visibilitychange', clearPreviewPeel);
+  function canPeel() {
+    return !document.hidden && !previewStill.matches &&
+      window.AtelierMotionPolicy?.mode?.() === 'full';
+  }
+  function queuePreviewPeel(state, channel) {
+    if (!state.isTexture || state.channel === channel || !canPeel() || previewElement('frame').hidden) return;
+    const snapshots = [];
+    try {
+      for (const layer of previewLayers(state)) {
+        const source = layer === state.edited && !layer.image.hidden ? layer.image : layer.canvas;
+        const w = layer.image.naturalWidth, h = layer.image.naturalHeight;
+        if (layer.status !== 'loaded' || source.hidden || !w || !h) return;
+        const scale = Math.min(1, 1024 / Math.max(w, h));
+        const snapshot = document.createElement('canvas');
+        snapshot.width = Math.max(1, Math.round(w * scale));
+        snapshot.height = Math.max(1, Math.round(h * scale));
+        snapshot.className = 'lp-peel-outgoing';
+        snapshot.setAttribute('aria-hidden', 'true');
+        snapshot.getContext('2d').drawImage(source, 0, 0, snapshot.width, snapshot.height);
+        snapshots.push({root:layer.root, snapshot});
+      }
+    } catch { return; }
+    state.peelPending = {channel, compare:state.compare, snapshots};
+  }
+  function playPreviewPeel(state) {
+    const pending = state.peelPending;
+    state.peelPending = null;
+    if (!pending || pending.channel !== state.channel || pending.compare !== state.compare || !canPeel()) return;
+    previewPeel = pending.snapshots.map(({root, snapshot}) => {
+      root.append(snapshot);
+      snapshot.addEventListener('animationend', () => snapshot.remove(), {once:true});
+      setTimeout(() => snapshot.remove(), 240);
+      return snapshot;
+    });
+  }
+
   function renderPreview() {
     const state = previewState;
     if (!state) return;
@@ -429,7 +477,7 @@
       previewElement('close').focus({preventScroll:true});
     }
     retry.hidden = hideRetry;
-    if (!retry.hidden) clearPreviewPin();
+    if (!retry.hidden) { clearPreviewPin(); clearPreviewPeel(); }
     if (imageMissing) {
       const name = imageMissing === state.original ? 'Original preview' : 'Preview';
       message.textContent = imageMissing.status === 'error' ? `${name} unavailable.`
@@ -457,6 +505,7 @@
         const wrap = previewElement('wipe-wrap');
         window.AtelierMotion?.choiceDetent?.mark(wrap, wrap.querySelector('.lp-wipe-line'));
       }
+      playPreviewPeel(state);
       renderHudMockup(state);
     }
     updatePixelReadout();
@@ -527,6 +576,7 @@
   function clearPreview({fade = false} = {}) {
     finishPreviewFade?.();
     clearPreviewPin();
+    clearPreviewPeel();
     const outgoing = previewState;
     outgoing?.handoff?.stop?.();
     if (outgoing) {
@@ -687,7 +737,11 @@
         previewReveal?.destroy(); previewReveal = null;
         state.inspected = true;
         clearPreviewPin();
-        if (btn.dataset.channel) state.channel = btn.dataset.channel;
+        clearPreviewPeel();
+        if (btn.dataset.channel) {
+          queuePreviewPeel(state, btn.dataset.channel);
+          state.channel = btn.dataset.channel;
+        }
         else if (btn.dataset.zoom) state.zoom = btn.dataset.zoom;
         else if (btn.dataset.compare) {
           if (!state.original) return;
@@ -713,6 +767,11 @@
         previewState.wipe = Number(event.target.value);
         previewElement('frame').style.setProperty('--preview-split', `${previewState.wipe}%`);
         updatePixelReadout();
+      });
+      previewElement('wipe').addEventListener('change', () => {
+        if (previewState?.compare !== 'wipe' || previewElement('frame').hidden) return;
+        const wrap = previewElement('wipe-wrap');
+        window.AtelierMotion?.choiceDetent?.mark(wrap, wrap.querySelector('.lp-wipe-line'), 'compare-release');
       });
       const stage = previewElement('stage');
       stage.addEventListener('pointermove', event => {
@@ -820,6 +879,7 @@
     if (norm(state.path) !== norm(gameRel)) return false;
     const previewProject = new URL(state.edited.src, document.baseURI).searchParams.get('_project');
     if (project && previewProject && project !== previewProject) return false;
+    clearPreviewPeel();
     const stamp = String(ver || Date.now());
     const proj = project || previewProject;
     const query = new URLSearchParams({ game_rel: state.path, ...(proj ? { _project: proj } : {}), _t: stamp });

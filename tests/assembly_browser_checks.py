@@ -439,9 +439,29 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False, isola
         assert before['surface'] == after['surface'] and before['decodes'] == after['decodes']
         assert all(abs(a-b)<1e-9 for a,b in zip(before['camera'],after['camera']))
         checks.append('Hiding and restoring panels gives the model more room and preserves the selected surface and camera')
+        tab.evaluate(r'''() => {
+          window.__linkedSlotEcho = [];
+          const animate = Element.prototype.animate;
+          Element.prototype.animate = function(frames,...args) {
+            if (this.matches('.assembly-section') && frames?.some(frame => frame.outline?.includes('var(--acc)'))) {
+              __linkedSlotEcho.push({section:this.dataset.section, label:this.textContent});
+            }
+            return animate.call(this,frames,...args);
+          };
+        }''')
         tab.locator('.assembly-texture-card').first.click()
         assert not image_actions
         tab.wait_for_function("__bindingPulses.at(-1)?.piece === 'texture'")
+        echoed = tab.evaluate('__linkedSlotEcho')
+        assert len(echoed) >= 2 and len({row['section'] for row in echoed}) == len(echoed), echoed
+        assert all('Body' in row['label'] for row in echoed), echoed
+        tab.emulate_media(reduced_motion='reduce')
+        tab.evaluate('__linkedSlotEcho=[]')
+        tab.locator('.assembly-texture-card').first.click()
+        assert not tab.evaluate('__linkedSlotEcho')
+        assert tab.locator('.assembly-section.is-related').count() == 3
+        tab.emulate_media(reduced_motion='no-preference')
+        tab.locator('.assembly-texture-card').first.click()
         assert tab.evaluate("__bindingPulses.at(-1).routes") == 0
         assert tab.locator('.assembly-section.is-related').count() == 3, 'Torso and two arms share the exact material texture'
         assert not tab.locator('.assembly-section.is-related').filter(has_text='Same').count(), 'Same texture filename in another folder is unrelated'
@@ -1139,8 +1159,19 @@ def run_library_roundtrip_checks(tab, report, checks, texture, binding, reply_ma
     expect(tab.locator('#assembly-material-context')).to_contain_text('Reference unverified')
     expect(tab.get_by_role('button', name='Reveal in Library',exact=True)).to_have_count(0)
     models.locator('summary').first.click()
+    tab.emulate_media(reduced_motion='no-preference')
+    tab.locator('#settings-motion').select_option('full', force=True)
+    tab.evaluate('''() => {
+      window.__variantCarryForms = [];
+      document.querySelector('#viewport-canvas').addEventListener('animationstart', event => {
+        if (event.animationName === 'lp-variant-carry')
+          __variantCarryForms.push([__assembly.state().form, event.target.getAttribute('aria-busy')]);
+      });
+    }''')
     tab.locator('#viewport-lobby-form').select_option('1')
     tab.wait_for_function("__assembly.state().form === '1' && document.getElementById('viewport-canvas').getAttribute('aria-busy') === 'false'")
+    tab.wait_for_function("__variantCarryForms.some(([form,busy]) => form === '1' && busy === 'false')")
+    tab.emulate_media(reduced_motion='reduce')
     pick_visual_diffuse()
     expected_lobby = tab.evaluate('__assembly.state()')
     assert expected_lobby['mesh'] == MESH + '_Lobby'

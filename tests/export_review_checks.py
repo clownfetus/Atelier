@@ -696,6 +696,11 @@ def run_linked_texture_feedback_checks(context, url, report, checks):
             tab.locator('#settings-motion').select_option(mode, force=True)
             tab.evaluate('joins.length = 0; ends.length = 0; firstEndKeptCue = null; recheckLinks()')
             expect(include).to_have_accessible_description('2 linked textures needed for export.')
+            panel.get_by_role('button', name='Find the fix', exact=True).click()
+            expect(include).to_be_focused()
+            assert include.evaluate("el => el.classList.contains('is-export-fix-target')") == (
+                mode == 'full' and not reduced and not forced), (mode, reduced, forced)
+            expect(labels).to_have_count(0)
             include.click()
             expect(labels).to_have_count(2)
             expect(labels.first).to_be_in_viewport()

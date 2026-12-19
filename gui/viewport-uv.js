@@ -315,7 +315,7 @@ export function createUVInspector(api) {
     scroll.classList.remove('has-uv-reticle');
     $('viewport-uv-point').classList.remove('is-uv-locked');
     $('viewport-uv-hover').classList.remove('is-uv-locked');
-    api.onUvHover?.(null);
+    api.onUvReset?.();
   }
   function exportSizeSupported() {
     const {width,height} = dimensions();
@@ -580,8 +580,19 @@ export function createUVInspector(api) {
       api.onUvHover?.(projectUVPoint(surface.object,layout,u,v,sharedPoint) ? sharedPoint : null);
     });
   });
-  wireCanvas.addEventListener('click', () => {
-    if (hoverPoint) window.AtelierAIMotion?.pulseClass?.($('viewport-uv-hover'), 'is-uv-locked', 480);
+  wireCanvas.addEventListener('click', event => {
+    if (!surface || !layout || host.hidden) return;
+    const rect = wireCanvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const u = Math.max(0, Math.min(1, (event.clientX-rect.left)/rect.width));
+    const y = Math.max(0, Math.min(1, (event.clientY-rect.top)/rect.height));
+    const v = layout.flipY ? 1-y : y;
+    cancelAnimationFrame(registrationFrame);
+    registrationFrame = 0;
+    setHoverPoint({u,v});
+    window.AtelierAIMotion?.pulseClass?.($('viewport-uv-hover'), 'is-uv-locked', 480);
+    if (projectUVPoint(surface.object,layout,u,v,sharedPoint)) api.onUvConfirm?.(sharedPoint);
+    else api.onUvHover?.(null);
   });
   wireCanvas.addEventListener('pointerleave', () => {
     cancelAnimationFrame(registrationFrame);

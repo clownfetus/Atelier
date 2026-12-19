@@ -151,8 +151,12 @@
     const lifecycle = new AbortController();
     const events = {signal:lifecycle.signal};
     let controller, live, frame, ready = false, dirty = false, lastDraft;
-    let peekMode, peekSignature, draftFrame;
-    const owner = {project, refresh, snapshot, update(changed) {
+    let peekMode, peekSignature, draftFrame, snapback, paintedRoughness;
+    const allowSnapback = () => !document.hidden && window.AtelierMotionPolicy?.mode?.() === 'full' &&
+      !matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches;
+    const roughness = values => values?.scalars?.findLast(row =>
+      String(row.name).toLowerCase().replace(/[^a-z0-9]/g, '') === 'roughness');
+    const owner = {project, refresh, snapshot, undoRoughness, update(changed) {
       dirty = changed;
       if (peekMode && peekSignature !== JSON.stringify(draft())) stopPeek();
       schedule();
@@ -165,6 +169,7 @@
 
     function startPeek(mode) {
       if (peekMode || !ready || peek.hidden || !owns() || canvas.hidden || document.hidden) return;
+      snapback = null;
       peekMode = mode;
       peekSignature = JSON.stringify(draft());
       peek.setAttribute('aria-pressed', 'true');
@@ -207,10 +212,20 @@
     document.addEventListener('visibilitychange', () => { if (document.hidden) stopPeek(); }, events);
 
     function snapshot() {
-      if (!owns() || !ready || peekMode || canvas.hidden || lastDraft !== JSON.stringify(draft())) return null;
+      if (!owns() || !ready || peekMode || canvas.hidden) return null;
       const rect = canvas.getBoundingClientRect();
       const x = rect.left + rect.width/2, y = rect.top + rect.height/2;
       if (!rect.width || !canvas.contains(document.elementFromPoint(x,y))) return null;
+      const values = draft(), signature = JSON.stringify(values);
+      // A confirmed save may arrive mid-Undo. Its receipt must never sample
+      // interpolated pixels or compete with the newly confirmed tray flight.
+      if (snapback?.signature === signature) {
+        try { live.draw(values); } catch (_) { return null; }
+        lastDraft = signature;
+        paintedRoughness = roughness(values)?.value;
+        snapback = null;
+      }
+      if (lastDraft !== signature) return null;
       const copy = document.createElement('canvas');
       copy.width = copy.height = 160;
       copy.getContext('2d').drawImage(canvas, 0, 0, 160, 160);
@@ -224,6 +239,8 @@
       cancelAnimationFrame(frame);
       frame = null;
       lastDraft = undefined;
+      paintedRoughness = undefined;
+      snapback = null;
     }
 
     function dispose() {
@@ -237,15 +254,42 @@
       fallback.removeAttribute('hidden');
       announce(message);
     }
+    function undoRoughness(previous) {
+      const next = draft(), target = roughness(next)?.value;
+      if (!owns() || !ready || canvas.hidden || peekMode || !allowSnapback() ||
+          !Number.isFinite(previous) || !Number.isFinite(target) || previous === target ||
+          !Number.isFinite(paintedRoughness)) return;
+      const from = Math.max(0, Math.min(1, paintedRoughness));
+      const to = Math.max(0, Math.min(1, target));
+      if (from === to) return;
+      snapback = {from, to, signature:JSON.stringify(next), start:null};
+      schedule();
+    }
     function schedule() {
       if (!ready || frame != null || !owns()) return;
-      frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(now => {
         frame = null;
         if (!ready || !owns()) return;
         const values = draft();
         const signature = JSON.stringify(values);
         try {
-          if (!draftFrame && signature !== lastDraft) { live.draw(values); lastDraft = signature; }
+          if (snapback && (snapback.signature !== signature || !allowSnapback() || peekMode)) snapback = null;
+          if (snapback) {
+            snapback.start ??= now;
+            const t = Math.min(1, Math.max(0, (now - snapback.start) / 180));
+            const next = snapback.from + (snapback.to - snapback.from) * (1 - (1 - t) ** 3);
+            const targetRow = roughness(values);
+            live.draw(t === 1 ? values : {...values, scalars:values.scalars.map(row =>
+              row === targetRow ? {...row, value:next} : row)});
+            paintedRoughness = next;
+            lastDraft = t === 1 ? signature : undefined;
+            if (t === 1) snapback = null;
+            else schedule();
+          } else if (!draftFrame && signature !== lastDraft) {
+            live.draw(values);
+            lastDraft = signature;
+            paintedRoughness = roughness(values)?.value;
+          }
           if (peekMode && !draftFrame) {
             const copy = document.createElement('canvas');
             copy.width = canvas.width;
@@ -311,5 +355,5 @@
     }
   });
   window.AtelierMaterialBallUI = Object.freeze({panel, unmount, hero, clearHero, projectChanged,
-    snapshot:host => heroes.get(host)?.snapshot(), update:(host, dirty) => heroes.get(host)?.update(dirty)});
+    snapshot:host => heroes.get(host)?.snapshot(), undoRoughness:(host, value) => heroes.get(host)?.undoRoughness(value), update:(host, dirty) => heroes.get(host)?.update(dirty)});
 })();

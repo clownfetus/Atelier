@@ -7,6 +7,7 @@ import { drawShareCardTrim } from './viewport-share-card.js';
 import { verifiedBinding } from './assembly-data.js';
 import { materialProofRows, materialProofSnapshot } from './viewport-proof.js';
 import { createSavedLooks } from './viewport-saved-looks.js';
+import { createReviewTween, reviewMotionAllowed } from './viewport-review-motion.js';
 import { isHairSlot, hasShadowUV, characterSurfaceDetails, applyPreviewOrm, eyeShadowLayer, previewOpacityMap, previewEffects, translucentTextureSlot, loadYggrootRuneAtlas, hairShadowSources, preparePreviewTexture, repairCollapsedPreviewNormals, addLunaEyeAtlasUV } from './viewport-materials.js';
 
 const $ = id => document.getElementById(id);
@@ -106,22 +107,54 @@ export function createViewportInspection(api) {
   // Lightweight 3D surface reticle for live 2D UV → 3D mesh registration loupe.
   const uvMarker = new THREE.Mesh(
     new THREE.RingGeometry(0.65, 1.0, 24),
-    new THREE.MeshBasicMaterial({ color: 0xeb9a72, side: THREE.DoubleSide, depthTest: false, toneMapped: false }),
+    new THREE.MeshBasicMaterial({ color: 0xeb9a72, side: THREE.DoubleSide, depthTest: false, depthWrite: false, transparent: true, toneMapped: false }),
   );
   uvMarker.visible = false;
   uvMarker.renderOrder = 999;
   scene.add(uvMarker);
-  function showUvMarker(point) {
-    const visible = Boolean(point && uvOpen && !showcaseMode);
-    if (!visible && !uvMarker.visible) return;
-    uvMarker.visible = visible;
-    if (visible) {
-      uvMarker.position.copy(point);
-      const dist = camera.position.distanceTo(point);
-      uvMarker.scale.setScalar(Math.max(0.004, dist * 0.012));
-      uvMarker.quaternion.copy(camera.quaternion);
+  const uvMotion = createReviewTween();
+  let uvTracked = false, uvEcho = false, uvScale = 1;
+  function clearUvMarker() {
+    uvMotion.cancel(); uvTracked = uvEcho = false;
+    if (uvMarker.visible) { uvMarker.visible = false; invalidate(); }
+  }
+  function showUvMarker(point, confirm = false) {
+    if (!uvOpen || showcaseMode) { clearUvMarker(); return; }
+    if (!point) {
+      if (!uvTracked) return;
+      uvTracked = uvEcho = false;
+      uvMarker.scale.setScalar(uvScale);
+      const from = uvMarker.material.opacity;
+      uvMotion.run(100, t => {
+        uvMarker.material.opacity = from * (1-t);
+        if (t === 1) uvMarker.visible = false;
+        invalidate();
+      });
+      return;
     }
-    invalidate();
+    const entering = !uvTracked;
+    if (uvEcho && uvMarker.position.distanceToSquared(point) > 1e-10) {
+      uvMotion.cancel(); uvEcho = false; uvMarker.material.opacity = 1;
+    }
+    uvTracked = uvMarker.visible = true;
+    uvMarker.position.copy(point);
+    uvScale = Math.max(0.004, camera.position.distanceTo(point) * 0.012);
+    uvMarker.quaternion.copy(camera.quaternion);
+    if (confirm && reviewMotionAllowed(3)) {
+      uvEcho = true;
+      uvMotion.run(260, t => {
+        const kick = Math.sin(Math.PI*t) * (1-t);
+        uvMarker.scale.setScalar(uvScale * (1 + .62*kick));
+        uvMarker.material.opacity = 1;
+        if (t === 1) uvEcho = false;
+        invalidate();
+      }, 3);
+      return;
+    }
+    if (uvEcho) { invalidate(); return; }
+    uvMarker.scale.setScalar(uvScale);
+    if (entering) uvMotion.run(110, t => { uvMarker.material.opacity = t; invalidate(); });
+    else invalidate();
   }
   async function openUV({restoreFocus = false} = {}) {
     invalidate();
@@ -136,7 +169,7 @@ export function createViewportInspection(api) {
     uvToggle.setAttribute('aria-expanded', String(uvOpen));
     uvPanel.hidden = !uvOpen; matSection.hidden = uvOpen;
     if (!uvOpen) {
-      uvMarker.visible = false;
+      clearUvMarker();
       uvInspector?.clear();
       if (restoreFocus) returnUVFocus();
       uvOpener = null;
@@ -148,7 +181,8 @@ export function createViewportInspection(api) {
         uvMessage('Loading UV X-Ray…');
         const {createUVInspector} = await import('./viewport-uv.js');
         if (request !== uvRequest || !uvOpen) return;
-        uvInspector = createUVInspector({host:uvPanel, fetch:api.fetch, materials:api.materials, label:api.label, onUvHover:showUvMarker});
+        uvInspector = createUVInspector({host:uvPanel, fetch:api.fetch, materials:api.materials, label:api.label, onUvHover:showUvMarker,
+          onUvConfirm:point=>showUvMarker(point,true), onUvReset:clearUvMarker});
       }
       uvInspector.select(uvSurface);
     } catch {
@@ -160,7 +194,7 @@ export function createViewportInspection(api) {
       } else if (!uvInspector) uvMessage(text, 'warning');
     }
   }
-  function clearUV() { clearHover(); uvSurface = null; uvMarker.visible = false; uvInspector?.clear(); }
+  function clearUV() { clearHover(); uvSurface = null; clearUvMarker(); uvInspector?.clear(); }
   uvToggle.addEventListener('click', () => openUV());
   function dismissUV(event) {
     if (!uvOpen || event.defaultPrevented || event.key !== 'Escape' ||
@@ -190,7 +224,7 @@ export function createViewportInspection(api) {
           objects: () => api.objects(),
           primaryMeshRel: () => api.primaryMeshRel?.() || '',
           notify: (msg, kind) => api.notify?.(msg, kind),
-          onChanged: syncMeshQaUI,
+          onChanged: syncMeshQaUI, invalidate,
         });
         return meshQa;
       });
@@ -704,6 +738,7 @@ export function createViewportInspection(api) {
     comparison = mode;
     for (const value of ['edited','original','wipe']) $('viewport-' + value).setAttribute('aria-pressed', String(value === mode));
     syncComparisonChrome();
+    if (mode !== 'wipe') clearComparisonPin();
     if (entered && !$('viewport-comparison').hidden) {
       window.AtelierMotion?.choiceDetent?.mark($('viewport-comparison'), $('viewport-wipe-line'));
     }
@@ -1033,7 +1068,7 @@ export function createViewportInspection(api) {
     frame(true,true,new THREE.Box3().setFromObject(hit.object));
     event.preventDefault();
   });
-  controls.addEventListener('start', () => { finishCamera(false); fitOnResize = false; view = 'custom'; $('viewport-view').value = view; clearHover(); });
+  controls.addEventListener('start', () => { clearPoseGuide(); finishCamera(false); fitOnResize = false; view = 'custom'; $('viewport-view').value = view; clearHover(); });
 
   function chooseView(value) { view = value; $('viewport-view').value = value; frame(); }
   $('viewport-view').addEventListener('change', event => chooseView(event.target.value));
@@ -1121,7 +1156,18 @@ export function createViewportInspection(api) {
   };
   wipeLine.addEventListener('pointerdown',event=>{clearComparisonPin();wipeLine.setPointerCapture(event.pointerId);moveWipe(event);event.preventDefault();});
   wipeLine.addEventListener('pointermove',event=>{if(wipeLine.hasPointerCapture(event.pointerId)) moveWipe(event);});
-  wipeLine.addEventListener('pointerup',event=>{if(wipeLine.hasPointerCapture(event.pointerId)) wipeLine.releasePointerCapture(event.pointerId);});
+  function settleWipe() {
+    if (comparison === 'wipe' && !$('viewport-comparison').hidden) {
+      window.AtelierMotion?.choiceDetent?.mark($('viewport-comparison'), wipeLine, 'viewport-wipe-release');
+    }
+  }
+  $('viewport-wipe-range').addEventListener('change', settleWipe);
+  wipeLine.addEventListener('pointerup', event => {
+    if (!wipeLine.hasPointerCapture(event.pointerId)) return;
+    wipeLine.releasePointerCapture(event.pointerId);
+    settleWipe();
+  });
+  wipeLine.addEventListener('pointercancel', clearComparisonPin);
   $('viewport-expand').addEventListener('click', () => {
     const expanded = $('viewport-box').classList.toggle('expanded');
     $('viewport-expand').setAttribute('aria-pressed', String(expanded));
@@ -1162,9 +1208,27 @@ export function createViewportInspection(api) {
     return output;
   }
 
+  let poseGuide = null;
+  const poseMotion = createReviewTween();
+  function clearPoseGuide() { poseMotion.cancel(); poseGuide?.remove(); poseGuide = null; }
+  function showPoseGuide() {
+    clearPoseGuide();
+    if (!reviewMotionAllowed(3) || !$('viewport-overlay').classList.contains('active')) return;
+    poseGuide = document.createElement('div');
+    poseGuide.setAttribute('aria-hidden', 'true');
+    poseGuide.dataset.poseMatchGuide = '';
+    poseGuide.style.cssText = 'position:absolute;inset:12% 8%;pointer-events:none;color:var(--md-sys-color-primary);opacity:0';
+    poseGuide.innerHTML = '<svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" fill="none" aria-hidden="true"><path d="M1 9V1h8m82 0h8v8m0 82v8h-8m-82 0H1v-8" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>';
+    $('viewport-stage').append(poseGuide);
+    poseMotion.run(320, t => {
+      if (t === 1) { clearPoseGuide(); return; }
+      poseGuide.style.opacity = String(Math.sin(Math.PI*t)*.75);
+    }, 3);
+  }
+
   const savedLooks = api.references && createSavedLooks({
     ...api.references, objects:api.objects, meshPath:api.meshPath, materials:api.materials,
-    notify:api.notify,
+    notify:api.notify, acknowledgePose:showPoseGuide,
     capture() {
       if (capture || !api.ready() || bounds().isEmpty()) throw Error('Wait for the model to finish loading.');
       if (comparison !== 'edited' || regions || showcaseMode || uvOpen) {
@@ -1626,6 +1690,7 @@ export function createViewportInspection(api) {
   $('viewport-capture-cancel').addEventListener('click', () => capture?.abort());
 
   function clearMaterials() {
+    clearPoseGuide();
     clearUV();
     showcaseDuo?.clear();
     effects.clear(); finishCamera(false);
@@ -1638,6 +1703,7 @@ export function createViewportInspection(api) {
     originalPromise = regionPromise = null; regions = false; updateRegions(); setComparison('edited'); clearHover();
   }
   function reset() {
+    clearPoseGuide();
     savedLooks?.close();
     related = null;
     meshQa?.clearAll();
@@ -1660,7 +1726,7 @@ export function createViewportInspection(api) {
     $('viewport-overlay').classList.add('active');
     requestAnimationFrame(() => { if ($('viewport-overlay').classList.contains('active')) renderer.domElement.focus({preventScroll:true}); });
   }
-  function closed() { savedLooks?.close(); pinnedProof = null; syncComparisonChrome(); gameStage.use(''); if (uvOpen) void openUV(); clearUV(); meshQa?.clearAll(); showcaseDuo?.clear(); capture?.abort(); handoffs.reset(); finishCamera(false); if (opener?.isConnected) opener.focus({preventScroll:true}); }
+  function closed() { clearPoseGuide(); savedLooks?.close(); pinnedProof = null; syncComparisonChrome(); gameStage.use(''); if (uvOpen) void openUV(); clearUV(); meshQa?.clearAll(); showcaseDuo?.clear(); capture?.abort(); handoffs.reset(); finishCamera(false); if (opener?.isConnected) opener.focus({preventScroll:true}); }
   function keydown(event) {
     if (event.defaultPrevented || document.querySelector('#material-overlay.active')) return;
     if (event.key === 'Tab') {
