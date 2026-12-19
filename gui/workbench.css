@@ -229,8 +229,8 @@
   }
 }
 @keyframes vp-material-details-reveal {
-  from { opacity:.68; transform:translateY(-3px); }
-  to { opacity:1; transform:translateY(0); }
+  from { clip-path:inset(0 0 100% 0); transform:translateY(-3px); }
+  to { clip-path:inset(0); transform:translateY(0); }
 }
 #workspace .vp-quick-colour {
   display:grid;

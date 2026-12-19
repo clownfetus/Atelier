@@ -31,6 +31,16 @@ _instance = None
 _instance_lock = threading.Lock()
 
 
+def _bump_updated(record):
+    """Ensure ``record['updated']`` advances monotonically even across coarse ticks or clock adjustments."""
+    prev = record.get("updated")
+    now = time.time()
+    if isinstance(prev, (int, float)) and now <= prev:
+        now = prev + 1e-6
+    record["updated"] = now
+    return now
+
+
 class Cancelled(BaseException):
     """Bypass legacy per-asset 'except Exception: skip' handlers."""
 
@@ -156,7 +166,7 @@ class Job:
             # Live Activity sees a fresh revision now; a subsequent ordinary
             # progress or terminal save persists the trace. Diagnostics must
             # not add a disk write that can make a published export fail.
-            self.record["updated"] = time.time()
+            _bump_updated(self.record)
 
     def close_export_phase(self, state, now=None):
         # Caller holds the manager lock. A restart cannot supply a monotonic duration.
@@ -224,7 +234,7 @@ class JobManager:
                 continue  # Retain unreadable status for diagnosis, never execute its contents.
 
     def save(self, record):
-        record["updated"] = time.time()
+        _bump_updated(record)
         path = str(self.directory / (record["id"] + ".json"))
         # A brief Windows file lock can block an atomic replacement.
         for attempt in range(5):

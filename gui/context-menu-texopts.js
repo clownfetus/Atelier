@@ -135,7 +135,12 @@ function _textureReplacementReceipt(origin, gameRel, project) {
       stop();
       if (interrupted || result.game_rel !== gameRel || result.token !== rows[0].dataset.token ||
           !valid() || document.querySelector('[data-asset-flight]')) return false;
-      return !!motion.fly({piece:'texture', from, to, valid, destination:gameRel});
+      return !!motion.fly({
+        piece:'texture', from, to, valid,
+        stateValid: current,
+        observe: [grid, tray, origin, target].filter(Boolean),
+        destination:gameRel,
+      });
     },
     dispose: stop,
   };

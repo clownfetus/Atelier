@@ -97,6 +97,39 @@
   }
 
   const heroes = new WeakMap();
+  const stillMedia = typeof matchMedia === 'function'
+    ? matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)') : null;
+  const DEFAULT_YAW = .22;
+  const paramKey = name => String(name).toLowerCase().replace(/[^a-z0-9]/g, '');
+  const findScalar = (values, names) => values?.scalars?.findLast(row => names.includes(paramKey(row.name)));
+  const findTint = values => values?.colors?.findLast(row => {
+    const id = paramKey(row.name);
+    return id === 'basecolortint' || id === 'basetint' || id === 'tint';
+  });
+  function liveSignature(values) {
+    const tint = findTint(values)?.rgba;
+    const rough = findScalar(values, ['roughness'])?.value;
+    const metal = findScalar(values, ['metallic', 'metailic'])?.value;
+    const normal = findScalar(values, ['normalintensity'])?.value;
+    return [
+      tint ? `${tint[0]},${tint[1]},${tint[2]}` : '',
+      rough ?? '',
+      metal ?? '',
+      normal ?? '',
+    ].join('|');
+  }
+  function liveValues(values) {
+    const tintRow = findTint(values);
+    const roughRow = findScalar(values, ['roughness']);
+    const metalRow = findScalar(values, ['metallic', 'metailic']);
+    const normalRow = findScalar(values, ['normalintensity']);
+    return {
+      tint: tintRow?.rgba?.slice(0, 3).map(v => Number.isFinite(v) ? Math.max(0, Math.min(8, v)) : 1) || null,
+      roughness: Number.isFinite(roughRow?.value) ? Math.max(0, Math.min(1, roughRow.value)) : null,
+      metallic: Number.isFinite(metalRow?.value) ? Math.max(0, Math.min(1, metalRow.value)) : null,
+      normalIntensity: Number.isFinite(normalRow?.value) ? Math.max(0, Math.min(2, normalRow.value)) : null,
+    };
+  }
   function clearHero(host) {
     if (!host) return;
     heroes.get(host)?.dispose();
@@ -115,6 +148,13 @@
     head.className = 'material-hero-head';
     const heading = document.createElement('h3');
     heading.textContent = 'Material preview';
+    const controls = document.createElement('div');
+    controls.className = 'material-hero-actions';
+    const resetAngle = document.createElement('button');
+    resetAngle.type = 'button';
+    resetAngle.className = 'btn btn-small material-hero-reset';
+    resetAngle.textContent = 'Reset view';
+    resetAngle.hidden = true;
     const peek = document.createElement('button');
     peek.type = 'button';
     peek.className = 'btn btn-small material-hero-peek';
@@ -122,18 +162,26 @@
     peek.hidden = true;
     peek.setAttribute('aria-pressed', 'false');
     peek.setAttribute('aria-keyshortcuts', 'P');
-    head.append(heading, peek);
+    controls.append(resetAngle, peek);
+    head.append(heading, controls);
     const plate = document.createElement('div');
     plate.className = 'material-hero-plate';
     const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 384;
+    const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+    canvas.width = canvas.height = Math.round(384 * dpr);
     canvas.setAttribute('role', 'img');
     canvas.setAttribute('aria-label', 'Live material sphere under preview lighting');
+    canvas.title = 'Drag to inspect lighting angle · double-click to reset';
     canvas.hidden = true;
+    const peekBadge = document.createElement('span');
+    peekBadge.className = 'material-peek-badge';
+    peekBadge.setAttribute('aria-hidden', 'true');
+    peekBadge.textContent = 'Saved';
+    peekBadge.hidden = true;
     const fallback = window.AtelierMotion?.microPiece?.('material', 62) || document.createElement('span');
     fallback.classList.add('material-ball-fallback');
     fallback.setAttribute('aria-hidden', 'true');
-    plate.append(canvas, fallback);
+    plate.append(canvas, peekBadge, fallback);
     const status = document.createElement('p');
     status.className = 'material-ball-caption';
     status.setAttribute('role', 'status');
@@ -141,7 +189,7 @@
     note.className = 'material-hero-note';
     note.textContent = 'Preview lighting · supported surface settings only';
     const hint = document.createElement('span');
-    hint.textContent = ' · Focus Peek at saved and hold P, or toggle it.';
+    hint.textContent = ' · Drag sphere to inspect light · Focus Peek at saved and hold P, or toggle it.';
     hint.hidden = true;
     note.append(hint);
     stage.append(head, plate, status, note);
@@ -151,14 +199,14 @@
     const lifecycle = new AbortController();
     const events = {signal:lifecycle.signal};
     let controller, live, frame, ready = false, dirty = false, lastDraft;
-    let peekMode, peekSignature, draftFrame, snapback, paintedRoughness;
-    const allowSnapback = () => !document.hidden && window.AtelierMotionPolicy?.mode?.() === 'full' &&
-      !matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches;
-    const roughness = values => values?.scalars?.findLast(row =>
-      String(row.name).toLowerCase().replace(/[^a-z0-9]/g, '') === 'roughness');
-    const owner = {project, refresh, snapshot, undoRoughness, update(changed) {
+    let peekMode, peekSignature, draftFrame, snapback, paintedState;
+    let yaw = DEFAULT_YAW, pitch = 0, viewRevision = 0, lastView = -1, drag = null, orbitReturn = null;
+    let peekWipe = null;
+    const allowFullMotion = () => !document.hidden && !stillMedia?.matches &&
+      window.AtelierMotionPolicy?.mode?.() === 'full';
+    const owner = {project, refresh, snapshot, undoRoughness, snapbackDraft, update(changed) {
       dirty = changed;
-      if (peekMode && peekSignature !== JSON.stringify(draft())) stopPeek();
+      if (peekMode && peekSignature !== liveSignature(draft())) stopPeek();
       schedule();
     }, dispose};
     heroes.set(host, owner);
@@ -166,26 +214,69 @@
       window.atelierProject?.() === project;
     const announce = message => { if (status.textContent !== message) status.textContent = message; };
     const draftLabel = () => dirty ? 'Live preview · unsaved changes' : 'Live preview · saved values';
+    const isRotated = () => Math.abs(yaw - DEFAULT_YAW) > .01 || Math.abs(pitch) > .01;
+    function syncResetAngle() {
+      resetAngle.hidden = !ready || canvas.hidden || !isRotated();
+    }
+
+    function clearPeekWipe() {
+      peekWipe?.cancel?.();
+      peekWipe = null;
+    }
+    function playPeekWipe(previousCanvas, reverse = false) {
+      clearPeekWipe();
+      if (!allowFullMotion() || !previousCanvas || canvas.hidden) return;
+      previousCanvas.className = 'material-peek-wipe';
+      previousCanvas.setAttribute('aria-hidden', 'true');
+      plate.append(previousCanvas);
+      const fromClip = 'inset(0 0 0 0)';
+      const toClip = reverse ? 'inset(0 100% 0 0)' : 'inset(0 0 0 100%)';
+      let anim;
+      try {
+        anim = previousCanvas.animate([{clipPath:fromClip}, {clipPath:toClip}],
+          {duration:135, easing:window.AtelierMotion?.ease?.unfold || 'cubic-bezier(.16,1,.3,1)', fill:'forwards'});
+      } catch (_) { previousCanvas.remove(); return; }
+      const stop = () => {
+        anim?.cancel();
+        previousCanvas.remove();
+        if (peekWipe?.cancel === stop) peekWipe = null;
+      };
+      peekWipe = {cancel:stop};
+      anim.finished.then(stop, stop);
+    }
 
     function startPeek(mode) {
       if (peekMode || !ready || peek.hidden || !owns() || canvas.hidden || document.hidden) return;
       snapback = null;
+      orbitReturn = null;
       peekMode = mode;
-      peekSignature = JSON.stringify(draft());
+      peekSignature = liveSignature(draft());
       peek.setAttribute('aria-pressed', 'true');
+      plate.dataset.peeking = 'true';
+      peekBadge.hidden = false;
       schedule();
     }
     function stopPeek(repaint = true) {
       if (!peekMode) return;
+      clearPeekWipe();
+      let outgoing = null;
+      if (repaint && allowFullMotion() && !canvas.hidden) {
+        outgoing = document.createElement('canvas');
+        outgoing.width = canvas.width; outgoing.height = canvas.height;
+        outgoing.getContext('2d').drawImage(canvas, 0, 0);
+      }
       peekMode = null;
       peekSignature = null;
       peek.setAttribute('aria-pressed', 'false');
+      delete plate.dataset.peeking;
+      peekBadge.hidden = true;
       if (draftFrame && owns()) {
         // A saved manifest can be invalidated before its replacement arrives.
         // Restore the draft pixels without asking the now-stale renderer.
         const context = canvas.getContext('2d');
         context.clearRect(0, 0, canvas.width, canvas.height);
         context.drawImage(draftFrame, 0, 0);
+        if (outgoing) playPeekWipe(outgoing, true);
       }
       draftFrame = null;
       if (ready && owns()) announce(draftLabel());
@@ -209,20 +300,64 @@
     }, events);
     peek.addEventListener('blur', () => stopPeek(), events);
     window.addEventListener('blur', () => stopPeek(), events);
-    document.addEventListener('visibilitychange', () => { if (document.hidden) stopPeek(); }, events);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { clearPeekWipe(); stopPeek(); } }, events);
+    window.addEventListener('atelier:preferences', clearPeekWipe, events);
+    stillMedia?.addEventListener('change', clearPeekWipe, events);
+
+    // Interactive on-demand sphere orbit: renders strictly on drag frames, zero idle loop.
+    function resetSphereView() {
+      if (!isRotated()) return;
+      if (!allowFullMotion()) {
+        yaw = DEFAULT_YAW; pitch = 0; viewRevision++; orbitReturn = null;
+        syncResetAngle();
+        schedule();
+        return;
+      }
+      orbitReturn = {fromYaw:yaw, fromPitch:pitch, start:null};
+      schedule();
+    }
+    resetAngle.addEventListener('click', resetSphereView, events);
+    canvas.addEventListener('dblclick', () => { if (ready && !canvas.hidden) resetSphereView(); }, events);
+    canvas.addEventListener('pointerdown', event => {
+      if (!ready || canvas.hidden || event.button !== 0 || !event.isPrimary) return;
+      orbitReturn = null;
+      drag = {id:event.pointerId, x:event.clientX, y:event.clientY, yaw, pitch};
+      try { canvas.setPointerCapture?.(event.pointerId); } catch (_) {}
+      plate.dataset.dragging = 'true';
+    }, events);
+    canvas.addEventListener('pointermove', event => {
+      if (!drag || event.pointerId !== drag.id) return;
+      const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+      yaw = drag.yaw + dx * .011;
+      pitch = Math.max(-1.05, Math.min(1.05, drag.pitch + dy * .009));
+      viewRevision++;
+      syncResetAngle();
+      schedule();
+    }, events);
+    const endDrag = event => {
+      if (!drag || (event?.pointerId != null && event.pointerId !== drag.id)) return;
+      if (canvas.hasPointerCapture?.(drag.id)) canvas.releasePointerCapture(drag.id);
+      drag = null;
+      delete plate.dataset.dragging;
+    };
+    canvas.addEventListener('pointerup', endDrag, events);
+    canvas.addEventListener('pointercancel', endDrag, events);
+    canvas.addEventListener('lostpointercapture', () => endDrag(), events);
 
     function snapshot() {
       if (!owns() || !ready || peekMode || canvas.hidden) return null;
       const rect = canvas.getBoundingClientRect();
       const x = rect.left + rect.width/2, y = rect.top + rect.height/2;
       if (!rect.width || !canvas.contains(document.elementFromPoint(x,y))) return null;
-      const values = draft(), signature = JSON.stringify(values);
+      const values = draft(), signature = liveSignature(values);
       // A confirmed save may arrive mid-Undo. Its receipt must never sample
       // interpolated pixels or compete with the newly confirmed tray flight.
-      if (snapback?.signature === signature) {
-        try { live.draw(values); } catch (_) { return null; }
+      if (snapback?.signature === signature || orbitReturn) {
+        if (orbitReturn) { yaw = DEFAULT_YAW; pitch = 0; orbitReturn = null; viewRevision++; }
+        try { live.draw(values, {yaw, pitch}); } catch (_) { return null; }
         lastDraft = signature;
-        paintedRoughness = roughness(values)?.value;
+        lastView = viewRevision;
+        paintedState = liveValues(values);
         snapback = null;
       }
       if (lastDraft !== signature) return null;
@@ -233,14 +368,19 @@
     }
 
     function drop() {
+      clearPeekWipe();
       controller?.abort();
       live?.dispose();
       live = null;
       cancelAnimationFrame(frame);
       frame = null;
       lastDraft = undefined;
-      paintedRoughness = undefined;
+      lastView = -1;
+      paintedState = null;
       snapback = null;
+      orbitReturn = null;
+      drag = null;
+      delete canvas.dataset.dragging;
     }
 
     function dispose() {
@@ -250,20 +390,62 @@
     }
     function fallbackOnly(message) {
       peek.setAttribute('aria-disabled', 'true');
+      resetAngle.hidden = true;
       canvas.hidden = true;
       fallback.removeAttribute('hidden');
       announce(message);
     }
-    function undoRoughness(previous) {
-      const next = draft(), target = roughness(next)?.value;
-      if (!owns() || !ready || canvas.hidden || peekMode || !allowSnapback() ||
-          !Number.isFinite(previous) || !Number.isFinite(target) || previous === target ||
-          !Number.isFinite(paintedRoughness)) return;
-      const from = Math.max(0, Math.min(1, paintedRoughness));
-      const to = Math.max(0, Math.min(1, target));
-      if (from === to) return;
-      snapback = {from, to, signature:JSON.stringify(next), start:null};
+    function beginSnapback(fromState) {
+      const next = draft(), toState = liveValues(next);
+      if (!owns() || !ready || canvas.hidden || peekMode || !allowFullMotion() || !fromState) return;
+      const changed = {};
+      if (fromState.tint && toState.tint &&
+          fromState.tint.some((v, i) => Math.abs(v - toState.tint[i]) > 1e-4))
+        changed.tint = [fromState.tint, toState.tint];
+      for (const field of ['roughness', 'metallic', 'normalIntensity']) {
+        if (Number.isFinite(fromState[field]) && Number.isFinite(toState[field]) &&
+            Math.abs(fromState[field] - toState[field]) > 1e-4)
+          changed[field] = [fromState[field], toState[field]];
+      }
+      if (!Object.keys(changed).length) return;
+      snapback = {changed, signature:liveSignature(next), start:null};
       schedule();
+    }
+    function undoRoughness(previous) {
+      const next = draft(), target = findScalar(next, ['roughness'])?.value;
+      if (!Number.isFinite(previous) || !Number.isFinite(target) || previous === target ||
+          !Number.isFinite(paintedState?.roughness)) return;
+      beginSnapback({...paintedState, roughness:Math.max(0, Math.min(1, paintedState.roughness))});
+    }
+    function snapbackDraft(previousDraft) {
+      if (!previousDraft) return;
+      beginSnapback(paintedState || liveValues(previousDraft));
+    }
+    function interpolateDraft(values, changed, ease) {
+      let colors = values.colors, scalars = values.scalars;
+      if (changed.tint) {
+        const [a, b] = changed.tint;
+        const targetRow = findTint(values);
+        if (targetRow) {
+          const rgb = a.map((v, i) => v + (b[i] - v) * ease);
+          colors = values.colors.map(row => row === targetRow ? {...row, rgba:[rgb[0], rgb[1], rgb[2], row.rgba?.[3] ?? 1]} : row);
+        }
+      }
+      const scalarDefs = [
+        ['roughness', ['roughness']],
+        ['metallic', ['metallic', 'metailic']],
+        ['normalIntensity', ['normalintensity']],
+      ];
+      const replacements = new Map();
+      for (const [field, names] of scalarDefs) {
+        if (!changed[field]) continue;
+        const row = findScalar(values, names);
+        if (row) replacements.set(row, changed[field][0] + (changed[field][1] - changed[field][0]) * ease);
+      }
+      if (replacements.size) {
+        scalars = values.scalars.map(row => replacements.has(row) ? {...row, value:replacements.get(row)} : row);
+      }
+      return {...values, colors, scalars};
     }
     function schedule() {
       if (!ready || frame != null || !owns()) return;
@@ -271,24 +453,43 @@
         frame = null;
         if (!ready || !owns()) return;
         const values = draft();
-        const signature = JSON.stringify(values);
+        const signature = liveSignature(values);
         try {
-          if (snapback && (snapback.signature !== signature || !allowSnapback() || peekMode)) snapback = null;
+          if (orbitReturn) {
+            if (!allowFullMotion()) {
+              yaw = DEFAULT_YAW; pitch = 0; orbitReturn = null; viewRevision++;
+            } else {
+              orbitReturn.start ??= now;
+              const t = Math.min(1, Math.max(0, (now - orbitReturn.start) / 180));
+              const e = 1 - (1 - t) ** 3;
+              yaw = orbitReturn.fromYaw + (DEFAULT_YAW - orbitReturn.fromYaw) * e;
+              pitch = orbitReturn.fromPitch * (1 - e);
+              viewRevision++;
+              if (t === 1) orbitReturn = null;
+            }
+            syncResetAngle();
+          }
+          const view = {yaw, pitch};
+          if (snapback && (snapback.signature !== signature || !allowFullMotion() || peekMode)) snapback = null;
           if (snapback) {
             snapback.start ??= now;
             const t = Math.min(1, Math.max(0, (now - snapback.start) / 180));
-            const next = snapback.from + (snapback.to - snapback.from) * (1 - (1 - t) ** 3);
-            const targetRow = roughness(values);
-            live.draw(t === 1 ? values : {...values, scalars:values.scalars.map(row =>
-              row === targetRow ? {...row, value:next} : row)});
-            paintedRoughness = next;
+            const ease = 1 - (1 - t) ** 3;
+            const currentDraft = t === 1 ? values : interpolateDraft(values, snapback.changed, ease);
+            live.draw(currentDraft, view);
+            paintedState = liveValues(currentDraft);
             lastDraft = t === 1 ? signature : undefined;
+            lastView = viewRevision;
             if (t === 1) snapback = null;
             else schedule();
-          } else if (!draftFrame && signature !== lastDraft) {
-            live.draw(values);
+          } else if (peekMode && draftFrame && viewRevision !== lastView) {
+            live.draw(null, view);
+            lastView = viewRevision;
+          } else if (!draftFrame && (signature !== lastDraft || viewRevision !== lastView)) {
+            live.draw(values, view);
             lastDraft = signature;
-            paintedRoughness = roughness(values)?.value;
+            lastView = viewRevision;
+            paintedState = liveValues(values);
           }
           if (peekMode && !draftFrame) {
             const copy = document.createElement('canvas');
@@ -297,13 +498,22 @@
             copy.getContext('2d').drawImage(canvas, 0, 0);
             // No draft overrides: draw this exact saved manifest with the
             // same maps, camera and lighting as the working sphere.
-            live.draw(null);
+            live.draw(null, view);
+            lastView = viewRevision;
             draftFrame = copy;
+            if (allowFullMotion()) {
+              const wipeCopy = document.createElement('canvas');
+              wipeCopy.width = copy.width; wipeCopy.height = copy.height;
+              wipeCopy.getContext('2d').drawImage(copy, 0, 0);
+              playPeekWipe(wipeCopy, false);
+            }
           }
+          if (orbitReturn) schedule();
           canvas.hidden = false;
           fallback.setAttribute('hidden', '');
           if (peek.hidden) peek.hidden = hint.hidden = false;
           if (peek.hasAttribute('aria-disabled')) peek.removeAttribute('aria-disabled');
+          syncResetAngle();
           announce(peekMode ? 'Saved preview · your draft is unchanged' : draftLabel());
         } catch (_) {
           stopPeek(false);
@@ -355,5 +565,8 @@
     }
   });
   window.AtelierMaterialBallUI = Object.freeze({panel, unmount, hero, clearHero, projectChanged,
-    snapshot:host => heroes.get(host)?.snapshot(), undoRoughness:(host, value) => heroes.get(host)?.undoRoughness(value), update:(host, dirty) => heroes.get(host)?.update(dirty)});
+    snapshot:host => heroes.get(host)?.snapshot(),
+    undoRoughness:(host, value) => heroes.get(host)?.undoRoughness(value),
+    snapbackDraft:(host, previous) => heroes.get(host)?.snapbackDraft(previous),
+    update:(host, dirty) => heroes.get(host)?.update(dirty)});
 })();

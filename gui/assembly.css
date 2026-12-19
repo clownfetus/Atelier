@@ -74,6 +74,20 @@
 .assembly-empty { color:var(--muted); font:var(--studio-type-body); }
 .assembly-footnote { color:var(--muted); font:var(--studio-type-detail); margin:var(--studio-space-6) var(--studio-space-1) 0; }
 .is-assembly #viewport-stage { grid-column:2; grid-row:1; min-height:0; overflow:hidden; }
+.is-assembly #viewport-stage[data-surface-isolated]::before {
+  content:'';
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+  z-index:2;
+  box-shadow:inset 0 0 0 2px var(--atelier-mesh);
+}
+@media (forced-colors:active) {
+  .is-assembly #viewport-stage[data-surface-isolated]::before {
+    box-shadow:none;
+    border:2px solid Highlight;
+  }
+}
 .is-assembly #viewport-stage:has(.vp-menu[open]) { z-index:7; overflow:visible; }
 .is-assembly #viewport-canvas { inset:58px 0 0; height:calc(100% - 58px); }
 .is-assembly #viewport-inspect-tools { top:12px; left:16px; max-width:none; flex-wrap:nowrap; gap:4px; }

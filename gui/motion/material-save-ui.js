@@ -116,7 +116,7 @@
     ? {list: document.getElementById('workspace-dock-list'), row:'.workspace-slot', thumb:'.workspace-slot-visual'}
     : {list: document.getElementById('sidebar-list'), row:'.sb-item', thumb:'.sb-thumb'};
   let epoch = 0, activeReceipt = null;
-  const full = () => !document.hidden && window.AtelierMotionPolicy?.allows(3);
+  const full = () => !document.hidden && window.AtelierMotionPolicy?.mode?.() === 'full';
   function visible(node) {
     if (!node?.isConnected || node.checkVisibility?.({visibilityProperty:true, opacityProperty:true}) === false) return false;
     const rect = node.getBoundingClientRect();
@@ -173,6 +173,8 @@
           unchanged(motion.visiblePoint(thumb, {clip:[list]}), to);
         const cancel = motion.fly({
           piece:'material', from, to, valid,
+          stateValid: () => current() && (sourceOptions?.().includes(fromNode) ?? false) && fromNode.isConnected && thumb.isConnected,
+          observe: [list, fromNode, thumb, origin, document.getElementById('toast-area')].filter(Boolean),
           onDone: () => { if (activeReceipt?.cancel === cancel) activeReceipt = null; },
         });
         if (cancel) activeReceipt = {cancel};
@@ -224,7 +226,7 @@
     if (!list?.getClientRects().length || list.closest('[hidden]')) return null;
     const begun = epoch;
     const intent = new AbortController();
-    let frame, timer;
+    let frame, timer, waitFrames = 0;
     const abandon = () => {
       cancelAnimationFrame(frame);
       clearTimeout(timer);
@@ -233,8 +235,9 @@
     for (const type of ['keydown','pointerdown','wheel','resize','pagehide'])
       window.addEventListener(type, abandon, {capture:true, signal:intent.signal});
     timer = setTimeout(abandon, 600);
-    const current = () => begun === epoch && stillCurrent() && window.atelierProject?.() === project &&
-      presentation().list === list && !foreground();
+    const currentState = () => begun === epoch && stillCurrent() && window.atelierProject?.() === project &&
+      presentation().list === list;
+    const current = () => currentState() && !foreground();
     const complete = () => {
       if (intent.signal.aborted || !current() || !motion.enabled() || document.querySelector('[data-asset-flight]')) {
         abandon(); return;
@@ -243,17 +246,25 @@
       const thumb = rows.length === 1 && rows[0].querySelector(thumbnail);
       if (!thumb?.isConnected) { abandon(); return; }
       const point = () => visible(thumb) && motion.visiblePoint(thumb, {clip:[list]});
-      // A closing overlay can still paint above the new row for a frame.
-      // Nothing flies until the actual row can receive the landing.
+      // A closing overlay can still paint above the new row for a frame or two.
+      // Wait at most three frames before concluding the row is offscreen/clipped.
       const to = point();
-      if (!to) { frame = requestAnimationFrame(complete); return; }
+      if (!to) {
+        if (++waitFrames < 3) { frame = requestAnimationFrame(complete); return; }
+        abandon(); return;
+      }
       abandon();
       const valid = () => {
         if (!current()) return false;
         const anchor = point();
         return !!anchor && Math.hypot(anchor.x - to.x, anchor.y - to.y) <= 2;
       };
-      motion.fly({piece:'material', from:sample.from, to, valid, sample, destination:gameRel});
+      motion.fly({
+        piece:'material', from:sample.from, to, valid,
+        stateValid: () => currentState() && thumb.isConnected,
+        observe: [list, thumb, document.getElementById('toast-area')].filter(Boolean),
+        sample, destination:gameRel,
+      });
     };
     complete.dispose = abandon;
     return complete;

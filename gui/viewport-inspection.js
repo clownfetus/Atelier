@@ -483,6 +483,9 @@ export function createViewportInspection(api) {
     return {point, canvas, bounds:parts};
   }
 
+  const handoffPoints = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  const handoffCentre = new THREE.Vector3();
+
   // Find a point on this exact triangle group in the current still pose.
   // Project only a bounded sample and raycast once to reject occluded groups.
   function sectionHandoffPoint(section) {
@@ -493,29 +496,33 @@ export function createViewportInspection(api) {
     if (!rect.width || !rect.height || !geometry.attributes.position) return null;
     mesh.updateWorldMatrix(true, false);
     camera.updateMatrixWorld();
-    const points = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
-    const centre = new THREE.Vector3();
-    let best = null;
+    const candidates = [];
     const count = Math.min(section.triangles, 18);
     for (let i = 0; i < count; i++) {
       const face = section.start + 3 * Math.floor((i + .5) * section.triangles / count);
       if (face + 2 >= section.end) continue;
       for (let j = 0; j < 3; j++) {
         const index = geometry.index ? geometry.index.getX(face + j) : face + j;
-        mesh.getVertexPosition(index, points[j]).applyMatrix4(mesh.matrixWorld);
+        mesh.getVertexPosition(index, handoffPoints[j]).applyMatrix4(mesh.matrixWorld);
       }
-      centre.copy(points[0]).add(points[1]).add(points[2]).divideScalar(3).project(camera);
-      if (!Number.isFinite(centre.x + centre.y + centre.z) ||
-          Math.max(Math.abs(centre.x), Math.abs(centre.y)) >= .97 || Math.abs(centre.z) >= 1) continue;
-      for (const vertex of points) vertex.project(camera);
-      const [a,b,c] = points;
+      handoffCentre.copy(handoffPoints[0]).add(handoffPoints[1]).add(handoffPoints[2]).divideScalar(3).project(camera);
+      if (!Number.isFinite(handoffCentre.x + handoffCentre.y + handoffCentre.z) ||
+          Math.max(Math.abs(handoffCentre.x), Math.abs(handoffCentre.y)) >= .97 || Math.abs(handoffCentre.z) >= 1) continue;
+      for (const vertex of handoffPoints) vertex.project(camera);
+      const [a,b,c] = handoffPoints;
       const signedArea = (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
       if ((section.material.side === THREE.FrontSide && signedArea <= 0) ||
           (section.material.side === THREE.BackSide && signedArea >= 0)) continue;
       const area = Math.abs(signedArea);
-      const x = rect.left + (centre.x + 1) * rect.width / 2;
-      const y = rect.top + (1 - centre.y) * rect.height / 2;
-      if (area > (best?.area ?? 0) && document.elementFromPoint(x, y) === canvas) best = {x,y,area};
+      const x = rect.left + (handoffCentre.x + 1) * rect.width / 2;
+      const y = rect.top + (1 - handoffCentre.y) * rect.height / 2;
+      candidates.push({x, y, area});
+    }
+    if (!candidates.length) return null;
+    candidates.sort((first, second) => second.area - first.area);
+    let best = null;
+    for (const candidate of candidates) {
+      if (document.elementFromPoint(candidate.x, candidate.y) === canvas) { best = candidate; break; }
     }
     if (!best) return null;
     const hit = pick({clientX:best.x, clientY:best.y});
@@ -1215,9 +1222,9 @@ export function createViewportInspection(api) {
     clearPoseGuide();
     if (!reviewMotionAllowed(3) || !$('viewport-overlay').classList.contains('active')) return;
     poseGuide = document.createElement('div');
+    poseGuide.className = 'vp-pose-match-guide';
     poseGuide.setAttribute('aria-hidden', 'true');
     poseGuide.dataset.poseMatchGuide = '';
-    poseGuide.style.cssText = 'position:absolute;inset:12% 8%;pointer-events:none;color:var(--md-sys-color-primary);opacity:0';
     poseGuide.innerHTML = '<svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" fill="none" aria-hidden="true"><path d="M1 9V1h8m82 0h8v8m0 82v8h-8m-82 0H1v-8" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>';
     $('viewport-stage').append(poseGuide);
     poseMotion.run(320, t => {

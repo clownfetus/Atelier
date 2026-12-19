@@ -124,6 +124,7 @@ export function createAssemblyView(api) {
       ' · Group ' + (section.groupIndex + 1) : '';
     isolationStatus.hidden = restorePreview.hidden = !section;
     selectionRoute.hidden = !!section;
+    stage.toggleAttribute('data-surface-isolated', !!section);
     if (isolationStatus.textContent !== text) {
       isolationStatus.textContent = text;
       isolationStatus.title = text;
@@ -968,7 +969,7 @@ export function createAssemblyView(api) {
   function setActive(value) {
     active = !!value; box.classList.toggle('is-assembly', active);
     geometry.hidden = shelf.hidden = context.hidden = resourceResize.hidden = selection.hidden = focusPanel.hidden = materialBrowse.hidden = !active;
-    if (!active) { restoreIsolation(); clearSurfaceLabel(); returnedBinding = null; updateReturnedFile(); clearLink(); clearThumbnailWork(); effectsRequest?.abort(); effectsRequest = null; api.highlight(null); }
+    if (!active) { restoreIsolation(); stage.removeAttribute('data-surface-isolated'); clearSurfaceLabel(); returnedBinding = null; updateReturnedFile(); clearLink(); clearThumbnailWork(); effectsRequest?.abort(); effectsRequest = null; api.highlight(null); }
     else { shelfSignature = ''; layout(); sync(); }
   }
   function reset() {

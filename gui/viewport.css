@@ -216,7 +216,7 @@
 #viewport-uv-loupe {
   position:absolute; inset:0 auto auto 0; z-index:2; width:8px; height:8px; pointer-events:none;
   transform:translate(-50%, -50%); border:1px solid var(--energy-copper);
-  box-shadow:0 0 0 1px #141518;
+  box-shadow:0 0 0 1px var(--atelier-charcoal, #141518);
 }
 #viewport-uv-loupe::before, #viewport-uv-loupe::after {
   content:''; position:absolute; inset:50% auto auto 50%;
@@ -224,6 +224,23 @@
 }
 #viewport-uv-loupe::before { width:20px; height:1px; }
 #viewport-uv-loupe::after { width:1px; height:20px; }
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root[data-motion-mode="full"] #viewport-uv-loupe.is-uv-echo {
+    animation: vp-uv-click-echo 240ms var(--studio-easing-unfold, cubic-bezier(.16,1,.3,1));
+  }
+}
+@keyframes vp-uv-click-echo {
+  0% { outline: 2px solid var(--energy-copper); outline-offset: 0px; }
+  60% { outline: 1.5px solid var(--energy-copper); outline-offset: 7px; }
+  100% { outline: 0px solid var(--energy-copper); outline-offset: 10px; }
+}
+.vp-pose-match-guide {
+  position: absolute;
+  inset: 12% 8%;
+  pointer-events: none;
+  color: var(--md-sys-color-primary);
+  opacity: 0;
+}
 @media (forced-colors: active) {
   #viewport-uv-loupe { forced-color-adjust:none; border-color:Highlight; box-shadow:0 0 0 1px Canvas; }
   #viewport-uv-loupe::before, #viewport-uv-loupe::after { background:Highlight; }

@@ -11,6 +11,7 @@ const PRESETS = [['Lighter',[[0,0],[.5,.65],[1,1]]],['Darker',[[0,0],[.5,.35],[1
 const MAX_POINTS = 8, GAP = .03;
 const MAX_REGIONS = 6, DEFAULT_TOLERANCE = .35, DEFAULT_REGION_MODE = 'hue';
 const SVG = 'http://www.w3.org/2000/svg';
+const stillMedia = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)') : null;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const round = v => Math.round(v * 1000) / 1000;
 const isRegionSpec = spec => Array.isArray(spec?.regions) && spec.regions.length > 0;
@@ -328,7 +329,7 @@ export function createViewportRecolour(api) {
       const fresh = performance.now() - savePulse.at < 2000;
       savePulse = null; // Never replay when the panel rebuilds or the texture reopens.
       const mode = window.AtelierMotionPolicy?.mode();
-      if (fresh && !matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches && (mode === 'full' || mode === 'calm')) {
+      if (fresh && !stillMedia?.matches && (mode === 'full' || mode === 'calm')) {
         // The workspace header remains visible when the inspector scrolls.
         const target = api.pulseTarget ? api.pulseTarget() : heading;
         if (!target) return;

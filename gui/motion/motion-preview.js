@@ -45,7 +45,16 @@
     slider.max = end;
     let time = end, frame = 0, last = 0, nextReadout = 0;
     const allowed = () => renderer.mode() === 'full' && !document.hidden;
+    function sizeCanvas() {
+      const dpr = Math.min(2, Math.max(1.5, window.devicePixelRatio || 1));
+      const targetW = Math.round(660 * dpr), targetH = Math.round(378 * dpr);
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+    }
     function paint() {
+      sizeCanvas();
       renderer.drawPreview(context, time, contact.getAttribute('aria-pressed') === 'true');
       if (frame && time < nextReadout) return;
       nextReadout = time + 80;
@@ -103,13 +112,23 @@
       sync();
       if (view.open) view.scrollIntoView({block:'nearest', behavior:'instant'});
     });
-    document.addEventListener('visibilitychange', sync);
-    window.addEventListener('atelier:preferences', sync);
-    window.addEventListener('atelier:inks', sync);
-    matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').addEventListener('change', sync);
-    new IntersectionObserver(entries => {
+    const lifecycle = new AbortController();
+    const {signal} = lifecycle;
+    const media = window.AtelierMotionPolicy?.query?.() || matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)');
+    document.addEventListener('visibilitychange', sync, {signal});
+    window.addEventListener('atelier:preferences', sync, {signal});
+    window.addEventListener('atelier:inks', sync, {signal});
+    media.addEventListener('change', sync, {signal});
+    const observer = new IntersectionObserver(entries => {
       if (!entries.at(-1).isIntersecting && (frame || time !== end)) pause(end);
-    }).observe(canvas);
+    });
+    observer.observe(canvas);
+    window.addEventListener('pagehide', () => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      lifecycle.abort();
+      observer.disconnect();
+    }, {once: true});
   }
 
   function start(root) {

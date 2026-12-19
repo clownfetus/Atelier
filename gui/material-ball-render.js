@@ -3,7 +3,13 @@ import * as THREE from 'three';
 import { RoomEnvironment } from './vendor/three/jsm/environments/RoomEnvironment.js';
 
 const SIZE = 192;
-let rig, expire;
+const DEFAULT_YAW = .22;
+let rig, expire, activeSessions = 0;
+
+function scheduleExpiry() {
+  clearTimeout(expire);
+  if (rig && activeSessions === 0) expire = setTimeout(dispose, 15_000);
+}
 
 function dispose() {
   clearTimeout(expire);
@@ -18,7 +24,7 @@ function dispose() {
 
 function studio() {
   if (rig) return rig;
-  const render = new THREE.WebGLRenderer({alpha:true, antialias:true, preserveDrawingBuffer:true});
+  const render = new THREE.WebGLRenderer({alpha:true, antialias:true, preserveDrawingBuffer:false});
   try {
     render.setSize(SIZE, SIZE, false);
     render.setClearColor(0, 0);
@@ -104,10 +110,15 @@ const bound = (value, fallback, limit = 1) =>
 // Draw only on state changes; the same uploaded maps serve the draft and saved still.
 export async function prepare(spec, get, guard) {
   const bitmaps = {}, maps = {};
-  let material, closed = false;
+  let material, closed = false, counted = false;
   const release = () => {
     if (closed) return;
     closed = true;
+    if (counted) {
+      counted = false;
+      activeSessions = Math.max(0, activeSessions - 1);
+      scheduleExpiry();
+    }
     material?.dispose();
     for (const value of Object.values(maps)) value.dispose();
     for (const bitmap of Object.values(bitmaps)) bitmap.close();
@@ -122,7 +133,10 @@ export async function prepare(spec, get, guard) {
     for (const [role, bitmap] of Object.entries(bitmaps)) maps[role] = texture(bitmap, role);
     material = new THREE.MeshStandardMaterial({map:maps.basecolour, normalMap:maps.normal,
       roughnessMap:maps.orm, metalnessMap:maps.orm, aoMap:maps.orm});
-    function renderFrame(draft, size) {
+    activeSessions++;
+    counted = true;
+    clearTimeout(expire);
+    function renderFrame(draft, size, view) {
       guard();
       if (closed) throw new Error('Material preview closed.');
       const {tint, roughness, metallic, normalStrength} = spec.options;
@@ -135,26 +149,37 @@ export async function prepare(spec, get, guard) {
       material.metalness = bound(scalars.metallic ?? scalars.metailic, metallic);
       const {render, scene, camera, ball} = studio();
       if (render.domElement.width !== size) render.setSize(size, size, false);
+      const yaw = Number.isFinite(view?.yaw) ? view.yaw : DEFAULT_YAW;
+      const pitch = Number.isFinite(view?.pitch) ? view.pitch : 0;
       try {
+        ball.rotation.set(pitch, yaw, 0);
         ball.material = material;
         render.render(scene, camera);
         if (render.getContext().isContextLost()) { dispose(); throw new Error('Material preview lost its graphics context.'); }
         return render.domElement;
       } finally {
+        ball.rotation.set(0, DEFAULT_YAW, 0);
         ball.material = null;
-        clearTimeout(expire);
-        if (rig) expire = setTimeout(dispose, 15_000);
+        scheduleExpiry();
       }
     }
     return {
-      draw(canvas, draft) {
-        const source = renderFrame(draft, canvas.width);
+      draw(canvas, draft, view) {
+        const source = renderFrame(draft, canvas.width, view);
         const context = canvas.getContext('2d', {alpha:true});
         context.clearRect(0, 0, canvas.width, canvas.height);
         context.drawImage(source, 0, 0);
       },
-      standalone() {
-        const src = renderFrame(null, SIZE).toDataURL('image/webp', .88);
+      standalone(renderSize = SIZE) {
+        const size = Math.max(SIZE, renderSize);
+        const source = renderFrame(null, size);
+        let target = source;
+        if (size !== SIZE) {
+          target = document.createElement('canvas');
+          target.width = target.height = SIZE;
+          target.getContext('2d', {alpha:true}).drawImage(source, 0, 0, SIZE, SIZE);
+        }
+        const src = target.toDataURL('image/webp', .88);
         if (!src.startsWith('data:image/')) throw new Error('Material raster unavailable.');
         return src;
       },

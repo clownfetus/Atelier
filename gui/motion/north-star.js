@@ -191,6 +191,24 @@
     return g;
   }
 
+  const gradientCache = new WeakMap();
+  function contextGradients(c) {
+    let entry = gradientCache.get(c);
+    if (!entry) {
+      entry = { light: [null, null, null], dark: [null, null, null], rim: [null, null, null] };
+      gradientCache.set(c, entry);
+    }
+    return entry;
+  }
+  function getPieceGradient(c, i, light) {
+    const bucket = light ? contextGradients(c).light : contextGradients(c).dark;
+    return bucket[i] || (bucket[i] = createPieceGradient(c, i, light));
+  }
+  function getRimGradient(c, i) {
+    const bucket = contextGradients(c).rim;
+    return bucket[i] || (bucket[i] = createRimGradient(c, i));
+  }
+
   function drawAuras(c, gain, light, waveTime, age) {
     if (gain <= 0.004) return;
     const breathe = 1 + 0.05 * Math.sin(waveTime * 2.1);
@@ -305,7 +323,7 @@
         c.clip(P[i]);
 
         c.globalAlpha = opacity * aiGain;
-        c.fillStyle = createPieceGradient(c, i, light);
+        c.fillStyle = getPieceGradient(c, i, light);
         c.fill(P[i]);
 
         // Masked 26-degree halftone dots
@@ -343,7 +361,7 @@
 
         // Double-stroke specular rim
         c.save();
-        c.strokeStyle = createRimGradient(c, i);
+        c.strokeStyle = getRimGradient(c, i);
         c.lineJoin = 'round';
         c.globalAlpha = opacity * (light ? 0.18 : 0.26) * aiGain;
         c.lineWidth = rimGain * 6.5;

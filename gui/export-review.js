@@ -20,7 +20,7 @@
   const relayParts = new Set(['texture', 'mesh', 'material']);
   const svgNS = 'http://www.w3.org/2000/svg';
   const relayPolicy = matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)');
-  let relayLayer, relayFlight, relayFit, relayFinal, relayPending;
+  let relayLayer, relayFlight, relayFit, relayFinal, relayPending, relaySeat;
   const protectedFinal = () => playingNorthStar() || !!relayFinal;
   function canRelay() {
     return !relayPolicy.matches && !document.hidden && window.AtelierNorthStar?.mode() === 'full'
@@ -28,6 +28,7 @@
   }
   function clearRelay() {
     relayFinal = relayPending = null;
+    relaySeat?.cancel(); relaySeat = null;
     relayFit?.cancel(); relayFlight?.stop();
     relayLayer?.remove(); relayLayer = null;
     stageHost?.removeAttribute('data-relaying');
@@ -90,27 +91,57 @@
       continueRelay();
     });
   }
+  function seatLanding(arriving) {
+    const spring = arriving?.querySelector('[data-relay-spring]');
+    if (!spring || typeof spring.animate !== 'function') return;
+    relaySeat?.cancel();
+    const anim = spring.animate([
+      {transform:'translate(0px,2.2px) scale(1.03)', easing:'cubic-bezier(.22,.68,.4,1)'},
+      {transform:'translate(0px,-0.6px) scale(.992)', offset:.58, easing:'ease-out'},
+      {transform:'translate(0px,0px) scale(1)'},
+    ], {duration:136});
+    relaySeat = anim;
+    anim.finished.then(() => { if (relaySeat === anim) relaySeat = null; }, () => {});
+  }
   function flyRelay(source, kind, valid) {
     if (relayFlight || relayFit || !canRelay() || typeof Element.prototype.animate !== 'function') return;
     const helper = window.AtelierAssetHandoff;
     const scroll = panel.querySelector('.export-review-scroll');
     const point = helper?.visiblePoint(source, {clip:[panel, scroll]});
     if (!point || !source.parentElement.contains(document.elementFromPoint(point.x, point.y))) return;
+    if (!helper?.visiblePoint(stageHost, {clip:[panel]})) return;
+    const createdLayer = !relayLayer;
     relayLayer ||= makeRelayLayer();
     const socket = relayLayer?.querySelector('[data-relay-socket="' + kind + '"]');
     const box = stageHost.getBoundingClientRect(), target = socket?.getBoundingClientRect();
-    if (!target?.width || socket.hasAttribute('data-docked') ||
-        !helper?.visiblePoint(stageHost, {clip:[panel]})) return;
+    const bail = () => {
+      if (createdLayer && relayLayer) { relayLayer.remove(); relayLayer = null; }
+    };
+    if (!target?.width || socket.hasAttribute('data-docked')) { bail(); return; }
     const x = target.left + target.width / 2, y = target.top + target.height / 2;
-    if (Math.hypot(point.x - x, point.y - y) < 24) return;
+    const dist = Math.hypot(point.x - x, point.y - y);
+    if (dist < 24) { bail(); return; }
     const flight = relaySvg();
     flight.dataset.exportRelayFlight = kind;
     const arriving = socket.cloneNode(true);
     arriving.removeAttribute('data-relay-socket');
     arriving.removeAttribute('data-docked');
     flight.append(arriving);
-    const delta = (px, py, scale) => 'translate3d(' + (px - x) + 'px,' + (py - y) + 'px,0) scale(' + scale + ')';
-    const origin = delta(point.x, point.y, Math.min(.55, 17 / Math.max(target.width, target.height)));
+    const startScale = Math.min(.55, 17 / Math.max(target.width, target.height));
+    const dx = x - point.x, dy = y - point.y;
+    const ctrlX = point.x + dx * .54;
+    const ctrlY = Math.min(point.y, y) - Math.min(34, Math.max(12, dist * .14));
+    const tilt = Math.max(-8.5, Math.min(8.5, (dx >= 0 ? -1 : 1) * Math.min(8, dist / 46)));
+    const arcFrame = t => {
+      const u = 1 - t;
+      const bx = u * u * point.x + 2 * u * t * ctrlX + t * t * x;
+      const by = u * u * point.y + 2 * u * t * ctrlY + t * t * y;
+      const s = startScale + (1 - startScale) * (1 - u * u);
+      const rot = tilt * u * u;
+      return 'translate3d(' + (bx - x).toFixed(2) + 'px,' + (by - y).toFixed(2) + 'px,0) rotate(' +
+        rot.toFixed(2) + 'deg) scale(' + s.toFixed(4) + ')';
+    };
+    const origin = arcFrame(0);
     Object.assign(flight.style, {left:box.left+'px', top:box.top+'px', width:box.width+'px', height:box.height+'px',
       transformOrigin:(x-box.left)+'px '+(y-box.top)+'px', transform:origin});
     stageHost.dataset.relaying = '';
@@ -124,7 +155,10 @@
       cancelAnimationFrame(frame);
       if (landed && stillValid()) {
         socket.dataset.docked = '';
-        if (!relayFinal) makeRoom(socket);
+        if (!relayFinal) {
+          seatLanding(socket);
+          makeRoom(socket);
+        }
       }
       flight.remove();
       animation?.cancel();
@@ -133,9 +167,12 @@
     relayFlight = {stop:() => done(), speed:() => animation?.updatePlaybackRate(2.4)};
     try {
       animation = flight.animate([
-        {transform:origin, opacity:.84},
-        {transform:delta(point.x + (x-point.x)*.78, point.y + (y-point.y)*.78 - 14, .73), opacity:1, offset:.68},
-        {transform:delta(x, y, 1), opacity:1},
+        {transform:origin},
+        {transform:arcFrame(.22), offset:.22},
+        {transform:arcFrame(.46), offset:.46},
+        {transform:arcFrame(.70), offset:.70},
+        {transform:arcFrame(.88), offset:.88},
+        {transform:'translate3d(0px,0px,0) rotate(0deg) scale(1)'},
       ], {duration:290, fill:'forwards', easing:'cubic-bezier(.22,.72,.23,1)'});
       animation.finished.then(() => done(true), () => done());
       const verify = () => {
@@ -209,6 +246,35 @@
     if (className) node.className = className;
     return node;
   }
+  function phaseIcon(state) {
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('class', 'export-phase-icon');
+    svg.setAttribute('viewBox', '0 0 12 12');
+    svg.setAttribute('width', '12');
+    svg.setAttribute('height', '12');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    if (state === 'running') {
+      const dot = document.createElementNS(svgNS, 'circle');
+      dot.setAttribute('cx', '6');
+      dot.setAttribute('cy', '6');
+      dot.setAttribute('r', '2.75');
+      dot.setAttribute('fill', 'currentColor');
+      svg.append(dot);
+    } else {
+      const path = document.createElementNS(svgNS, 'path');
+      path.setAttribute('d', state === 'ended' ? 'M2.4 6.2 4.9 8.7 9.6 3.3'
+        : state === 'failed' ? 'M3.1 3.1 8.9 8.9M8.9 3.1 3.1 8.9'
+        : 'M2.8 6h6.4');
+      path.setAttribute('fill', 'none');
+      path.setAttribute('stroke', 'currentColor');
+      path.setAttribute('stroke-width', '1.65');
+      path.setAttribute('stroke-linecap', 'round');
+      path.setAttribute('stroke-linejoin', 'round');
+      svg.append(path);
+    }
+    return svg;
+  }
   // This rail is a record, not a progress estimate: no step appears until the
   // worker reports it. The North Star stage and live asset text remain separate.
   function renderPhases(phases = [], terminal = false, animate = false) {
@@ -225,15 +291,32 @@
         const marker = el('span', undefined, 'export-phase-mark');
         marker.setAttribute('aria-hidden','true');
         stop.append(marker, el('span', phase.short, 'export-phase-name'), el('span', '', 'export-phase-outcome'));
-        stop.toggleAttribute('data-seating', animate);
+        if (animate) {
+          stop.setAttribute('data-seating', '');
+          const clearSeat = event => {
+            if (event.animationName === 'export-phase-seat') stop.removeAttribute('data-seating');
+          };
+          stop.addEventListener('animationend', clearSeat);
+          stop.addEventListener('animationcancel', clearSeat);
+        }
         phaseRail.append(stop);
       }
-      if (stop.dataset.phaseState === state) continue;
+      const prevState = stop.dataset.phaseState;
+      if (prevState === state) continue;
       stop.dataset.phaseState = state;
       if (state === 'running') stop.setAttribute('aria-current','step');
       else stop.removeAttribute('aria-current');
-      stop.firstElementChild.textContent = state === 'ended' ? '✓' : state === 'failed' ? '×'
-        : state === 'running' ? '●' : '–';
+      if (animate && state === 'ended' && prevState === 'running') {
+        stop.setAttribute('data-connector-seating', '');
+        const clearConn = event => {
+          if (event.animationName === 'export-phase-connector-draw') stop.removeAttribute('data-connector-seating');
+        };
+        stop.addEventListener('animationend', clearConn);
+        stop.addEventListener('animationcancel', clearConn);
+      } else if (state !== 'ended') {
+        stop.removeAttribute('data-connector-seating');
+      }
+      stop.firstElementChild.replaceChildren(phaseIcon(state));
       stop.lastElementChild.textContent = outcome;
     }
     for (const stop of existing.values()) stop.remove();
@@ -483,7 +566,7 @@
     current.bannerState = state;
     panel.removeAttribute('data-worklight');
     const mode = complete && current?.fresh && overlay.classList.contains('active') &&
-      !document.hidden && !matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches
+      !document.hidden && !relayPolicy.matches
         ? window.AtelierMotionPolicy?.mode() : 'off';
     const freshWorking = mode === 'full' && glyph?.state === 'busy';
     showStage(stageState, result);
@@ -494,11 +577,15 @@
       const owner = current;
       const valid = () => current === owner && owner.snapshot.project === window.atelierProject();
       const play = () => {
-        const contacts = [...relayLayer.querySelectorAll('[data-docked]')].map(node => node.dataset.relaySocket);
-        if (valid() && canRelay() && contacts.length) {
-          endNorthStar = window.AtelierNorthStar?.playStage(stageHost, {contacts});
-        }
+        const contacts = relayLayer
+          ? [...relayLayer.querySelectorAll('[data-docked]')].map(node => node.dataset.relaySocket)
+          : [];
         clearRelay();
+        if (valid() && canRelay()) {
+          endNorthStar = contacts.length
+            ? window.AtelierNorthStar?.playStage(stageHost, {contacts})
+            : window.AtelierNorthStar?.playStage(stageHost);
+        }
       };
       if (relayFlight || relayFit) {
         relayFinal = {valid, play};

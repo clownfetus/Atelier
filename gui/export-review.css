@@ -117,7 +117,7 @@ body:has(.export-review-overlay.active) #toast-area [data-review-feedback] { dis
 @keyframes export-link-stitch { from { transform:translateX(var(--stitch-offset)); } to { transform:translateX(0); } }
 .export-review-asset-path, .export-review-asset-reason { display: block; }
 .export-review-asset-path { font-family: var(--studio-mono); }
-.export-review-path { overflow-wrap: anywhere; font-family: var(--studio-font-mono, monospace); font-size: var(--studio-text-detail) !important; }
+.export-review-path { overflow-wrap: anywhere; font-family: var(--studio-mono); font-size: var(--studio-text-detail) !important; }
 .export-review-notice { color: var(--yellow) !important; padding: 12px 12px; border-left: 3px solid var(--yellow); background: var(--bg); }
 .export-review-progress { font-variant-numeric: tabular-nums; }
 .export-review-actions { flex-wrap: wrap; flex-shrink: 0; align-items:center; }
@@ -342,8 +342,7 @@ body:has(.export-review-overlay.active) #toast-area [data-review-feedback] { dis
    to the original renderer before the success-only fitting and click. */
 .export-relay-layer { position: absolute; inset: 0; pointer-events: none; }
 .export-review-stage[data-relaying] > svg:not(.export-relay-layer) {
-  opacity: 0;
-  transition: opacity 120ms ease-out;
+  visibility: hidden;
 }
 .export-relay-layer [data-relay-socket] { opacity: 0; }
 .export-relay-layer [data-relay-socket][data-docked] { opacity: 1; }
@@ -385,17 +384,28 @@ body:has(.export-review-overlay.active) #toast-area [data-review-feedback] { dis
   place-items: center;
   border: 1px solid currentColor;
   border-radius: 50%;
-  inline-size: 1.3em;
-  block-size: 1.3em;
-  font-size: .92em;
+  inline-size: 1.35em;
+  block-size: 1.35em;
   line-height: 1;
+}
+.export-phase-icon {
+  display: block;
+  inline-size: 10px;
+  block-size: 10px;
 }
 .export-phase-stop:not(:last-child)::after {
   content: '';
-  inline-size: 8px;
+  inline-size: 10px;
   border-block-start: 1px solid var(--border2);
+  transform-origin: inline-start center;
+}
+.export-phase-stop[data-phase-state="ended"]:not(:last-child)::after {
+  border-block-start-color: color-mix(in srgb, var(--status-complete-text) 58%, var(--border2));
 }
 .export-phase-stop[data-phase-state="running"] { color: var(--text); font-weight: 650; }
+.export-phase-stop[data-phase-state="running"] .export-phase-mark {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--text) 14%, transparent);
+}
 .export-phase-stop[data-phase-state="ended"] .export-phase-mark { color: var(--status-complete-text); }
 .export-phase-stop[data-phase-state="failed"] { color: var(--status-error-text); }
 .export-phase-stop:is([data-phase-state="ended"], [data-phase-state="running"]) .export-phase-outcome {
@@ -408,12 +418,16 @@ body:has(.export-review-overlay.active) #toast-area [data-review-feedback] { dis
 }
 .export-phase-outcome { font-size: var(--studio-text-micro); }
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  :root[data-motion-mode="full"]:not([data-motion="reduce"]) .export-phase-stop[data-seating] .export-phase-mark {
+  :root[data-motion-mode="full"] .export-phase-stop[data-seating] .export-phase-mark {
     animation: export-phase-seat var(--studio-motion-fast) var(--studio-easing) both;
   }
+  :root[data-motion-mode="full"] .export-phase-stop[data-connector-seating]:not(:last-child)::after {
+    animation: export-phase-connector-draw 180ms var(--studio-easing-unfold, cubic-bezier(.16,1,.3,1)) both;
+  }
 }
-@keyframes export-phase-seat { from { transform: scale(.78); opacity: .65; } }
+@keyframes export-phase-seat { from { transform: scale(.78); } to { transform: scale(1); } }
+@keyframes export-phase-connector-draw { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @media (forced-colors: active) {
-  .export-phase-stop[aria-current] .export-phase-mark { outline: 1px solid CanvasText; outline-offset: 2px; }
+  .export-phase-stop[aria-current] .export-phase-mark { box-shadow: none; outline: 1px solid CanvasText; outline-offset: 2px; }
   .export-phase-stop[data-phase-state="failed"] .export-phase-name { text-decoration: underline; }
 }

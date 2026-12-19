@@ -1539,14 +1539,13 @@ function _matHistoryApply(dir) {
   const snap = dir === "undo" ? _matHistory.undo() : _matHistory.redo();
   if (!snap) return true;
   const restoreFocus = _historyFocus("mat");
-  const priorRoughness = dir === 'undo' ? matEditor.scalars.findLast(row =>
-    String(row.name).toLowerCase().replace(/[^a-z0-9]/g, '') === 'roughness')?.value : undefined;
+  const priorDraft = {colors: matEditor.colors, scalars: matEditor.scalars};
   matEditor.colors = snap.colors;
   matEditor.scalars = snap.scalars;
   renderMatEditor();
   dyeRefresh(0);
   _syncHistoryButtons("mat", _matHistory);
-  window.AtelierMaterialBallUI?.undoRoughness(document.getElementById('mat-stage'), priorRoughness);
+  window.AtelierMaterialBallUI?.snapbackDraft(document.getElementById('mat-stage'), priorDraft);
   restoreFocus?.();
   return true;
 }
@@ -1976,7 +1975,7 @@ function _dyeShow(editor, img, src, key) {
     if (switchView) {
       const mode = window.AtelierMotionPolicy?.mode();
       if (editor.dyeOff || !editor.dyeMask || editor.dyeView !== switchView ||
-          !['calm', 'full'].includes(mode) || matchMedia('(forced-colors: active)').matches) return;
+          !['calm', 'full'].includes(mode)) return;
       window.AtelierPolish?.play(img, [{opacity:0.25}, {opacity:1}], mode === 'full' ? 195 : 110);
     } else {
       window.AtelierPolish?.play(img, [{clipPath:'inset(0 0 100% 0)'}, {clipPath:'inset(0)'}],

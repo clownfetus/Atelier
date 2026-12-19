@@ -67,6 +67,10 @@ function registrationGrid(layout) {
   if (grid) return grid;
   const cells = Array.from({length:GRID_SIZE ** 2}, () => []), broad = [];
   const {attribute, index, start, end} = layout;
+  const maxTris = Math.max(0, Math.floor((end - start) / 3));
+  const verts = new Uint32Array(maxTris * 3);
+  const data = new Float64Array(maxTris * 7);
+  let triCount = 0;
   for (let offset = start; offset < end; offset += 3) {
     const a = index ? index.getX(offset) : offset;
     const b = index ? index.getX(offset + 1) : offset + 1;
@@ -76,13 +80,19 @@ function registrationGrid(layout) {
     const wx = attribute.getX(c) - ux, wy = attribute.getY(c) - uy;
     const det = vx * wy - vy * wx;
     if (Math.abs(det) < 1e-10) continue;
-    const tri = {a,b,c,ux,uy,vx,vy,wx,wy,det};
+    const tri = triCount++;
+    const vOff = tri * 3, dOff = tri * 7;
+    verts[vOff] = a; verts[vOff + 1] = b; verts[vOff + 2] = c;
+    data[dOff] = ux; data[dOff + 1] = uy;
+    data[dOff + 2] = vx; data[dOff + 3] = vy;
+    data[dOff + 4] = wx; data[dOff + 5] = wy;
+    data[dOff + 6] = det;
     const x0 = cell(ux + Math.min(0,vx,wx) - 1e-6), x1 = cell(ux + Math.max(0,vx,wx) + 1e-6);
     const y0 = cell(uy + Math.min(0,vy,wy) - 1e-6), y1 = cell(uy + Math.max(0,vy,wy) + 1e-6);
     if ((x1 - x0 + 1) * (y1 - y0 + 1) > 16) { broad.push(tri); continue; }
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) cells[y * GRID_SIZE + x].push(tri);
   }
-  grid = {cells,broad}; grids.set(layout,grid);
+  grid = {cells, broad, verts, data}; grids.set(layout, grid);
   return grid;
 }
 
@@ -91,17 +101,23 @@ function registrationGrid(layout) {
 export function projectUVPoint(mesh, layout, u, v, target) {
   if (!mesh?.geometry?.attributes?.position || !layout?.attribute ||
       !(u >= 0 && u <= 1 && v >= 0 && v <= 1)) return false;
-  const {cells,broad} = registrationGrid(layout);
+  const {cells, broad, verts, data} = registrationGrid(layout);
   let found = false;
   mesh.updateWorldMatrix(true, false);
   for (const candidates of [cells[cell(v) * GRID_SIZE + cell(u)], broad]) {
-    for (const {a,b,c,ux,uy,vx,vy,wx,wy,det} of candidates) {
-      const x = u - ux, y = v - uy;
+    for (let idx = 0; idx < candidates.length; idx++) {
+      const tri = candidates[idx];
+      const dOff = tri * 7;
+      const x = u - data[dOff], y = v - data[dOff + 1];
+      const vx = data[dOff + 2], vy = data[dOff + 3];
+      const wx = data[dOff + 4], wy = data[dOff + 5];
+      const det = data[dOff + 6];
       const wb = (x * wy - y * wx) / det, wc = (vx * y - vy * x) / det, wa = 1 - wb - wc;
       if (wa < -1e-6 || wb < -1e-6 || wc < -1e-6) continue;
-      mesh.getVertexPosition(a,corners[0]);
-      mesh.getVertexPosition(b,corners[1]);
-      mesh.getVertexPosition(c,corners[2]);
+      const vOff = tri * 3;
+      mesh.getVertexPosition(verts[vOff], corners[0]);
+      mesh.getVertexPosition(verts[vOff + 1], corners[1]);
+      mesh.getVertexPosition(verts[vOff + 2], corners[2]);
       projected.copy(corners[0]).multiplyScalar(wa).addScaledVector(corners[1],wb)
         .addScaledVector(corners[2],wc).applyMatrix4(mesh.matrixWorld);
       if (!Number.isFinite(projected.x + projected.y + projected.z)) return false;
@@ -310,6 +326,7 @@ export function createUVInspector(api) {
     registrationFrame = 0;
     hoverPoint = null;
     loupe.hidden = true;
+    loupe.classList.remove('is-uv-echo');
     $('viewport-uv-hover').textContent = '';
     $('viewport-uv-hover').hidden = true;
     scroll.classList.remove('has-uv-reticle');
@@ -591,8 +608,12 @@ export function createUVInspector(api) {
     registrationFrame = 0;
     setHoverPoint({u,v});
     window.AtelierAIMotion?.pulseClass?.($('viewport-uv-hover'), 'is-uv-locked', 480);
-    if (projectUVPoint(surface.object,layout,u,v,sharedPoint)) api.onUvConfirm?.(sharedPoint);
-    else api.onUvHover?.(null);
+    if (projectUVPoint(surface.object,layout,u,v,sharedPoint)) {
+      if (window.AtelierMotionPolicy?.mode?.() === 'full') {
+        window.AtelierAIMotion?.pulseClass?.(loupe, 'is-uv-echo', 260);
+      }
+      api.onUvConfirm?.(sharedPoint);
+    } else api.onUvHover?.(null);
   });
   wireCanvas.addEventListener('pointerleave', () => {
     cancelAnimationFrame(registrationFrame);

@@ -3063,10 +3063,6 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
       return gen;
     }
     body.root.visible=true;
-    // Only the newly decoded form moves, not the selector or source card.
-    if (intent?.variantCarry && current()) {
-      window.AtelierAIMotion?.pulseClass($('viewport-canvas'), 'is-variant-carried', 180);
-    }
     frameCamera();
     assembly?.sync();
     setViewportLoaderState('ready');destroyViewportLoader();$('viewport-loading').style.display='none';
@@ -3082,7 +3078,15 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
     setViewportLoaderState('ready');
     destroyViewportLoader();
     $('viewport-loading').style.display = 'none';
-    loadMaterials(chromaSkin || skinId);
+    const matReady = loadMaterials(chromaSkin || skinId);
+    // Only the newly decoded form moves once its surface is ready, not the selector or source card.
+    if (intent?.variantCarry && matReady) {
+      matReady.finally(() => {
+        if (gen === generation && current() && body.root.visible) {
+          window.AtelierAIMotion?.pulseClass($('viewport-canvas'), 'is-variant-carried', 240);
+        }
+      });
+    }
     rememberWorkspace();
     syncPreviewAnimation();
     // offer other material sets (chromas) for this mesh — keyed off the mesh's real path

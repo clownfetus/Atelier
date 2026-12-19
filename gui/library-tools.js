@@ -290,6 +290,8 @@
     catch (_) { host.remove(); state.handoff = null; return; }
     const stop = motion.fly({piece:'texture', from, to, host,
       valid:() => previewState === state && previewDialog.open && exactTextureCard(state) === button,
+      stateValid:() => previewState === state && previewDialog.open && button.isConnected,
+      observe:[document.getElementById('grid-area'), previewDialog].filter(Boolean),
       onDone:() => host.remove()});
     if (!stop) { host.remove(); state.handoff = null; }
     else state.handoff.stop = stop;
@@ -311,7 +313,9 @@
     const to = from && exactTextureCard(state) === card && textureCardPoint(card);
     if (to && (document.activeElement === card || document.activeElement?.parentElement === card.parentElement)) {
       motion.fly({piece:'texture', direction:'back', from, to,
-        valid:() => !previewDialog.open && exactTextureCard(state) === card && !!textureCardPoint(card)});
+        valid:() => !previewDialog.open && exactTextureCard(state) === card && !!textureCardPoint(card),
+        stateValid:() => !previewDialog.open && card.isConnected,
+        observe:[document.getElementById('grid-area'), card].filter(Boolean)});
     }
   }
   let previewState = null;
@@ -436,13 +440,16 @@
         const w = layer.image.naturalWidth, h = layer.image.naturalHeight;
         if (layer.status !== 'loaded' || source.hidden || !w || !h) return;
         const scale = Math.min(1, 1024 / Math.max(w, h));
+        const wrap = document.createElement('span');
+        wrap.className = 'lp-peel-outgoing';
+        wrap.dataset.peelChannel = channel;
+        wrap.setAttribute('aria-hidden', 'true');
         const snapshot = document.createElement('canvas');
         snapshot.width = Math.max(1, Math.round(w * scale));
         snapshot.height = Math.max(1, Math.round(h * scale));
-        snapshot.className = 'lp-peel-outgoing';
-        snapshot.setAttribute('aria-hidden', 'true');
         snapshot.getContext('2d').drawImage(source, 0, 0, snapshot.width, snapshot.height);
-        snapshots.push({root:layer.root, snapshot});
+        wrap.append(snapshot);
+        snapshots.push({root:layer.root, snapshot:wrap});
       }
     } catch { return; }
     state.peelPending = {channel, compare:state.compare, snapshots};
@@ -453,8 +460,10 @@
     if (!pending || pending.channel !== state.channel || pending.compare !== state.compare || !canPeel()) return;
     previewPeel = pending.snapshots.map(({root, snapshot}) => {
       root.append(snapshot);
-      snapshot.addEventListener('animationend', () => snapshot.remove(), {once:true});
-      setTimeout(() => snapshot.remove(), 240);
+      snapshot.addEventListener('animationend', event => {
+        if (event.animationName === 'lp-channel-peel') snapshot.remove();
+      });
+      setTimeout(() => snapshot.remove(), 260);
       return snapshot;
     });
   }
@@ -559,7 +568,7 @@
       if (layer === state.edited && !image.hidden && !state.inspected && !state.handoff &&
           window.AtelierMotionPolicy?.allows(1)) {
         previewReveal?.destroy();
-        previewReveal = window.AtelierPolish?.play(image, [{opacity:0}, {opacity:1}], 120);
+        previewReveal = window.AtelierPolish?.play(image, [{opacity: 0}, {opacity: 1}], 120);
       }
     };
     image.onerror = () => {

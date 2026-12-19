@@ -1,15 +1,25 @@
 // Short, replaceable display-only cues. No frame loop exists at rest.
+let stillMedia = null;
+let stillMediaSource = null;
+function getStillMedia() {
+  if (typeof globalThis.matchMedia !== 'function') return null;
+  if (stillMediaSource !== globalThis.matchMedia) {
+    stillMediaSource = globalThis.matchMedia;
+    stillMedia = stillMediaSource('(prefers-reduced-motion: reduce), (forced-colors: active)');
+  }
+  return stillMedia;
+}
 export function reviewMotionAllowed(tier = 1) {
   if (typeof window === 'undefined' || typeof document === 'undefined') return false;
   return !document.hidden &&
-    !globalThis.matchMedia?.('(prefers-reduced-motion: reduce), (forced-colors: active)')?.matches &&
+    !getStillMedia()?.matches &&
     (window.AtelierMotionPolicy?.allows?.(tier) ??
       (document.documentElement.dataset.motionMode !== 'off' &&
        (tier < 3 || document.documentElement.dataset.motionMode !== 'calm')));
 }
 export function createReviewTween() {
   let frame = 0, settle = null;
-  const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce), (forced-colors: active)');
+  const still = getStillMedia();
   const events = [[globalThis.window,'atelier:preferences'],[globalThis.window,'pagehide'],[globalThis.document,'visibilitychange'],[still,'change']];
   const cut = () => {
     const end = settle;

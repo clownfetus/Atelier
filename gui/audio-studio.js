@@ -329,6 +329,13 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
 
   // Skimming borrows the current audio source, never the transport, mix or
   // playhead. No sound or media request until explicitly enabled and sampled.
+  let skimBlobCache = null;
+  let skimMoveFrame = 0, pendingSkimFraction = null;
+  function clearSkimBlobCache(keepKey = null) {
+    if (!skimBlobCache || (keepKey && skimBlobCache.key === keepKey)) return;
+    URL.revokeObjectURL(skimBlobCache.objectUrl);
+    skimBlobCache = null;
+  }
   function skimAvailable() {
     return dlg?.open && !document.hidden && !state.loadingClip && !state.mixBusy && !state.decoding &&
       state.project === window.atelierProject?.() && !!activeWave()?.duration &&
@@ -336,6 +343,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
   }
 
   function stopSkimSample(session = skim) {
+    if (skimMoveFrame) { cancelAnimationFrame(skimMoveFrame); skimMoveFrame = 0; pendingSkimFraction = null; }
     if (!session) return;
     session.sample?.abort();
     session.sample = null;
@@ -356,7 +364,9 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       session.media.removeAttribute('src');
       session.media.load();
     }
-    if (session.objectUrl) URL.revokeObjectURL(session.objectUrl);
+    if (session.objectUrl && skimBlobCache?.objectUrl !== session.objectUrl) {
+      URL.revokeObjectURL(session.objectUrl);
+    }
     session.controls.hidden = true;
     session.button.setAttribute('aria-pressed', 'false');
     if (returnFocus && session.button.isConnected && !session.button.disabled) {
@@ -372,8 +382,13 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     if (!duration) return;
     const controls = dlg.querySelector('#as-skim-controls');
     const range = controls.querySelector('input');
-    skim = {button, controls, range, duration, key:auditionKey(), url:activeAudioUrl(), project:state.project,
-      marker:dlg.querySelector('#as-skim-marker'), label:controls.querySelector('output')};
+    const wrap = dlg.querySelector('#as-wave-wrap');
+    const marker = dlg.querySelector('#as-skim-marker');
+    const key = auditionKey();
+    clearSkimBlobCache(key);
+    skim = {button, controls, range, wrap, duration, key, url:activeAudioUrl(), project:state.project,
+      marker, slice:marker.querySelector('.as-skim-slice'), pill:marker.querySelector('.as-skim-pill'),
+      label:controls.querySelector('output')};
     range.value = String(Math.round(100 * auditionPosition() / duration));
     range.setAttribute('aria-valuetext', formatTime(auditionPosition()));
     controls.hidden = false;
@@ -382,6 +397,10 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
 
   async function skimSource(session) {
     if (session.url.startsWith('blob:')) return session.url;
+    if (skimBlobCache?.key === session.key) {
+      session.objectUrl = skimBlobCache.objectUrl;
+      return session.objectUrl;
+    }
     if (!session.source) {
       session.load = new AbortController();
       session.source = (async () => {
@@ -409,8 +428,14 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
           }
         } finally { reader.releaseLock(); }
         if (!count || skim !== session) throw new Error('Preview unavailable');
-        return (session.objectUrl = URL.createObjectURL(new Blob(chunks, {type:'audio/wav'})));
-      })();
+        const objectUrl = URL.createObjectURL(new Blob(chunks, {type:'audio/wav'}));
+        clearSkimBlobCache();
+        skimBlobCache = {key:session.key, objectUrl};
+        return (session.objectUrl = objectUrl);
+      })().catch(error => {
+        session.source = null;
+        throw error;
+      });
     }
     return session.source;
   }
@@ -426,7 +451,18 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     const caption = formatTime(at);
     session.range.value = String(Math.round(fraction * 100));
     session.range.setAttribute('aria-valuetext', caption);
-    session.marker.style.left = 'calc(' + (fraction * 100) + '% + ' + (WAVE_INSET * (1 - 2 * fraction)) + 'px)';
+    const wrapWidth = session.wrap?.clientWidth || 0;
+    const innerWidth = Math.max(1, wrapWidth - WAVE_INSET * 2);
+    const x = WAVE_INSET + fraction * innerWidth;
+    session.marker.style.transform = `translate3d(${x.toFixed(2)}px, 0, 0)`;
+    if (session.slice) {
+      const slicePx = Math.max(4, Math.min(innerWidth - fraction * innerWidth, (0.2 / Math.max(0.2, session.duration)) * innerWidth));
+      session.slice.style.width = `${slicePx.toFixed(1)}px`;
+    }
+    if (session.pill) {
+      if (session.pill.textContent !== caption) session.pill.textContent = caption;
+      session.pill.dataset.align = fraction > .84 ? 'end' : fraction < .16 ? 'start' : 'center';
+    }
     session.marker.hidden = false;
     session.label.textContent = caption;
 
@@ -995,6 +1031,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     const current = () => revision === clipRevision && project === window.atelierProject?.();
     dlg?.querySelector('.as-save-pulse')?.remove();
     stopPlayback();
+    clearSkimBlobCache();
     parkDraft();
     clearReplacement();
     state.selectedGameRel = gameRel;
@@ -1573,6 +1610,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       if (dlg?.open) drawWaveform();
     });
     window.addEventListener('blur', () => closeSkim());
+    window.addEventListener('pagehide', () => { closeSkim(); clearSkimBlobCache(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden) closeSkim(); });
     if (window.lucide) window.lucide.createIcons({ nodes: [dlg] });
     return dlg;
@@ -2264,7 +2302,10 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
            aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-disabled="true" tabindex="-1"
            title="Click, drag or use the arrow keys to seek">
         <canvas id="as-wave-canvas" aria-hidden="true"></canvas>
-        <span id="as-skim-marker" class="as-skim-marker" aria-hidden="true" hidden></span>
+        <span id="as-skim-marker" class="as-skim-marker" aria-hidden="true" hidden>
+          <span class="as-skim-slice"></span>
+          <span class="as-skim-pill"></span>
+        </span>
       </div>
       <div id="as-skim-controls" class="as-skim-controls" hidden>
         <label for="as-skim-range">Skim position</label>
@@ -2310,7 +2351,16 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     });
     wrap.addEventListener('pointermove', e => {
       if (wrap.hasPointerCapture(e.pointerId)) seekPointer(e);
-      else if (skim && e.pointerType !== 'touch' && e.buttons === 0) skimAt(pointerFraction(e));
+      else if (skim && e.pointerType !== 'touch' && e.buttons === 0) {
+        pendingSkimFraction = pointerFraction(e);
+        if (!skimMoveFrame) {
+          skimMoveFrame = requestAnimationFrame(() => {
+            const next = pendingSkimFraction;
+            skimMoveFrame = 0; pendingSkimFraction = null;
+            if (next != null) skimAt(next);
+          });
+        }
+      }
     });
     wrap.addEventListener('pointerleave', () => stopSkimSample());
     wrap.addEventListener('pointercancel', () => stopSkimSample());
@@ -2770,6 +2820,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     state.loadingClip = false;
     state.subSearchOpen = false;
     stopPlayback();
+    clearSkimBlobCache();
     parkDraft();
     clearReplacement();
     state.clip = null;
