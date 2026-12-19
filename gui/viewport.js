@@ -847,13 +847,17 @@ function offerMaterialRetry(label, current, retry) {
   note(label, 'warning');
   const button = $('viewport-material-retry');
   button.hidden = false;
+  button.disabled = false;
   button.textContent = label.startsWith('Geometry ready') ? 'Retry textures' : 'Retry materials';
-  button.onclick = async () => {
+  const attempt = async () => {
     if (!current() || materialTask || button.disabled) return;
     button.disabled = true;
     try { await retry(); }
-    finally { button.disabled = false; }
+    finally {
+      if (button.onclick === attempt) button.disabled = false;
+    }
   };
+  button.onclick = attempt;
 }
 
 function beginModelPreview() {
