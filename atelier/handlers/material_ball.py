@@ -54,6 +54,7 @@ def preview(payload, indexed, revision):
 
     sources = {source["slot"]: source for source in payload.get("texture_sources", ())}
     maps = {}
+    map_sources = {}
     for slot, path in slots:
         role = _ROLES.get(_canon(slot))
         source = sources.get(slot) or {}
@@ -62,6 +63,7 @@ def preview(payload, indexed, revision):
         if not source.get("custom") and not indexed(path):
             return unsupported("A required surface texture is unavailable. Preview it on the model instead.")
         maps[role] = _url(source.get("url", ""))
+        map_sources[role] = {"path": source.get("game_rel") or path, "slot": slot, "custom": bool(source.get("custom"))}
     if "basecolour" not in maps:
         return unsupported("No verified base-colour texture is available for a sphere preview.")
 
@@ -82,6 +84,6 @@ def preview(payload, indexed, revision):
         "roughness": bounded(scalars.get("roughness"), 1 if "orm" in maps else .65),
         "metallic": bounded(scalars.get("metallic", scalars.get("metailic")), 1 if "orm" in maps else 0),
     }
-    material = {"maps": maps, "options": options, "game_rel": payload["game_rel"]}
+    material = {"maps": maps, "map_sources": map_sources, "options": options, "game_rel": payload["game_rel"]}
     signature = hashlib.sha256(json.dumps([1, revision, master_path, material], sort_keys=True).encode()).hexdigest()
     return {"ok": True, "hasColourId": False, "revision": signature, **material}

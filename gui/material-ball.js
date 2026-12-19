@@ -74,7 +74,8 @@
             const src = prepared.standalone(canvas.width);
             retain(assetKey, revisionKey, Object.freeze({ok:true, src, hasColourId:false, project, assetKey, revisionKey}));
           }
-          return {ok:true, draw:(draft, view) => prepared.draw(canvas, draft, view), dispose:prepared.dispose};
+          return {ok:true, draw:(draft, view) => prepared.draw(canvas, draft, view),
+            describe:prepared.describe, mapSources:spec.map_sources || {}, dispose:prepared.dispose};
         } catch (error) { prepared.dispose(); throw error; }
       }
       if (image) return retain(assetKey, revisionKey, image);

@@ -115,6 +115,10 @@ class MaterialBallBrowserTest(unittest.TestCase):
               const live = await AtelierMaterialBall.live(asset, 'B', {canvas});
               live.draw();
               const saved = canvas.toDataURL();
+              live.draw(null,{light:.85});
+              const relit = canvas.toDataURL();
+              live.draw();
+              const flatReset = canvas.toDataURL();
               live.draw({colors:[{name:'Base Color Tint',rgba:[.1,.8,.2,1]}]});
               const tinted = canvas.toDataURL();
               live.draw({scalars:[{name:'Roughness',value:.15},{name:'Metallic',value:.6}]});
@@ -122,9 +126,11 @@ class MaterialBallBrowserTest(unittest.TestCase):
               live.draw();
               const undone = canvas.toDataURL();
               live.dispose();
-              return {tintChanges:saved!==tinted, roughnessChanges:saved!==edited, restored:saved===undone};
+              return {tintChanges:saved!==tinted, roughnessChanges:saved!==edited, restored:saved===undone,
+                      lightChanges:saved!==relit, lightRestored:saved===flatReset};
             }''', TARGET)
-            self.assertEqual(pixels, {'tintChanges': True, 'roughnessChanges': True, 'restored': True})
+            self.assertEqual(pixels, {'tintChanges': True, 'roughnessChanges': True, 'restored': True,
+                                      'lightChanges': True, 'lightRestored': True})
             self.assertEqual(len(maps), await_maps + 3)
             self.assertEqual(page.evaluate('asset => AtelierMaterialBall.cached(asset,"B").src', TARGET), before)
 
@@ -187,14 +193,16 @@ class MaterialBallBrowserTest(unittest.TestCase):
                         for (const url of Object.values(spec.maps)) {
                             if (!(await get(url)).ok) throw Error('No verified map');
                         }
-                        function draw(canvas, draft) {
+                        window.__lightFrames = [];
+                        function draw(canvas, draft, view) {
                             guard();
+                            if (view) __lightFrames.push(view.light);
                             const tint = draft?.colors?.[0]?.rgba || spec.options.tint;
                             const ctx = canvas.getContext('2d');
                             ctx.fillStyle = 'rgb(' + tint.slice(0, 3).map(c=>Math.round(c*255)).join(',') + ')';
                             ctx.fillRect(0, 0, canvas.width, canvas.height);
                         }
-                        return {draw, dispose(){}, standalone() {
+                        return {draw, describe:draft => ({...spec.options,tint:draft?.colors?.[0]?.rgba.slice(0,3) || spec.options.tint}), dispose(){}, standalone() {
                             const canvas = document.createElement('canvas');
                             draw(canvas, null);
                             return canvas.toDataURL();
@@ -215,6 +223,7 @@ class MaterialBallBrowserTest(unittest.TestCase):
                     return
                 route.fulfill(json={'ok':True, 'game_rel':game_rel, 'revision':version,
                     'maps':{'basecolour':'/api/texture_png?game_rel=base&max_dim=256'},
+                    'map_sources':{'basecolour':{'path':'Characters/Fixture/Textures/T_Base','slot':'BaseColorMap','custom':False}},
                     'options':{'tint':[1,.3,.15], 'roughness':.6, 'metallic':0, 'normalStrength':1}})
             elif path == '/api/texture_png':
                 route.fulfill(content_type='image/png', body=map_bytes('base'))
@@ -231,7 +240,7 @@ class MaterialBallBrowserTest(unittest.TestCase):
                        if urlsplit(route.request.url).hostname == '127.0.0.1' else route.abort())
             page.goto('http://127.0.0.1:8127/', wait_until='domcontentloaded')
             page.evaluate('gameRel => openPeek(gameRel)', TARGET)
-            frame = page.locator('#mat-stage canvas')
+            frame = page.get_by_role('img',name='Live material sphere under preview lighting')
             status = page.locator('#mat-stage [role=status]')
             expect(frame).to_be_visible()
             draft = frame.evaluate('canvas=>canvas.toDataURL()')
@@ -272,6 +281,28 @@ class MaterialBallBrowserTest(unittest.TestCase):
             expect(text).to_have_value('p')
             expect(peek).to_have_attribute('aria-pressed','false')
             self.assertEqual(requests, [('A',TARGET)], 'All peeks reuse the one verified renderer')
+            page.locator('.material-hero-readout summary').click()
+            expect(page.get_by_role('row',name='Base tint (linear RGB) 1 / 0.3 / 0.15 0.1 / 0.8 / 0.2')).to_be_visible()
+            expect(page.get_by_text('Characters/Fixture/Textures/T_Base',exact=True)).to_be_visible()
+            self.assertFalse(page.get_by_text('Normal strength',exact=True).count())
+            trial = page.get_by_role('button',name='Change preview light')
+            trial.press('Enter')
+            expect(trial).to_have_attribute('aria-pressed','true')
+            page.wait_for_function('__lightFrames.at(-1) === .72')
+            trial.press('Escape')
+            expect(trial).to_be_focused()
+            page.wait_for_function('__lightFrames.at(-1) === 0')
+            page.evaluate("window.AtelierMotionPolicy = {mode: () => 'full'}")
+            page.emulate_media(reduced_motion='no-preference',forced_colors='none')
+            trial = page.get_by_role('button',name='Sweep light')
+            trial.press('Enter')
+            expect(trial).to_have_attribute('aria-disabled','true')
+            page.wait_for_function('__lightFrames.some(light=>light > 0 && light !== .72)')
+            expect(trial).to_have_attribute('aria-disabled','false')
+            self.assertEqual(page.evaluate('__lightFrames.at(-1)'),0)
+            self.assertEqual(requests, [('A',TARGET)], 'The sweep and readout reuse the current decoded maps')
+            page.emulate_media(reduced_motion='reduce',forced_colors='active')
+
 
             peek.click()
             expect(status).to_have_text('Saved preview · your draft is unchanged')

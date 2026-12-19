@@ -162,7 +162,11 @@
     peek.hidden = true;
     peek.setAttribute('aria-pressed', 'false');
     peek.setAttribute('aria-keyshortcuts', 'P');
-    controls.append(resetAngle, peek);
+    const trial = document.createElement('button');
+    trial.type = 'button';
+    trial.className = 'btn btn-small material-hero-light';
+    trial.hidden = true;
+    controls.append(resetAngle, peek, trial);
     head.append(heading, controls);
     const plate = document.createElement('div');
     plate.className = 'material-hero-plate';
@@ -192,7 +196,12 @@
     hint.textContent = ' · Drag sphere to inspect light · Focus Peek at saved and hold P, or toggle it.';
     hint.hidden = true;
     note.append(hint);
-    stage.append(head, plate, status, note);
+    const comparison = document.createElement('details');
+    comparison.className = 'material-hero-readout';
+    comparison.hidden = true;
+    comparison.innerHTML = '<summary>Preview values and maps</summary><div></div>';
+    const readout = comparison.lastElementChild;
+    stage.append(head, plate, status, note, comparison);
     host.append(stage);
     host.hidden = false;
 
@@ -201,11 +210,49 @@
     let controller, live, frame, ready = false, dirty = false, lastDraft;
     let peekMode, peekSignature, draftFrame, snapback, paintedState;
     let yaw = DEFAULT_YAW, pitch = 0, viewRevision = 0, lastView = -1, drag = null, orbitReturn = null;
-    let peekWipe = null;
+    let peekWipe = null, lightSweep = null, stillLight = false, readoutStamp = '';
+    const labels = {basecolour:'Base colour', normal:'Normal', orm:'Occlusion / roughness / metallic'};
+    function paintReadout(values) {
+      if (!comparison.open || !live?.describe) return;
+      const saved = live.describe(null), draft = live.describe(values), sources = live.mapSources;
+      const stamp = JSON.stringify([saved,draft,sources]);
+      if (stamp === readoutStamp) return;
+      readoutStamp = stamp;
+      const maps = Object.entries(labels).flatMap(([role,label]) => sources[role] ? [[role,label,sources[role]]] : []);
+      const tip = document.createElement('p');
+      tip.textContent = 'Saved and draft use the same maps here. These are sphere preview inputs, not final in-game values.';
+      const table = document.createElement('table');
+      const head = table.createTHead().insertRow();
+      for (const title of ['Preview input','Saved','Draft']) {
+        const column = document.createElement('th');
+        column.scope = 'col'; column.textContent = title; head.append(column);
+      }
+      const body = table.createTBody();
+      const fmt = value => Array.isArray(value) ? value.join(' / ') : String(value);
+      const fields = [['tint','Base tint (linear RGB)'],
+        ['roughness',sources.orm ? 'Roughness multiplier' : 'Roughness'],
+        ['metallic',sources.orm ? 'Metallic multiplier' : 'Metallic']];
+      if (sources.normal) fields.push(['normalStrength','Normal strength']);
+      for (const [key,title] of fields) {
+        const row = body.insertRow(), name = document.createElement('th');
+        name.scope = 'row'; name.textContent = title; row.append(name);
+        row.insertCell().textContent = fmt(saved[key]);
+        row.insertCell().textContent = fmt(draft[key]);
+      }
+      const paths = document.createElement('dl');
+      for (const [,label,map] of maps) {
+        const name = document.createElement('dt'), path = document.createElement('dd');
+        name.textContent = label + (map.custom ? ' · Custom' : '');
+        path.textContent = map.path;
+        paths.append(name,path);
+      }
+      readout.replaceChildren(tip,table,paths);
+    }
     const allowFullMotion = () => !document.hidden && !stillMedia?.matches &&
       window.AtelierMotionPolicy?.mode?.() === 'full';
     const owner = {project, refresh, snapshot, undoRoughness, snapbackDraft, update(changed) {
       dirty = changed;
+      settleLight();
       if (peekMode && peekSignature !== liveSignature(draft())) stopPeek();
       schedule();
     }, dispose};
@@ -245,11 +292,40 @@
       anim.finished.then(stop, stop);
     }
 
+    function syncTrial() {
+      const full = allowFullMotion();
+      trial.textContent = full ? 'Sweep light' : 'Change preview light';
+      trial.hidden = !ready || canvas.hidden;
+      trial.setAttribute('aria-disabled',String(!!lightSweep || !!peekMode));
+      if (full) trial.removeAttribute('aria-pressed');
+      else trial.setAttribute('aria-pressed',String(stillLight));
+    }
+    function settleLight() {
+      if (lightSweep || stillLight) {
+        lightSweep = null; stillLight = false; viewRevision++; schedule();
+      }
+      syncTrial();
+    }
+    trial.addEventListener('click',event => {
+      if (!event.isTrusted || !ready || !owns() || lightSweep || peekMode || stage.closest('[inert]')) return;
+      if (allowFullMotion()) lightSweep = {start:null};
+      else stillLight = !stillLight;
+      viewRevision++;
+      syncTrial(); schedule();
+    },events);
+    stage.addEventListener('keydown',event => {
+      if (event.key === 'Escape' && (lightSweep || stillLight)) {
+        event.preventDefault(); event.stopPropagation(); settleLight();
+      }
+    },events);
+    comparison.addEventListener('toggle',() => paintReadout(draft()),events);
     function startPeek(mode) {
       if (peekMode || !ready || peek.hidden || !owns() || canvas.hidden || document.hidden) return;
+      settleLight();
       snapback = null;
       orbitReturn = null;
       peekMode = mode;
+      syncTrial();
       peekSignature = liveSignature(draft());
       peek.setAttribute('aria-pressed', 'true');
       plate.dataset.peeking = 'true';
@@ -266,6 +342,7 @@
         outgoing.getContext('2d').drawImage(canvas, 0, 0);
       }
       peekMode = null;
+      syncTrial();
       peekSignature = null;
       peek.setAttribute('aria-pressed', 'false');
       delete plate.dataset.peeking;
@@ -299,13 +376,16 @@
       if (event.key.toLowerCase() === 'p' && peekMode === 'hold') stopPeek();
     }, events);
     peek.addEventListener('blur', () => stopPeek(), events);
-    window.addEventListener('blur', () => stopPeek(), events);
-    document.addEventListener('visibilitychange', () => { if (document.hidden) { clearPeekWipe(); stopPeek(); } }, events);
+    window.addEventListener('blur', () => { stopPeek(); settleLight(); }, events);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { clearPeekWipe(); stopPeek(); settleLight(); } }, events);
     window.addEventListener('atelier:preferences', clearPeekWipe, events);
     stillMedia?.addEventListener('change', clearPeekWipe, events);
+    window.addEventListener('atelier:preferences', settleLight, events);
+    stillMedia?.addEventListener('change', settleLight, events);
 
     // Interactive on-demand sphere orbit: renders strictly on drag frames, zero idle loop.
     function resetSphereView() {
+      settleLight();
       if (!isRotated()) return;
       if (!allowFullMotion()) {
         yaw = DEFAULT_YAW; pitch = 0; viewRevision++; orbitReturn = null;
@@ -320,6 +400,7 @@
     canvas.addEventListener('dblclick', () => { if (ready && !canvas.hidden) resetSphereView(); }, events);
     canvas.addEventListener('pointerdown', event => {
       if (!ready || canvas.hidden || event.button !== 0 || !event.isPrimary) return;
+      settleLight();
       orbitReturn = null;
       drag = {id:event.pointerId, x:event.clientX, y:event.clientY, yaw, pitch};
       try { canvas.setPointerCapture?.(event.pointerId); } catch (_) {}
@@ -352,7 +433,8 @@
       const values = draft(), signature = liveSignature(values);
       // A confirmed save may arrive mid-Undo. Its receipt must never sample
       // interpolated pixels or compete with the newly confirmed tray flight.
-      if (snapback?.signature === signature || orbitReturn) {
+      if (snapback?.signature === signature || orbitReturn || lightSweep || stillLight) {
+        settleLight();
         if (orbitReturn) { yaw = DEFAULT_YAW; pitch = 0; orbitReturn = null; viewRevision++; }
         try { live.draw(values, {yaw, pitch}); } catch (_) { return null; }
         lastDraft = signature;
@@ -379,7 +461,9 @@
       paintedState = null;
       snapback = null;
       orbitReturn = null;
-      endDrag();
+      lightSweep = null; stillLight = false;
+      readoutStamp = ''; comparison.hidden = true; readout.replaceChildren();
+      syncTrial(); endDrag();
     }
 
     function dispose() {
@@ -389,7 +473,7 @@
     }
     function fallbackOnly(message) {
       peek.setAttribute('aria-disabled', 'true');
-      resetAngle.hidden = true;
+      resetAngle.hidden = trial.hidden = comparison.hidden = true;
       canvas.hidden = true;
       fallback.removeAttribute('hidden');
       announce(message);
@@ -468,7 +552,17 @@
             }
             syncResetAngle();
           }
-          const view = {yaw, pitch};
+          if (lightSweep && !allowFullMotion()) { lightSweep = null; viewRevision++; }
+          let light = stillLight ? .72 : 0;
+          if (lightSweep) {
+            lightSweep.start ??= now;
+            const t = Math.min(1,Math.max(0,(now-lightSweep.start)/620));
+            light = t < 1 ? Math.sin(Math.PI*t) ** 2 : 0;
+            viewRevision++;
+            if (t === 1) lightSweep = null;
+            else schedule();
+          }
+          const view = {yaw, pitch, light};
           if (snapback && (snapback.signature !== signature || !allowFullMotion() || peekMode)) snapback = null;
           if (snapback) {
             snapback.start ??= now;
@@ -512,7 +606,9 @@
           fallback.setAttribute('hidden', '');
           if (peek.hidden) peek.hidden = hint.hidden = false;
           if (peek.hasAttribute('aria-disabled')) peek.removeAttribute('aria-disabled');
-          syncResetAngle();
+          comparison.hidden = !live?.describe;
+          paintReadout(values);
+          syncResetAngle(); syncTrial();
           announce(peekMode ? 'Saved preview · your draft is unchanged' : draftLabel());
         } catch (_) {
           stopPeek(false);

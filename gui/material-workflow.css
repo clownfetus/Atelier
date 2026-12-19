@@ -386,3 +386,10 @@
   flex: 0 0 100%;
   min-block-size: 1.5em;
 }
+
+.material-hero-readout { min-width: 0; color: var(--text); font: var(--studio-type-detail); }
+.material-hero-readout summary { cursor: pointer; }
+.material-hero-readout table { width: 100%; border-collapse: collapse; text-align: start; }
+.material-hero-readout th,
+.material-hero-readout td { padding: 4px 6px; vertical-align: top; text-align: start; overflow-wrap: anywhere; }
+.material-hero-readout dd { margin: 0 0 8px; overflow-wrap: anywhere; color: var(--muted); }

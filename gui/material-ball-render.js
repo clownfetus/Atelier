@@ -53,7 +53,7 @@ function studio() {
     const ball = new THREE.Mesh(new THREE.SphereGeometry(.97, 40, 32), null);
     ball.rotation.y = .22;
     scene.add(ball);
-    return rig = {render, lighting, scene, camera, ball};
+    return rig = {render, lighting, scene, camera, ball, key};
   } catch (error) {
     render.dispose();
     render.forceContextLoss();
@@ -136,34 +136,46 @@ export async function prepare(spec, get, guard) {
     activeSessions++;
     counted = true;
     clearTimeout(expire);
-    function renderFrame(draft, size, view) {
-      guard();
-      if (closed) throw new Error('Material preview closed.');
+    function values(draft) {
       const {tint, roughness, metallic, normalStrength} = spec.options;
       const colors = Object.fromEntries((draft?.colors || []).map(row => [key(row.name), row.rgba]));
       const scalars = Object.fromEntries((draft?.scalars || []).map(row => [key(row.name), row.value]));
       const rgb = colors.basecolortint || colors.basetint || tint;
-      material.color.setRGB(...tint.map((base, index) => bound(rgb[index], base, 8)));
-      material.normalScale.setScalar(bound(scalars.normalintensity, normalStrength, 2));
-      material.roughness = bound(scalars.roughness, roughness);
-      material.metalness = bound(scalars.metallic ?? scalars.metailic, metallic);
-      const {render, scene, camera, ball} = studio();
+      return {tint:tint.map((base,index)=>bound(rgb[index],base,8)),
+        normalStrength:bound(scalars.normalintensity,normalStrength,2),
+        roughness:bound(scalars.roughness,roughness),
+        metallic:bound(scalars.metallic ?? scalars.metailic,metallic)};
+    }
+    function renderFrame(draft, size, view) {
+      guard();
+      if (closed) throw new Error('Material preview closed.');
+      const v = values(draft);
+      material.color.setRGB(...v.tint);
+      material.normalScale.setScalar(v.normalStrength);
+      material.roughness = v.roughness;
+      material.metalness = v.metallic;
+      const {render, scene, camera, ball, key} = studio();
       if (render.domElement.width !== size) render.setSize(size, size, false);
       const yaw = Number.isFinite(view?.yaw) ? view.yaw : DEFAULT_YAW;
       const pitch = Number.isFinite(view?.pitch) ? view.pitch : 0;
+      const sweep = bound(view?.light, 0);
       try {
+        // Preview-local: no change to the room lighting, mesh or material params.
+        if (sweep) key.position.set(-2.6 + 5.2*sweep, 3.1 - .8*sweep, 3.8);
         ball.rotation.set(pitch, yaw, 0);
         ball.material = material;
         render.render(scene, camera);
         if (render.getContext().isContextLost()) { dispose(); throw new Error('Material preview lost its graphics context.'); }
         return render.domElement;
       } finally {
+        key.position.set(-2.6,3.1,3.8);
         ball.rotation.set(0, DEFAULT_YAW, 0);
         ball.material = null;
         scheduleExpiry();
       }
     }
     return {
+      describe:values,
       draw(canvas, draft, view) {
         const source = renderFrame(draft, canvas.width, view);
         const context = canvas.getContext('2d', {alpha:true});
