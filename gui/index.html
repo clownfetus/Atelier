@@ -207,7 +207,11 @@
       <code id="library-specimen-path"></code>
       <div class="library-specimen-actions">
         <button class="btn" id="library-specimen-animated" type="button" hidden>Find animated texture</button>
+        <button class="btn" id="library-specimen-angles" type="button" hidden>Inspect angles</button>
         <button class="btn" id="library-specimen-copy" type="button">Copy path</button>
+      </div>
+      <div id="library-specimen-angle-sheet" hidden>
+        <p role="status"></p><img hidden alt="Front, side and back views, left to right">
       </div>
       <p id="library-specimen-nameplate-note" hidden>This is the static fallback. It does not replace the animation.</p>
     </section>
@@ -622,6 +626,7 @@
       <span id="viewport-navigation">Drag to orbit <span aria-hidden="true">·</span> Pan <span aria-hidden="true">·</span> Zoom</span>
       <div class="vp-status-line">
         <span id="viewport-status" role="status" aria-live="polite">Ready</span>
+        <button type="button" id="viewport-material-retry" class="btn btn-sm" hidden>Retry textures</button>
         <i class="vp-status-icon" data-outcome="success" data-lucide="check" size="18" aria-hidden="true"></i>
         <i class="vp-status-icon" data-outcome="warning" data-lucide="alert-triangle" size="18" aria-hidden="true"></i>
         <i class="vp-status-icon" data-outcome="error" data-lucide="x" size="18" aria-hidden="true"></i>

@@ -11,6 +11,7 @@ import { createPreviewGltfLoader } from './viewport-preview-gltf.js';
 import { createViewportInspection } from './viewport-inspection.js';
 import { createViewportIsolation } from './viewport-isolation.js';
 import { createViewportAnimation } from './viewport-animation.js';
+import { staticAssetAngles } from './viewport-asset-angles.js';
 import { createViewportFloor, paintNorthScan } from './viewport-effects.js';
 import { galleryShade } from './viewport-gallery.js';
 import { textureRoles, cosmicSurface, capeLiningSlot, characterSurfaceDetails, applyPreviewOrm, discardParallelTangents, addLunaEyeAtlasUV, repairCollapsedPreviewNormals, addArcanaForearmWeights, applyYggrootGemColours, loadYggrootRuneAtlas, paintedCrystalDiffuse, previewPaintTint, previewOpacityMap, translucentPreview, previewEffects, translucentTextureSlot, applyEyeOverlay, hairShadowSources, isHairSlot, hasShadowUV, preparePreviewTexture, applySurface, usesTorchHeat, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
@@ -294,6 +295,8 @@ function beginGalleryLoad() {
 }
 
 function cancelMaterialLoad() {
+  $('viewport-material-retry').hidden = true;
+  $('viewport-material-retry').onclick = null;
   clearTextureBacklight();
   const load = materialLoad;
   materialLoad = null;
@@ -839,7 +842,23 @@ function startViewportLoader() {
 
 // One local Activity per explicit geometry load. Appearance, animation,
 // section selection and subsequent redraws are not separate jobs.
+function offerMaterialRetry(label, current, retry) {
+  if (!current()) return;
+  note(label, 'warning');
+  const button = $('viewport-material-retry');
+  button.hidden = false;
+  button.textContent = label.startsWith('Geometry ready') ? 'Retry textures' : 'Retry materials';
+  button.onclick = async () => {
+    if (!current() || materialTask || button.disabled) return;
+    button.disabled = true;
+    try { await retry(); }
+    finally { button.disabled = false; }
+  };
+}
+
 function beginModelPreview() {
+  const stages = $('viewport-appearance')?.lastElementChild;
+  if (stages) stages.textContent = 'Loading model geometry…';
   modelLoading = true;
   modelLoad = {id:crypto.randomUUID(), project:viewportProject};
   loader.setRequestHeader({'X-Atelier-Project':encodeURIComponent(viewportProject),'X-Atelier-Preview':modelLoad.id});
@@ -1987,6 +2006,7 @@ function loadMaterials(skinId, additions=null) {
   const load = additions && materialLoad && !materialLoad.controller.signal.aborted ? materialLoad
     : {id:crypto.randomUUID(), controller:new AbortController(), project:viewportProject, spinner:null};
   materialLoad = load;
+  $('viewport-material-retry').hidden = true;
   inspection?.setLoading(true);
   const task = loadMaterialSet(skinId, load, additions).finally(() => load.spinner?.remove()); materialTask = task; inspection?.refresh();
   const settled = result => {
@@ -2006,6 +2026,15 @@ async function loadMaterialSet(skinId, load, additions=null) {
   window.AtelierViewportIdentity?.show(skinId,heroId);
   const gen = generation;
   const matGen = additions ? materialGeneration : ++materialGeneration;
+  const current = () => gen === generation && matGen === materialGeneration && load === materialLoad
+    && !load.controller.signal.aborted && load.project === viewportProject && currentSkin === skinId;
+  const retryMetadata = () => {
+    if (hasPendingEdits() || recolour.pending?.()) {
+      note('Save or revert edits before retrying materials.', 'warning');
+      return;
+    }
+    return loadMaterials(skinId, additions);
+  };
   if(!additions) {
     inspection?.clearMaterials();
     recolour.discard();
@@ -2019,6 +2048,8 @@ async function loadMaterialSet(skinId, load, additions=null) {
   const bindings = additions?.meshes || meshSlots;
   const foreign = !!(meshSkin && skinId !== meshSkin);   // applying another skin's materials
   const spinner = document.createElement('span'); spinner.className = 'vp-load-status';
+  const stages = $('viewport-appearance')?.lastElementChild;
+  if (stages && !modelLoading) stages.textContent = 'Geometry ready · Loading appearance…';
   spinner.innerHTML = '<span>Loading materials…</span>';
   $('viewport-status').replaceChildren(spinner);
   $('viewport-status').dataset.kind = 'info';
@@ -2042,14 +2073,14 @@ async function loadMaterialSet(skinId, load, additions=null) {
   } catch (e) {
     if (e.name !== 'AbortError') console.warn('viewport: skin_materials request failed', e);
     if (spinner) spinner.remove();
-    if (e.name !== 'AbortError' && gen === generation && matGen === materialGeneration) note('Materials could not be loaded. Reopen the preview to retry.', 'warning');
+    if (e.name !== 'AbortError') offerMaterialRetry('Materials could not be loaded.', current, retryMetadata);
     return false;
   }
   if (gen !== generation || matGen !== materialGeneration) { if (spinner) spinner.remove(); return; }
   if (!res || !res.ok || !res.materials) {
     console.warn('viewport: skin_materials bad response', res);
     if (spinner) spinner.remove();
-    note('Materials could not be loaded. Reopen the preview to retry.', 'warning');
+    offerMaterialRetry('Materials could not be loaded.', current, retryMetadata);
     return false;
   }
 
@@ -2075,6 +2106,14 @@ async function loadMaterialSet(skinId, load, additions=null) {
   const warm = !additions && editableDiffuse.size + editableNative.size === 1;
   const warmDiffuse = warm && [...editableDiffuse][0], warmNative = warm && [...editableNative][0];
   const texJobs = [];
+  // Keep exact slot/map descriptors so retries only request failed textures.
+  function queueTexture(name, path, slot, version, url, applied) {
+    const run = () => applyMatTexture(name, path, slot, version, url).then(result => {
+      if (result && current()) applied?.();
+      return result;
+    });
+    texJobs.push({name, run, pending:run()});
+  }
   let hiddenSection = false;
   for (const [name, info] of Object.entries(matched)) {
     info.baseIdx = info.eye_preview ? -1 : previewBaseIdx(info);
@@ -2109,38 +2148,34 @@ async function loadMaterialSet(skinId, load, additions=null) {
     // loading BaseColor renders them all identically. Ask for the server-side composite instead.
     if (info.eye_preview) {
       const eyeUrl = `/api/eye_texture?game_rel=${encodeURIComponent(info.game_rel)}&v=${info.eye_ver}`;
-      texJobs.push(applyMatTexture(name, tex.ScleraBaseColor, info.eye_atlas ? 'eyeAtlasMap' : 'map', info.eye_ver, eyeUrl));
-      if (info.eye_emission && !roles.emissive) texJobs.push(applyMatTexture(name, tex.IrisBaseColor,
-        'eyeEmissiveMap', info.eye_ver, eyeUrl + '&layer=emissive'));
+      queueTexture(name, tex.ScleraBaseColor, info.eye_atlas ? 'eyeAtlasMap' : 'map', info.eye_ver, eyeUrl);
+      if (info.eye_emission && !roles.emissive) queueTexture(name, tex.IrisBaseColor,
+        'eyeEmissiveMap', info.eye_ver, eyeUrl + '&layer=emissive');
     } else if (info.dyeable) {
       const materialSource = info.preview_game_rel || info.game_rel;
-      texJobs.push(applyMatTexture(name, tex.BaseColor || materialSource, 'map', info.dye_ver || '0',
-        `/api/dye_texture?game_rel=${encodeURIComponent(materialSource)}&v=${encodeURIComponent(info.dye_ver || '0')}`)
-        .then(applied => {
-          if (applied && (selectedMaterial === name || !selectedMaterial && info.game_rel === warmNative)) nativeRegions.sourceLoaded(name, info, !selectedMaterial);
-          return applied;
-        }));
+      queueTexture(name, tex.BaseColor || materialSource, 'map', info.dye_ver || '0',
+        `/api/dye_texture?game_rel=${encodeURIComponent(materialSource)}&v=${encodeURIComponent(info.dye_ver || '0')}`,
+        () => {
+          if (selectedMaterial === name || !selectedMaterial && info.game_rel === warmNative) nativeRegions.sourceLoaded(name, info, !selectedMaterial);
+        });
     } else if (roles.basecolor) {
       const diffuse = roles.basecolor;
-      texJobs.push(applyMatTexture(name, diffuse, 'map', ver[diffuse], previewTextureUrl(info, 'basecolor', diffuse))
-        .then(applied => {
-          if (applied) recolour.sourceLoaded(name, diffuse, !selectedMaterial && diffuse === warmDiffuse);
-          return applied;
-        }));
+      queueTexture(name, diffuse, 'map', ver[diffuse], previewTextureUrl(info, 'basecolor', diffuse),
+        () => recolour.sourceLoaded(name, diffuse, !selectedMaterial && diffuse === warmDiffuse));
     }
-    if (roles.emissive) texJobs.push(applyMatTexture(name, roles.emissive, 'emissiveMap', ver[roles.emissive], previewTextureUrl(info, 'emissive', roles.emissive)));
+    if (roles.emissive) queueTexture(name, roles.emissive, 'emissiveMap', ver[roles.emissive], previewTextureUrl(info, 'emissive', roles.emissive));
     const mask = previewOpacityMap(info, roles);
-    if (mask.path) texJobs.push(applyMatTexture(name, mask.path, 'alphaMap', ver[mask.path], previewTextureUrl(info, mask.role, mask.path, mask.param)));
-    if (detail.normal) texJobs.push(applyMatTexture(name, detail.normal, 'normalMap', ver[detail.normal],
-      previewTextureUrl(info, 'normal', detail.normal, translucentPreview(info)?.normal === detail.normal ? 'nmtex02' : null)));
-    for (const [path, slot, url] of translucentTextures(info)) texJobs.push(applyMatTexture(name, path, slot, ver[path], url));
-    if (detail.orm) texJobs.push(applyMatTexture(name, detail.orm, 'roughnessMap', ver[detail.orm], urls.orm));
-    if (detail.specular) texJobs.push(applyMatTexture(name, detail.specular, 'gallerySpecularMap', ver[detail.specular], urls.specular));
-    if (detail.anisotropy) texJobs.push(applyMatTexture(name, detail.anisotropy, 'galleryHairMap', ver[detail.anisotropy], urls.anisotropy));
-    if (detail.shift) texJobs.push(applyMatTexture(name, detail.shift, 'galleryHairShift', ver[detail.shift], urls.anisotropy_rotation));
-    if (detail.noise) texJobs.push(applyMatTexture(name, detail.noise, 'galleryHairNoise', ver[detail.noise], urls.anisotropy_noise));
+    if (mask.path) queueTexture(name, mask.path, 'alphaMap', ver[mask.path], previewTextureUrl(info, mask.role, mask.path, mask.param));
+    if (detail.normal) queueTexture(name, detail.normal, 'normalMap', ver[detail.normal],
+      previewTextureUrl(info, 'normal', detail.normal, translucentPreview(info)?.normal === detail.normal ? 'nmtex02' : null));
+    for (const [path, slot, url] of translucentTextures(info)) queueTexture(name, path, slot, ver[path], url);
+    if (detail.orm) queueTexture(name, detail.orm, 'roughnessMap', ver[detail.orm], urls.orm);
+    if (detail.specular) queueTexture(name, detail.specular, 'gallerySpecularMap', ver[detail.specular], urls.specular);
+    if (detail.anisotropy) queueTexture(name, detail.anisotropy, 'galleryHairMap', ver[detail.anisotropy], urls.anisotropy);
+    if (detail.shift) queueTexture(name, detail.shift, 'galleryHairShift', ver[detail.shift], urls.anisotropy_rotation);
+    if (detail.noise) queueTexture(name, detail.noise, 'galleryHairNoise', ver[detail.noise], urls.anisotropy_noise);
     const shadow = hairShadows.get(name);
-    if (shadow) texJobs.push(applyMatTexture(name, shadow.path, 'aoMap', shadow.version, shadow.url));
+    if (shadow) queueTexture(name, shadow.path, 'aoMap', shadow.version, shadow.url);
   }
   if (hiddenSection) inspection?.frameIfFit();
   if (!additions && selectionCurrent()) selectedMaterial = pendingSelection;
@@ -2180,20 +2215,36 @@ async function loadMaterialSet(skinId, load, additions=null) {
     $('viewport-stage').dataset.northTextures = '';
     invalidateFrame();
   }
-  const results = await Promise.allSettled(texJobs.map(p => p.finally(() => { done++; tick(); }))).finally(() => {
+  const results = await Promise.allSettled(texJobs.map(job => job.pending.finally(() => { done++; tick(); }))).finally(() => {
     textureBacklightBatches.delete(backlightBatch);
     if (textureScan?.token === backlightBatch) stopTextureScan();
     backlight.hidden = !textureBacklightBatches.size;
   });
   if (spinner) spinner.remove();
   if (gen === generation && matGen === materialGeneration) {
-    const failed=results.filter(result=>result.status==='rejected'||result.value===false).length;
-    if (failed) {
-      $('viewport-status').textContent = `${failed} texture${failed===1?'':'s'} could not load. Reopen the preview to retry.`;
-      $('viewport-status').dataset.kind = 'warning';
-    } else showMaterialReadiness();
+    const listFailures = (jobs, outcomes) => jobs.filter((job, i) => outcomes[i].status !== 'fulfilled' || outcomes[i].value !== true);
+    const showFailures = failed => {
+      const names = [...new Set(failed.map(job => materialLabel(job.name)))];
+      const label = `Geometry ready · Textures missing: ${names.slice(0, 2).join(', ')}${names.length > 2 ? ` +${names.length - 2} more` : ''}`;
+      offerMaterialRetry(label, current, async () => {
+        // Do not clear materials, move the camera, or replay the texture scan.
+        note('Geometry ready · Retrying missing textures…', 'info');
+        const outcomes = await Promise.allSettled(failed.map(job => job.run()));
+        if (!current()) return;
+        const remaining = listFailures(failed, outcomes);
+        if (remaining.length) showFailures(remaining);
+        else {
+          $('viewport-material-retry').hidden = true;
+          showMaterialReadiness();
+          inspection?.materialize();
+        }
+      });
+    };
+    const failed = listFailures(texJobs, results);
+    if (failed.length) showFailures(failed);
+    else showMaterialReadiness();
     if (pbrDetailOn) applyPbrDetail(true);
-    return !failed;
+    return !failed.length;
   }
 }
 
@@ -3059,7 +3110,7 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
     frameCamera();
     assembly?.sync();
     setViewportLoaderState('ready');destroyViewportLoader();$('viewport-loading').style.display='none';
-    note('Loading equipped parts…','info');
+    note('Geometry ready · Loading equipped parts…','info');
     await loadAutomaticWeapons(gen);
     if(gen!==generation)return;
     modelLoading=false;
@@ -3095,13 +3146,13 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
   }
 }
 
-async function openMesh(gameRel, name, skinId) {
+async function openMesh(gameRel, name, skinId, angleRequest = null) {
   const skin=skinId || skinFromGameRel(gameRel);
   // A summoned demon is its own actor. Opening its exact Library asset must
   // not fit it to Magik's hand or add her body and sword to the scene.
   const summon = /^Characters\/1029\/(1029\d{3})\/Weapons\/Demon\/Meshes\/SK_WP_\1_Demon$/i
     .test(gameRel.replaceAll('\\', '/'));
-  if (skin && !summon) return open(skin,name,gameRel);
+  if (!angleRequest && skin && !summon) return open(skin,name,gameRel);
   const current = beginSceneIntent();
   window.atelierCancelRosterOpen?.();
   if (!(await canLeave()) || !current()) return;
@@ -3142,7 +3193,17 @@ async function openMesh(gameRel, name, skinId) {
     destroyViewportLoader();
     $('viewport-loading').style.display = 'none';
     modelLoading=false;
-    loadMaterials(_sk);
+    const materials = loadMaterials(_sk);
+    if (angleRequest) {
+      const ready = await materials;
+      const owns = () => gen === generation && current() && angleRequest.current()
+        && $('viewport-overlay').classList.contains('active') && meshMeta[0]?.game_rel === gameRel;
+      if (!owns()) return null;
+      const result = ready === false || !angleRequest.valid() ? null : staticAssetAngles({renderer, scene, object:gltf.scene, grid});
+      if (!owns()) return null;
+      await close({navigate:false,current:angleRequest.current});
+      return angleRequest.current() && angleRequest.valid() ? result : null;
+    }
     animation.discover(gameRel);
     buildChromaPicker(_sk, gameRel);   // same "materials from" picker as the skin path
   } catch (e) {

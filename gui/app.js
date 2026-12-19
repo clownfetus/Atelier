@@ -525,6 +525,75 @@ let _gridStatus = 'ready';
 let _gridRenderedPath = '';
 let librarySpecimen = null;
 let librarySpecimenRevision = 0;
+let angleSelection = '';
+const angleCache = new Map();
+let angleWork = null;
+const angleUI = id => document.getElementById('library-specimen-' + id);
+function clearAngleSheet() {
+  angleUI('angle-sheet').hidden = true;
+  const image = angleUI('angle-sheet').querySelector('img');
+  image.hidden = true;
+  image.removeAttribute('src');
+}
+function updateAngleSelection(card, project) {
+  const node = [...document.querySelectorAll('#grid-area .card')].find(node => node._libraryCard === card ||
+    node._libraryCard?.game_rel && node._libraryCard.game_rel === card?.game_rel);
+  const image = node?.querySelector('.card-thumb img');
+  const hasCover = (image && (!image.complete || image.naturalWidth)) || (!image && !node && card?.thumbnail);
+  const key = card?.file_type === 'mesh' && card.game_rel && !hasCover
+    ? JSON.stringify([project,card.game_rel,card.previewRevision ?? '',card.token ?? '']) : '';
+  if (key !== angleSelection) clearAngleSheet();
+  angleSelection = key;
+  const button = angleUI('angles');
+  button.hidden = !key;
+  button.disabled = !!angleWork;
+  button.onclick = key ? async () => {
+    if (angleWork || key !== angleSelection || !projectAssetsReady(project)) return;
+    const current = () => key === angleSelection && project === _activeProjectName && projectAssetsReady(project)
+      && !_projectOpening && document.body.dataset.page === 'library';
+    const shelf = angleUI('angle-sheet'), status = shelf.querySelector('p'), output = shelf.querySelector('img');
+    const show = result => {
+      status.textContent = result ? 'Front · Side · Back' : 'Could not prepare these angles.';
+      output.hidden = !result;
+      if (result) output.src = result;
+    };
+    shelf.hidden = false;
+    if (angleCache.has(key)) {
+      const result = angleCache.get(key);
+      angleCache.delete(key); angleCache.set(key, result);
+      show(result);
+      return;
+    }
+    status.textContent = 'Preparing front, side and back views…';
+    const work = {key, invalid:false};
+    angleWork = work; button.disabled = true;
+    try {
+      const view = await window.AtelierViewport?.openMesh(card.game_rel,card.label,undefined,{current, valid:() => !work.invalid});
+      if (work.invalid || !current()) return;
+      if (view) {
+        angleCache.set(key,view);
+        if (angleCache.size > 6) angleCache.delete(angleCache.keys().next().value);
+      }
+      show(view);
+    } catch {
+      if (!work.invalid && current()) show(null);
+    } finally {
+      if (angleWork === work) angleWork = null;
+      button.disabled = false;
+      if (current() && !document.querySelector('#viewport-overlay.active')) button.focus({preventScroll:true});
+    }
+  } : null;
+}
+function invalidateAngles(event) {
+  const project = event.detail?.project;
+  // Materials and textures are dependencies too; invalidate the project's sheets, not only a changed mesh.
+  for (const key of angleCache.keys()) if (!project || JSON.parse(key)[0] === project) angleCache.delete(key);
+  if (angleWork && (!project || JSON.parse(angleWork.key)[0] === project)) angleWork.invalid = true;
+  if (angleSelection && (!project || JSON.parse(angleSelection)[0] === project)) clearAngleSheet();
+}
+window.addEventListener('atelier:asset-updated', invalidateAngles);
+window.addEventListener('atelier:project-assets', invalidateAngles);
+
 const isColourId = item => item.file_type === "texture" && (
   /(?:^|_)colou?r_?id(?:_|$)/i.test(item.game_rel?.split("/").pop()) || /\/colou?r_?id\/[^/]+_id$/i.test(item.game_rel)
 );
@@ -572,6 +641,7 @@ function showLibrarySpecimen(card) {
   if (next?.key !== librarySpecimen?.key || next?.project !== librarySpecimen?.project) librarySpecimenRevision++;
   librarySpecimen = next;
   shelf.hidden = !path;
+  updateAngleSelection(path ? card : null, _activeProjectName);
   document.getElementById('library-specimen-type').textContent = path
     ? libraryKindLabel(card) + (card.imported ? ' · Edited' : '') : '';
   document.getElementById('library-specimen-label').textContent = path ? card.displayName || card.label : '';

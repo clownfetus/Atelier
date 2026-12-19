@@ -142,12 +142,26 @@ def run_viewport_loading_checks(page, context, url, report, checks):
         assert backlight.get_attribute('hidden') is not None
         assert not errors,errors
         checks.append('A failed texture ends the backlight without hiding the warning')
+        failed = tab.locator('#viewport-status').inner_text()
+        assert 'Geometry ready' in failed and 'Body' in failed, failed
+        counts = len(mesh_requests), len(requests), len(texture_requests)
+        retry = tab.locator('#viewport-material-retry')
+        with tab.expect_request('**/api/texture_png?*'):
+            retry.click()
+        assert backlight.get_attribute('hidden') is not None
+        assert (len(mesh_requests), len(requests), len(texture_requests)) == (*counts[:2], counts[2] + 1)
+        texture_requests[-1].fulfill(body=image.getvalue(), content_type='image/png')
+        tab.wait_for_function('document.getElementById("viewport-status").textContent==="Materials ready"')
+        assert retry.is_hidden()
+        checks.append('Missing texture names its real slot; retry only reloads that texture, without reloading geometry or replaying scan')
+
     finally:
         for route in held:
             try: route.abort()
             except Exception: pass
         tab.close()
     run_scene_continuity(context, url, checks)
+    run_library_angle_sheet(context, url, report, checks)
 
 
 def run_scene_continuity(context, url, checks):
@@ -361,3 +375,64 @@ def run_hero_artwork_checks(page, context, url, report, checks, *, reuse_page=Fa
         checks.append('Skin side arrows browse an overflowing costume list without changing the selected hero')
     finally:
         if not reuse_page: tab.close()
+
+
+def run_library_angle_sheet(context, url, report, checks):
+    from urllib.parse import parse_qs, urlsplit
+    tab = context.new_page()
+    path = 'Characters/1029/1029001/Meshes/Body'
+    errors = []
+    assets = [dict(type='asset', file_type='mesh', name='Angle specimen', rel_path=path, game_rel=path)]
+    try:
+        tab.on('pageerror', lambda e: errors.append(str(e)))
+        tab.route('**/static/viewport.js', lambda r: r.fulfill(
+            body=(ROOT/'gui/viewport.js').read_text(encoding='utf-8')+HOOK, content_type='text/javascript'))
+        tab.route('**/api/browse?*', lambda r: r.fulfill(json=assets))
+        tab.route('**/api/skin_materials', lambda r: r.fulfill(json={'ok':True,'materials':{}}))
+        tab.goto(url)
+        tab.wait_for_function('window.AtelierViewport && window.atelierProject?.()')
+        tab.evaluate("pushNav({path:'Characters/1029/1029001/Meshes'})")
+        card = tab.get_by_role('button',name='Angle specimen',exact=True)
+        card.focus()
+        assert not tab.evaluate('__inspection.decoded')
+        button = tab.get_by_role('button',name='Inspect angles',exact=True)
+        button.click()
+        sheet = tab.locator('#library-specimen-angle-sheet img')
+        sheet.wait_for(state='visible')
+        tab.wait_for_function('document.querySelector("#library-specimen-angle-sheet img").naturalWidth === 540')
+        decoded = tab.evaluate('__inspection.decoded')
+        assert len(decoded) == 1 and parse_qs(urlsplit(decoded[0]).query)['game_rel'] == [path], decoded
+        assert tab.evaluate("!document.querySelector('#viewport-overlay').classList.contains('active')")
+        assert sheet.evaluate("""img => {
+          const c=document.createElement('canvas'); c.width=540;c.height=180;
+          const p=c.getContext('2d');p.drawImage(img,0,0);
+          const shot=p.getImageData(0,0,540,180).data;
+          return [0,180,360].every(start => {
+            const samples=new Set();
+            for(let y=0;y<180;y+=2)for(let x=start;x<start+180;x+=2){
+              const i=(y*540+x)*4;samples.add(shot[i]+','+shot[i+1]+','+shot[i+2]+','+shot[i+3]);
+            }
+            return samples.size>3;
+          });
+        }"""), 'Each captured angle must contain rendered pixels, not an empty pane'
+        tab.locator('#library-specimen-angle-sheet').screenshot(path=str(report/'library-static-asset-angles.png'))
+        button.click()
+        assert tab.evaluate('__inspection.decoded.length') == 1, 'Repeated clicks must use the existing static sheet'
+        tab.evaluate("window.dispatchEvent(new CustomEvent('atelier:asset-updated',{detail:{project:atelierProject()}}))")
+        assert sheet.is_hidden()
+        button.click()
+        sheet.wait_for(state='visible')
+        assert tab.evaluate('__inspection.decoded.length') == 2, 'A saved appearance change must invalidate cached angles'
+        assert not errors, errors
+        before = tab.evaluate('__inspection.decoded.length')
+        card.evaluate('''node => {
+          const cover=new Image();cover.alt='Exact cover';cover.src=document.querySelector('#library-specimen-angle-sheet img').src;
+          node.querySelector('.card-thumb').append(cover);
+        }''')
+        tab.wait_for_function("document.querySelector('#grid-area .card-thumb img')?.naturalWidth > 0")
+        card.focus()
+        assert button.is_hidden(), 'A usable cover should suppress the angle affordance'
+        assert tab.evaluate('__inspection.decoded.length') == before
+        checks.append('An uncovered Library mesh captures three nonblank static views for the exact asset, reuses cached stills, and invalidates them after edits')
+    finally:
+        tab.close()

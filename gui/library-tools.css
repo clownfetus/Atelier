@@ -297,3 +297,10 @@
   #library-specimen:not([hidden]) { grid-template-columns:minmax(0,1fr) auto; }
   #library-specimen-path { grid-row:2; grid-column:1 / -1; }
 }
+
+#library-specimen-angle-sheet:not([hidden]) {
+  grid-column:1 / -1; display:grid; gap:var(--studio-space-2); justify-items:start;
+}
+#library-specimen-angle-sheet p { margin:0; }
+#library-specimen-angle-sheet img { display:block; max-width:min(100%, 540px); height:auto; border-radius:var(--studio-radius-md); }
+#library-specimen-angle-sheet img[hidden] { display:none; }
