@@ -4,7 +4,7 @@ This handoff records the Atelier 0.4 contribution and its verification. For
 the current development setup, see [Run from source](DEVELOPMENT.md#run-from-source).
 
 For 0.4, start with [CHANGELOG.md](../CHANGELOG.md) and
-[the release notes](release-0.4.0.md). They cover Model Studio, mesh replacement
+[the release notes](releases/0.4.0/release-notes.md). They cover Model Studio, mesh replacement
 and morph preservation, texture recovery, stable import thumbnails, and final
 Windows/Linux packaging checks. The sections below retain earlier history.
 

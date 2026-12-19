@@ -48,10 +48,9 @@ inside the receipts describe the original runs.
 ## Release preparation and announcements
 
 Older draft preparation/consolidation notes and their receipts are grouped by
-version below. The final release notes and Discord templates remain at their
-existing paths: the [legacy candidate bundler](../../scripts/release_bundle.py)
-still resolves the versioned filenames directly. See the [announcements
-index](../announcements/README.md) and [current release workflow](../automatic-releases.md).
+version below. Final notes and the Discord packaging copy sit together under
+[versioned release copy](../releases/README.md). For a new build, follow the
+[current release workflow](../automatic-releases.md).
 
 - **1.0.0:** [consolidation](release-preparation/1.0.0/release-1.0.0-consolidation.md)
 - **1.1.0:** [consolidation](release-preparation/1.1.0/release-1.1.0-consolidation.md), [native verification](release-preparation/1.1.0/release-1.1.0-native-verification.json)

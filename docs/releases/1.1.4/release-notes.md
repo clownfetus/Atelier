@@ -45,4 +45,4 @@ HDR and cubemap inputs prepared for Blender remain read-only in Atelier's game
 texture-painting workflow. They do not recreate the game's reflection shaders.
 Model and export checks do not guarantee every result's appearance in-game.
 
-[Full changelog](../CHANGELOG.md) · [Linux setup](LINUX.md) · [Blender setup](BLENDER.md)
+[Full changelog](../../../CHANGELOG.md) · [Linux setup](../../LINUX.md) · [Blender setup](../../BLENDER.md)

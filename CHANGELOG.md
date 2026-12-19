@@ -953,7 +953,7 @@ AppImage once. Your projects and settings carry over.
   `tests/fixtures/installer/release-<version>-inputs.json`.
 
 Custom textures in game and Wine-dependent Linux asset workflows still need the
-checks described in [the release notes](docs/release-0.4.1.md).
+checks described in [the release notes](docs/releases/0.4.1/release-notes.md).
 
 [Verification workflow](https://github.com/clownfetus/Atelier/actions/runs/38955861759)
 
@@ -1020,7 +1020,7 @@ checks described in [the release notes](docs/release-0.4.1.md).
 
 Wine-dependent Linux asset workflows and animation quality on substantially
 changed faces still need the setup and manual checks described in
-[the release notes](docs/release-0.4.0.md).
+[the release notes](docs/releases/0.4.0/release-notes.md).
 
 [Verification workflow](https://github.com/clownfetus/Atelier/actions/runs/38870854575)
 · [Earlier releases](https://github.com/clownfetus/Atelier/releases)

@@ -54,7 +54,7 @@ installation directory. Upgrade tests verified preservation of synthetic user
 files, settings and browser preferences.
 
 On Linux, download the new AppImage and mark it executable. See
-[LINUX.md](LINUX.md) for system dependencies, including Wine for the Windows
+[LINUX.md](../../LINUX.md) for system dependencies, including Wine for the Windows
 mesh and animation decoders. Native AppImage startup was checked on Ubuntu 24.04;
 that does not establish every Wine-dependent modding workflow.
 
@@ -75,4 +75,4 @@ animation quality for every replacement.
 Application build: `8e26d87636c735320b553ffbfeeb12e8d901c55c`. Subsequent documentation
 changes do not change the tested application payload.
 
-See the [full changelog](../CHANGELOG.md).
+See the [full changelog](../../../CHANGELOG.md).

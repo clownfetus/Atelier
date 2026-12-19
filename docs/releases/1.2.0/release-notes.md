@@ -79,4 +79,4 @@ completes. It's off by default and plays only in Full.
   reconstruction have gone. The glyph and plain motion take their place.
 - Nothing about your projects, mods, exports or the game files changes.
 
-[Full changelog](../CHANGELOG.md) · [Linux setup](LINUX.md) · [Blender setup](BLENDER.md)
+[Full changelog](../../../CHANGELOG.md) · [Linux setup](../../LINUX.md) · [Blender setup](../../BLENDER.md)

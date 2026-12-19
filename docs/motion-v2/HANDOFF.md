@@ -338,7 +338,7 @@ one is a set of taste calls: prototype the options, show them, and wait for his 
 - [x] **P5.2** Release screenshots (`scripts/release_screenshots.py`; any change to
   `gui/` makes line 31 reject `images/screenshots.json` until they're recaptured), README
   "What's new", a `CHANGELOG.md` *Unreleased* entry, `docs/release-<version>.md`
-  and a Discord draft in the style of `docs/discord-1.1.3.md`. Include one line
+  and a Discord draft in the style of `docs/releases/1.1.3/discord.md`. Include one line
   on the category colour change.
 - [x] **P5.3** ⏸ Thiago approves the notes and the version number. Follow
   `docs/automatic-releases.md`. Don't publish anything yourself. Approved on 8 Nov 2026
