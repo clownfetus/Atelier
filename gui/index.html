@@ -1009,6 +1009,24 @@
           <span class="motion-preview-logo"></span>
         </div>
         <p class="setup-note">Each button plays on the real glyph, with your Motion setting. Choose a setting above to compare them.</p>
+        <details id="assembly-preview">
+          <summary>Inspect logo assembly</summary>
+          <canvas width="990" height="567" role="img" aria-label="Tile, mesh and disc assembling into the Atelier mark"></canvas>
+          <div class="motion-preview-buttons">
+            <button type="button" class="btn" data-play>Replay</button>
+            <button type="button" class="btn" data-contact aria-pressed="false">Contact close-up</button>
+            <select class="setup-input" aria-label="Playback speed">
+              <option value="1">1×</option><option value="0.5">0.5×</option><option value="0.25">0.25×</option>
+            </select>
+          </div>
+          <div class="motion-preview-buttons">
+            <input type="range" min="0" aria-label="Assembly time in milliseconds">
+            <span class="assembly-time" aria-hidden="true"></span>
+            <button type="button" class="btn" data-time="570">Impact</button>
+            <button type="button" class="btn" data-time="710">Halftone</button>
+          </div>
+          <p class="setup-note"></p>
+        </details>
       </div>
       <p class="setup-note" data-settings-group="behaviour">Hero and skin colours decorate artwork. Controls, selections and text follow your chosen theme.</p>
       <div class="setup-field" data-settings-group="behaviour">

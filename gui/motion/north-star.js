@@ -241,7 +241,7 @@
 
   function draw(c, {w = 680, h = 410, t = T, liveSec = 0, scale = 0.94,
                     bgColor = null, light = false, compact = false, gain = 1,
-                    useHalftone = true, showAuras = true, docks = null, DPR = c.canvas.width / w} = {}) {
+                    useHalftone = true, showAuras = true, docks = null, focus = 0, DPR = c.canvas.width / w} = {}) {
     const pieceDots = screenFor(compact);
     const dotGain = compact ? 25 / 7.5 : 1;
     const rimGain = compact ? 2.2 : 1;
@@ -262,7 +262,9 @@
 
     // Preserve the mesh tip in a 56px bar during the first lift.
     const inset = compact ? 21 * scale * (1 - smooth(t / 380)) : 0;
-    c.translate(w / 2, h / 2 + inset);
+    // Only the opt-in Settings close-up moves the camera towards the disc.
+    scale *= Math.pow(2.65, focus);
+    c.translate(w / 2 - focus * scale * 4.385, h / 2 + inset - focus * scale * 16);
     c.scale(scale * (1 + punch), scale * (1 + punch));
     c.translate(-197.615, -130);
 
@@ -491,8 +493,10 @@
       }
     }, options);
     document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); }, options);
+    // Remove the replay action in the same turn as the dial, including native Settings.
+    window.addEventListener('atelier:preferences', syncMotion, options);
     const policy = new MutationObserver(syncMotion);
-    policy.observe(root, {attributes:true, attributeFilter:['data-motion-mode','data-palette']});
+    policy.observe(root, {attributes:true, attributeFilter:['data-palette']});
     still.addEventListener('change', syncMotion, options);
     window.addEventListener('pagehide', destroy, {once:true, signal:signal.signal});
     syncMotion();
@@ -530,10 +534,23 @@
     return group;
   }
 
+  // One playhead drives the pose, screen, light and camera, including manual seeks.
+  function drawPreview(context, t, closeUp) {
+    const focus = closeUp ? smooth((t - 140) / 410) * (1 - smooth((t - 960) / 620)) : 0;
+    draw(context, {w:660, h:378, t, focus, scale:.78 + .1 * smooth(t / 380),
+      gain:1 - smooth((t - 1280) / (T - 1280)),
+      light:(root.dataset.glyphSurface || root.dataset.theme) === 'light'});
+  }
+
   // Paint on the same stage as the settled SVG. The receipt's controls and live
   // text are not coupled to the renderer and stay available from the first frame.
+  function stageEligible(host) {
+    if (!host?.isConnected || host.dataset.glyphTier !== 'stage') return false;
+    const {width,height} = host.getBoundingClientRect();
+    return width >= 96 && height >= 96;
+  }
   function playStage(host, {contacts = []} = {}) {
-    if (!host?.isConnected || host.getBoundingClientRect().width < 96 || mode() !== 'full' || document.hidden) return null;
+    if (!stageEligible(host) || mode() !== 'full' || document.hidden) return null;
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d');
     if (!context) return null;
@@ -565,7 +582,7 @@
     const start = performance.now();
     function tick(now) {
       const t = offset + Math.max(0, now - start);
-      if (t >= T || !host.isConnected || !host.getClientRects().length || mode() !== 'full' || document.hidden) return stop();
+      if (t >= T || !stageEligible(host) || mode() !== 'full' || document.hidden) return stop();
       if (offset && t >= IMPACT && host.dataset.northStarBeat === 'fitting') host.dataset.northStarBeat = 'contact';
       draw(context, {w:440, h:310, DPR:dpr, scale:.78, t, docks:docked.size ? docked : null,
         gain:1-smooth((t-1280)/(T-1280)),
@@ -575,6 +592,6 @@
     try { tick(start); } catch (_) { stop(); return null; }
     return stop;
   }
-  window.AtelierNorthStar = Object.freeze({mount, playStage, stageFitPiece, mode});
+  window.AtelierNorthStar = Object.freeze({mount, playStage, stageFitPiece, stageEligible, mode, drawPreview, duration:T});
   window.AtelierNorthStar.mount(document.querySelector('#topbar .studio-brand'));
 })();

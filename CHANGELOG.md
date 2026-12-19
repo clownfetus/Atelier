@@ -5,6 +5,22 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+### Editing and previews
+
+- **See where a texture edit lands.** UV X-Ray connects the point on the sheet to the same point on the model without moving the camera. Quick Preview keeps its crop when you change channels or drag the comparison.
+- **See your material as you work.** The editor puts the live sphere beside its controls. Undo updates it in place, and a confirmed save can send a copy to the exact matching Mod tray item.
+- Assembly marks the exact shared references you are inspecting. Model Studio keeps comparisons and camera feedback attached to the current model, even if an earlier request finishes late.
+
+### Export and motion
+
+- **Follow your edit through export.** Review stays open from build to receipt and shows the real export stages. The texture, mesh and material pieces can join the assembly as their work starts. The final click plays on a full-size stage; compact receipts stay still and keep their actions available.
+- In **Settings → Behaviour & motion → Preview motion**, open **Inspect logo assembly** to pause, scrub and see the contact and halftone up close.
+- It is easier to return to the edit you just closed, restore an exact tray item, or find the linked textures needed for export. The controls still work with motion off.
+
+### Repair
+
+- **Check a folder again without losing your place.** Atelier labels the previous report while the new scan runs, shows the archive and count where available, and only enables repairs for the new result.
+
 ## 1.2.25 — 2026-12-17
 
 ### Model Studio

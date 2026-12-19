@@ -195,6 +195,42 @@ def run_arrival_checks(context, url, report, checks):
         checks.append('Only newly arrived project assets, not reattaching, filtering or project hydration, give one tray cue per batch')
 
 
+def run_row_interruptions(context, url, checks):
+    with tray_fixture(context, url) as (tab, items, writes):
+        items.extend([{**items[0], 'token': f'row{i}', 'game_rel': f'Fixture/{i}'} for i in range(15)])
+        tab.evaluate('loadSidebar()')
+        # Pause only the test animation so a natural finish cannot mask missing cancellation.
+        def mark():
+            tab.evaluate("""async () => {
+              await loadSidebar({savedPath:'Characters/1029/1029001/MI_Body'});
+              document.querySelector('#sidebar-list .north-trace span')?.getAnimations()[0]?.pause();
+            }""")
+            expect(tab.locator('#sidebar-list [data-trace=update]')).to_have_count(1)
+
+        mark()
+        tab.locator('#sidebar-list').evaluate('list => list.scrollTop = 100')
+        expect(tab.locator('.north-trace')).to_have_count(0)
+        tab.locator('#sidebar-list').evaluate('list => list.scrollTop = 0')
+        mark()
+        tab.locator('#tray-search').fill('Trim')
+        expect(tab.locator('.north-trace')).to_have_count(0)
+        tab.locator('#tray-search').fill('')
+        expect(tab.locator('.north-trace')).to_have_count(0)
+        mark()
+        tab.emulate_media(forced_colors='active')
+        expect(tab.locator('.north-trace')).to_have_count(0)
+        tab.emulate_media(forced_colors='none')
+        tab.locator('[data-theme-preset=contrast]').first.evaluate('button => button.click()')
+        assert tab.evaluate('AtelierNorthStar.mode()') == 'off'
+        items.append({**items[0], 'token': 'contrast', 'game_rel': 'Fixture/Contrast'})
+        assert not tab.evaluate("""async () => {
+          await loadSidebar();
+          return !!document.querySelector('.north-trace, .is-tray-impact, .mod-comp-seg.is-ripple');
+        }"""), 'High contrast must not fall back to another animated cue'
+        assert not writes
+        checks.append('Scroll, filtering and forced colours retire the row cue, with no animated fallback in high contrast')
+
+
 def run_single_toggle_checks(context, url, report, checks):
     with tray_fixture(context, url) as (tab, items, writes):
         tab.route('**/api/material_changes?*', lambda route: route.fulfill(json={'ok': True, 'changes': []}))
@@ -354,5 +390,6 @@ def run_tray_motion_checks(context, url, report, checks):
     run_included_reveal_checks(context, url, report, checks)
     run_composition_checks(context, url, report, checks)
     run_arrival_checks(context, url, report, checks)
+    run_row_interruptions(context, url, checks)
     run_single_toggle_checks(context, url, report, checks)
     run_reflow_checks(context, url, report, checks)

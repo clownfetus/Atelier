@@ -182,18 +182,20 @@ def run_motion_placements_checks(context, url, report, checks):
               AtelierLibraryTools.previewImage({label:'Motion preview',path:'Fixture/Preview',src:'/motion-image.png',caption:'Loaded image'},document.getElementById('add-asset-open'));
             }""")
             tab.wait_for_function("document.querySelector('#library-preview img').complete && !document.querySelector('#library-preview img').hidden")
-            effects = tab.evaluate('__effects.map(effect=>({frames:effect.frames,duration:effect.duration}))')
-            assert bool(effects) == (mode != 'off'), (mode, effects)
+            effects = tab.evaluate('''__effects.filter(effect=>effect.el.matches('#library-preview img'))
+                .map(effect=>({frames:effect.frames,duration:effect.duration}))''')
+            assert len(effects) == int(mode != 'off'), (mode, effects)
             if effects:
-                assert effects[0]['frames'][0]['clipPath'] == 'inset(0px 0px 100%)'
-                assert not any('opacity' in frame for frame in effects[0]['frames'])
+                assert effects[0]['duration'] == 120
+                assert [float(frame['opacity']) for frame in effects[0]['frames']] == [0, 1]
+                assert not any('clipPath' in frame for frame in effects[0]['frames'])
             tab.evaluate('AtelierLibraryTools.closePreview()')
             tab.wait_for_selector('#library-preview:not([open]) img:not([src])', state='attached')
             assert tab.locator('#library-preview img').evaluate('image=>image.getAnimations().length') == 0
         tab.emulate_media(reduced_motion='reduce')
         tab.evaluate("__mode('full');__effects=[];AtelierLibraryTools.previewImage({label:'Reduced preview',path:'Fixture',src:'/motion-image.png',caption:''})")
         tab.wait_for_function("!document.querySelector('#library-preview img').hidden")
-        assert tab.evaluate('__effects.length') == 0
+        assert tab.evaluate("__effects.filter(effect=>effect.el.matches('#library-preview img')).length") == 0
         tab.evaluate('AtelierLibraryTools.closePreview()')
         tab.emulate_media(reduced_motion='no-preference')
         tab.evaluate("__mode('full');AtelierLibraryTools.previewImage({label:'Interrupted preview',path:'Fixture',src:'/motion-image.png',caption:''})")
@@ -201,7 +203,7 @@ def run_motion_placements_checks(context, url, report, checks):
         tab.evaluate("__mode('off')")
         assert tab.locator('#library-preview img').evaluate('image=>image.getAnimations().length') == 0
         tab.evaluate('AtelierLibraryTools.closePreview()')
-        checks.append('Quick Preview reveals the loaded image from the top without a fade, cancels on close and stays still in Off and OS reduced motion')
+        checks.append('Quick Preview reveals the loaded image with a single 120 ms local dissolve, cancels on close and stays still in Off and OS reduced motion')
 
         # Catalogue art's sharper copy: the first check finds it still being made, a later one finds it ready. The
         # sharper copy is blue, so a held swap shows which picture is where.

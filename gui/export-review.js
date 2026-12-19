@@ -3,7 +3,7 @@
   'use strict';
   let overlay, panel, banner, body, title, count, report, actions, opener, stageHost, phaseRail, glyph = null;
   let current = null, busy = false, lastResult = null, preferredFormat = 'standard', includeReleaseKit = false, bannerToken = 0;
-  let hiddenByUser = false, glyphStill = false, endNorthStar = null;
+  let hiddenByUser = false, glyphStill = false, endNorthStar = null, endLinkedTrace = null;
   let bannerOwner = null, bannerSource = '', inlineOverwrite = null;
   function restoreOverwrite() {
     if (!inlineOverwrite) return;
@@ -15,7 +15,7 @@
     else home.append(node);
     inlineOverwrite = null;
   }
-  function settleNorthStar() { endNorthStar?.(); endNorthStar = null; }
+  function settleNorthStar() { endNorthStar?.(); endNorthStar = null; endLinkedTrace?.(); endLinkedTrace = null; }
   const playingNorthStar = () => stageHost?.dataset.northStar === 'playing';
   const relayParts = new Set(['texture', 'mesh', 'material']);
   const svgNS = 'http://www.w3.org/2000/svg';
@@ -487,7 +487,9 @@
         ? window.AtelierMotionPolicy?.mode() : 'off';
     const freshWorking = mode === 'full' && glyph?.state === 'busy';
     showStage(stageState, result);
-    if (freshWorking && preserveRelay && relayLayer) {
+    const eligible = freshWorking && window.AtelierNorthStar?.stageEligible(stageHost);
+    if (!eligible) clearRelay();
+    if (eligible && preserveRelay && relayLayer) {
       stageHost.append(relayLayer);
       const owner = current;
       const valid = () => current === owner && owner.snapshot.project === window.atelierProject();
@@ -505,7 +507,7 @@
         relayFlight?.speed();
         relayFit?.speed();
       } else play();
-    } else if (freshWorking) endNorthStar = window.AtelierNorthStar?.playStage(stageHost);
+    } else if (eligible) endNorthStar = window.AtelierNorthStar?.playStage(stageHost);
     if (mode === 'calm') panel.dataset.worklight = mode;
   }
   // The glyph is decorative; status text stays the accessible record of the build.
@@ -1323,8 +1325,9 @@
     row.id = 'export-review-linked-row';
     panel.setAttribute('aria-describedby', row.id);
     row.scrollIntoView({block: 'nearest', inline: 'nearest', behavior: 'instant'});
-    if (document.hidden || window.AtelierMotionPolicy?.mode() !== 'full' ||
-        matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches) return;
+    if (document.hidden || window.AtelierNorthStar?.mode() !== 'full') return;
+    endLinkedTrace?.();
+    endLinkedTrace = window.AtelierAIMotion?.trace(row, 'inclusion', panel.querySelector('.export-review-scroll'));
     const halves = new Set(['::before', '::after']);
     const finish = () => {
       clearTimeout(deadline);

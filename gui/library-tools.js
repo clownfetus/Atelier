@@ -414,17 +414,17 @@
   // A bounded snapshot of the last drawn channel only, clipped by its original
   // layer. It never controls channel state, focus, crop or comparison geometry.
   let previewPeel = [];
-  const previewStill = window.matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)');
+  const previewStill = window.matchMedia?.('(prefers-reduced-motion: reduce), (forced-colors: active)');
   function clearPreviewPeel() {
     previewPeel.forEach(snapshot => snapshot.remove());
     previewPeel = [];
     if (previewState) previewState.peelPending = null;
   }
   window.addEventListener('atelier:preferences', clearPreviewPeel);
-  previewStill.addEventListener('change', clearPreviewPeel);
-  document.addEventListener('visibilitychange', clearPreviewPeel);
+  previewStill?.addEventListener('change', clearPreviewPeel);
+  globalThis.document?.addEventListener('visibilitychange', clearPreviewPeel);
   function canPeel() {
-    return !document.hidden && !previewStill.matches &&
+    return !!globalThis.document && !document.hidden && !previewStill?.matches &&
       window.AtelierMotionPolicy?.mode?.() === 'full';
   }
   function queuePreviewPeel(state, channel) {

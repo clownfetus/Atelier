@@ -202,7 +202,7 @@ def main():
                         run_north_star_checks(north_page)
                         if run_north_star_shader(north_page):
                             checks.append('North Star texture sweep compiles on WebGL and settles to the exact original preview pixels')
-                        checks.append('North Star: keyboard replay, one-shot export, quiet failure/reopen/reduced motion and inline confirmation')
+                        checks.append('North Star: keyboard replay, contact inspection, Stage-only export, quiet interruptions and inline confirmation')
                     finally:
                         north_page.close()
 

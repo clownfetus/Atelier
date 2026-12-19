@@ -309,3 +309,9 @@
   #material-overlay .mat-parameter > .mat-row label { flex: 0 0 100%; }
   #material-overlay .mat-reference { flex-wrap: wrap; }
 }
+
+/* Reserve the status line so a draft count cannot reflow the editor's palette. */
+#material-overlay .mat-workflow-toolbar .mat-dirty {
+  flex: 0 0 100%;
+  min-block-size: 1.5em;
+}

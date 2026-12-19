@@ -660,6 +660,15 @@ def run_linked_texture_feedback_checks(context, url, report, checks):
             renderSidebar(); return doInstallMod();
           };
           window.joins = [];
+          window.inclusions = [];
+          new MutationObserver(records => {
+            for (const record of records) for (const node of record.addedNodes) {
+              if (node.dataset?.trace === 'inclusion') inclusions.push([
+                node.closest('li').querySelector('code').textContent,
+                node.firstChild.getAnimations()[0]?.effect.getTiming().duration,
+              ]);
+            }
+          }).observe(document.body, {childList:true, subtree:true});
           // Preferences can refresh while the row appears (e.g. density changes).
           // An unchanged effective Full policy must not consume the new cue.
           new MutationObserver(records => {
@@ -694,7 +703,7 @@ def run_linked_texture_feedback_checks(context, url, report, checks):
             tab.emulate_media(reduced_motion='reduce' if reduced else 'no-preference',
                               forced_colors='active' if forced else 'none')
             tab.locator('#settings-motion').select_option(mode, force=True)
-            tab.evaluate('joins.length = 0; ends.length = 0; firstEndKeptCue = null; recheckLinks()')
+            tab.evaluate('inclusions.length = 0; joins.length = 0; ends.length = 0; firstEndKeptCue = null; recheckLinks()')
             expect(include).to_have_accessible_description('2 linked textures needed for export.')
             panel.get_by_role('button', name='Find the fix', exact=True).click()
             expect(include).to_be_focused()
@@ -712,6 +721,8 @@ def run_linked_texture_feedback_checks(context, url, report, checks):
             expected = [['Fixture/T', side] for side in ('::after', '::before')]
             actual, ended, early = tab.evaluate('[joins, ends, firstEndKeptCue]')
             assert sorted(actual) == (expected if animated else []), (mode, reduced, forced, actual)
+            assert tab.evaluate('inclusions') == ([['Fixture/T', 320]] if animated else [])
+            expect(panel.locator('.north-trace')).to_have_count(0)
             assert early is (True if animated else None), (mode, reduced, forced, early)
             assert sorted(ended) == ([['::after', 180], ['::before', 180]] if animated else []), ended
             panel.screenshot(path=str(report / ('linked-row-' + ('forced' if forced else 'reduced' if reduced else mode) + '.png')))
@@ -735,7 +746,7 @@ def run_linked_texture_feedback_checks(context, url, report, checks):
         expect(panel.locator('button.primary:visible')).to_have_text('Back to Mod tray')
         expect(panel.locator('#export-review-confirm')).to_be_disabled()
         expect(panel.locator('[data-joining]')).to_have_count(0)
-        assert not tab.evaluate('joins')
+        assert not tab.evaluate('joins.length || inclusions.length')
         # Real refresh, held at its asynchronous skin availability check. No receipt or
         # export action until it returns; a changed selection cannot earn a cue.
         def release_status():
