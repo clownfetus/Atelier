@@ -303,6 +303,14 @@ class MaterialBallBrowserTest(unittest.TestCase):
             expect(status).to_have_text('Saved preview · your draft is unchanged')
             page.evaluate('edit.colors[0].rgba = [.8,.1,.3,1]; AtelierMaterialBallUI.update(host,true)')
             expect(status).to_have_text('Live preview · unsaved changes')
+            # Leaving Peek restores the previous draft synchronously; the edit
+            # itself paints on the next frame, after the status can change.
+            page.wait_for_function("""() => {
+                const canvas = document.querySelector('#mat-stage canvas[role=img]');
+                if (!canvas) return false;
+                const rgba = canvas.getContext('2d').getImageData(0, 0, 1, 1).data;
+                return rgba[0] === 204 && rgba[1] === 26 && rgba[2] === 77 && rgba[3] === 255;
+            }""")
             latest = frame.evaluate('canvas=>canvas.toDataURL()')
             self.assertNotIn(latest, (draft, saved))
             peek.click()
