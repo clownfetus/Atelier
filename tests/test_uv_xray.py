@@ -70,6 +70,7 @@ class UVGeometry(unittest.TestCase):
             script.write_text(r'''
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+const {createSurfaceAnchorProbe,createViewportPicking} = await import(new URL('./viewport-picking.js',process.argv[2]));
 const {uvChannels,uvSection,uvPoint,buildUVLayout,drawUVLayout,mappingIssue,textureSources,hairUVSource,projectUVPoint} = await import(process.argv[2]);
 const hair = {slot:'ShadowColor (UV1)', game_rel:'Fixture/Hair/Colour', texture_class:'Texture2D'};
 const shine = {slot:'AnisotropyBrightness', game_rel:'Fixture/Hair/Shine', texture_class:'Texture2D'};
@@ -135,6 +136,33 @@ geometry.getAttribute('uv').setX(0,1.2);assert.throws(()=>buildUVLayout(hit,0),/
 geometry.getAttribute('uv').setX(0,NaN);assert.throws(()=>buildUVLayout(hit,0),/invalid coordinates/);
 geometry.getAttribute('uv').setX(0,original[0]);geometry.index.setX(0,99);assert.throws(()=>buildUVLayout(hit,0),/incomplete/);geometry.index.setX(0,0);
 assert.deepEqual(Array.from(geometry.getAttribute('uv').array),original);assert.deepEqual(Array.from(geometry.index.array),indices);
+// Renderer-equivalent projection and exact picking share the same raycaster.
+const pickGeometry = new THREE.BufferGeometry();
+pickGeometry.setAttribute('position',new THREE.Float32BufferAttribute([0,0,0,1,0,0,0,1,0],3));
+pickGeometry.setAttribute('uv',new THREE.Float32BufferAttribute([0,0,1,0,0,1],2));
+const posedMaterial = new THREE.MeshBasicMaterial(), posed = new THREE.Mesh(pickGeometry,posedMaterial);
+const root = new THREE.Group();
+root.add(posed);
+const eye = new THREE.PerspectiveCamera(40,1,0.1,20);
+eye.position.set(.25,.25,3);
+eye.lookAt(.25,.25,0);
+const ray = new THREE.Raycaster();
+const resolve = createSurfaceAnchorProbe(eye,ray,root,createViewportPicking(ray,root));
+const posedAnchor = {material:posedMaterial};
+assert.ok(projectUVPoint(posed,buildUVLayout({object:posed},0),.2,.3,projected,posedAnchor));
+assert.ok(resolve(posedAnchor,projected));
+assert.ok(projected.distanceTo(new THREE.Vector3(.2,.3,0)) < 1e-6);
+posed.position.y = .2;
+assert.ok(resolve(posedAnchor,projected));
+assert.ok(projected.distanceTo(new THREE.Vector3(.2,.5,0)) < 1e-6);
+const occluder = new THREE.Mesh(pickGeometry,new THREE.MeshBasicMaterial());
+occluder.position.z = .35;
+root.add(occluder);
+assert.equal(resolve(posedAnchor,projected),false);
+occluder.visible = false;
+assert.ok(resolve(posedAnchor,projected));
+posed.material = occluder.material;
+assert.equal(resolve(posedAnchor,projected),false,'A replacement material invalidates the selected surface');
 const tex = new THREE.Texture(), source = {texture_class:'Texture2D'};
 assert.equal(mappingIssue(source,{},tex),'');tex.repeat.x=2;assert.match(mappingIssue(source,{},tex),/Transformed/);tex.repeat.x=1;
 assert.match(mappingIssue({texture_class:'TextureCube'},{},tex),/TextureCube/);
@@ -233,24 +261,6 @@ window.__uvTest = {
   },
   snapshot:()=>JSON.stringify({uv:Array.from(__uvMesh.geometry.getAttribute('uv').array),index:Array.from(__uvMesh.geometry.index.array),edited}),
   gpu:()=>renderer.info.memory.textures,
-  reticle:()=>scene.getObjectByName('UV surface reticle').visible,
-  flipY:()=>__uvMesh.material[0].map.flipY,
-  occlude(value){
-    if (value) {
-      const mesh=__uvMesh;
-      const screen = window.__occlusion = new THREE.Mesh(mesh.geometry, new THREE.MeshStandardMaterial());
-      screen.name = 'Occluding fixture';
-      mesh.getWorldPosition(screen.position);
-      screen.position.lerp(camera.position,.04);
-      modelRoot.worldToLocal(screen.position);
-      screen.quaternion.copy(mesh.quaternion);screen.scale.copy(mesh.scale);
-      modelRoot.add(screen);
-    } else {
-      window.__occlusion.removeFromParent();
-      window.__occlusion.material.dispose();
-    }
-    invalidateFrame();
-  },
   transformed:value=>{__uvMesh.material[0].map.repeat.x=value?2:1;},
   holdExport(){
     const native=HTMLCanvasElement.prototype.toBlob;
@@ -301,17 +311,6 @@ window.__uvTest = {
             self.assertIn('Click to inspect UVs', page.inner_text('#viewport-hover'))
             self.assertIn('Geometry section 0', page.inner_text('#viewport-uv-mesh'))
             self.assertEqual(page.evaluate('() => __uvTest.camera()'),camera_before)
-            # Verify the actual reticle, not just the 2D coordinates / label.
-            canvas = page.locator('#viewport-uv-wire')
-            box = canvas.bounding_box()
-            local_y = box['y'] + box['height'] * (2/3 if page.evaluate('__uvTest.flipY()') else 1/3)
-            page.mouse.move(box['x'] + .2 * box['width'], local_y)
-            page.wait_for_function('__uvTest.reticle()')
-            page.evaluate('__uvTest.occlude(true)')
-            page.wait_for_function('!__uvTest.reticle()')
-            page.evaluate('__uvTest.occlude(false)')
-            page.mouse.move(box['x'] + .21 * box['width'], local_y)
-            page.wait_for_function('__uvTest.reticle()')
             from studio_drag_probe import drag_probe
             page.locator('#viewport-uv-edited').press('c', timeout=3000)
             split = page.locator('#viewport-uv-split')

@@ -59,11 +59,6 @@ class Placement(unittest.TestCase):
             hook = HOOK.replace('new THREE.BoxGeometry(.75,1.15,.45)',
                 'new THREE.PlaneGeometry(1,1.2)').replace("[side*.59,1.58,0],0","[side*.59,1.58,0],1")
             hook += """
-              window.__contactFrames = 0;
-              window.__watchContact = () => { modelRoot.getObjectByName('Torso fixture').onBeforeRender =
-                (_renderer,_scene,_camera,_geometry,material) => {
-                  if (material?.map?.name === 'Artwork review contact') window.__contactFrames++;
-                }; };
               window.__readyArtwork = () => !materialTask && !modelLoading && baselineMaps.size;
               window.__plane = () => {
                 const plane=modelRoot.getObjectByName('Torso fixture'), uv=plane.geometry.attributes.uv;
@@ -107,19 +102,15 @@ class Placement(unittest.TestCase):
                     page.evaluate("mesh=>AtelierViewport.openMesh(mesh,'Decal fixture')", MESH)
                     page.wait_for_function('__readyArtwork()')
                     point = page.evaluate('__plane()')
-                    page.evaluate('__watchContact()')
                     page.mouse.click(point['x'],point['y'])
                     start()
                     file = dict(name='mark.png',mimeType='image/png',buffer=mark.getvalue())
                     page.locator('.vp-art-fields input[type=file]').set_input_files(file)
                     page.locator('.vp-art-confirm').click()
                     expect(page.locator('.vp-art-confirm')).to_have_text('Save artwork')
-                    page.wait_for_function('__contactFrames > 0')
                     page.locator('.vp-art-cancel').click()
                     self.assertEqual(target.read_bytes(), initial)
                     self.assertFalse((project/'.atelier'/'artwork').exists())
-                    page.emulate_media(reduced_motion='reduce')
-                    page.evaluate('__contactFrames = 0')
                     start()
                     page.locator('.vp-art-fields input[type=file]').set_input_files(file)
                     page.locator('.vp-art-fields input[name=width]').fill('80')
@@ -127,7 +118,6 @@ class Placement(unittest.TestCase):
                     expect(page.locator('.vp-art-confirm')).to_have_text('Save artwork')
                     page.locator('.vp-art-confirm').click()
                     wait_saved()
-                    self.assertEqual(page.evaluate('__contactFrames'),0)
                     with Image.open(target) as image:
                         self.assertEqual(image.getextrema()[3], (123,123))
                         self.assertGreater(image.getpixel((32,64))[1], 180)

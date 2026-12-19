@@ -1,4 +1,4 @@
-import { Box3, Sphere, Vector3 } from 'three';
+import { Box3, Sphere, Vector2, Vector3 } from 'three';
 
 const selectable = material => material?.visible && !material.userData.heldDuplicate;
 const version = attribute => attribute?.version ?? attribute?.data?.version ?? 0;
@@ -99,5 +99,30 @@ export function createViewportPicking(raycaster, root) {
     }
     hits.length = 0; // Do not pin an old costume until the next pointer interaction.
     return result;
+  };
+}
+
+// Resolve the exact registered triangle against the renderer's current pose and
+// nearest visible triangle. Do not guess through transparent/cutout materials.
+export function createSurfaceAnchorProbe(camera, raycaster, root, pick) {
+  const vertex = new Vector3(), ndc = new Vector3(), pointer = new Vector2();
+  return (anchor, target) => {
+    if (!anchor) return false;
+    const {object, geometry, material, vertices, weights, faceIndex} = anchor;
+    if (object.geometry !== geometry || !material?.visible ||
+        material.transparent || material.alphaTest || material.alphaMap) return false;
+    root.updateMatrixWorld(true);
+    object.updateWorldMatrix(true,false);
+    camera.updateMatrixWorld();
+    target.set(0,0,0);
+    for (let i=0;i<3;i++) target.addScaledVector(object.getVertexPosition(vertices[i],vertex),weights[i]);
+    target.applyMatrix4(object.matrixWorld);
+    ndc.copy(target).project(camera);
+    if (![ndc.x,ndc.y,ndc.z].every(value => Number.isFinite(value) && Math.abs(value) < 1)) return false;
+    pointer.set(ndc.x,ndc.y);
+    raycaster.setFromCamera(pointer,camera);
+    const nearest = pick();
+    return nearest?.object === object && nearest.material === material && nearest.faceIndex === faceIndex &&
+      nearest.point.distanceToSquared(target) < 1e-10;
   };
 }

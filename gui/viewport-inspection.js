@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createCaptureHandoff } from './viewport-capture-handoff.js';
-import { createViewportPicking } from './viewport-picking.js';
+import { createSurfaceAnchorProbe, createViewportPicking } from './viewport-picking.js';
 import { createViewportEffects } from './viewport-effects.js';
 import { createGalleryStage } from './viewport-gallery-stage.js';
 import { drawShareCardTrim } from './viewport-share-card.js';
@@ -116,7 +116,8 @@ export function createViewportInspection(api) {
   scene.add(uvMarker);
   const uvMotion = createReviewTween();
   let uvTracked = false, uvEcho = false, uvScale = 1, uvAnchor = null, uvTouched = 0;
-  const uvWorld = new THREE.Vector3(), uvVertex = new THREE.Vector3(), uvNdc = new THREE.Vector3();
+  const uvWorld = new THREE.Vector3();
+  const probeUvAnchor = createSurfaceAnchorProbe(camera,raycaster,modelRoot,surfaceAtRay);
   function clearUvMarker() {
     uvAnchor = null;
     uvMotion.cancel(); uvTracked = uvEcho = false;
@@ -125,22 +126,7 @@ export function createViewportInspection(api) {
   function resolveUvAnchor(anchor) {
     if (!anchor || showcaseMode || capture || regions || wireframe || comparison !== 'edited' ||
         cameraMove || weightedMotion) return false;
-    const {object, geometry, material, vertices, weights, faceIndex} = anchor;
-    if (object.geometry !== geometry || !material?.visible ||
-        material.transparent || material.alphaTest || material.alphaMap) return false;
-    modelRoot.updateMatrixWorld(true);
-    object.updateWorldMatrix(true,false);
-    camera.updateMatrixWorld();
-    uvWorld.set(0,0,0);
-    for (let i=0;i<3;i++) uvWorld.addScaledVector(object.getVertexPosition(vertices[i],uvVertex),weights[i]);
-    uvWorld.applyMatrix4(object.matrixWorld);
-    uvNdc.copy(uvWorld).project(camera);
-    if (![uvNdc.x,uvNdc.y,uvNdc.z].every(value => Number.isFinite(value) && Math.abs(value) < 1)) return false;
-    pointer.set(uvNdc.x,uvNdc.y);
-    raycaster.setFromCamera(pointer,camera);
-    const nearest = surfaceAtRay();
-    return nearest?.object === object && nearest.material === material && nearest.faceIndex === faceIndex &&
-      nearest.point.distanceToSquared(uvWorld) < 1e-10;
+    return probeUvAnchor(anchor, uvWorld);
   }
   function positionUvMarker() {
     const dist = camera.position.distanceTo(uvWorld);
