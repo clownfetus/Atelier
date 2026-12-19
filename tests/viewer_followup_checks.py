@@ -50,6 +50,23 @@ def run_viewer_followup_checks(page,context,url,report,checks,*,reuse_page=False
     tab.route('**/api/mesh_fit_discard',lambda route:route.fulfill(json={'ok':True}))
     try:
         tab.goto(url);tab.wait_for_function('window.AtelierMeshEdit && window.atelierProject?.()')
+        assert tab.locator('html').get_attribute('lang') == 'en-GB'
+        reset_requests = []
+        tab.route('**/api/reset_data', lambda route: (reset_requests.append(route.request.method), route.abort())[-1])
+        tab.locator('#menu-btn').click()
+        tab.locator('#ctx-menu button').filter(has_text='Reset data').click()
+        assert tab.locator('#reset-ok').evaluate("el => el.classList.contains('danger')")
+        assert tab.locator('#reset-cancel').evaluate('el => el === document.activeElement')
+        tab.keyboard.press('Tab')
+        assert tab.locator('#reset-ok').evaluate('el => el === document.activeElement')
+        tab.keyboard.press('Shift+Tab')
+        assert tab.locator('#reset-cancel').evaluate('el => el === document.activeElement')
+        tab.keyboard.press('Escape')
+        tab.locator('#reset-overlay').wait_for(state='hidden', timeout=2500)
+        assert tab.locator('#reset-overlay.active').count() == 0
+        assert tab.locator('#menu-btn').evaluate('el => el === document.activeElement')
+        assert not reset_requests, reset_requests
+        checks.append('Reset has a danger action and defaults to Cancel; Escape restores Menu focus without submitting')
         tab.wait_for_selector('.hero-portrait.loaded')
         assert tab.locator('.card-thumb').first.evaluate('el=>getComputedStyle(el).backgroundImage')=='none'
         assert tab.locator('.card-thumb').first.evaluate('el=>getComputedStyle(el).backgroundColor')=='rgba(0, 0, 0, 0)'

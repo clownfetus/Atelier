@@ -281,8 +281,15 @@ class MaterialBallBrowserTest(unittest.TestCase):
             self.assertNotIn(latest, (draft, saved))
             peek.click()
             expect(status).to_have_text('Saved preview · your draft is unchanged')
+            plate = frame.locator('..')
+            frame.hover()
+            page.mouse.down()
+            expect(plate).to_have_attribute('data-dragging','true')
+            peek.focus()
             version = 'hold'
             page.evaluate('AtelierMaterialBall.invalidate("A")')
+            expect(plate).not_to_have_attribute('data-dragging','true',timeout=1000)
+            page.mouse.up()
             expect(peek).to_have_attribute('aria-pressed','false')
             expect(peek).to_be_focused()
             self.assertEqual(frame.evaluate('canvas=>canvas.toDataURL()'), latest,

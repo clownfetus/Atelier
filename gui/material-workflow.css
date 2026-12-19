@@ -315,6 +315,7 @@
   outline: 1.5px dashed var(--atelier-material);
   outline-offset: -4px;
 }
+:root[data-theme="light"] .material-hero-plate[data-peeking="true"] { outline-color: var(--text); }
 .material-hero-plate canvas {
   position: relative;
   z-index: 1;

@@ -5738,21 +5738,34 @@ document.getElementById("menu-btn").addEventListener("click", e => {
       { icon: "arrow-down-to-line", label: "Check for Atelier updates", action: () => void openAppUpdate() },
       { icon: "sparkles", label: "What’s new…", shortcut: window.AtelierChangelog?.unread() ? "New" : "", action: () => window.AtelierChangelog?.show() },
       "sep",
-      { icon: "trash-2", label: "Reset data…", danger: true, action: () => document.getElementById("reset-overlay").classList.add("active") },
+      { icon: "trash-2", label: "Reset data…", danger: true, action: _openResetOverlay },
     ]
   );
 });
 
+function _openResetOverlay() {
+  document.getElementById("reset-overlay").classList.add("active");
+  document.getElementById("reset-cancel").focus({preventScroll: true});
+}
 function _closeResetOverlay() {
   document.getElementById("reset-overlay").classList.remove("active");
+  document.getElementById("menu-btn").focus({preventScroll: true});
 }
 document.getElementById("reset-cancel").addEventListener("click", _closeResetOverlay);
 document.getElementById("reset-overlay").addEventListener("click", e => {
   if (e.target.id === "reset-overlay") _closeResetOverlay();
 });
 document.getElementById("reset-overlay").addEventListener("keydown", e => {
-  if (e.defaultPrevented || e.key !== "Escape") return;
-  e.preventDefault(); e.stopPropagation(); _closeResetOverlay();
+  if (e.defaultPrevented) return;
+  if (e.key === "Escape") {
+    e.preventDefault(); e.stopPropagation(); _closeResetOverlay();
+  } else if (e.key === "Tab") {
+    const cancel = document.getElementById("reset-cancel");
+    const accept = document.getElementById("reset-ok");
+    // The only two controls form a closed keyboard loop, in either direction.
+    e.preventDefault();
+    (document.activeElement === cancel ? accept : cancel).focus();
+  }
 });
 
 // Repatcher lives in gui/repatcher.js.

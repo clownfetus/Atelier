@@ -379,8 +379,7 @@
       paintedState = null;
       snapback = null;
       orbitReturn = null;
-      drag = null;
-      delete canvas.dataset.dragging;
+      endDrag();
     }
 
     function dispose() {

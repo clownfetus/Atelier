@@ -103,6 +103,70 @@ class JobRoutesTest(unittest.TestCase):
         expect(trace).not_to_have_attribute('open', '')
         expect(summary).to_be_focused()
 
+    def test_success_receipt_keeps_readable_ink_and_a_stable_status_edge(self):
+        page = self.page
+        for theme in ('light', 'dark'):
+            measured = page.evaluate('''theme => {
+                document.documentElement.dataset.theme = theme;
+                const review = {project,modName:'Completed build',copyToMods:true,modsPath:'D:/Test/mods',
+                    included:[],excluded:[],skipped:0};
+                AtelierExportReview.open(review,{});
+                const panel = document.querySelector('.export-review-modal');
+                const beforeWidth = getComputedStyle(panel).borderTopWidth;
+                AtelierExportReview.finish(review,{ok:true,installed_dir:'D:/Test/mods',applied:['tex T_Painted'],skipped:[]});
+                const heading = panel.querySelector('h2');
+                const copy = panel.querySelector('.export-review-copy');
+                const close = [...panel.querySelectorAll('.export-review-actions button')]
+                    .find(button => button.textContent === 'Close');
+                const style = getComputedStyle(panel);
+                // A canvas resolves CSS Color 4 mixes to sRGB for the WCAG calculation.
+                const ctx = document.createElement('canvas').getContext('2d',{willReadFrequently:true});
+                const pixel = color => {
+                    ctx.clearRect(0,0,1,1);
+                    ctx.fillStyle = color;
+                    ctx.fillRect(0,0,1,1);
+                    return Array.from(ctx.getImageData(0,0,1,1).data);
+                };
+                const luminance = rgba => rgba.slice(0,3).map(c=>c/255)
+                    .map(c=>c<=.04045 ? c/12.92 : ((c+.055)/1.055)**2.4)
+                    .reduce((sum,c,i)=>sum+c*[.2126,.7152,.0722][i],0);
+                const background = pixel(style.backgroundColor);
+                const probe = document.createElement('span');
+                probe.style.color = 'var(--studio-success)';
+                panel.append(probe);
+                const expectedEdge = getComputedStyle(probe).color;
+                probe.remove();
+                const contrasts = [heading,copy,close].map(el=>{
+                    const state = getComputedStyle(el);
+                    const own = pixel(state.backgroundColor);
+                    const surface = background.map((v,i)=>v*(1-own[3]/255)+own[i]*own[3]/255);
+                    const a = luminance(pixel(state.color)), b = luminance(surface);
+                    return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+                });
+                return {background, backgroundImage:style.backgroundImage, beforeWidth,
+                    afterWidth:style.borderTopWidth, edge:style.borderTopColor, expectedEdge, contrasts};
+            }''', theme)
+            self.assertEqual(measured['backgroundImage'], 'none', measured)
+            self.assertEqual(measured['background'][3], 255, measured)
+            self.assertEqual(measured['beforeWidth'], measured['afterWidth'], measured)
+            self.assertEqual(measured['afterWidth'], '2px', measured)
+            self.assertEqual(measured['edge'], measured['expectedEdge'], measured)
+            self.assertGreaterEqual(min(measured['contrasts']), 4.5, measured)
+            page.get_by_role('button',name='Close',exact=True).click()
+
+    def test_saved_preview_uses_readable_ink_for_the_light_outline(self):
+        self.page.evaluate('''() => {
+            document.documentElement.dataset.theme = 'light';
+            document.body.insertAdjacentHTML('beforeend', '<div class="material-hero-plate" data-peeking="true"></div>');
+        }''')
+        plate = self.page.locator('.material-hero-plate')
+        self.assertTrue(plate.evaluate('''el => {
+            const probe = document.createElement('span');
+            probe.style.color = 'var(--text)';
+            el.append(probe);
+            return getComputedStyle(el).outlineColor === getComputedStyle(probe).color;
+        }'''))
+
     def test_export_route_retains_exact_steps_and_quiet_failure(self):
         page = self.page
         page.set_viewport_size({'width': 405, 'height': 395})
@@ -125,6 +189,15 @@ class JobRoutesTest(unittest.TestCase):
             window.firstStop=document.querySelector('.export-phase-stop');
         }""")
         expect(rail).to_be_visible()
+        first = rail.locator('.export-phase-stop').first
+        for direction in ('ltr', 'rtl'):
+            rail.evaluate("(el, direction) => el.dir = direction", direction)
+            self.assertTrue(first.evaluate('''(el, direction) => {
+                const style = getComputedStyle(el, '::after');
+                return parseFloat(style.transformOrigin) ===
+                    (direction === 'ltr' ? 0 : parseFloat(style.width));
+            }''', direction), 'The phase connector must grow from its inline start')
+        rail.evaluate("el => el.removeAttribute('dir')")
         expect(rail.locator('[aria-current="step"]')).to_contain_text('Build')
         expect(rail).not_to_contain_text('Release kit')
         page.evaluate("""() => {
