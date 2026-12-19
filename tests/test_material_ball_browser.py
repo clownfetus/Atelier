@@ -202,7 +202,7 @@ class MaterialBallBrowserTest(unittest.TestCase):
                             ctx.fillStyle = 'rgb(' + tint.slice(0, 3).map(c=>Math.round(c*255)).join(',') + ')';
                             ctx.fillRect(0, 0, canvas.width, canvas.height);
                         }
-                        return {draw, describe:draft => ({...spec.options,tint:draft?.colors?.[0]?.rgba.slice(0,3) || spec.options.tint}), dispose(){}, standalone() {
+                        return {draw, dispose(){}, standalone() {
                             const canvas = document.createElement('canvas');
                             draw(canvas, null);
                             return canvas.toDataURL();
@@ -223,7 +223,6 @@ class MaterialBallBrowserTest(unittest.TestCase):
                     return
                 route.fulfill(json={'ok':True, 'game_rel':game_rel, 'revision':version,
                     'maps':{'basecolour':'/api/texture_png?game_rel=base&max_dim=256'},
-                    'map_sources':{'basecolour':{'path':'Characters/Fixture/Textures/T_Base','slot':'BaseColorMap','custom':False}},
                     'options':{'tint':[1,.3,.15], 'roughness':.6, 'metallic':0, 'normalStrength':1}})
             elif path == '/api/texture_png':
                 route.fulfill(content_type='image/png', body=map_bytes('base'))
@@ -281,10 +280,6 @@ class MaterialBallBrowserTest(unittest.TestCase):
             expect(text).to_have_value('p')
             expect(peek).to_have_attribute('aria-pressed','false')
             self.assertEqual(requests, [('A',TARGET)], 'All peeks reuse the one verified renderer')
-            page.locator('.material-hero-readout summary').click()
-            expect(page.get_by_role('row',name='Base tint (linear RGB) 1 / 0.3 / 0.15 0.1 / 0.8 / 0.2')).to_be_visible()
-            expect(page.get_by_text('Characters/Fixture/Textures/T_Base',exact=True)).to_be_visible()
-            self.assertFalse(page.get_by_text('Normal strength',exact=True).count())
             trial = page.get_by_role('button',name='Change preview light')
             trial.press('Enter')
             expect(trial).to_have_attribute('aria-pressed','true')
@@ -300,7 +295,7 @@ class MaterialBallBrowserTest(unittest.TestCase):
             page.wait_for_function('__lightFrames.some(light=>light > 0 && light !== .72)')
             expect(trial).to_have_attribute('aria-disabled','false')
             self.assertEqual(page.evaluate('__lightFrames.at(-1)'),0)
-            self.assertEqual(requests, [('A',TARGET)], 'The sweep and readout reuse the current decoded maps')
+            self.assertEqual(requests, [('A',TARGET)], 'The sweep reuses the current decoded maps')
             page.emulate_media(reduced_motion='reduce',forced_colors='active')
 
 

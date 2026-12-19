@@ -519,10 +519,6 @@ class CustomTextureTests(unittest.TestCase):
                 'basecolour': '/api/texture_png?game_rel=' + quote(BASE_TEX, safe='') + '&v=0&max_dim=256',
                 'normal': '/api/texture_png?game_rel=' + quote(NORMAL_TEX, safe='') + '&v=0&max_dim=256',
             })
-            self.assertEqual(first['map_sources'], {
-                'basecolour': {'path': BASE_TEX, 'slot': 'BaseColorMap_b', 'custom': False},
-                'normal': {'path': NORMAL_TEX, 'slot': 'NormalMap_b', 'custom': False},
-            })
             self.assertEqual(second['options']['tint'], [1, .5, .75])
             self.assertNotEqual(first['revision'], second['revision'])
             self.assertEqual(read.call_count, 2)

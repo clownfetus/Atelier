@@ -136,24 +136,17 @@ export async function prepare(spec, get, guard) {
     activeSessions++;
     counted = true;
     clearTimeout(expire);
-    function values(draft) {
+    function renderFrame(draft, size, view) {
+      guard();
+      if (closed) throw new Error('Material preview closed.');
       const {tint, roughness, metallic, normalStrength} = spec.options;
       const colors = Object.fromEntries((draft?.colors || []).map(row => [key(row.name), row.rgba]));
       const scalars = Object.fromEntries((draft?.scalars || []).map(row => [key(row.name), row.value]));
       const rgb = colors.basecolortint || colors.basetint || tint;
-      return {tint:tint.map((base,index)=>bound(rgb[index],base,8)),
-        normalStrength:bound(scalars.normalintensity,normalStrength,2),
-        roughness:bound(scalars.roughness,roughness),
-        metallic:bound(scalars.metallic ?? scalars.metailic,metallic)};
-    }
-    function renderFrame(draft, size, view) {
-      guard();
-      if (closed) throw new Error('Material preview closed.');
-      const v = values(draft);
-      material.color.setRGB(...v.tint);
-      material.normalScale.setScalar(v.normalStrength);
-      material.roughness = v.roughness;
-      material.metalness = v.metallic;
+      material.color.setRGB(...tint.map((base, index) => bound(rgb[index], base, 8)));
+      material.normalScale.setScalar(bound(scalars.normalintensity, normalStrength, 2));
+      material.roughness = bound(scalars.roughness, roughness);
+      material.metalness = bound(scalars.metallic ?? scalars.metailic, metallic);
       const {render, scene, camera, ball, key} = studio();
       if (render.domElement.width !== size) render.setSize(size, size, false);
       const yaw = Number.isFinite(view?.yaw) ? view.yaw : DEFAULT_YAW;
@@ -175,7 +168,6 @@ export async function prepare(spec, get, guard) {
       }
     }
     return {
-      describe:values,
       draw(canvas, draft, view) {
         const source = renderFrame(draft, canvas.width, view);
         const context = canvas.getContext('2d', {alpha:true});

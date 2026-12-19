@@ -196,12 +196,7 @@
     hint.textContent = ' · Drag sphere to inspect light · Focus Peek at saved and hold P, or toggle it.';
     hint.hidden = true;
     note.append(hint);
-    const comparison = document.createElement('details');
-    comparison.className = 'material-hero-readout';
-    comparison.hidden = true;
-    comparison.innerHTML = '<summary>Preview values and maps</summary><div></div>';
-    const readout = comparison.lastElementChild;
-    stage.append(head, plate, status, note, comparison);
+    stage.append(head, plate, status, note);
     host.append(stage);
     host.hidden = false;
 
@@ -210,44 +205,7 @@
     let controller, live, frame, ready = false, dirty = false, lastDraft;
     let peekMode, peekSignature, draftFrame, snapback, paintedState;
     let yaw = DEFAULT_YAW, pitch = 0, viewRevision = 0, lastView = -1, drag = null, orbitReturn = null;
-    let peekWipe = null, lightSweep = null, stillLight = false, readoutStamp = '';
-    const labels = {basecolour:'Base colour', normal:'Normal', orm:'Occlusion / roughness / metallic'};
-    function paintReadout(values) {
-      if (!comparison.open || !live?.describe) return;
-      const saved = live.describe(null), draft = live.describe(values), sources = live.mapSources;
-      const stamp = JSON.stringify([saved,draft,sources]);
-      if (stamp === readoutStamp) return;
-      readoutStamp = stamp;
-      const maps = Object.entries(labels).flatMap(([role,label]) => sources[role] ? [[role,label,sources[role]]] : []);
-      const tip = document.createElement('p');
-      tip.textContent = 'Saved and draft use the same maps here. These are sphere preview inputs, not final in-game values.';
-      const table = document.createElement('table');
-      const head = table.createTHead().insertRow();
-      for (const title of ['Preview input','Saved','Draft']) {
-        const column = document.createElement('th');
-        column.scope = 'col'; column.textContent = title; head.append(column);
-      }
-      const body = table.createTBody();
-      const fmt = value => Array.isArray(value) ? value.join(' / ') : String(value);
-      const fields = [['tint','Base tint (linear RGB)'],
-        ['roughness',sources.orm ? 'Roughness multiplier' : 'Roughness'],
-        ['metallic',sources.orm ? 'Metallic multiplier' : 'Metallic']];
-      if (sources.normal) fields.push(['normalStrength','Normal strength']);
-      for (const [key,title] of fields) {
-        const row = body.insertRow(), name = document.createElement('th');
-        name.scope = 'row'; name.textContent = title; row.append(name);
-        row.insertCell().textContent = fmt(saved[key]);
-        row.insertCell().textContent = fmt(draft[key]);
-      }
-      const paths = document.createElement('dl');
-      for (const [,label,map] of maps) {
-        const name = document.createElement('dt'), path = document.createElement('dd');
-        name.textContent = label + (map.custom ? ' · Custom' : '');
-        path.textContent = map.path;
-        paths.append(name,path);
-      }
-      readout.replaceChildren(tip,table,paths);
-    }
+    let peekWipe = null, lightSweep = null, stillLight = false;
     const allowFullMotion = () => !document.hidden && !stillMedia?.matches &&
       window.AtelierMotionPolicy?.mode?.() === 'full';
     const owner = {project, refresh, snapshot, undoRoughness, snapbackDraft, update(changed) {
@@ -318,7 +276,6 @@
         event.preventDefault(); event.stopPropagation(); settleLight();
       }
     },events);
-    comparison.addEventListener('toggle',() => paintReadout(draft()),events);
     function startPeek(mode) {
       if (peekMode || !ready || peek.hidden || !owns() || canvas.hidden || document.hidden) return;
       settleLight();
@@ -462,7 +419,6 @@
       snapback = null;
       orbitReturn = null;
       lightSweep = null; stillLight = false;
-      readoutStamp = ''; comparison.hidden = true; readout.replaceChildren();
       syncTrial(); endDrag();
     }
 
@@ -473,7 +429,7 @@
     }
     function fallbackOnly(message) {
       peek.setAttribute('aria-disabled', 'true');
-      resetAngle.hidden = trial.hidden = comparison.hidden = true;
+      resetAngle.hidden = trial.hidden = true;
       canvas.hidden = true;
       fallback.removeAttribute('hidden');
       announce(message);
@@ -606,8 +562,6 @@
           fallback.setAttribute('hidden', '');
           if (peek.hidden) peek.hidden = hint.hidden = false;
           if (peek.hasAttribute('aria-disabled')) peek.removeAttribute('aria-disabled');
-          comparison.hidden = !live?.describe;
-          paintReadout(values);
           syncResetAngle(); syncTrial();
           announce(peekMode ? 'Saved preview · your draft is unchanged' : draftLabel());
         } catch (_) {
