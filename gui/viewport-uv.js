@@ -69,6 +69,7 @@ function registrationGrid(layout) {
   const {attribute, index, start, end} = layout;
   const maxTris = Math.max(0, Math.floor((end - start) / 3));
   const verts = new Uint32Array(maxTris * 3);
+  const faces = new Uint32Array(maxTris);
   const data = new Float64Array(maxTris * 7);
   let triCount = 0;
   for (let offset = start; offset < end; offset += 3) {
@@ -81,6 +82,7 @@ function registrationGrid(layout) {
     const det = vx * wy - vy * wx;
     if (Math.abs(det) < 1e-10) continue;
     const tri = triCount++;
+    faces[tri] = offset / 3;
     const vOff = tri * 3, dOff = tri * 7;
     verts[vOff] = a; verts[vOff + 1] = b; verts[vOff + 2] = c;
     data[dOff] = ux; data[dOff + 1] = uy;
@@ -92,19 +94,22 @@ function registrationGrid(layout) {
     if ((x1 - x0 + 1) * (y1 - y0 + 1) > 16) { broad.push(tri); continue; }
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) cells[y * GRID_SIZE + x].push(tri);
   }
-  grid = {cells, broad, verts, data}; grids.set(layout, grid);
+  grid = {cells, broad, verts, faces, data}; grids.set(layout, grid);
   return grid;
 }
 
 // Nearby triangles may agree on a shared edge. If overlapping UV islands
 // resolve to separate points, don't put a misleading marker on either.
-export function projectUVPoint(mesh, layout, u, v, target) {
+export function projectUVPoint(mesh, layout, u, v, target, anchor = null) {
   if (!mesh?.geometry?.attributes?.position || !layout?.attribute ||
       !(u >= 0 && u <= 1 && v >= 0 && v <= 1)) return false;
-  const {cells, broad, verts, data} = registrationGrid(layout);
+  const {cells, broad, verts, faces, data} = registrationGrid(layout);
+  const local = cells[cell(v) * GRID_SIZE + cell(u)];
+  // Refuse over-dense or stacked layouts rather than guessing which face won.
+  if (anchor && local.length + broad.length > 4096) return false;
   let found = false;
   mesh.updateWorldMatrix(true, false);
-  for (const candidates of [cells[cell(v) * GRID_SIZE + cell(u)], broad]) {
+  for (const candidates of [local, broad]) {
     for (let idx = 0; idx < candidates.length; idx++) {
       const tri = candidates[idx];
       const dOff = tri * 7;
@@ -122,7 +127,11 @@ export function projectUVPoint(mesh, layout, u, v, target) {
         .addScaledVector(corners[2],wc).applyMatrix4(mesh.matrixWorld);
       if (!Number.isFinite(projected.x + projected.y + projected.z)) return false;
       if (found && projected.distanceToSquared(target) > 1e-10) return false;
-      if (!found) { target.copy(projected); found = true; }
+      if (!found) {
+        target.copy(projected); found = true;
+        if (anchor) Object.assign(anchor,{object:mesh, geometry:mesh.geometry, faceIndex:faces[tri],
+          vertices:[verts[vOff],verts[vOff+1],verts[vOff+2]], weights:[wa,wb,wc]});
+      }
     }
   }
   return found;
@@ -569,6 +578,10 @@ export function createUVInspector(api) {
     const point = uvPoint(hit, Number(channelSelect.value));
     setHoverPoint(point);
   }
+  function registerPoint(u,v) {
+    const anchor = {material:surface.material};
+    return projectUVPoint(surface.object,layout,u,v,sharedPoint,anchor) ? anchor : null;
+  }
   wireCanvas.style.pointerEvents = 'auto';
   wireCanvas.style.cursor = 'crosshair';
   wireCanvas.addEventListener('pointermove', event => {
@@ -594,7 +607,7 @@ export function createUVInspector(api) {
       registrationFrame = 0;
       if (!hoverPoint || !surface || !layout || host.hidden) return;
       const {u, v} = hoverPoint;
-      api.onUvHover?.(projectUVPoint(surface.object,layout,u,v,sharedPoint) ? sharedPoint : null);
+      api.onUvHover?.(registerPoint(u,v));
     });
   });
   wireCanvas.addEventListener('click', event => {
@@ -608,11 +621,11 @@ export function createUVInspector(api) {
     registrationFrame = 0;
     setHoverPoint({u,v});
     window.AtelierAIMotion?.pulseClass?.($('viewport-uv-hover'), 'is-uv-locked', 480);
-    if (projectUVPoint(surface.object,layout,u,v,sharedPoint)) {
+    const anchor = registerPoint(u,v);
+    if (anchor && api.onUvConfirm?.(anchor)) {
       if (window.AtelierMotionPolicy?.mode?.() === 'full') {
         window.AtelierAIMotion?.pulseClass?.(loupe, 'is-uv-echo', 260);
       }
-      api.onUvConfirm?.(sharedPoint);
     } else api.onUvHover?.(null);
   });
   wireCanvas.addEventListener('pointerleave', () => {

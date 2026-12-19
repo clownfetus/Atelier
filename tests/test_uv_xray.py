@@ -98,7 +98,14 @@ const projected = new THREE.Vector3();
 // position lookup would incorrectly leave this reticle at bind-pose origin.
 mesh.getVertexPosition = (vertex,target) => target.set(vertex,2,3);
 mesh.position.x = 4; mesh.updateMatrixWorld();
-assert.equal(projectUVPoint(mesh,layout,.2,1/3,projected),true);
+const anchor = {material};
+assert.equal(projectUVPoint(mesh,layout,.2,1/3,projected,anchor),true);
+assert.equal(anchor.object,mesh);
+assert.equal(anchor.geometry,geometry);
+assert.equal(anchor.material,material);
+assert.equal(anchor.faceIndex,0);
+assert.deepEqual(anchor.vertices,[0,1,2]);
+assert.ok(anchor.weights.every(weight => Math.abs(weight - 1/3) < 1e-6));
 assert.ok(projected.distanceTo(new THREE.Vector3(5,2,3))<1e-6);
 assert.equal(projectUVPoint(mesh,layout,.9,.9,projected),false);
 mesh.material = material;
@@ -114,7 +121,10 @@ commands.length=0;drawUVLayout(context,buildUVLayout(hit,0,true),100,50);
 assert.ok(Math.abs(commands[0][1]-45)<1e-5,'flipY=true uses the opposite image orientation');
 const other = {...hit,faceIndex:1,face:{a:3,b:4,c:5,materialIndex:0}};
 assert.deepEqual(uvSection(other),{start:3,end:6,section:1});
-assert.equal(buildUVLayout(other,1).triangles,1);
+const otherLayout = buildUVLayout(other,1);
+assert.equal(otherLayout.triangles,1);
+assert.ok(projectUVPoint(mesh,otherLayout,.8,.4,projected,anchor));
+assert.equal(anchor.faceIndex,1,'Keep the exact face index even when sections share a material');
 geometry.setAttribute('uv2',new THREE.Uint16BufferAttribute([0,0,65535,0,0,65535,0,0,65535,0,0,65535],2,true));
 assert.deepEqual(uvChannels(geometry),[0,1,2]);assert.ok(Math.abs(uvPoint(hit,2).u-1/3)<1e-6);geometry.deleteAttribute('uv2');
 mesh.material=material;assert.equal(buildUVLayout(hit,0).triangles,2,'A single material follows Three and ignores groups');mesh.material=[material];
@@ -223,6 +233,23 @@ window.__uvTest = {
   },
   snapshot:()=>JSON.stringify({uv:Array.from(__uvMesh.geometry.getAttribute('uv').array),index:Array.from(__uvMesh.geometry.index.array),edited}),
   gpu:()=>renderer.info.memory.textures,
+  reticle:()=>scene.getObjectByName('UV surface reticle').visible,
+  occlude(value){
+    if (value) {
+      const mesh=__uvMesh;
+      const screen = window.__occlusion = new THREE.Mesh(mesh.geometry, new THREE.MeshStandardMaterial());
+      screen.name = 'Occluding fixture';
+      mesh.getWorldPosition(screen.position);
+      screen.position.lerp(camera.position,.04);
+      modelRoot.worldToLocal(screen.position);
+      screen.quaternion.copy(mesh.quaternion);screen.scale.copy(mesh.scale);
+      modelRoot.add(screen);
+    } else {
+      window.__occlusion.removeFromParent();
+      window.__occlusion.material.dispose();
+    }
+    invalidateFrame();
+  },
   transformed:value=>{__uvMesh.material[0].map.repeat.x=value?2:1;},
   holdExport(){
     const native=HTMLCanvasElement.prototype.toBlob;
@@ -273,6 +300,16 @@ window.__uvTest = {
             self.assertIn('Click to inspect UVs', page.inner_text('#viewport-hover'))
             self.assertIn('Geometry section 0', page.inner_text('#viewport-uv-mesh'))
             self.assertEqual(page.evaluate('() => __uvTest.camera()'),camera_before)
+            # Verify the actual reticle, not just the 2D coordinates / label.
+            canvas = page.locator('#viewport-uv-wire')
+            box = canvas.bounding_box()
+            page.mouse.move(box['x'] + .2 * box['width'], box['y'] + box['height'] / 3)
+            page.wait_for_function('__uvTest.reticle()')
+            page.evaluate('__uvTest.occlude(true)')
+            page.wait_for_function('!__uvTest.reticle()')
+            page.evaluate('__uvTest.occlude(false)')
+            page.mouse.move(box['x'] + .21 * box['width'], box['y'] + box['height'] / 3)
+            page.wait_for_function('__uvTest.reticle()')
             from studio_drag_probe import drag_probe
             page.locator('#viewport-uv-edited').press('c', timeout=3000)
             split = page.locator('#viewport-uv-split')

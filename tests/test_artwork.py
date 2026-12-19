@@ -14,6 +14,24 @@ from studio_continuity_checks import studio
 
 
 class Placement(unittest.TestCase):
+    def test_review_contact_is_only_the_changed_artwork_footprint(self):
+        from atelier import artwork
+        source = Image.new('RGBA',(128,128),(50,80,180,123))
+        mask = Image.new('L',source.size)
+        mask.paste(255,(0,0,64,128))
+        mark = Image.new('RGBA',(12,8),(0,255,0,225))
+        spec = dict(x=.45,y=.5,width=.4,angle=45,opacity=.7)
+        exact, count, contact = artwork._place(source,mask,mark,spec,contact=True)
+        baseline, baseline_count = artwork._place(source,mask,mark,spec)
+        self.assertEqual(exact.tobytes(),baseline.tobytes())
+        self.assertEqual(count,baseline_count)
+        self.assertGreater(count,0)
+        self.assertEqual(exact.getchannel('A').tobytes(),source.getchannel('A').tobytes())
+        changed = np.any(np.asarray(exact)[:,:,:3] != np.asarray(source)[:,:,:3],axis=2)
+        self.assertTrue(np.array_equal(np.asarray(contact)>0,changed))
+        self.assertFalse(changed[:,64:].any())
+
+
     def test_cancel_review_save_and_remove_on_one_island(self):
         with studio() as (context,url):
             from atelier import artwork
@@ -41,6 +59,11 @@ class Placement(unittest.TestCase):
             hook = HOOK.replace('new THREE.BoxGeometry(.75,1.15,.45)',
                 'new THREE.PlaneGeometry(1,1.2)').replace("[side*.59,1.58,0],0","[side*.59,1.58,0],1")
             hook += """
+              window.__contactFrames = 0;
+              window.__watchContact = () => modelRoot.getObjectByName('Torso fixture').onBeforeRender =
+                (_renderer,_scene,_camera,_geometry,material) => {
+                  if (material.map?.name === 'Artwork review contact') window.__contactFrames++;
+                };
               window.__readyArtwork = () => !materialTask && !modelLoading && baselineMaps.size;
               window.__plane = () => {
                 const plane=modelRoot.getObjectByName('Torso fixture'), uv=plane.geometry.attributes.uv;
@@ -84,15 +107,19 @@ class Placement(unittest.TestCase):
                     page.evaluate("mesh=>AtelierViewport.openMesh(mesh,'Decal fixture')", MESH)
                     page.wait_for_function('__readyArtwork()')
                     point = page.evaluate('__plane()')
+                    page.evaluate('__watchContact()')
                     page.mouse.click(point['x'],point['y'])
                     start()
                     file = dict(name='mark.png',mimeType='image/png',buffer=mark.getvalue())
                     page.locator('.vp-art-fields input[type=file]').set_input_files(file)
                     page.locator('.vp-art-confirm').click()
                     expect(page.locator('.vp-art-confirm')).to_have_text('Save artwork')
+                    page.wait_for_function('__contactFrames > 0')
                     page.locator('.vp-art-cancel').click()
                     self.assertEqual(target.read_bytes(), initial)
                     self.assertFalse((project/'.atelier'/'artwork').exists())
+                    page.emulate_media(reduced_motion='reduce')
+                    page.evaluate('__contactFrames = 0')
                     start()
                     page.locator('.vp-art-fields input[type=file]').set_input_files(file)
                     page.locator('.vp-art-fields input[name=width]').fill('80')
@@ -100,6 +127,7 @@ class Placement(unittest.TestCase):
                     expect(page.locator('.vp-art-confirm')).to_have_text('Save artwork')
                     page.locator('.vp-art-confirm').click()
                     wait_saved()
+                    self.assertEqual(page.evaluate('__contactFrames'),0)
                     with Image.open(target) as image:
                         self.assertEqual(image.getextrema()[3], (123,123))
                         self.assertGreater(image.getpixel((32,64))[1], 180)

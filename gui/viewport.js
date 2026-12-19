@@ -138,6 +138,7 @@ const areaTools = {
     return {base,root:modelRoot,materialSet};
   },
   invalidate:invalidateFrame,
+  canContact:()=>!inspection?.capturing() && !(inspection?.isShowcase?.()),
   retireTexture:tex=>inspection?.retireTexture ? inspection.retireTexture(tex) : tex.dispose(),
   saved:()=>{ recolour.discard(); reloadMaterials(); void window.loadSidebar?.(); },
 };
@@ -588,6 +589,8 @@ function init() {
     fetch:(url, options) => materialFetch(url, options), texture:materialTexture, url:projectUrl, hex:linToHex,
     tintOriginal, textureRoles, applySurface, pickMaterial, label:materialLabel, notify:note, resize:onResize,
     withSurfaceIsolation:surfaceIsolation.run,
+    deforming:() => animation.playing() || animation.loading(),
+    settleArtwork:artwork.settle,
     pickingArea:() => artwork.active() || areaProof?.picking(),
     pickArea:hit => artwork.active() ? artwork.pick(hit) : areaProof?.pick(hit),
     pickingColour:() => recolour.picking(),

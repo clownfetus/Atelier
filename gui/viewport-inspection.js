@@ -107,39 +107,56 @@ export function createViewportInspection(api) {
   // Lightweight 3D surface reticle for live 2D UV → 3D mesh registration loupe.
   const uvMarker = new THREE.Mesh(
     new THREE.RingGeometry(0.65, 1.0, 24),
-    new THREE.MeshBasicMaterial({ color: 0xeb9a72, side: THREE.DoubleSide, depthTest: false, depthWrite: false, transparent: true, toneMapped: false }),
+    new THREE.MeshBasicMaterial({ color: 0xeb9a72, side: THREE.DoubleSide, depthTest: true, depthWrite: false, transparent: true, toneMapped: false }),
   );
+  uvMarker.name = 'UV surface reticle';
   uvMarker.visible = false;
   uvMarker.renderOrder = 999;
   scene.add(uvMarker);
   const uvMotion = createReviewTween();
-  let uvTracked = false, uvEcho = false, uvScale = 1;
+  let uvTracked = false, uvEcho = false, uvScale = 1, uvAnchor = null, uvTouched = 0;
+  const uvWorld = new THREE.Vector3(), uvVertex = new THREE.Vector3(), uvNdc = new THREE.Vector3();
   function clearUvMarker() {
+    uvAnchor = null;
     uvMotion.cancel(); uvTracked = uvEcho = false;
     if (uvMarker.visible) { uvMarker.visible = false; invalidate(); }
   }
-  function showUvMarker(point, confirm = false) {
-    if (!uvOpen || showcaseMode) { clearUvMarker(); return; }
-    if (!point) {
-      if (!uvTracked) return;
-      uvTracked = uvEcho = false;
-      uvMarker.scale.setScalar(uvScale);
-      const from = uvMarker.material.opacity;
-      uvMotion.run(100, t => {
-        uvMarker.material.opacity = from * (1-t);
-        if (t === 1) uvMarker.visible = false;
-        invalidate();
-      });
-      return;
-    }
+  function resolveUvAnchor(anchor) {
+    if (!anchor || showcaseMode || capture || regions || wireframe || comparison !== 'edited' ||
+        cameraMove || weightedMotion) return false;
+    const {object, geometry, material, vertices, weights, faceIndex} = anchor;
+    if (object.geometry !== geometry || !material?.visible ||
+        material.transparent || material.alphaTest || material.alphaMap) return false;
+    modelRoot.updateMatrixWorld(true);
+    object.updateWorldMatrix(true,false);
+    camera.updateMatrixWorld();
+    uvWorld.set(0,0,0);
+    for (let i=0;i<3;i++) uvWorld.addScaledVector(object.getVertexPosition(vertices[i],uvVertex),weights[i]);
+    uvWorld.applyMatrix4(object.matrixWorld);
+    uvNdc.copy(uvWorld).project(camera);
+    if (![uvNdc.x,uvNdc.y,uvNdc.z].every(value => Number.isFinite(value) && Math.abs(value) < 1)) return false;
+    pointer.set(uvNdc.x,uvNdc.y);
+    raycaster.setFromCamera(pointer,camera);
+    const nearest = surfaceAtRay();
+    return nearest?.object === object && nearest.material === material && nearest.faceIndex === faceIndex &&
+      nearest.point.distanceToSquared(uvWorld) < 1e-10;
+  }
+  function positionUvMarker() {
+    const dist = camera.position.distanceTo(uvWorld);
+    uvScale = Math.max(0.004, dist * 0.012);
+    uvMarker.position.copy(uvWorld).lerp(camera.position,0.0002);
+    uvMarker.quaternion.copy(camera.quaternion);
+  }
+  function showUvMarker(anchor, confirm = false) {
+    if (!uvOpen || !resolveUvAnchor(anchor)) { clearUvMarker(); return false; }
+    uvAnchor = anchor; uvTouched = performance.now();
+    const point = uvWorld;
     const entering = !uvTracked;
-    if (uvEcho && uvMarker.position.distanceToSquared(point) > 1e-10) {
+    if (uvEcho && uvMarker.position.distanceToSquared(point) > uvScale * uvScale) {
       uvMotion.cancel(); uvEcho = false; uvMarker.material.opacity = 1;
     }
     uvTracked = uvMarker.visible = true;
-    uvMarker.position.copy(point);
-    uvScale = Math.max(0.004, camera.position.distanceTo(point) * 0.012);
-    uvMarker.quaternion.copy(camera.quaternion);
+    positionUvMarker();
     if (confirm && reviewMotionAllowed(3)) {
       uvEcho = true;
       uvMotion.run(260, t => {
@@ -149,12 +166,13 @@ export function createViewportInspection(api) {
         if (t === 1) uvEcho = false;
         invalidate();
       }, 3);
-      return;
+      return true;
     }
-    if (uvEcho) { invalidate(); return; }
+    if (uvEcho) { invalidate(); return true; }
     uvMarker.scale.setScalar(uvScale);
     if (entering) uvMotion.run(110, t => { uvMarker.material.opacity = t; invalidate(); });
     else invalidate();
+    return true;
   }
   async function openUV({restoreFocus = false} = {}) {
     invalidate();
@@ -1004,9 +1022,17 @@ export function createViewportInspection(api) {
     const captured=showcase;
     const moving = () => !!cameraMove || !!weightedMotion || !!lightingMove || effects.moving() || (gameBackdrop() && gameStage.moving());
     if (captured || capture) finishLighting(); else updateLighting();
+    if (captured || canonical || capture || showcaseMode) api.settleArtwork?.();
     effects.beginFrame();
     showcase ||= comic;
     if (!captured) { updateCamera(); updateAxes(); }
+    if (uvAnchor && !captured) {
+      if ((api.deforming?.() && performance.now() - uvTouched > 250) ||
+          !resolveUvAnchor(uvAnchor)) clearUvMarker();
+      else positionUvMarker();
+    }
+    // Alternate render passes (capture/wipe) must not contain inspection ink.
+    uvMarker.visible = !!uvAnchor && !showcase && !capture;
     const originalFor = material => originals.get(material);
     if (comparison !== 'wipe' || showcase) {
       renderPass(!showcase && comparison === 'original', showcase,comic,canonical);
@@ -1875,5 +1901,5 @@ export function createViewportInspection(api) {
     selectSurface:surface=>{uvSurface=surface;if(uvOpen)uvInspector?.select(surface);},
     inspectSurface:surface=>{uvSurface=surface;if(!uvOpen)openUV();else uvInspector?.select(surface);},
     retireTexture:effects.retireTexture, presentationState:()=>({...effects.state(),moving:!!cameraMove,assetsLoading,showcase:showcaseMode,grid:grid.visible,floorMode:grid.userData.getMode?.()||'grid'}),
-    resized:() => { if (fitOnResize && !capture && !cameraMove) frame(true);drawShowcase();gameStage.redraw(); }, capturing:() => !!capture};
+    resized:() => { if (fitOnResize && !capture && !cameraMove) frame(true);drawShowcase();gameStage.redraw(); }, capturing:() => !!capture, isShowcase:() => showcaseMode};
 }
