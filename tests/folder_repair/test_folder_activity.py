@@ -4,7 +4,7 @@ import unittest
 
 from playwright.sync_api import expect, sync_playwright
 
-GUI = Path(__file__).resolve().parents[1] / 'gui'
+GUI = Path(__file__).resolve().parents[2] / 'gui'
 
 
 class FolderActivityTest(unittest.TestCase):

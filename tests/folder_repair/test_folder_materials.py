@@ -1,12 +1,17 @@
 """Check the native Repatch batch boundary and individual-conversion fallback."""
 import json
 from pathlib import Path
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from atelier import jobs, tools
 from atelier.handlers import material_rebuild, repatch, texture_repair
+# Also support direct execution and unittest discovery from this folder.
+TESTS_ROOT = Path(__file__).resolve().parents[1]
+if str(TESTS_ROOT) not in sys.path:
+    sys.path.insert(0, str(TESTS_ROOT))
 from test_texture_repair import document, mounted
 
 

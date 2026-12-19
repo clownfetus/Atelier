@@ -10,6 +10,7 @@ import sys
 import tempfile
 
 from release_automation import REPOSITORY, api, trusted_checks
+from suite_discovery import discover_test_suites
 
 ROOT = Path(__file__).resolve().parents[1]
 # Release preparation changes only version/changelog. Recheck the consumers of
@@ -92,7 +93,7 @@ def run_suite(suite):
 
 
 def main():
-    suites = sorted((ROOT / 'tests').glob('test_*.py'))
+    suites = list(discover_test_suites(ROOT / 'tests').values())
     packages = {dist.metadata['Name']: dist.version for dist in importlib.metadata.distributions()}
     commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     reused, reused_run = reuse_ci(suites, packages, commit)
