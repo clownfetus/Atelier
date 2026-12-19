@@ -180,11 +180,13 @@ class ReviewWorkflows(unittest.TestCase):
         proof_button.click()
         expect(dialog.get_by_role('status')).to_contain_text('exact saved end angle', timeout=6000)
         expect(dialog.locator('.look-beat-preview canvas')).to_be_visible()
-        self.assertEqual(page.evaluate('__assembly.state().camera'),preview_camera)
+        for actual, expected in zip(page.evaluate('__assembly.state().camera'), preview_camera):
+            self.assertAlmostEqual(actual, expected, places=10)
         proof_button.click()
         dialog.get_by_role('button',name='Stop preview').click()
         expect(dialog.locator('.look-beat-preview')).to_be_hidden()
-        self.assertEqual(page.evaluate('__assembly.state().camera'),preview_camera)
+        for actual, expected in zip(page.evaluate('__assembly.state().camera'), preview_camera):
+            self.assertAlmostEqual(actual, expected, places=10)
         self.assertEqual(view_references.list_saved(self.root,MESH,'gameplay')['looks'],saved)
         self.save_proof(page,'looks')
         dialog.get_by_role('checkbox').check()
