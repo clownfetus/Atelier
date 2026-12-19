@@ -1,13 +1,16 @@
 """Model Studio's single-island decal path with a generated plane and a real project PNG."""
+from base64 import b64encode
 from io import BytesIO
+import json
 from pathlib import Path
 import os
 import unittest
 from unittest.mock import patch
+from urllib.parse import urlsplit
 
 import numpy as np
 from PIL import Image
-from playwright.sync_api import expect
+from playwright.sync_api import expect, sync_playwright
 
 from assembly_browser_checks import HOOK, MESH, ROOT
 from studio_continuity_checks import studio
@@ -31,6 +34,87 @@ class Placement(unittest.TestCase):
         self.assertTrue(np.array_equal(np.asarray(contact)>0,changed))
         self.assertFalse(changed[:,64:].any())
 
+
+    def test_review_contact_is_short_and_does_not_paint_outside_the_mask(self):
+        def png(image):
+            target = BytesIO()
+            image.save(target,'PNG')
+            return b64encode(target.getvalue()).decode()
+        mark = Image.new('RGBA',(16,16),(0,220,0,255))
+        source = Image.new('RGBA',(16,16),(20,40,60,255))
+        mask = Image.new('L',(16,16),255)
+        extent = Image.new('L',(16,16))
+        extent.paste(255,(4,4,12,12))
+        result = source.copy()
+        result.paste(mark,(0,0),extent)
+        payload = {'source':png(source),'mask':png(mask),'exact':png(result),'extent':png(extent)}
+        html = """<!doctype html><meta charset="utf-8"><script type="importmap">{
+          "imports":{"three":"/static/vendor/three/three.module.min.js"}}</script>
+          <script type="module">
+          import * as THREE from 'three';
+          import {createArtwork} from '/static/viewport-artwork.js';
+          const p = PAYLOAD;
+          const canvas=document.createElement('canvas');canvas.width=canvas.height=16;
+          const base = new THREE.CanvasTexture(canvas);
+          const material = new THREE.MeshBasicMaterial({map:base}); material.name='Fixture';
+          const root = new THREE.Mesh(new THREE.PlaneGeometry(),material);
+          window.reviewCalls=[];window.samples=[];
+          window.AtelierJobs={run:async(url,request)=>{
+            const body=JSON.parse(request.body);
+            if(url.endsWith('/open'))return {ok:true, image:p.source,mask:p.mask,size:[16,16],surface:'fixture'};
+            if(url.endsWith('/preview')){
+              reviewCalls.push(body.contact);
+              return {ok:true,review:'verified',changed:64,image:p.exact,...(body.contact?{contact:p.extent}:{})};
+            }
+            throw Error('This fixture must not write a project');
+          }};
+          window.AtelierMotionPolicy={allows:()=>true};
+          const editor=createArtwork({
+            ready:()=>true,project:()=> 'Fixture', source:()=>({base,root,materialSet:new Set([material])}),
+            invalidate(){
+              if(material.map.name!=='Artwork review contact') return;
+              const ctx=material.map.image.getContext('2d');
+              samples.push({inside:[...ctx.getImageData(8,8,1,1).data],outside:[...ctx.getImageData(0,0,1,1).data]});
+            }, canContact:()=>true, retireTexture:texture=>texture.dispose()
+          });
+          document.body.append(editor.section('Fixture','Fixture/Texture'));
+          window.hitFixture=()=>editor.pick({name:'Fixture',object:root,material,uv:{x:.5,y:.5},faceIndex:0});
+          window.contactVisible=()=>material.map.name==='Artwork review contact';
+          </script>""".replace('PAYLOAD',json.dumps(payload))
+        def fixture(route):
+            path = urlsplit(route.request.url).path
+            if path == '/':
+                return route.fulfill(content_type='text/html',body=html)
+            if not path.startswith('/static/'):
+                return route.abort()
+            file = (ROOT/'gui'/path.removeprefix('/static/')).resolve()
+            if file.is_relative_to(ROOT/'gui') and file.is_file():
+                return route.fulfill(content_type='text/javascript',path=file)
+            route.abort()
+        mark_bytes = BytesIO()
+        mark.save(mark_bytes,'PNG')
+        with sync_playwright() as pw, pw.chromium.launch() as browser:
+            page = browser.new_page()
+            page.route('http://atelier.test/**',fixture)
+            page.goto('http://atelier.test/')
+            def review():
+                page.locator('.vp-art-start').click()
+                page.evaluate('hitFixture()')
+                page.locator('.vp-art-fields input[type=file]').set_input_files(dict(
+                    name='mark.png',mimeType='image/png',buffer=mark_bytes.getvalue()))
+                page.locator('.vp-art-confirm').click()
+                expect(page.locator('.vp-art-confirm')).to_have_text('Save artwork')
+            review()
+            page.wait_for_function('samples.length > 0',timeout=2500)
+            sample = page.evaluate('samples[0]')
+            self.assertEqual(sample['outside'],[20,40,60,255])
+            self.assertNotEqual(sample['inside'],[0,220,0,255])
+            page.wait_for_function('!contactVisible()',timeout=2000)
+            page.locator('.vp-art-cancel').click()
+            page.emulate_media(reduced_motion='reduce')
+            review()
+            self.assertEqual(page.evaluate('reviewCalls'),[True,False])
+            self.assertEqual(page.evaluate('samples.length'),1)
 
     def test_cancel_review_save_and_remove_on_one_island(self):
         with studio() as (context,url):

@@ -261,6 +261,7 @@ window.__uvTest = {
   },
   snapshot:()=>JSON.stringify({uv:Array.from(__uvMesh.geometry.getAttribute('uv').array),index:Array.from(__uvMesh.geometry.index.array),edited}),
   gpu:()=>renderer.info.memory.textures,
+  reticle:()=>scene.getObjectByName('UV surface reticle').visible,
   transformed:value=>{__uvMesh.material[0].map.repeat.x=value?2:1;},
   holdExport(){
     const native=HTMLCanvasElement.prototype.toBlob;
@@ -311,6 +312,15 @@ window.__uvTest = {
             self.assertIn('Click to inspect UVs', page.inner_text('#viewport-hover'))
             self.assertIn('Geometry section 0', page.inner_text('#viewport-uv-mesh'))
             self.assertEqual(page.evaluate('() => __uvTest.camera()'),camera_before)
+            canvas = page.locator('#viewport-uv-wire')
+            page.locator('#viewport-uv-zoom').select_option('4')
+            # Wait for the new backing dimensions rather than clicking the old fit layout.
+            page.wait_for_function("document.getElementById('viewport-uv-wire').width > 96")
+            box = canvas.bounding_box()
+            canvas.click(position={'x':.2*box['width'],'y':box['height']/3},force=True)
+            page.wait_for_function('__uvTest.reticle()',timeout=6000)
+            self.assertIn('Loupe UV0',page.locator('#viewport-uv-hover').text_content())
+            page.locator('#viewport-uv-zoom').select_option('1')
             from studio_drag_probe import drag_probe
             page.locator('#viewport-uv-edited').press('c', timeout=3000)
             split = page.locator('#viewport-uv-split')
