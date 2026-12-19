@@ -552,6 +552,16 @@ def run_material_save_motion_checks(page, context, url, report, checks):
         material_page.wait_for_function('sphereFlights.length === 1',timeout=4000)
         launched = material_page.evaluate('sphereFlights[0]')
         assert launched['sample'] and launched['disk'] and launched['path'] == 'Fixture/MI_SavedSphere'
+        retired = material_page.locator('#material-overlay')
+        assert retired.get_attribute('data-asset-package-retired') == ''
+        assert retired.evaluate("node=>getComputedStyle(node).display==='none' && !node.getClientRects().length")
+        material_page.evaluate(r'''() => {
+          for (const animation of document.getAnimations()) {
+            if (!animation.effect.target?.closest('[data-asset-flight],[data-asset-package]')) continue;
+            animation.pause(); animation.currentTime=78;
+          }
+        }''')
+        material_page.screenshot(path=str(report/'asset-material-retired-editor-fold.png'))
         positions = launched['frames']
         def anchored(frame, x, y):
             transform = frame['transform']
@@ -563,6 +573,8 @@ def run_material_save_motion_checks(page, context, url, report, checks):
         assert 'scale(1)' in positions[1]['transform'], 'Shrink must finish before the disc travels'
         material_page.keyboard.press('Tab')
         assert material_page.locator('[data-asset-flight="sphere"]').count() == 0
+        assert retired.get_attribute('data-asset-package-retired') is None
+        assert not material_page.locator('[data-asset-package]').count()
 
         # Reduced motion and rejected writes must not create a flying copy.
         for reduced in (True, False):

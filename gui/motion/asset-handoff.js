@@ -58,10 +58,11 @@
     const left=Math.max(0,rect.left), top=Math.max(0,rect.top);
     const right=Math.min(innerWidth,rect.right), bottom=Math.min(innerHeight,rect.bottom);
     if (right-left<24 || bottom-top<24) return null;
-    const header=node.querySelector('.mat-head, .mesh-edit-head, .mesh-edit-title, header')?.getBoundingClientRect();
+    const header=node.querySelector('.mat-head, .mesh-edit-head, #mesh-edit-title, header')?.getBoundingClientRect();
     const footer=node.querySelector('.mat-foot, .mesh-edit-footer, .modal-foot, footer')?.getBoundingClientRect();
     const style=getComputedStyle(node);
     return {left,top,width:right-left,height:bottom-top, radius:style.borderRadius,
+      retiringRoot:node.closest('.overlay'),
       header: Math.min(bottom-top, Math.max(0, header ? header.bottom-top : 46)),
       footer: Math.min(bottom-top, Math.max(0, footer ? bottom-footer.top : 42))};
   }
@@ -85,8 +86,11 @@
         Math.hypot(to.x - from.x, to.y - from.y) < 12) return null;
     const disk = window.AtelierMotion?.microPiece?.(piece, 16);
     if (!disk || typeof disk.animate !== 'function') return null;
-    const choreography = sample && fold[piece];
+    const choreography = sample && fold[piece], retiring = packageBounds?.retiringRoot;
+    const isRetired = () => retiring?.isConnected && !retiring.classList.contains('active') &&
+      !retiring.classList.contains('mounted');
     if (sample && (!choreography || !sample.canvas || !(sample.width > 0))) return null;
+    if (retiring && !isRetired()) return null;
     const shape = sample ? document.createElement('span') : disk;
     shape.dataset.assetFlight = sample ? (piece === 'material' ? 'sphere' : piece) : '';
     shape.dataset.direction = direction;
@@ -136,6 +140,10 @@
       sample ? (sample.height || sample.width) / 16 : .85);
     shape.style.transform = transform;
     host.append(shape);
+    // Take paint ownership only from an editor already dismissed by its real
+    // action. Its discrete CSS exit must not paint behind the moving package.
+    const ownsRetirement = !!shell && isRetired();
+    if (ownsRetirement) retiring.setAttribute('data-asset-package-retired', '');
     let animation, raf, finished = false;
     const layers = [];
     const lifecycle = new AbortController();
@@ -151,6 +159,7 @@
       for (const layer of layers) layer.cancel();
       shape.remove();
       shell?.remove();
+      if (ownsRetirement) retiring.removeAttribute('data-asset-package-retired');
       onDone?.();
     }
     try {
@@ -211,11 +220,11 @@
     // only on scroll, DOM mutations, or endpoint resize; keep rAF layout-free.
     const checkFull = () => {
       if (active !== cancel) return;
-      if (!enabled() || !shape.isConnected || !valid()) cancel();
+      if (!enabled() || !shape.isConnected || (ownsRetirement && !isRetired()) || !valid()) cancel();
     };
     window.addEventListener('scroll', checkFull, {capture:true, passive:true, signal:lifecycle.signal});
-    const watched = observe.filter(node => node?.isConnected);
-    if (watched.length) {
+    const watched = new Set([...observe, ...(ownsRetirement ? [retiring] : [])].filter(node => node?.isConnected));
+    if (watched.size) {
       const mutation = new MutationObserver(checkFull);
       for (const node of watched) mutation.observe(node, {attributes:true, childList:true, subtree:true, attributeFilter:['class','hidden','style','open','inert','data-north-star','data-glyph-state']});
       observers.push(mutation);
@@ -225,11 +234,11 @@
         observers.push(resize);
       }
     }
-    if (stateValid || !watched.length) {
+    if (stateValid || !watched.size) {
       const poll = stateValid || valid;
       const verify = () => {
         if (active !== cancel) return;
-        if (!enabled() || !shape.isConnected || !poll()) cancel();
+        if (!enabled() || !shape.isConnected || (ownsRetirement && !isRetired()) || !poll()) cancel();
         else raf = requestAnimationFrame(verify);
       };
       raf = requestAnimationFrame(verify);

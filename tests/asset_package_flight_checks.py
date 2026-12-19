@@ -165,12 +165,18 @@ def check_asset_package_routes(context, url, report, checks):
     page.wait_for_function('__flights.length===2', timeout=5000)
     assert page.evaluate('__flights[1]') == {'piece':'mesh','path':mesh,'sample':True,'package':True}
     assert not page.locator('#mesh-edit-overlay.active').count()
+    retired=page.locator('#mesh-edit-overlay')
+    assert retired.get_attribute('data-asset-package-retired') == ''
+    assert retired.evaluate("node=>getComputedStyle(node).display==='none' && !node.getClientRects().length")
     pixels=page.evaluate("""()=>{const c=document.querySelector('[data-asset-flight="mesh"] canvas');
       const data=c.getContext('2d').getImageData(0,0,c.width,c.height).data, colours=new Set();
       for(let i=0;i<data.length;i+=16) colours.add((data[i]<<16)+(data[i+1]<<8)+data[i+2]);return colours.size}""")
     assert pixels>4, 'The real fit snapshot must show geometry, not an undrawn WebGL buffer'
     capture('asset-mesh-retired-editor-fold.png',78)
+    assert retired.evaluate("node=>!node.querySelector('.mesh-edit-modal').getClientRects().length")
     page.keyboard.press('Tab')
+    assert retired.get_attribute('data-asset-package-retired') is None
+    assert not page.locator('[data-asset-package]').count()
 
     # The file-first success path does not independently close its editor and
     # must never manufacture a retiring-window shell.
@@ -179,6 +185,8 @@ def check_asset_package_routes(context, url, report, checks):
     page.get_by_role('button',name='Use replacement',exact=True).click()
     page.get_by_text('Model saved to the mod tray.',exact=False).wait_for()
     assert page.locator('#mesh-edit-overlay.active').count() == 1
+    assert retired.evaluate("node=>getComputedStyle(node).display!=='none' && !!node.getClientRects().length")
+    assert retired.get_attribute('data-asset-package-retired') is None
     assert not page.locator('[data-asset-package]').count()
     assert not errors, errors
     page.close()
