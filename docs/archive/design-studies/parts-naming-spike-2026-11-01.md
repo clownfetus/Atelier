@@ -1,6 +1,6 @@
 # Spike 2: friendly part names from rules alone
 
-Nov 1, 2026 · Phase 0 of [WORKSPACE_PLAN.md](WORKSPACE_PLAN.md)
+Nov 1, 2026 · Phase 0 of [WORKSPACE_PLAN.md](../planning/WORKSPACE_PLAN.md)
 
 **Question:** how many skins get friendly part names from slot-name rules alone, and what share
 of costume materials dye at all?

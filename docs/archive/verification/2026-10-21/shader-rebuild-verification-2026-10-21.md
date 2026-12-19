@@ -22,7 +22,7 @@ seed as a source build.
   compiler, linker and Windows development libraries. It pins both git
   dependencies, every local source/recipe input and the Oodle DLL. Cargo.lock
   supplies exact registry versions and checksums.
-- [The build recipe](../scripts/build_shader_tool.py) extracts a fresh verified
+- [The build recipe](../../../../scripts/build_shader_tool.py) extracts a fresh verified
   compiler and uses a fresh private Cargo cache. Dependencies are fetched with
   `--locked`; compilation and native tests use `--frozen`. Release flags, stable
   path mapping and zero PE timestamps are recorded in the output manifest.

@@ -26,10 +26,10 @@ are not staged into the candidate.
 
 ## Evidence and publication
 
-The [connected-ink review](review/connected-ink/README.md) records the preceding
+The [connected-ink review](../../../review/connected-ink/README.md) records the preceding
 132 focused browser checks, 18 frontend-cache/packaging tests and native installer
-appearance inspection. The [Assembly](assembly-verification-2026-10-22.md) and
-[UV X-Ray](uv-xray-verification-2026-10-22.md) records describe their native source
+appearance inspection. The [Assembly](../../verification/2026-10-22/assembly-verification-2026-10-22.md) and
+[UV X-Ray](../../verification/2026-10-22/uv-xray-verification-2026-10-22.md) records describe their native source
 checks. Those records are not substitutes for testing the new packaged release.
 
 The 1.1.2 source passed all 60 backend check files on Windows, including 647

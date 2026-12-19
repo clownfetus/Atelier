@@ -1,6 +1,6 @@
 # Spike 3: what can dye regions honestly be called?
 
-Nov 1, 2026 · Phase 0 of [WORKSPACE_PLAN.md](WORKSPACE_PLAN.md)
+Nov 1, 2026 · Phase 0 of [WORKSPACE_PLAN.md](../planning/WORKSPACE_PLAN.md)
 
 **Question:** dye regions are numbered 1–7 and nothing in the game files names them. Can Atelier
 name them from where they sit on the body, from their colour, or should it number them and show

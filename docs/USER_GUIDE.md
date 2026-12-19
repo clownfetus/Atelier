@@ -742,7 +742,7 @@ a Radiance `.hdr` file instead.
 
 For `.hdr` and DDS, faces are limited to 2048 pixels and inputs to 32 megapixels
 and 512 MB. This workflow supports complete inline UE5 cubemaps, not HDR
-Texture2D, virtual textures or cube arrays. The [verification details](identity-hdr-blender-verification-2026-10-22.md)
+Texture2D, virtual textures or cube arrays. The [verification details](archive/verification/2026-10-22/identity-hdr-blender-verification-2026-10-22.md)
 cover native packing and readback for the existing formats. In-game rendering
 still needs confirmation.
 

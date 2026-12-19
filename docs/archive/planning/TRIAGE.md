@@ -1,7 +1,7 @@
 # Atelier — triage board
 
 Historical engineering proposals, scored by value and effort, with the number of
-user reports each one would close. This is the flat backlog; [PHASES.md](PHASES.md)
+user reports each one would close. This is the flat backlog; [PHASES.md](../../PHASES.md)
 orders the same work into a delivery sequence. Status and source line numbers
 describe the revisions named below; verify current code before treating an item as open.
 
@@ -86,7 +86,7 @@ already cover it. Later implementation notes below supersede these findings wher
 
 This PR also refreshes material export bases and recovers missing texture bases;
 the native checks and remaining reporter-specific limits are documented in
-`docs/triage-code-audit-2026-10-15.md`. Historical reports below remain distinct
+`docs/archive/verification/2026-10-15/triage-code-audit-2026-10-15.md`. Historical reports below remain distinct
 from those verified implementation changes.
 
 The shipped 0.3.4 Windows installer also carried two fixes that were never committed: mod-loader

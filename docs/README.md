@@ -29,4 +29,5 @@ Use the Guide at the tag for the version you have installed. Instructions on a b
 - [Review index](review/README.md): fixture captures, candidate evidence and experiments. Each entry describes what its checks do and do not prove.
 - [19 December North Star audit plan](superpowers/plans/2026-12-19-north-star-audit-adoption.md): scoped implementation plan, including separate prototype and deferred work. A planned or prototyped item is not a shipped feature.
 - [Motion v2 migration archive](motion-v2/README.md): original decisions and rollout material, retained as evidence. For new motion work, follow the current references above.
-- [0.4 maintainer handoff](CONTRIBUTION_NOTES.md), [dated development evidence](DEVELOPMENT.md#historical-verification) and [older announcements](announcements/): point-in-time records. Keep the commands and findings in their original revision context.
+- [Archive](archive/README.md): historical plans, studies, dated verification and original receipts, and release preparation grouped by version.
+- [0.4 maintainer handoff](CONTRIBUTION_NOTES.md), [dated development evidence](DEVELOPMENT.md#historical-verification) and [older announcements](announcements/README.md): point-in-time records. Keep the commands and findings in their original revision context.

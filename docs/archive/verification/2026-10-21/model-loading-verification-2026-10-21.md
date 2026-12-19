@@ -5,7 +5,7 @@ This records the first loading revision. The subsequent
 supersedes its implementation and timing results below.
 
 The earlier repository work was a set of focused adaptations, as documented in
-[the integration review](repository-integrations-2026-10-20.md). It did **not** add
+[the integration review](../2026-10-20/repository-integrations-2026-10-20.md). It did **not** add
 RivalsPorting's persistent import server. AtelierMesh still starts a decoder for
 each uncached mesh. The earlier 163.03-second Magik result was not sufficient
 evidence that loading was fast.

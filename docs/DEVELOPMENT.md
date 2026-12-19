@@ -283,7 +283,7 @@ The check saves a material colour and authored normal image into the test projec
 verifies exact import-table links, exercises editor returns and UV inspection,
 and checks compact geometry actions. It records screenshots and source hashes,
 and verifies that game container timestamps and the empty mods destination stay
-unchanged. See [the real-character verification](assembly-verification-2026-10-22.md).
+unchanged. See [the real-character verification](archive/verification/2026-10-22/assembly-verification-2026-10-22.md).
 
 ### Named asset additions
 
@@ -473,7 +473,7 @@ Edit button opens the existing editor. Bloom starts off and releases its bounded
 render targets when disabled or closed. Stage backdrops can be a theme gradient,
 a chosen plain colour, or a transparency checker; PNG and WebP preserve alpha.
 Reduced motion settles transitions immediately. The checked implementation
-inventory is in `docs/goal-list-2026-10-16.md`.
+inventory is in `docs/archive/planning/goal-list-2026-10-16.md`.
 
 Pass `--viewer-checks` to `tests/frozen_smoke.py` to run the viewer interaction,
 shader, capture and cleanup checks in the packaged WebView2 shell. Optional
@@ -1306,7 +1306,7 @@ never installs a mod. `--mesh` selects another supported character mesh.
 Reports must be new directories outside the game's Paks folder. The scripts
 read the installed game; successful readback does not establish in-game rendering.
 
-See [the feature verification report](feature-verification-2026-10-21.md)
+See [the feature verification report](archive/verification/2026-10-21/feature-verification-2026-10-21.md)
 for results, the cold-preview and simplifier fixes, evidence locations and limits.
 
 ## Identity, HDR and Blender texture checks (22 October 2026)
@@ -1321,4 +1321,4 @@ The latter needs the pinned .NET SDK and the CUE4Parse checkout that `scripts/to
 
 All three accept `--data-dir` and a fresh `--report-dir`. Use configured,
 isolated data, with a report-local test-mod destination for the HDR check.
-See [results, commands and supported HDR layouts](identity-hdr-blender-verification-2026-10-22.md).
+See [results, commands and supported HDR layouts](archive/verification/2026-10-22/identity-hdr-blender-verification-2026-10-22.md).

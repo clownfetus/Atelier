@@ -1,5 +1,7 @@
 # Model Studio design QA
 
+Historical design review for the recorded packaged Windows build. This is not a current verification verdict.
+
 **Final findings:** No actionable P0/P1/P2 findings remain. The selected layout is implemented as the requested distinct working environment, with contextual controls and real game content.
 
 ## Evidence and comparison state

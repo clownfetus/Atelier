@@ -33,7 +33,7 @@ updates that were absent from main. Those changes are included in this patch.
   Local agent configuration is excluded from this checkout, not included in the
   source archive.
 
-The preceding [repository integration audit](repository-integrations-2026-10-20.md)
+The preceding [repository integration audit](../../verification/2026-10-20/repository-integrations-2026-10-20.md)
 records the earlier worktree archives and source-by-source decisions.
 
 ## Existing native evidence retained
@@ -44,17 +44,17 @@ records the earlier worktree archives and source-by-source decisions.
   existing scene, acknowledges the request, and preserves both meshes after save
   and reopen. The receipt records extension and source hashes. This uses generated
   geometry and does not establish in-game rendering.
-- [Shared identities, HDR and optional Blender texture copies](identity-hdr-blender-verification-2026-10-22.md):
+- [Shared identities, HDR and optional Blender texture copies](../../verification/2026-10-22/identity-hdr-blender-verification-2026-10-22.md):
   14,916 recognized folder contexts agree between Python and the browser; four
   HDR cubemaps and one material pass native and independent readback; a reopened
   Blender scene retains 31 packed images and byte-identical existing paint.
-- [Character previews](character-preview-verification-2026-10-21.md): installed
+- [Character previews](../../verification/2026-10-21/character-preview-verification-2026-10-21.md): installed
   default costumes and discovered forms, including materials and held equipment.
-- [Texture import/export repair](texture-import-verification-2026-10-21.md):
+- [Texture import/export repair](../../verification/2026-10-21/texture-import-verification-2026-10-21.md):
   the reported T_Visor mismatch and cooked payload preservation.
-- [Shader tool rebuild](shader-rebuild-verification-2026-10-21.md),
-  [pinned native inputs](native-tool-inputs-verification-2026-10-21.md), and
-  [persistent imports](persistent-import-verification-2026-10-21.md).
+- [Shader tool rebuild](../../verification/2026-10-21/shader-rebuild-verification-2026-10-21.md),
+  [pinned native inputs](../../verification/2026-10-21/native-tool-inputs-verification-2026-10-21.md), and
+  [persistent imports](../../verification/2026-10-21/persistent-import-verification-2026-10-21.md).
 
 These dated runs establish their stated Windows source workflows. The new
 installer and Linux results belong to this patch's release-candidate workflow,

@@ -73,7 +73,7 @@ The editor's promise is "click a colour, see it on Storm". Today every region ed
 
 Effort: Small.
 
-**Result (Oct 29):** see [dye-latency-spike-2026-10-29.md](dye-latency-spike-2026-10-29.md).
+**Result (Oct 29):** see [dye-latency-spike-2026-10-29.md](../../dye-latency-spike-2026-10-29.md).
 Warm clicks take 500–550 ms as shipped and about 300–330 ms with three small fixes, so a shader
 port is no longer a prerequisite. Fidelity has not been checked in-game. Reading materials has
 two faults: a native reader that sometimes starts unable to read some materials (it no longer
@@ -97,7 +97,7 @@ have at least one dyeable material.
 
 Effort: Small.
 
-**Result (Nov 1):** see [parts-naming-spike-2026-11-01.md](parts-naming-spike-2026-11-01.md).
+**Result (Nov 1):** see [parts-naming-spike-2026-11-01.md](../design-studies/parts-naming-spike-2026-11-01.md).
 Passes as written, fails in practice: 26 of the 30 most-modded skins get three or more named
 parts, but only from Body, Head, Eyes, Hair and Teeth. The outfit is `Equip_01`–`Equip_11`, 36%
 of all visible slots and 71% of the ones that dye; without the anatomy names 1 of 30 passes.
@@ -121,7 +121,7 @@ Belt" were invented.
 
 Effort: Small.
 
-**Result (Nov 1):** see [dye-regions-spike-2026-11-01.md](dye-regions-spike-2026-11-01.md).
+**Result (Nov 1):** see [dye-regions-spike-2026-11-01.md](../design-studies/dye-regions-spike-2026-11-01.md).
 Policy (a) ships: areas numbered largest first, each with a swatch of its current colour, lit on
 the model on hover. Regions are patterns (stripes, trims, panels) spread over the body, so names
 from where they sit repeat for 39 of 92 visible regions on five dye skins, and colour names repeat
@@ -155,7 +155,7 @@ Valorant.
    Hand-naming the top 30 was the earlier decision, dropped once box select tested well; a
    material often holds several garments (one of Bruce Banner's holds his shirt, trousers, shoes
    and glasses frames), so one name per material was never going to fit. See
-   [parts-naming-spike-2026-11-01.md](parts-naming-spike-2026-11-01.md).
+   [parts-naming-spike-2026-11-01.md](../design-studies/parts-naming-spike-2026-11-01.md).
 
 ---
 

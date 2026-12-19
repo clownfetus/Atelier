@@ -9,7 +9,14 @@
 - [Asset handoffs](asset-handoffs.md) explains when the texture tile, mesh block and material disc can move, and when selection, static feedback or a confirmed result take precedence.
 - [Dependency compatibility review](modding-compatibility-2026-12-18.md) records the exact tool versions and the scope of the checks.
 
-## Experiments and historical reviews
+## Diagnostics and experiments
+
+- [Library runtime benchmark](../library-runtime-benchmark.md) explains the repeatable source-UI timing setup and its limits.
+- [Mesh-fit experiment](experiments/MESH_FIT_EXPERIMENT.md) and [UV-area recolour proof](experiments/uv-area-recolour-proof.md) are experiments, not the default mesh-editing or recolour workflow.
+
+## Historical reviews
+
+- [Archived verification and design studies](../archive/README.md) indexes older checks with their original receipts and context.
 
 - [Material-ball study](material-ball-study/README.md) was a synthetic browser experiment. It is not the live editor or evidence of in-game material parity.
 - [Krackle review](motion-design-review.md) records an earlier motion system on its original review branch. It is not the current design guide.

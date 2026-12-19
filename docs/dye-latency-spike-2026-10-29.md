@@ -1,6 +1,6 @@
 # Spike 1: live recolour speed and fidelity
 
-Oct 29, 2026 · Phase 0 of [WORKSPACE_PLAN.md](WORKSPACE_PLAN.md)
+Oct 29, 2026 · Phase 0 of [WORKSPACE_PLAN.md](archive/planning/WORKSPACE_PLAN.md)
 
 **Question:** can the workspace's "click a colour, see it on the character" run on today's live
 dye path (`dyeRebakeMesh` → `/api/dye_preview` → `dye.composite`), and does it match the game?
