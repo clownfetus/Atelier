@@ -1,5 +1,7 @@
 # Handoff: Atelier motion system v2
 
+**Historical migration handoff.** The plan below describes its recorded base. Use the [current motion references](README.md#start-here-for-current-work) for new work rather than repeating this rollout.
+
 **Owner:** Thiago (design, every taste call) · **Builder:** Claude Code ·
 **Repo:** `clownfetus/Atelier`, planned against `main` at `eaf4ec8` (7 Nov 2026)
 
@@ -238,11 +240,11 @@ ever created.
   `update-drop`. The rift and the per-button charge had no reader left and are gone.)
 - [x] **P4.4** Rewrite `gui/motion/README.md` for the new system, including the
   D7 interruption rule. Update `docs/DESIGN_SYSTEM.md`, the Krackle notes in
-  `docs/DEVELOPMENT.md`, and `docs/WORKSPACE_PLAN.md`. Clear `README.md:77`,
+  `docs/DEVELOPMENT.md`, and `docs/archive/planning/WORKSPACE_PLAN.md`. Clear `README.md:77`,
   `images/README.md`, `packaging/Atelier.iss:72` and `CLAUDE.md`. Remove
   `images/krackle-examples.png` and its entry in `images/screenshots.json`, and capture
   its replacement in P5.2. (Done. No script captured that image, so P5.2 adds a motion shot
-  to `scripts/capture_release_screenshots.py`. `docs/WORKSPACE_PLAN.md` Phase 4 is marked
+  to `scripts/capture_release_screenshots.py`. `docs/archive/planning/WORKSPACE_PLAN.md` Phase 4 is marked
   superseded: its ink moments need redesigning in the glyph's language.)
 
 **Gate (D11):** these both return nothing, because history stays as it was written;
@@ -336,7 +338,7 @@ one is a set of taste calls: prototype the options, show them, and wait for his 
 - [x] **P5.2** Release screenshots (`scripts/release_screenshots.py`; any change to
   `gui/` makes line 31 reject `images/screenshots.json` until they're recaptured), README
   "What's new", a `CHANGELOG.md` *Unreleased* entry, `docs/release-<version>.md`
-  and a Discord draft in the style of `docs/discord-1.1.3.md`. Include one line
+  and a Discord draft in the style of `docs/releases/1.1.3/discord.md`. Include one line
   on the category colour change.
 - [x] **P5.3** ⏸ Thiago approves the notes and the version number. Follow
   `docs/automatic-releases.md`. Don't publish anything yourself. Approved on 8 Nov 2026

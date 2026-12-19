@@ -36,5 +36,6 @@ To reproduce, start
 python scripts/capture_release_screenshots.py --url http://127.0.0.1:8797 --output images
 ```
 
-Older `screenshot.png` and `skin_ids.png` are historical references;
+`readme/` holds the images used by the project README and its guided examples.
+`tutorials/` holds tutorial screenshots and `social/` holds repository artwork.
 `rivals_path.png` illustrates Steam's folder-location menu.

@@ -39,6 +39,9 @@ assets and the release notes, then publish the tested commit. `scripts/release_b
 installer or AppImage whose hash disagrees with its test report, and a Windows manifest whose source
 commit/version differs from the checkout. Portable files must match that manifest. Screenshot hashes
 and version must match `images/screenshots.json`; stale or missing release copy stops bundle assembly.
+For this candidate bundler, put both files under `docs/releases/<version>/`:
+`release-notes.md` and `discord.md`. The [release copy index](releases/README.md)
+explains lookup, older checkout compatibility, and the distinction from normal releases.
 
 ## Local builds
 

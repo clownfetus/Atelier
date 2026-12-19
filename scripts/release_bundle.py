@@ -1,5 +1,5 @@
 """Assemble a release only from artifacts that passed every platform gate."""
-import argparse,hashlib,json,os,shutil,subprocess,zipfile
+import argparse,hashlib,json,os,re,shutil,subprocess,zipfile
 from pathlib import Path
 import release_screenshots
 import toolchain
@@ -27,6 +27,25 @@ def browser(path):
     if not data.get('checks') or data.get('page_errors'):raise RuntimeError(f'UI gate failed: {path}')
     return data
 
+def release_copy(root, version):
+    # A partially migrated version is an error, not permission to mix files.
+    # Watch both layouts later: an uncommitted deletion must not enable fallback.
+    if re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version) is None:
+        raise RuntimeError(f'Invalid release copy version: {version!r}')
+    grouped = root / 'docs' / 'releases' / version
+    canonical = {'RELEASE_NOTES.md': grouped / 'release-notes.md',
+                 'DISCORD.md': grouped / 'discord.md'}
+    legacy = {'RELEASE_NOTES.md': root / 'docs' / f'release-{version}.md',
+              'DISCORD.md': root / 'docs' / f'discord-{version}.md'}
+    candidates = [*canonical.values(), *legacy.values()]
+    grouped_present = any(path.exists() or path.is_symlink() for path in canonical.values())
+    selected = canonical if grouped_present else legacy
+    missing = [path.name for path in selected.values() if not path.is_file()]
+    if missing:
+        problem = 'Incomplete grouped release copy' if grouped_present else 'Missing release copy'
+        raise RuntimeError(f'{problem} for {version}: {", ".join(missing)}')
+    return selected, [path.relative_to(root).as_posix() for path in candidates]
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--artifacts',type=Path,required=True)
@@ -46,11 +65,11 @@ def main():
     portable=one(art/'windows-portable',f'Atelier-Windows-{version}.zip')
     portable_files=verify_portable(portable,manifest)
     screenshot_receipt=release_screenshots.verify(ROOT,version)
-    copy_paths={'RELEASE_NOTES.md':ROOT/'docs'/f'release-{version}.md',
-                'DISCORD.md':ROOT/'docs'/f'discord-{version}.md'}
+    copy_paths, copy_inputs = release_copy(ROOT, version)
+    version_token = re.compile(rf'(?<![0-9.]){re.escape(version)}(?![0-9]|\.[0-9])')
     for name,path in copy_paths.items():
         copy=path.read_text(encoding='utf-8')
-        if version not in copy or not copy.strip():raise RuntimeError('Release copy is missing its version: '+name)
+        if not version_token.search(copy):raise RuntimeError('Release copy is missing its version: '+name)
         if name=='DISCORD.md' and len(copy)>2000:raise RuntimeError('Discord paste exceeds 2000 characters')
     checks={
         'windows_backend':backend(one(art/'windows-backend-report','backend/results.json')),
@@ -76,7 +95,7 @@ def main():
     input_paths=['version','CHANGELOG.md','gui','atelier','main.py','window.py','io_lib.py',
                  'requirements.txt','requirements-build.txt','requirements-dev.txt',
                  'scripts','native','toolchain','packaging','images',
-                 f'docs/release-{version}.md',f'docs/discord-{version}.md',
+                 *copy_inputs,
                  f'tests/fixtures/installer/release-{version}-inputs.json']
     changed=subprocess.check_output(['git','status','--porcelain','--untracked-files=all','--',*input_paths],cwd=ROOT,text=True)
     if changed.strip():raise RuntimeError('Release inputs differ from committed HEAD; commit before packaging')

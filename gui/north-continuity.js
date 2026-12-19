@@ -21,6 +21,28 @@
   function acknowledge(node) {
     if (mode() === 'full') move(node, [{translate:'0 4px'}, {translate:'0 0'}], 150);
   }
+  // Deliberate jumps already moved focus; acknowledge the destination without
+  // moving either the control or its focus ring. The next interaction wins.
+  function destination(node, focusTarget = node) {
+    if (!node || !focusTarget || document.activeElement !== focusTarget) return;
+    let animation;
+    try {
+      animation = move(node, [
+        {boxShadow:'inset 0 -2px 0 var(--acc)'},
+        {boxShadow:'inset 0 -2px 0 transparent'},
+      ], 180);
+    } catch (_) { return; } // The target is already visible and focused.
+    if (!animation) return;
+    animation.id = 'atelier-destination';
+    const lifecycle = new AbortController();
+    const stopCue = () => animation.cancel();
+    for (const type of ['keydown', 'pointerdown', 'wheel', 'resize']) {
+      window.addEventListener(type, stopCue, {capture:true, signal:lifecycle.signal});
+    }
+    focusTarget.addEventListener('blur', stopCue, {signal:lifecycle.signal});
+    animation.addEventListener('finish', () => lifecycle.abort(), {once:true});
+    animation.addEventListener('cancel', () => lifecycle.abort(), {once:true});
+  }
   function resize(node, initial) {
     stop(node);
     const final = node?.offsetHeight;
@@ -66,5 +88,5 @@
   window.addEventListener('pagehide', stopAll);
   document.addEventListener('visibilitychange', stopAll);
   forced.addEventListener('change', stopAll);
-  window.AtelierNorthContinuity = Object.freeze({acknowledge, resize, fromCard, stop, mode});
+  window.AtelierNorthContinuity = Object.freeze({acknowledge, destination, resize, fromCard, stop, mode});
 })();

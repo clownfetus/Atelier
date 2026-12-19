@@ -120,10 +120,11 @@
       if(fit!==active || request.signal.aborted)return;
       const result=await showMeshFit({
         host:proofHost,scrub,readout:scrubTime,motion:motionStatus,rest,project,path:target.game_rel,
-        token:active.token,signal:request.signal,focusHair:active.hair,preserved:info.preserved_parts || [],materials:info.material_previews || []
+        token:active.token,signal:request.signal,focusHair:active.hair,preserved:info.preserved_parts || [],materials:info.material_previews || [],
+        rigProof:{skeleton_preserved:info.skeleton_preserved,rig_bones:info.rig_bones}
       });
       if(fit!==active || !result)return;
-      active.ready=true;
+      active.ready=true;active.snapshot=result.snapshot;
       stage(active.dirty?'select':'ready');confirmFit.disabled=active.dirty;
       confirmFit.nextElementSibling.textContent=active.hair
         ? 'I checked the fit against the face and shoulders.'
@@ -138,7 +139,16 @@
   }
   async function publishFit(){
     if(busy||!fit||fit.dirty||!confirmFit.checked||confirmFit.disabled||fit.project!==atelierProject())return;
-    const active=fit,{target,project}=active;
+    const active=fit,{target,project}=active, context=returnContext;
+    const retires=!!context.preserveViewport, motion=window.AtelierAssetHandoff;
+    let sample, packageBounds, receipt;
+    try {
+      sample = active.snapshot?.();
+      if (sample && retires) packageBounds = motion?.foldBounds(panel);
+      if (sample) receipt = window.AtelierMaterialSaveFeedback?.beginCapturedReceipt(project, target.game_rel, 'mesh', sample,
+        () => returnContext === context && (retires ? !overlay.classList.contains('active')
+          : overlay.classList.contains('active') && !fit), packageBounds);
+    } catch (_) { /* The approved fit works even if its frame cannot be sampled. */ }
     busy=true;slotReview.inert=true;acceptFit.disabled=discardFit.disabled=blenderFit.disabled=true;cancel.hidden=false;
     choose.disabled=preview.disabled=true;confirmFit.disabled=true;busyProject=project;
     stage('working');showStatus('Adding the reviewed replacement to the mod tray.');showMotion();
@@ -149,13 +159,23 @@
       });
       if(!result.ok)throw Error(result.error||'Replacement was not added.');
       resetProof(false);
-      if(project===atelierProject() && overlay.classList.contains('active')){
-        refreshSidebarEntry(target.game_rel,target.name,'');renderGrid();returnContext.onChanged?.(target.game_rel);
+      let trayUpdate;
+      const current = project===atelierProject() && returnContext===context && overlay.classList.contains('active');
+      const fly = current && result.game_rel===target.game_rel && receipt?.ready();
+      if (current) {
+        trayUpdate = fly ? loadSidebar({quietTrayPath:target.game_rel}) : refreshSidebarEntry(target.game_rel,target.name,'');
+        renderGrid();returnContext.onChanged?.(target.game_rel);
       }
       stage('done');showStatus('Model saved to the mod tray. Nothing was installed in the game.');
       if(returnContext.preserveViewport){busy=false;hide();toast(active.hair?'Hair swap added to the mod tray.':'Replacement added to the mod tray.','success');}
       else if(overlay.classList.contains('active'))preview.focus();
+      if (fly) Promise.resolve(trayUpdate).then(ok => {
+        if (ok) receipt();
+        else receipt.dispose();
+      }).catch(receipt.dispose);
+      else receipt?.dispose();
     }catch(error){
+      receipt?.dispose();
       stage('failed');showStatus(error.message);
       if(fit===active && project===atelierProject()){
         confirmFit.disabled=false;acceptFit.disabled=!confirmFit.checked;

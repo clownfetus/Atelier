@@ -2,7 +2,7 @@
 
 Atelier uses Bottle, vanilla JavaScript, Three.js and pywebview. Start with
 the [source launch steps](#run-from-source) and the [pinned prerequisites](#recreate-the-environment).
-For design decisions, see the [design system](DESIGN_SYSTEM.md).
+The [documentation index](README.md) points to the owner of each workflow. For interface changes use the [design system](DESIGN_SYSTEM.md) and [North Star acceptance criteria](north-star/README.md). For evidence tied to earlier versions, see [historical verification](#historical-verification).
 
 Run the full browser suite for interface changes. For focused checks,
 `tests/browser_smoke.py --glyph-only --report-dir <folder>` covers the assembly
@@ -283,7 +283,7 @@ The check saves a material colour and authored normal image into the test projec
 verifies exact import-table links, exercises editor returns and UV inspection,
 and checks compact geometry actions. It records screenshots and source hashes,
 and verifies that game container timestamps and the empty mods destination stay
-unchanged. See [the real-character verification](assembly-verification-2026-10-22.md).
+unchanged. See [the real-character verification](archive/verification/2026-10-22/assembly-verification-2026-10-22.md).
 
 ### Named asset additions
 
@@ -473,7 +473,7 @@ Edit button opens the existing editor. Bloom starts off and releases its bounded
 render targets when disabled or closed. Stage backdrops can be a theme gradient,
 a chosen plain colour, or a transparency checker; PNG and WebP preserve alpha.
 Reduced motion settles transitions immediately. The checked implementation
-inventory is in `docs/goal-list-2026-10-16.md`.
+inventory is in `docs/archive/planning/goal-list-2026-10-16.md`.
 
 Pass `--viewer-checks` to `tests/frozen_smoke.py` to run the viewer interaction,
 shader, capture and cleanup checks in the packaged WebView2 shell. Optional
@@ -636,6 +636,12 @@ rendering and the Galacta runtime remain separate checks.
   This state survives cache cleanup and Reset Local Data; older `_cache` flag files are migrated.
   When it is off the review shows Galacta's message and builds are refused. When it
   can't be fetched, the last value Atelier got is used.
+
+<a id="historical-verification"></a>
+
+---
+
+**Historical verification below.** These snapshots preserve commands and observations for the recorded versions and review setups. Use the [current environment](#recreate-the-environment), [agent runner register](ATELIER_AGENT_WORKFLOW.md#runner-and-link-register) and [release workflow](automatic-releases.md) for a new candidate. A passing historical check is not evidence for the current checkout.
 
 ## Phase 2 evidence
 
@@ -1300,7 +1306,7 @@ never installs a mod. `--mesh` selects another supported character mesh.
 Reports must be new directories outside the game's Paks folder. The scripts
 read the installed game; successful readback does not establish in-game rendering.
 
-See [the feature verification report](feature-verification-2026-10-21.md)
+See [the feature verification report](archive/verification/2026-10-21/feature-verification-2026-10-21.md)
 for results, the cold-preview and simplifier fixes, evidence locations and limits.
 
 ## Identity, HDR and Blender texture checks (22 October 2026)
@@ -1315,4 +1321,4 @@ The latter needs the pinned .NET SDK and the CUE4Parse checkout that `scripts/to
 
 All three accept `--data-dir` and a fresh `--report-dir`. Use configured,
 isolated data, with a report-local test-mod destination for the HDR check.
-See [results, commands and supported HDR layouts](identity-hdr-blender-verification-2026-10-22.md).
+See [results, commands and supported HDR layouts](archive/verification/2026-10-22/identity-hdr-blender-verification-2026-10-22.md).

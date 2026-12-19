@@ -41,12 +41,13 @@
     const edit = get('#lc-edit'), preview = get('#lc-preview'), choices = get('#lc-choices');
     const status = get('[role=status]'), back = get('#lc-back'), save = get('#lc-save'), close = get('#lc-close');
     const unlink = get('#lc-unlink');
-    let data, reviewing, busy = false;
+    let data, reviewing, stopTrace, busy = false;
     const checked = new Map();
     const live = () => dialog.open && atelierProject() === project;
     function projectChanged() { if (!live()) dialog.close(); }
     window.addEventListener('atelier:project-assets', projectChanged);
     dialog.addEventListener('close', () => {
+      stopTrace?.();
       window.removeEventListener('atelier:project-assets', projectChanged);
       dialog.remove();
     }, {once:true});
@@ -120,20 +121,25 @@
       edit.hidden = true;
       preview.hidden = back.hidden = false;
       preview.replaceChildren(element('h3', name.value.trim() + ' · ' + colour.value.toUpperCase()));
+      preview.scrollTop = 0;
+      const linked = element('div', null, 'lc-linked');
+      if (result.rows.length) preview.append(linked);
       for (const item of [...result.rows,...result.removed]) {
         const line = element('div',null,'lc-row'), text = element('span');
         text.append(element('strong',item.label), element('small',item.game_rel));
         line.append(text);
         if (item.after) line.append(dot(item.colour), element('span',item.colour + ' → ' + item.after), dot(item.after));
         else line.append(element('span','Unlink · keep current colour'));
-        preview.append(line);
+        (item.after ? linked : preview).append(line);
       }
       status.textContent = result.rows.length + ' linked · ' + result.removed.length + ' to unlink. Export selection stays the same.';
       save.textContent = result.rows.length ? 'Save linked colour' : 'Unlink colour';
       save.disabled = false;
       back.focus();
+      if (result.rows.length > 1) stopTrace = window.AtelierAIMotion?.trace(linked, 'links', preview);
     }
     back.onclick = () => {
+      stopTrace?.();
       reviewing = null;
       preview.hidden = back.hidden = true;
       edit.hidden = false;
@@ -143,6 +149,7 @@
     };
     save.onclick = async () => {
       if (busy || !live()) return;
+      stopTrace?.();
       const applying = !!reviewing;
       lock(true);
       status.textContent = applying ? 'Saving linked colours…' : 'Checking the selected edits…';

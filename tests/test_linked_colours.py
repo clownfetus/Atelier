@@ -59,6 +59,16 @@ class LinkedColours(unittest.TestCase):
                     page.evaluate('AtelierLinkedColours.open()')
                     expect(page.locator('#lc-edit')).to_be_visible()
                 open_links()
+                page.evaluate("""() => {
+                  window.brackets = [];
+                  new MutationObserver(records => {
+                    for (const record of records) for (const node of record.addedNodes) {
+                      if (node.dataset?.trace !== 'links') continue;
+                      brackets.push([node.parentNode.querySelectorAll('.lc-row').length,
+                        node.firstChild.getAnimations()[0]?.effect.getTiming().duration]);
+                    }
+                  }).observe(document.querySelector('#lc-preview'), {childList:true, subtree:true});
+                }""")
                 page.fill('#lc-name','Mint')
                 page.locator('#lc-palette button').click()
                 for box in page.locator('#lc-choices input').all():
@@ -68,6 +78,15 @@ class LinkedColours(unittest.TestCase):
                 page.wait_for_function("!document.querySelector('#lc-save').disabled")
                 self.assertEqual(page.locator('#lc-preview .lc-row').count(), 4, page.locator('#linked-colours footer').inner_text())
                 self.assertEqual(target.read_bytes(), prior)
+                expect(page.locator('#lc-back')).to_be_focused()
+                self.assertEqual(page.evaluate('brackets'), [[4, 320]])
+                page.click('#lc-back')
+                expect(page.locator('.north-trace')).to_have_count(0)
+                page.emulate_media(reduced_motion='reduce')
+                page.click('#lc-save')
+                expect(page.locator('#lc-save')).to_have_text('Save linked colour')
+                self.assertEqual(page.evaluate('brackets'), [[4, 320]])
+                page.emulate_media(reduced_motion='no-preference')
                 page.click('#lc-save')
                 page.wait_for_function("!document.querySelector('#linked-colours[open] #lc-save:disabled')", timeout=30000)
                 self.assertFalse(page.locator('#linked-colours[open]').count(), page.locator('body').evaluate("()=>document.querySelector('#linked-colours footer')?.innerText"))
@@ -87,6 +106,7 @@ class LinkedColours(unittest.TestCase):
                 page.click('#lc-unlink')
                 page.click('#lc-save')
                 expect(page.locator('#lc-save')).to_have_text('Unlink colour')
+                expect(page.locator('#lc-preview .lc-linked, #lc-preview .north-trace')).to_have_count(0)
                 page.click('#lc-save')
                 page.wait_for_function("!document.querySelector('#linked-colours[open] #lc-save:disabled')", timeout=30000)
                 self.assertFalse(page.locator('#linked-colours[open]').count(), page.locator('body').evaluate("()=>document.querySelector('#linked-colours footer')?.innerText"))

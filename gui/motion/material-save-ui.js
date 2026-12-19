@@ -108,5 +108,167 @@
     return stop;
   }
 
-  window.AtelierMaterialSaveFeedback = Object.freeze({toast, saving});
+  // A save may acknowledge one visible destination thumbnail. Nothing below
+  // owns tray navigation, the confirmed result, or the working/success glyph.
+  const dock = document.getElementById('workspace-dock');
+  const tray = document.getElementById('sidebar');
+  const presentation = () => document.body.dataset.page === 'workspace'
+    ? {list: document.getElementById('workspace-dock-list'), row:'.workspace-slot', thumb:'.workspace-slot-visual'}
+    : {list: document.getElementById('sidebar-list'), row:'.sb-item', thumb:'.sb-thumb'};
+  let epoch = 0, activeReceipt = null;
+  const full = () => !document.hidden && window.AtelierMotionPolicy?.mode?.() === 'full';
+  function visible(node) {
+    if (!node?.isConnected || node.checkVisibility?.({visibilityProperty:true, opacityProperty:true}) === false) return false;
+    const rect = node.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0 &&
+      node.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+  }
+  const foreground = () => [...document.querySelectorAll('[data-north-star="playing"], [data-glyph-tier="stage"][data-glyph-state="busy"], #toast-area .material-save-toast')]
+    .some(visible);
+  function cancelReceipt() {
+    activeReceipt?.cancel();
+    activeReceipt = null;
+  }
+  function interrupt() { epoch++; cancelReceipt(); }
+  document.addEventListener('visibilitychange', interrupt);
+  window.addEventListener('atelier:preferences', interrupt);
+  window.addEventListener('pagehide', interrupt);
+  const visibility = new MutationObserver(interrupt);
+  if (tray) visibility.observe(tray, {attributes:true, attributeFilter:['hidden','inert','style','class']});
+  const stage = document.getElementById('workspace-stage');
+  for (const surface of [stage, dock]) if (surface)
+    visibility.observe(surface, {attributes:true, attributeFilter:['hidden','inert','style']});
+  visibility.observe(document.body, {attributes:true, attributeFilter:['data-page']});
+
+  function beginTrayReceipt(project, gameRel, current) {
+    const {list, row, thumb:thumbnail} = presentation();
+    const surface = document.body.dataset.page === 'workspace' ? dock : tray;
+    if (!project || !gameRel || !surface?.getClientRects().length || !list || !full()) return null;
+    const begun = epoch;
+    const origin = document.getElementById('viewport-overlay');
+    let interrupted = false;
+    const originChanges = new MutationObserver(records => {
+      if (records.some(record => !record.oldValue?.split(/\s+/).includes('active') ||
+          !record.oldValue?.split(/\s+/).includes('mounted'))) interrupted = true;
+    });
+    if (origin) originChanges.observe(origin, {attributes:true, attributeFilter:['class'], attributeOldValue:true});
+    let consumed = false;
+    const complete = () => {
+      if (consumed) return;
+      complete.dispose();
+      if (interrupted || begun !== epoch || !full() || !current() || window.atelierProject?.() !== project || foreground()) return;
+      const rows = [...list.querySelectorAll(row + '[data-file-type="material"]')].filter(row => row.dataset.gameRel === gameRel);
+      const thumb = rows.length === 1 && rows[0].querySelector(thumbnail);
+      if (!visible(thumb) || document.querySelector('[data-asset-flight]')) return;
+      // Inline material edits do not have a verified rendered sphere. A
+      // stationary confirmation is truthful; a title must not become a token.
+      const piece = window.AtelierMotion?.microPiece?.('material', 16);
+      if (!piece || typeof piece.animate !== 'function') return;
+      cancelReceipt();
+      piece.classList.add('material-tray-receipt');
+      thumb.append(piece);
+      let animation;
+      try { animation = piece.animate([
+        {transform:'translateY(-4px) scale(.8)'},
+        {transform:'translateY(0) scale(1.08)', offset:.58},
+        {transform:'translateY(0) scale(1)'},
+      ], {duration:230, easing:window.AtelierMotion?.ease?.standard}); }
+      catch (_) { piece.remove(); return; }
+      let stopped = false;
+      const stop = () => {
+        if (stopped) return;
+        stopped = true;
+        watch.disconnect();
+        window.removeEventListener('scroll', check, true);
+        animation.cancel();
+        piece.remove();
+        if (activeReceipt?.cancel === stop) activeReceipt = null;
+      };
+      const check = () => { if (!current() || !visible(thumb) || foreground() || document.querySelector('[data-asset-flight]')) stop(); };
+      const watch = new MutationObserver(check);
+      watch.observe(list, {childList:true, subtree:true});
+      if (origin) watch.observe(origin, {attributes:true, attributeFilter:['class']});
+      watch.observe(document.body, {childList:true, attributes:true, subtree:true, attributeFilter:['data-north-star','data-glyph-state']});
+      window.addEventListener('scroll', check, {capture:true, passive:true});
+      animation.finished.then(stop, stop);
+      activeReceipt = {cancel:stop};
+    };
+    complete.dispose = () => { consumed = true; originChanges.disconnect(); };
+    return complete;
+  }
+
+  // The editor closes normally. Only its exact last rendered frame may carry
+  // forward, and only while the same tray projection still owns the save.
+  function beginSphereReceipt(project, gameRel, host, stillCurrent) {
+    const motion = window.AtelierAssetHandoff;
+    if (!full() || !motion?.enabled() || foreground()) return null;
+    const sample = window.AtelierMaterialBallUI?.snapshot(host);
+    if (!sample) return null;
+    const panel = host?.closest('.modal');
+    return beginCapturedReceipt(project, gameRel, 'material', sample, stillCurrent, motion.foldBounds(panel));
+  }
+
+  function beginCapturedReceipt(project, gameRel, piece, sample, stillCurrent, packageBounds) {
+    const motion = window.AtelierAssetHandoff;
+    if (!full() || !motion?.enabled() || !gameRel || !sample || foreground()) return null;
+    const {list, row, thumb:thumbnail} = presentation();
+    if (!list?.getClientRects().length || list.closest('[hidden]')) return null;
+    const begun = epoch;
+    const intent = new AbortController();
+    let frame, timer, waitFrames = 0, retiredAt;
+    const retiring=packageBounds?.retiringRoot;
+    const retirement=retiring && new MutationObserver(() => {
+      if (retiring.classList.contains('active') || retiring.classList.contains('mounted')) return;
+      retiredAt ??= performance.now();
+    });
+    retirement?.observe(retiring, {attributes:true,attributeFilter:['class']});
+    const abandon = () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+      retirement?.disconnect();
+      intent.abort();
+    };
+    for (const type of ['keydown','pointerdown','wheel','resize','pagehide'])
+      window.addEventListener(type, abandon, {capture:true, signal:intent.signal});
+    timer = setTimeout(abandon, piece === 'mesh' ? 2000 : 600);
+    const currentState = () => begun === epoch && stillCurrent() && window.atelierProject?.() === project &&
+      presentation().list === list;
+    const current = () => currentState() && !foreground();
+    const complete = () => {
+      // Don't resurrect the editor if its normal exit has visibly finished
+      // while a slow tray refresh was still in flight.
+      if (intent.signal.aborted || !current() || !motion.enabled() ||
+          (retiredAt!=null && performance.now()-retiredAt>=165) || document.querySelector('[data-asset-flight]')) {
+        abandon(); return;
+      }
+      const rows = [...list.querySelectorAll(row + '[data-file-type="' + piece + '"]')].filter(node => node.dataset.gameRel === gameRel);
+      const thumb = rows.length === 1 && rows[0].querySelector(thumbnail);
+      if (!thumb?.isConnected) { abandon(); return; }
+      const point = () => visible(thumb) && motion.visiblePoint(thumb, {clip:[list]});
+      // A closing overlay can still paint above the new row for a frame or two.
+      // Wait at most three frames before concluding the row is offscreen/clipped.
+      const to = point();
+      if (!to) {
+        if (++waitFrames < 3) { frame = requestAnimationFrame(complete); return; }
+        abandon(); return;
+      }
+      abandon();
+      const valid = () => {
+        if (!current()) return false;
+        const anchor = point();
+        return !!anchor && Math.hypot(anchor.x - to.x, anchor.y - to.y) <= 2;
+      };
+      motion.fly({
+        piece, from:sample.from, to, valid, packageBounds,
+        stateValid: () => currentState() && thumb.isConnected,
+        observe: [list, thumb, document.getElementById('toast-area')].filter(Boolean),
+        sample, destination:gameRel,
+      });
+    };
+    complete.dispose = abandon;
+    complete.ready = () => !intent.signal.aborted && begun === epoch && motion.enabled();
+    return complete;
+  }
+
+  window.AtelierMaterialSaveFeedback = Object.freeze({toast, saving, beginTrayReceipt, beginSphereReceipt, beginCapturedReceipt});
 })();

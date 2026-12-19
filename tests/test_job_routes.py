@@ -51,6 +51,229 @@ class JobRoutesTest(unittest.TestCase):
         self.result = page.locator('#repatch-result')
         self.activity = page.locator('#job-activity')
 
+    def test_activity_retains_actual_stage_and_trace_disclosure(self):
+        page = self.page
+        page.set_viewport_size({'width': 1024, 'height': 768})
+        page.emulate_media(reduced_motion='reduce')
+        page.evaluate("""async () => {
+            jobs = [{id:'export-a',project,kind:'export',label:'Export A',state:'running',
+                     stage:'Encoding texture Body',updated:1,current:2,total:5,can_cancel:true,
+                     export_trace:[{phase:'prepare',state:'ended',offset_ms:0,duration_ms:250},
+                                   {phase:'build',state:'running',offset_ms:250}]}];
+            await AtelierJobs.refresh();
+        }""")
+        expect(self.activity.locator('.activity-summary')).to_have_text('Building assets · 2 / 5')
+        self.activity.click()
+        trace = page.locator('.job-trace')
+        summary = trace.locator('summary')
+        summary.focus()
+        page.keyboard.press('Enter')
+        expect(trace).to_have_attribute('open', '')
+        expect(trace).to_contain_text('0.25 s')
+        expect(trace.locator('.job-trace-bar')).to_have_count(1)
+        trace.locator('.job-trace-stage').first.evaluate('(node) => window.firstTraceRow = node')
+        expect(trace).not_to_contain_text('Packing')
+        page.evaluate("""async () => {
+            Object.assign(jobs[0], {stage:'Packing mod containers…',current:0,total:0,updated:2});
+            Object.assign(jobs[0].export_trace[1], {state:'ended',duration_ms:900});
+            jobs[0].export_trace.push({phase:'pack',state:'running',offset_ms:1150});
+            await AtelierJobs.refresh();
+        }""")
+        expect(summary).to_be_focused()
+        expect(trace).to_have_attribute('open', '')
+        expect(trace).to_contain_text('Packing files')
+        self.assertTrue(trace.locator('.job-trace-stage').first.evaluate('(node) => node === firstTraceRow'))
+        expect(trace.locator('.job-trace-bar')).to_have_count(2)
+        first, second = trace.locator('.job-trace-bar').evaluate_all(
+            "(bars) => bars.map(bar => parseFloat(bar.style.getPropertyValue('--trace-offset')))"
+        )
+        self.assertEqual(first, 0)
+        self.assertAlmostEqual(second, 250 / 1150 * 100)
+        expect(self.activity.locator('.activity-summary')).to_have_text('Packing files')
+        page.evaluate("""async () => {
+            Object.assign(jobs[0], {state:'failed',stage:'Failed',error:'Pack failed',updated:3});
+            Object.assign(jobs[0].export_trace[2], {state:'failed',duration_ms:1200});
+            await AtelierJobs.refresh();
+        }""")
+        expect(trace).to_have_attribute('open', '')
+        expect(trace).to_contain_text('Failed · 1.20 s')
+        expect(page.locator('.job-recovery')).to_be_visible()
+        expect(self.activity.locator('.activity-summary')).to_be_hidden()
+        page.keyboard.press('Enter')
+        expect(trace).not_to_have_attribute('open', '')
+        expect(summary).to_be_focused()
+
+    def test_success_receipt_keeps_readable_ink_and_a_stable_status_edge(self):
+        page = self.page
+        for theme in ('light', 'dark'):
+            measured = page.evaluate('''theme => {
+                document.documentElement.dataset.theme = theme;
+                const review = {project,modName:'Completed build',copyToMods:true,modsPath:'D:/Test/mods',
+                    included:[],excluded:[],skipped:0};
+                AtelierExportReview.open(review,{});
+                const panel = document.querySelector('.export-review-modal');
+                const beforeWidth = getComputedStyle(panel).borderTopWidth;
+                AtelierExportReview.finish(review,{ok:true,installed_dir:'D:/Test/mods',applied:['tex T_Painted'],skipped:[]});
+                const heading = panel.querySelector('h2');
+                const copy = panel.querySelector('.export-review-copy');
+                const close = [...panel.querySelectorAll('.export-review-actions button')]
+                    .find(button => button.textContent === 'Close');
+                const style = getComputedStyle(panel);
+                // A canvas resolves CSS Color 4 mixes to sRGB for the WCAG calculation.
+                const ctx = document.createElement('canvas').getContext('2d',{willReadFrequently:true});
+                const pixel = color => {
+                    ctx.clearRect(0,0,1,1);
+                    ctx.fillStyle = color;
+                    ctx.fillRect(0,0,1,1);
+                    return Array.from(ctx.getImageData(0,0,1,1).data);
+                };
+                const luminance = rgba => rgba.slice(0,3).map(c=>c/255)
+                    .map(c=>c<=.04045 ? c/12.92 : ((c+.055)/1.055)**2.4)
+                    .reduce((sum,c,i)=>sum+c*[.2126,.7152,.0722][i],0);
+                const background = pixel(style.backgroundColor);
+                const probe = document.createElement('span');
+                probe.style.color = 'var(--studio-success)';
+                panel.append(probe);
+                const expectedEdge = getComputedStyle(probe).color;
+                probe.remove();
+                const contrasts = [heading,copy,close].map(el=>{
+                    const state = getComputedStyle(el);
+                    const own = pixel(state.backgroundColor);
+                    const surface = background.map((v,i)=>v*(1-own[3]/255)+own[i]*own[3]/255);
+                    const a = luminance(pixel(state.color)), b = luminance(surface);
+                    return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+                });
+                return {background, backgroundImage:style.backgroundImage, beforeWidth,
+                    afterWidth:style.borderTopWidth, edge:style.borderTopColor, expectedEdge, contrasts};
+            }''', theme)
+            self.assertEqual(measured['backgroundImage'], 'none', measured)
+            self.assertEqual(measured['background'][3], 255, measured)
+            self.assertEqual(measured['beforeWidth'], measured['afterWidth'], measured)
+            self.assertEqual(measured['afterWidth'], '2px', measured)
+            self.assertEqual(measured['edge'], measured['expectedEdge'], measured)
+            self.assertGreaterEqual(min(measured['contrasts']), 4.5, measured)
+            page.get_by_role('button',name='Close',exact=True).click()
+
+    def test_saved_preview_uses_readable_ink_for_the_light_outline(self):
+        self.page.evaluate('''() => {
+            document.documentElement.dataset.theme = 'light';
+            document.body.insertAdjacentHTML('beforeend', '<div class="material-hero-plate" data-peeking="true"></div>');
+        }''')
+        plate = self.page.locator('.material-hero-plate')
+        self.assertTrue(plate.evaluate('''el => {
+            const probe = document.createElement('span');
+            probe.style.color = 'var(--text)';
+            el.append(probe);
+            return getComputedStyle(el).outlineColor === getComputedStyle(probe).color;
+        }'''))
+
+    def test_export_route_retains_exact_steps_and_quiet_failure(self):
+        page = self.page
+        page.set_viewport_size({'width': 405, 'height': 395})
+        page.emulate_media(reduced_motion='reduce', forced_colors='active')
+        page.evaluate("""() => {
+            window.review = {project, modName:'Fixture', included:[], excluded:[], groups:[],
+                             profiles:[], skipped:0, copyToMods:false};
+            AtelierExportReview.open(review, {});
+            AtelierExportReview.start(review);
+            window.job = {project, id:'one', kind:'export', state:'running', stage:'Preparing…',
+                          can_cancel:true, updated:1};
+            AtelierExportReview.attachJob(review, job);
+        }""")
+        rail = page.locator('.export-phase-rail')
+        expect(rail).to_be_hidden()
+        page.evaluate("""() => {
+            job.export_trace=[{phase:'prepare',state:'ended',offset_ms:0,duration_ms:200},
+                {phase:'build',state:'running',offset_ms:200}];
+            AtelierExportReview.attachJob(review, job);
+            window.firstStop=document.querySelector('.export-phase-stop');
+        }""")
+        expect(rail).to_be_visible()
+        first = rail.locator('.export-phase-stop').first
+        for direction in ('ltr', 'rtl'):
+            rail.evaluate("(el, direction) => el.dir = direction", direction)
+            self.assertTrue(first.evaluate('''(el, direction) => {
+                const style = getComputedStyle(el, '::after');
+                return parseFloat(style.transformOrigin) ===
+                    (direction === 'ltr' ? 0 : parseFloat(style.width));
+            }''', direction), 'The phase connector must grow from its inline start')
+        rail.evaluate("el => el.removeAttribute('dir')")
+        expect(rail.locator('[aria-current="step"]')).to_contain_text('Build')
+        expect(rail).not_to_contain_text('Release kit')
+        page.evaluate("""() => {
+            AtelierExportReview.jobProgress({...job, id:'other', updated:50,
+                export_trace:[{phase:'kit',state:'running',offset_ms:0}]});
+            AtelierExportReview.jobProgress({...job, updated:0, export_trace:[]});
+            AtelierExportReview.jobProgress({...job, state:'failed', updated:2, export_trace:[
+                job.export_trace[0], {phase:'build',state:'ended',offset_ms:200,duration_ms:300},
+                {phase:'pack',state:'failed',offset_ms:500,duration_ms:400}]});
+            AtelierExportReview.finish(review, {ok:false,error:'Packing failed'});
+        }""")
+        expect(page.locator('#export-review-title')).to_have_text('Export failed')
+        expect(rail.locator('[data-phase-state="failed"]')).to_contain_text('Pack')
+        expect(rail.locator('[data-phase-state="failed"]')).to_contain_text('Failed')
+        expect(rail.locator('[aria-current]')).to_have_count(0)
+        self.assertTrue(page.evaluate("firstStop === document.querySelector('.export-phase-stop')"))
+        expect(page.locator('canvas.north-star-stage')).to_have_count(0)
+        self.assertTrue(rail.evaluate('(node) => node.scrollWidth <= node.clientWidth'))
+        page.get_by_role('button', name='Close', exact=True).click()
+        page.evaluate("AtelierExportReview.open(review, {}); AtelierExportReview.start(review)")
+        expect(rail).to_be_hidden()
+
+    def test_export_reports_only_real_optional_branches_and_retains_receipt(self):
+        page = self.page
+        page.set_viewport_size({'width': 1024, 'height': 768})
+        page.evaluate("""() => {
+            window.review = {project, modName:'Fixture', included:[], excluded:[], groups:[],
+                             profiles:[], skipped:0, copyToMods:false};
+            AtelierExportReview.open(review, {});
+            AtelierExportReview.start(review);
+            window.phases = [{phase:'publish',state:'ended',offset_ms:0,duration_ms:555},
+                            {phase:'kit',state:'running',offset_ms:555}];
+            window.job = {project, id:'one', kind:'export', label:'Export mod', state:'running',
+                          stage:'Writing release kit…', can_cancel:false, updated:1, export_trace:phases};
+            AtelierExportReview.attachJob(review, job);
+            window.railBefore=document.querySelector('.export-phase-rail');
+        }""")
+        rail = page.get_by_role('list', name='Recorded export stages')
+        expect(rail.locator('[aria-current=step]')).to_contain_text('Release kit')
+        page.evaluate("""async () => {
+            const result = {ok:true,pak_path:'exports/Fixture_P.pak',release_kit:{kit_dir:'exports/FixtureKit'}};
+            phases[1] = {...phases[1],state:'ended',duration_ms:340};
+            Object.assign(job,{state:'succeeded',updated:2,result});
+            AtelierExportReview.jobProgress(job);
+            AtelierExportReview.finish(review,result);
+            jobs = [job];
+            await AtelierJobs.refresh();
+        }""")
+        expect(page.locator('#export-review-title')).to_have_text('Mod exported')
+        expect(rail.locator('[data-phase-state="ended"]')).to_have_count(2)
+        expect(rail).not_to_contain_text('Install check')
+        expect(page.get_by_text('exports/FixtureKit', exact=True)).to_be_visible()
+        self.assertTrue(rail.evaluate('(node) => node === railBefore'))
+        page.get_by_role('button', name='Close', exact=True).click()
+        self.activity.click()
+        stage_details = page.locator('.job-trace')
+        stage_details.locator('summary').click()
+        branch = stage_details.locator('.job-trace-branch')
+        expect(branch).to_be_visible()
+        expect(branch).to_contain_text('Writing release kit')
+        expect(branch).to_contain_text('0.34 s')
+        expect(branch).not_to_contain_text('Checking installation')
+
+    def test_identical_foreground_poll_cannot_keep_a_pruned_activity_job(self):
+        page = self.page
+        page.evaluate("""async () => {
+            jobs = [{id:'same', project, kind:'export', label:'Export A', state:'running',
+                     stage:'Packing', updated:42, created:40}];
+            await AtelierJobs.refresh();
+            await new Promise(resolve => { void AtelierJobs.follow('same', project, resolve); });
+            jobs = [];
+            await AtelierJobs.refresh();
+        }""")
+        self.assertFalse(page.evaluate("!!AtelierJobs.current('export', project, 'same')"))
+        expect(self.activity).to_have_accessible_name('Activity')
+
     def test_folder_chrome_is_stationary_even_for_an_immediate_result(self):
         page = self.page
         # Start at the first layout, not after Playwright has waited for any
@@ -344,7 +567,7 @@ class JobRoutesTest(unittest.TestCase):
         expect(details.get_by_role('searchbox')).to_have_value('Boot')
         self.assertAlmostEqual(page.locator('.job-body').evaluate('el=>el.scrollTop'), scroll, delta=2)
         open_run.press('Enter')
-        page.evaluate('jobs.pop(); AtelierJobs.refresh()')
+        page.evaluate("async () => { jobs.pop(); await AtelierJobs.refresh(); }")
         page.keyboard.press('Escape')
         expect(page.locator('#job-title')).to_be_focused()
         expect(page.locator('#job-title')).to_be_in_viewport(ratio=1)

@@ -376,6 +376,31 @@ def register(app, R):
         return output.getvalue()
 
 
+    @app.get('/api/material_ball')
+    def api_material_ball():
+        """Identify a bounded, exact, project-aware set of 2D maps on explicit preview."""
+        from atelier.handlers.material_ball import preview as sphere_preview
+        from atelier.index import index_lookup, _utoc_key
+        from atelier.texture_history import MOUNT
+
+        gr = request.query.get('game_rel', '')
+        response.set_header('Cache-Control', 'no-store')
+        try:
+            R._c.validate_game_rel(gr)
+            catalog = index_lookup()
+
+            def indexed(path):
+                entry = catalog.get((path + '.uasset').casefold())
+                return bool(entry and entry[0] == path + '.uasset' and entry[2] == MOUNT)
+
+            if not R.is_material(gr) or not indexed(gr):
+                return {'ok': False, 'reason': 'No exact indexed material is available for this preview.'}
+            params = R.read_material(gr, cache_only=True)
+            return sphere_preview(_viewport_material_payload(gr, params), indexed, _utoc_key())
+        except (OSError, RuntimeError, ValueError, AttributeError, KeyError, IndexError, TypeError):
+            return {'ok': False, 'reason': 'Could not read the material or its preview textures.'}
+
+
     @app.post('/api/mesh_visibility')
     def api_mesh_visibility():
         from atelier.handlers.meshvisibility import set_hidden
@@ -505,18 +530,18 @@ def register(app, R):
             st = os.stat(png_path)
         except OSError:
             return png_path
-        from PIL import Image
         import hashlib
+        cache_dir = os.path.join(R._CACHE, "pbr_preview")
+        digest = hashlib.sha1(f"{os.path.abspath(png_path)}|{st.st_mtime_ns}|{st.st_size}|{max_dim}".encode("utf-8")).hexdigest()[:20]
+        target = os.path.join(cache_dir, f"{digest}_{max_dim}.png")
+        if os.path.isfile(target):
+            return target
+        from PIL import Image
         with Image.open(png_path) as im:
             w, h = im.size
             if max(w, h) <= max_dim:
                 return png_path
-            cache_dir = os.path.join(R._CACHE, "pbr_preview")
             os.makedirs(cache_dir, exist_ok=True)
-            digest = hashlib.sha1(f"{os.path.abspath(png_path)}|{st.st_mtime_ns}|{st.st_size}|{max_dim}".encode("utf-8")).hexdigest()[:20]
-            target = os.path.join(cache_dir, f"{digest}_{max_dim}.png")
-            if os.path.isfile(target):
-                return target
             with key_lock("pbr_preview", target):
                 if os.path.isfile(target):
                     return target

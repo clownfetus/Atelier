@@ -32,7 +32,7 @@
 <br>
 
 <p align="center">
-  <img src="images/readme-hero-showcase.png" alt="Original and Arcana versions of Mr. Malignance on the left, followed by original and Arcana versions of Malice on the right, isolated with no background" width="100%">
+  <img src="images/readme/hero-showcase.png" alt="Original and Arcana versions of Mr. Malignance on the left, followed by original and Arcana versions of Malice on the right, isolated with no background" width="100%">
   <br>
   <sub><em>Mr. Malignance and Malice, before and after — the Arcana recolours combine Atelier and manual texture edits.</em></sub>
 </p>
@@ -101,24 +101,24 @@ To fix the original files in place, tick **Replace original mods after fixing**.
 <table>
   <tr>
     <td width="50%" align="center" valign="top">
-      <img src="images/readme-model-studio.png" alt="Assembly View with Mr. Malignance in 3D, a costume part selected and its connected textures and colour controls visible">
+      <img src="images/readme/model-studio.png" alt="Assembly View with Mr. Malignance in 3D, a costume part selected and its connected textures and colour controls visible">
       <br>
       <sub><strong>Model Studio &amp; Assembly View</strong> — inspect costumes in 3D with PBR surface detail, Compare wipe, connected textures and colour controls.</sub>
     </td>
     <td width="50%" align="center" valign="top">
-      <img src="images/readme-library.png" alt="Atelier’s Asset Library browsing Marvel Rivals costumes alongside the Mod tray showing included project edits and Review mod">
+      <img src="images/readme/library.png" alt="Atelier’s Asset Library browsing Marvel Rivals costumes alongside the Mod tray showing included project edits and Review mod">
       <br>
       <sub><strong>Hero &amp; Costume Library</strong> — choose <strong>Everywhere</strong> and press <code>Ctrl+F</code> to focus search. Use <code>Ctrl+K</code> for commands and project assets.</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center" valign="top">
-      <img src="images/readme-vfx-motionboard.png" alt="VFX Motionboard showing Niagara LUT colour curves on a timeline alongside the particle proxy burst preview and track inspector">
+      <img src="images/readme/vfx-motionboard.png" alt="VFX Motionboard showing Niagara LUT colour curves on a timeline alongside the particle proxy burst preview and track inspector">
       <br>
       <sub><strong>VFX Motionboard</strong> — edit Niagara colour curves on a timeline and check timing in a live 2D particle proxy preview.</sub>
     </td>
     <td width="50%" align="center" valign="top">
-      <img src="images/readme-audio-studio.png" alt="Audio and Voice Studio showing Invisible Woman’s English voice bank, linked game subtitles, waveform preview and LUFS loudness matching">
+      <img src="images/readme/audio-voice-studio.png" alt="Audio and Voice Studio showing Invisible Woman’s English voice bank, linked game subtitles, waveform preview and LUFS loudness matching">
       <br>
       <sub><strong>Audio &amp; Voice Studio</strong> — search subtitled voice lines, preview waveforms, trim/fade and match in-game loudness (LUFS).</sub>
     </td>
@@ -140,7 +140,7 @@ To fix the original files in place, tick **Replace original mods after fixing**.
 <br>
 
 <p align="center">
-  <img src="images/readme-showcase-spiderman.png" alt="Side-by-side before and after Spider-Man renders isolated with no background: Spider-Oni recoloured into Majora’s Mask on the left, and Worthy Spider-Man recoloured to yellow and blue with its scarf mesh removed on the right" width="100%">
+  <img src="images/readme/showcase-spiderman.png" alt="Side-by-side before and after Spider-Man renders isolated with no background: Spider-Oni recoloured into Majora’s Mask on the left, and Worthy Spider-Man recoloured to yellow and blue with its scarf mesh removed on the right" width="100%">
   <br>
   <sub><em>Texture recolours and mesh edits — Spider-Oni → Majora’s Mask (left) and Worthy Spider-Man → Lemon with the scarf mesh removed (right).</em></sub>
 </p>
@@ -203,7 +203,7 @@ Browse the [skills index](.agents/skills/README.md) or start with the [agent wor
 
 ## Development
 
-[Run from source](docs/DEVELOPMENT.md#run-from-source) · [Maintainer handoff](docs/CONTRIBUTION_NOTES.md) · [Packaging](docs/PACKAGING.md) · [Release workflow](docs/automatic-releases.md)
+[Documentation index](docs/README.md) · [Run from source](docs/DEVELOPMENT.md#run-from-source) · [North Star](docs/north-star/README.md) · [Packaging](docs/PACKAGING.md) · [Release workflow](docs/automatic-releases.md)
 
 ## Credits
 

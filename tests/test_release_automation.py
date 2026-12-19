@@ -236,5 +236,27 @@ class BrowserCoverage(unittest.TestCase):
                     B.run_suite(('workspace', ['--workspace-only']))
 
 
+class RegressionSuiteInventory(unittest.TestCase):
+    def test_nested_suites_keep_legacy_names_and_order(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        nested = root / 'folder_repair'
+        nested.mkdir()
+        (root / 'test_z.py').touch()
+        (nested / 'test_a.py').touch()
+        (nested / 'browser_helper.py').touch()
+        result = C.discover_test_suites(root)
+        self.assertEqual(list(result), ['test_a.py', 'test_z.py'])
+        self.assertEqual(result['test_a.py'], nested / 'test_a.py')
+
+    def test_duplicate_suite_names_never_silently_replace_coverage(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        nested = root / 'folder_repair'
+        nested.mkdir()
+        (root / 'test_name.py').touch()
+        (nested / 'test_Name.py').touch()
+        with self.assertRaisesRegex(ValueError, 'Duplicate test suite names'):
+            C.discover_test_suites(root)
+
+
 if __name__ == '__main__':
     unittest.main()

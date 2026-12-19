@@ -96,8 +96,10 @@ class InstalledRepairDrawerTest(unittest.TestCase):
                 last.scroll_into_view_if_needed()
                 last.focus()
                 offset = page.locator('#md-list').evaluate('el=>el.scrollTop')
+                last.evaluate('el => window.previousInstalledSwitch = el')
                 page.evaluate('AtelierModsDrawer.refresh()')
                 expect(last).to_be_focused()
+                self.assertTrue(last.evaluate('el => el === window.previousInstalledSwitch'))
                 expect(last).to_be_in_viewport(ratio=1)
                 self.assertEqual(page.locator('#md-list').evaluate('el=>el.scrollTop'), offset)
                 expect(search).to_be_in_viewport(ratio=1)
@@ -106,6 +108,62 @@ class InstalledRepairDrawerTest(unittest.TestCase):
                 expect(last).to_be_checked()
                 search.clear()
         self.assertEqual(page.evaluate('calls'), [])
+
+    def test_clean_test_acknowledges_only_the_confirmed_persistent_action(self):
+        page = self.page
+        page.evaluate("""() => {
+            window.cleanMotion = 0;
+            window.motionLevel = 'full';
+            window.AtelierMotionPolicy = {mode: () => motionLevel};
+            const animate = Element.prototype.animate;
+            Element.prototype.animate = function(...args) {
+                if (this.matches('#md-sandbox button')) cleanMotion++;
+                return animate.apply(this,args);
+            };
+            window.fetch = async (url, opts) => {
+                if (url.startsWith('/api/mods/installed')) return {ok:true,json:async()=>structuredClone(state)};
+                if (url !== '/api/mods/clean_test') throw Error('Unexpected route '+url);
+                const {enable}=JSON.parse(opts.body);
+                return new Promise(resolve => window.finishClean = success => {
+                    if (success) {
+                        state.mods.forEach(mod => mod.enabled = !enable);
+                        state.clean_test = {active:enable, paused_ids:enable ? state.mods.map(mod => mod.id) : []};
+                    }
+                    finishClean = null;
+                    resolve({ok:success,json:async()=>({ok:success,paused:6,error:'Cannot change the mods.'})});
+                });
+            };
+            return AtelierModsDrawer.refresh();
+        }""")
+        pause = page.get_by_role('button', name='Pause mods', exact=True)
+        pause.evaluate('el => window.previousCleanAction = el')
+        page.locator('#md-list .md-row input').first.evaluate('el => window.previousCleanRow = el')
+        pause.press('Enter')
+        page.wait_for_function('typeof window.finishClean === "function"')
+        expect(pause).to_have_attribute('aria-disabled', 'true')
+        expect(page.locator('#md-sandbox strong')).to_have_text('Test with mods paused')
+        self.assertEqual(page.evaluate('cleanMotion'), 0)
+        page.evaluate('finishClean(true)')
+        restore = page.get_by_role('button', name='Restore setup')
+        expect(restore).to_be_focused()
+        expect(restore).to_have_attribute('aria-disabled', 'false')
+        self.assertTrue(restore.evaluate('el => el === previousCleanAction'))
+        self.assertTrue(page.locator('#md-list .md-row input').first.evaluate('el => el === previousCleanRow'))
+        self.assertEqual(page.evaluate('cleanMotion'), 1)
+        expect(page.locator('#md-list .md-toggle-confirmed')).to_have_count(0)
+        restore.press('Enter')
+        page.wait_for_function('typeof window.finishClean === "function"')
+        page.evaluate('finishClean(false)')
+        expect(page.get_by_text('Cannot change the mods.')).to_be_visible()
+        expect(restore).to_be_focused()
+        self.assertEqual(page.evaluate('cleanMotion'), 1)
+        page.evaluate("motionLevel = 'off'; dispatchEvent(new Event('atelier:preferences'))")
+        restore.press('Enter')
+        page.wait_for_function('typeof window.finishClean === "function"')
+        page.evaluate('finishClean(true)')
+        expect(pause).to_be_focused()
+        self.assertTrue(pause.evaluate('el => el === previousCleanAction'))
+        self.assertEqual(page.evaluate('cleanMotion'), 1)
 
     def test_find_conflicting_namesake_checks_full_relative_file_and_keeps_mod_enabled(self):
         page = self.page

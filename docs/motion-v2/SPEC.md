@@ -54,8 +54,9 @@ check includes them.
 9. **Only `busy` loops.** Results animate once and hold. (Exception: the
    warning's gentle wobble continues while the warning stands; see §4.4.)
 10. **The brand mark is not the status glyph.** The app icon, header logo,
-    lockups and installer art always use category colours and the master A. They're
-    still, apart from the header logo's single entrance on launch (§4.8, D8).
+    lockups and installer art use category colours and the master A. Only the header
+    has an automatic entrance, once on launch (§4.8, D8). Explicit brand replays
+    are separate from status and always return to the still mark.
 
 ## 2. Colour
 
@@ -457,9 +458,15 @@ priority over bible p.10 and p.14 here.
   on the master mark exactly.
 - Full motion only, and never while the window is hidden. In Calm and Off the still
   logo is simply there.
-- Once per launch. It can't be replayed, and the logo isn't a button.
+- The automatic entrance runs once per launch.
 - It waits for the startup splash to clear, never delays start-up, and doesn't shift
   the header's layout.
+
+The [North Star](../north-star/README.md) also provides deliberate brand playback.
+Click, Enter or Space on the header runs a separate assembly in Full. Calm gives a
+short response at rest. Off, system reduced motion and forced colours leave a still
+image. Settings offers frame inspection and an optional close-up in Full. Escape
+settles a replay. These controls convey no job outcome and never play success audio.
 
 ### 4.9 Easing curves (cubic-bezier)
 

@@ -43,7 +43,7 @@
   }
   @keyframes north-repair-contact { from {opacity:.82} to {opacity:0} }
 }
-#material-overlay[data-north-answer] .mat-modal > :is(.mat-body,.mat-foot,.shared-banner) { display:none; }
+#material-overlay[data-north-answer] .mat-modal > :is(.material-editor-workspace,.mat-foot,.shared-banner) { display:none; }
 #material-overlay[data-north-answer] #mat-close { visibility:hidden; }
 #viewport-materials:has(> .north-question) > :not(.north-question) { display:none; }
 #viewport-overlay.active #viewport-stage[data-north-textures] #viewport-texture-backlight:not([hidden])::before {
@@ -66,3 +66,45 @@
   animation: none;
 }
 #confirm-overwrite-overlay.north-inline-overwrite h2 { display: none; }
+
+/* Local contact lines stay in the gutter or bottom padding, clear of swatches and controls. */
+#export-review-linked-row, .lc-linked { position: relative; }
+.north-trace {
+  position: absolute;
+  pointer-events: none;
+  overflow: hidden;
+  color: var(--acc);
+  inset: auto 4px 1px;
+  height: 3px;
+}
+.north-trace > span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: top;
+  background:
+    linear-gradient(90deg, transparent 80%, currentColor 99%) center / 100% 1px no-repeat,
+    radial-gradient(circle, currentColor 1px, transparent 1.5px) right / 7px 3px repeat-x;
+  mask-image: linear-gradient(90deg, transparent 78%, black 98%);
+}
+.north-trace[data-trace="inclusion"] { transform: scaleX(-1); }
+.north-trace:is([data-trace="links"], [data-trace="update"]) {
+  inset: 3px auto 3px 0;
+  width: 3px;
+  height: auto;
+}
+.north-trace:is([data-trace="links"], [data-trace="update"]) > span {
+  background: currentColor;
+  mask-image: none;
+}
+.north-trace[data-trace="links"] {
+  left: -5px;
+  width: 7px;
+  color: var(--atelier-mesh);
+}
+.north-trace[data-trace="links"] > span {
+  box-sizing: border-box;
+  background: none;
+  border: 2px solid;
+  border-right: none;
+}

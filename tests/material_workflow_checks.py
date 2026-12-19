@@ -241,7 +241,7 @@ def _check_colour_id_links(context, url, report, checks):
     tab.route('**/api/asset_opts', option)
     tab.route('**/api/imported', lambda r: r.fulfill(json=[]))
     tab.route('**/api/import_texture', lambda r: (imports.append(r.request.url), r.fulfill(json={'ok': False})))
-    tab.route('**/api/dye_info?*', lambda r: r.fulfill(json={'dyeable': True, 'used': {'2': 1}}))
+    tab.route('**/api/dye_info?*', lambda r: r.fulfill(json={'dyeable': True, 'used': {'2': 1}, 'coverage': {'2': 100}}))
     for pattern in ('thumb?*', 'assembly_thumbnail?*', 'dye_preview', 'dye_overlay?*'):
         tab.route('**/api/' + pattern, picture)
     try:
@@ -267,6 +267,25 @@ def _check_colour_id_links(context, url, report, checks):
         sync = tab.get_by_role('checkbox', name='Also save to Lobby')
         expect(tab.locator('#mat-sync-lobby')).to_be_hidden()
         expect(tab.locator('.dye-legend')).to_be_visible()
+        tab.emulate_media(reduced_motion='reduce')
+        legend = tab.get_by_role('button',name='Region 2',exact=True)
+        expect(legend).to_have_accessible_description('100%')
+        before_nav = tab.evaluate('materialSaveSnapshot(matEditor)')
+        tab.evaluate("""() => {
+          window.__regionScroll = [];
+          const scroll = Element.prototype.scrollIntoView;
+          Element.prototype.scrollIntoView = function(options) {
+            if (this.id === 'matrow0') window.__regionScroll.push(options.behavior);
+            return scroll.call(this,options);
+          };
+        }""")
+        legend.press('Enter')
+        expect(tab.locator('#mathx0')).to_be_focused()
+        expect(tab.locator('#matrow0')).to_have_class('mat-parameter is-palette-target')
+        assert tab.evaluate('__regionScroll') == ['instant']
+        assert tab.evaluate('materialSaveSnapshot(matEditor)') == before_nav
+        tab.emulate_media(reduced_motion='no-preference')
+        checks.append('The dye legend is keyboard reachable and identifies the exact colour parameter without moving the draft or scrolling with reduced motion')
         assert not writes and not imports and tab.locator('#mat-save').is_disabled()
         tab.locator('#mat-close').click()
         expect(card).to_be_focused()

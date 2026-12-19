@@ -26,9 +26,10 @@ export function createAssemblyView(api) {
   let thumbnails = new Map(), thumbPending = new Map(), thumbQueue = [], thumbReaders = 0, thumbGeneration = 0;
   let imageObserver = null, shelfSignature = '', shelfOwner = '', syncFrame = 0;
   let worklight = null, cueSurface = null, returnedBinding = null, returnedCard = null;
+  let meshHandoff = null, cancelMeshFlight = null;
   let labelHit = null, labelPinned = false;
   let geometryCollapsed = false, compactSidebarOpen = false, texturesCollapsed = false, resizeState = null;
-  let lastGeometrySection = null;
+  let lastGeometrySection = null, isolationOpener = null;
   const compactSidebar = matchMedia('(max-width:960px)');
   // Honour an explicit shelf choice, otherwise give short windows the canvas first.
   const shortStudio = matchMedia('(max-height:680px)');
@@ -87,7 +88,16 @@ export function createAssemblyView(api) {
   labelToggle.setAttribute('aria-pressed', 'false');
   const surfaceLabel = make('div', null, 'assembly-surface-marker');
   surfaceLabel.id = 'assembly-surface-label'; surfaceLabel.hidden = true;
-  selection.append(selectionRoute, labelToggle); stage.append(selection, surfaceLabel);
+  const isolationStatus = make('span', null, 'assembly-isolation-status');
+  isolationStatus.id = 'assembly-isolation-status';
+  isolationStatus.setAttribute('role', 'status');
+  isolationStatus.hidden = true;
+  const restorePreview = make('button', 'Restore view');
+  restorePreview.id = 'assembly-isolation-restore';
+  restorePreview.type = 'button'; restorePreview.hidden = true;
+  restorePreview.setAttribute('aria-describedby', 'assembly-isolation-status');
+  restorePreview.addEventListener('click', () => restoreIsolation(true));
+  selection.append(selectionRoute, isolationStatus, restorePreview, labelToggle); stage.append(selection, surfaceLabel);
   const focusPanel = make('button', 'Geometry & Effects', 'assembly-geometry-reopen'); focusPanel.id = 'assembly-geometry-reopen';
   focusPanel.type = 'button'; focusPanel.setAttribute('aria-controls', geometry.id); stage.append(focusPanel);
 
@@ -107,9 +117,39 @@ export function createAssemblyView(api) {
   function ownership(path, custom = false) { return custom ? 'Project image' : projectRecord(path) ? 'In project' : 'Game original'; }
   function currentSection() { return hitSection(sections, surface) || sections.find(section => section.name === api.state().selected) || null; }
   function selectedInfo() { return api.state().data[api.state().selected]; }
-  function choose(section) {
+
+  function syncIsolation() {
+    const section = api.previewIsolation?.active();
+    const text = section ? 'Preview only · ' + (section.object.name || section.owner.name || api.label(section.name)) +
+      ' · Group ' + (section.groupIndex + 1) : '';
+    isolationStatus.hidden = restorePreview.hidden = !section;
+    selectionRoute.hidden = !!section;
+    stage.toggleAttribute('data-surface-isolated', !!section);
+    if (isolationStatus.textContent !== text) {
+      isolationStatus.textContent = text;
+      isolationStatus.title = text;
+    }
+    if (!section) isolationOpener = null;
+  }
+
+  function restoreIsolation(returnFocus = false) {
+    const origin = isolationOpener;
+    if (!api.previewIsolation?.clear()) return false;
+    if (returnFocus) {
+      const row = [...$('assembly-sections').querySelectorAll('.assembly-section')].find(control => control.dataset.section === origin);
+      (row?.checkVisibility() ? row : $('viewport-canvas')).focus({preventScroll:true});
+    }
+    return true;
+  }
+  function choose(section, fromRow = false) {
+    const changedSection = currentSection()?.id !== section.id;
     surface = section; texture = null; materialFocus = false;
     api.choose(section.name, section);
+    if (fromRow && changedSection && section.material.visible && !compactSidebar.matches &&
+        window.AtelierMotionPolicy?.mode() === 'full' && !stillWorklight.matches) {
+      meshHandoff = {id:section.id, project:api.state().project};
+      schedule();
+    }
     if (compactSidebar.matches && compactSidebarOpen) {
       compactSidebarOpen = false; layout();
       focusPanel.focus({preventScroll:true});
@@ -117,6 +157,7 @@ export function createAssemblyView(api) {
   }
   function selectTexture(source) {
     texture = source; updateRelationships(); renderTextureActions(); api.signalChanged?.(); pulse();
+    echoLinkedRows(source);
   }
 
   function renderGeometry() {
@@ -139,7 +180,7 @@ export function createAssemblyView(api) {
       heading.append(make('span', owner.kind === 'weapon' ? 'Held weapon' : 'Mesh'), make('strong', owner.name));
       heading.title = entries[0].mesh_game_rel; list.append(heading);
       for (const section of entries) {
-        const row = button('', () => choose(section), 'assembly-section');
+        const row = button('', event => choose(section, event.isTrusted), 'assembly-section');
         row.dataset.section = section.id; row.dataset.material = section.name;
         const isPicked = picked?.id === section.id && selected === section.name;
         row.setAttribute('aria-pressed', String(isPicked));
@@ -191,7 +232,20 @@ export function createAssemblyView(api) {
     modelActions.append(make('summary', 'Model actions'), edits);
     if (api.canSwapHair?.(info) && info.mesh_game_rel === picked.mesh_game_rel)
       edits.prepend(button('Swap hair', () => api.replaceMesh(picked.mesh_game_rel, true)));
-    actions.append(uv, modelActions); detail.append(actions);
+    actions.append(uv);
+    const exact = hitSection(sections, surface);
+    if (exact?.id === picked.id && api.previewIsolation?.canSet(exact)) {
+      const isolate = button('Isolate surface in preview', () => {
+        if (!api.previewIsolation.set(exact)) return;
+        isolationOpener = exact.id;
+        clearLink(); clearSurfaceLabel();
+        restorePreview.focus({preventScroll:true});
+      });
+      isolate.title = 'Show only this surface without changing the mod';
+      isolate.disabled = api.previewIsolation.active()?.id === exact.id;
+      actions.append(isolate);
+    }
+    actions.append(modelActions); detail.append(actions);
 
     // The selected-surface controls take room from the list. Reveal the chosen row after they have been laid out.
     const row = list.querySelector('.assembly-section[aria-pressed="true"]');
@@ -232,7 +286,10 @@ export function createAssemblyView(api) {
       return;
     }
 
-    const card = button('', () => { materialFocus = true; texture = null; updateRelationships(); renderTextureActions(); api.signalChanged?.(); pulse(); }, 'assembly-material-card');
+    const card = button('', () => {
+      materialFocus = true; texture = null; updateRelationships(); renderTextureActions(); api.signalChanged?.(); pulse();
+      echoLinkedRows();
+    }, 'assembly-material-card');
     card.disabled = !trusted;
     if (trusted) card.dataset.asset = info.game_rel;
     const swatch = make('span', null, 'assembly-material-swatch');
@@ -626,6 +683,35 @@ export function createAssemblyView(api) {
     if (event.key === 'Escape' && labelPinned) { event.preventDefault(); event.stopPropagation(); labelToggle.click(); }
   });
 
+  // An explicit inspection can acknowledge the already marked, verified rows.
+  // Never infer a shared file from a thumbnail, material label or preview default;
+  // custom images belong to a single slot, even if their names match.
+  function echoLinkedRows(source = null) {
+    const {data, selected, loading} = api.state(), info = data[selected];
+    const mode = window.AtelierMotionPolicy?.mode();
+    if (!active || loading || document.hidden || geometryContent.hidden ||
+        panels.getAttribute('aria-expanded') === 'false' || stillWorklight.matches ||
+        !['calm', 'full'].includes(mode) || !verifiedBinding(info) ||
+        (source && (source.custom || !boundTextures(info).includes(source)))) return;
+    const names = new Set(source
+      ? Object.keys(data).filter(name => boundTextures(data[name]).some(item =>
+          !item.custom && assetKey(item.game_rel) === assetKey(source.game_rel)))
+      : relatedMaterials(data, info.game_rel));
+    const confirmed = sections.filter(section => section.material.visible && names.has(section.name));
+    if (confirmed.length < 2) return;
+    const ids = new Set(confirmed.map(section => section.id)), list = $('assembly-sections');
+    const clip = list.getBoundingClientRect();
+    for (const row of list.querySelectorAll('.assembly-section.is-related')) {
+      const r = row.getBoundingClientRect();
+      if (!ids.has(row.dataset.section) || !r.width || r.bottom <= clip.top || r.top >= clip.bottom) continue;
+      window.AtelierPolish?.play(row, [
+        {outline:'1px solid transparent', outlineOffset:'-2px'},
+        {outline:'1px solid var(--acc)', outlineOffset:'-2px', offset:0.28},
+        {outline:'1px solid transparent', outlineOffset:'-2px'},
+      ], mode === 'full' ? 290 : 150);
+    }
+  }
+
   function updateRelationships() {
     updateReturnedFile();
     const {data, selected} = api.state(), info = data[selected], picked = currentSection();
@@ -690,6 +776,8 @@ export function createAssemblyView(api) {
   }
 
   function clearLink() {
+    meshHandoff = null;
+    cancelMeshFlight?.(); cancelMeshFlight = null;
     cueSurface = null;
     worklight?.cue?.remove();
     worklight?.marker?.removeAttribute('data-binding-current'); worklight = null;
@@ -739,6 +827,28 @@ export function createAssemblyView(api) {
     worklight = {...binding, cue};
   }
 
+  function startMeshFlight() {
+    const pending = meshHandoff;
+    meshHandoff = null;
+    const motion = window.AtelierAssetHandoff;
+    const section = currentSection(), state = api.state();
+    if (!pending || !motion || !active || section?.id !== pending.id || section.name !== state.selected ||
+        pending.project !== state.project || !section.material.visible) return false;
+    const row = Array.from($('assembly-sections').querySelectorAll('.assembly-section')).find(node =>
+      node.dataset.section === section.id && node.getAttribute('aria-pressed') === 'true');
+    const from = motion.visiblePoint(row?.querySelector('.assembly-piece[data-piece="mesh"]'),
+      {clip:[geometryContent, $('assembly-sections')]});
+    const to = from && api.sectionHandoffPoint(section);
+    if (!from || !to) return false;
+    cancelMeshFlight = motion.fly({piece:'mesh',from,to,valid:()=>{
+      const latest = api.state();
+      return active && !latest.loading && latest.project === pending.project && latest.selected === section.name &&
+        currentSection()?.id === section.id && section.material.visible &&
+        $('viewport-overlay').classList.contains('active') && panels.getAttribute('aria-expanded') !== 'false';
+    }});
+    return !!cancelMeshFlight;
+  }
+
   function sync() {
     if (!active) return;
     const focusedReveal = document.activeElement?.closest('.assembly-library-reveal');
@@ -756,7 +866,7 @@ export function createAssemblyView(api) {
       lastMaterial = state.selected;
     }
     if (surface && !hitSection(sections, surface)) { surface = null; clearLink(); }
-    renderGeometry(); renderMaterial(); renderTextures(); renderEffects(); updateRelationships();
+    syncIsolation(); renderGeometry(); renderMaterial(); renderTextures(); renderEffects(); updateRelationships();
     api.signalChanged?.();
     if (focusedReveal && !focusedReveal.isConnected && document.activeElement === document.body) {
       libraryRevealControl(revealBinding)?.focus({preventScroll:true});
@@ -773,6 +883,7 @@ export function createAssemblyView(api) {
         worklight.marker.setAttribute('data-binding-current', '');
       }
     }
+    if (meshHandoff && startMeshFlight()) cueSurface = null;
     if (cueSurface) {
       const {hit, material} = cueSurface; cueSurface = null;
       if (surface === hit && state.selected === hit.name && hitSection(sections, hit)?.material.visible &&
@@ -845,7 +956,7 @@ export function createAssemblyView(api) {
   mountResize(resourceResize, '--assembly-material-width', 260, 460, -1);
   function setPanelsVisible(visible) {
     if (panels.getAttribute('aria-expanded') === String(visible)) return;
-    if (!visible) { clearLink(); clearSurfaceLabel(); }
+    if (!visible) { restoreIsolation(); clearLink(); clearSurfaceLabel(); }
     panels.setAttribute('aria-expanded', String(visible));
     panels.textContent = visible ? 'Hide panels' : 'Show panels';
     box.classList.toggle('assembly-panels-hidden', !visible);
@@ -858,7 +969,7 @@ export function createAssemblyView(api) {
   function setActive(value) {
     active = !!value; box.classList.toggle('is-assembly', active);
     geometry.hidden = shelf.hidden = context.hidden = resourceResize.hidden = selection.hidden = focusPanel.hidden = materialBrowse.hidden = !active;
-    if (!active) { clearSurfaceLabel(); returnedBinding = null; updateReturnedFile(); clearLink(); clearThumbnailWork(); effectsRequest?.abort(); effectsRequest = null; api.highlight(null); }
+    if (!active) { restoreIsolation(); stage.removeAttribute('data-surface-isolated'); clearSurfaceLabel(); returnedBinding = null; updateReturnedFile(); clearLink(); clearThumbnailWork(); effectsRequest?.abort(); effectsRequest = null; api.highlight(null); }
     else { shelfSignature = ''; layout(); sync(); }
   }
   function reset() {
@@ -885,11 +996,12 @@ export function createAssemblyView(api) {
   document.addEventListener('visibilitychange', clearSurfaceLabel);
   $('viewport-canvas').addEventListener('pointerdown', clearLink);
   $('viewport-mat-section').addEventListener('scroll', clearLink);
+  for (const node of [geometryContent, $('assembly-sections')]) node.addEventListener('scroll', clearLink);
   $('assembly-texture-cards').addEventListener('scroll', () => { if (texture) clearLink(); });
   window.addEventListener('atelier:project-assets', schedule);
   window.addEventListener('pagehide', () => { reset(); cancelAnimationFrame(syncFrame); });
   setActive(false);
-  return {setActive, setPanelsVisible, sync:schedule, reset, canEditCandidate, resolveLibraryBinding, resolveReviewedSlot, restoreLibraryBinding, clearWorklight:clearLink, clearSurfaceLabel, surfacePicked(hit) {
+  return {setActive, setPanelsVisible, sync:schedule, syncIsolation, restoreIsolation, reset, canEditCandidate, resolveLibraryBinding, resolveReviewedSlot, restoreLibraryBinding, clearWorklight:clearLink, clearSurfaceLabel, surfacePicked(hit) {
     clearLink(); clearSurfaceLabel();
     if (hit.point) labelHit = hit;
     surface = hit; texture = null; materialFocus = false; lastMaterial = hit.name;

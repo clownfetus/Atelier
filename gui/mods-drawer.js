@@ -12,6 +12,11 @@
   let busy = false;
   let refreshVersion = 0;
   let repairBusy = false;
+  let drawerVersion = 0;
+  let acknowledgement = null;
+  const modRows = new Map();
+  const still = matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)');
+  const canAnimate = () => open && !document.hidden && !still.matches && window.AtelierMotionPolicy?.mode() === 'full';
 
   const currentModName = () => document.getElementById('mod-name-input')?.value.trim()
     || window.atelierProject?.() || '';
@@ -53,7 +58,10 @@
       '<div class="md-maintenance" role="group" aria-label="Mod maintenance">' +
         '<div class="md-notice" id="md-notice" role="status" hidden></div>' +
         '<div class="md-notice" id="md-error" role="alert" hidden></div>' +
-        '<div class="md-sandbox" id="md-sandbox" hidden></div>' +
+        '<div class="md-sandbox" id="md-sandbox" hidden>' +
+          '<div class="md-sandbox-copy"><strong></strong><small></small></div>' +
+          '<button type="button" class="btn"></button>' +
+        '</div>' +
         '<div class="md-repair" id="md-repair" hidden>' +
           '<div class="md-head-actions">' +
             '<button type="button" class="btn" id="md-repair-copies">Repair mods folder</button>' +
@@ -79,6 +87,11 @@
     document.body.append(panel);
     window.lucide?.createIcons({ nodes: [panel] });
 
+    panel.querySelector('#md-sandbox button').addEventListener('click', () => {
+      const active = state?.clean_test?.active;
+      const current = state?.mods?.find(mod => mod.is_current);
+      toggleCleanTest(!active, active ? '' : current?.id);
+    });
     panel.querySelector('#md-refresh').addEventListener('click', () => {
       showError('');
       refresh();
@@ -142,8 +155,9 @@
     panel.dataset.unfoldEdge = useAbove ? 'bottom' : 'top';
   }
 
-  async function refresh() {
+  async function refresh(confirmation = null, operation = false) {
     ensurePanel();
+    if (busy && !operation) return false;
     const version = ++refreshVersion;
     const list = panel.querySelector('#md-list');
     if (!state) list.innerHTML = '<div class="md-empty">Checking installed mods…</div>';
@@ -151,14 +165,23 @@
       const q = new URLSearchParams({ current_mod: currentModName() });
       const response = await fetch(`/api/mods/installed?${q}`);
       const data = await response.json();
-      if (version !== refreshVersion) return;
+      if (version !== refreshVersion || (busy && !operation)) return;
       if (!response.ok || !data.ok) throw new Error(data.error || 'Could not read the mods folder.');
+      const sameFolder = state?.mods_folder === data.mods_folder;
+      if (!sameFolder) {
+        modRows.clear();
+        list.replaceChildren();
+      }
       state = data;
       updateDot(data.clean_test);
-      render();
+      const requested = confirmation && confirmation.drawer === drawerVersion &&
+        confirmation.folder === state.mods_folder && canAnimate() ? confirmation : null;
+      render(requested);
+      return true;
     } catch (err) {
-      if (version !== refreshVersion) return;
-      if (list.contains(document.activeElement)) panel.focus({ preventScroll: true });
+      if (version !== refreshVersion || (busy && !operation)) return;
+      if (open && (list.contains(document.activeElement) || panel.querySelector('#md-sandbox').contains(document.activeElement))) panel.focus({ preventScroll: true });
+      modRows.clear();
       state = null;
       panel.querySelector('#md-count').textContent = '';
       for (const id of ['md-notice', 'md-sandbox', 'md-search-wrap', 'md-repair']) panel.querySelector(`#${id}`).hidden = true;
@@ -168,25 +191,51 @@
   }
 
   async function updateMods(path, body, failure, success) {
-    if (busy || repairBusy) return;
+    if (busy || repairBusy || !state) return;
+    cancelAcknowledgement();
+    const confirmation = {drawer: drawerVersion, folder: state.mods_folder,
+      id: body.id, enabled: body.enabled, clean: body.enable};
+    const prior = body.id ? !!state.mods?.find(mod => mod.id === body.id)?.enabled : !!state.clean_test?.active;
     busy = true;
     showError('');
     render();
     try {
-      const res = await fetch(path, {
+      const response = await fetch(path, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
-      }).then(r => r.json());
-      if (!res.ok) throw new Error(res.error || failure);
+      });
+      const res = await response.json();
+      if (!response.ok || !res.ok) throw new Error(res.error || failure);
+      await refresh(prior !== (body.id ? body.enabled : body.enable) ? confirmation : null, true);
       if (success) window.toast?.(success(res), 'success', 4000);
     } catch (err) {
+      await refresh(null, true);
       showError(err.message);
     } finally {
       busy = false;
-      await refresh();
+      render();
     }
   }
+
+  function cancelAcknowledgement() {
+    acknowledgement?.cancel();
+    acknowledgement = null;
+  }
+
+  function confirmCleanTest(action) {
+    if (!canAnimate() || !action.getClientRects().length || !action.animate) return;
+    cancelAcknowledgement();
+    // Movement belongs to this one action, never to the changing list.
+    acknowledgement = action.animate([{translate:'0 1.5px'}, {translate:'0 0'}],
+      {duration:165, easing:'cubic-bezier(.16,1,.3,1)'});
+  }
+
+  function stopIfStill() { if (!canAnimate()) cancelAcknowledgement(); }
+  window.addEventListener('atelier:preferences', stopIfStill);
+  document.addEventListener('visibilitychange', stopIfStill);
+  still.addEventListener('change', stopIfStill);
+  window.addEventListener('pagehide', cancelAcknowledgement);
 
   // Find may land on a row whose switch is locked. Keep that non-toggle
   // destination through a refresh, even if its position in the list changes.
@@ -356,7 +405,25 @@
       : 'Restored the previous mod setup.');
   }
 
-  function render() {
+  function modRow(id) {
+    const row = document.createElement('div');
+    row.className = 'md-row';
+    row.innerHTML = '<div class="md-meta"><div class="md-name-line"><label class="md-name"></label>' +
+      '<span class="md-pill" hidden>This project</span></div><span class="md-sub"></span></div>' +
+      '<label class="switch"><input type="checkbox" role="switch"><span class="switch-track"></span></label>';
+    const input = row.querySelector('input');
+    input.dataset.modId = id;
+    input.addEventListener('click', event => {
+      event.preventDefault();
+      if (busy || repairBusy || input.disabled) return;
+      const mod = state?.mods?.find(mod => mod.id === id);
+      if (mod) void updateMods('/api/mods/toggle', {id, enabled: !mod.enabled}, 'Could not switch that mod.');
+    });
+    return {row, input, sw:input.parentElement, name:row.querySelector('.md-name'),
+      nameLine:row.querySelector('.md-name-line'), pill:row.querySelector('.md-pill'), sub:row.querySelector('.md-sub')};
+  }
+
+  function render(confirmation = null) {
     if (!panel || !state) return;
     const countEl = panel.querySelector('#md-count');
     const notice = panel.querySelector('#md-notice');
@@ -384,6 +451,7 @@
 
     if (!state.configured || !state.exists) {
       sandbox.hidden = true;
+      modRows.clear();
       panel.querySelector('#md-repair').hidden = true;
       searchWrap.hidden = true;
       list.innerHTML = '';
@@ -413,14 +481,10 @@
     const current = mods.find(mod => mod.is_current);
     sandbox.hidden = !clean?.active && !mods.some(mod => mod.enabled && mod !== current);
     sandbox.classList.toggle('is-active', !!clean?.active);
-    sandbox.replaceChildren();
     if (!sandbox.hidden) {
-      const copy = document.createElement('div');
-      copy.className = 'md-sandbox-copy';
-      const title = document.createElement('strong');
-      const sub = document.createElement('small');
-      const action = document.createElement('button');
-      action.type = 'button';
+      const title = sandbox.querySelector('strong');
+      const sub = sandbox.querySelector('small');
+      const action = sandbox.querySelector('button');
       action.className = clean?.active ? 'btn primary' : 'btn';
       action.disabled = repairBusy || !!state.game_running;
       action.setAttribute('aria-disabled', String(busy));
@@ -432,17 +496,14 @@
           ? 'Restore your previous setup before trying again.'
           : `${pausedCount} mod${pausedCount === 1 ? '' : 's'} paused${clean.keep_mod ? ` · testing ${clean.keep_mod}` : ''}. Restore your setup to switch individual mods.`;
         action.textContent = 'Restore setup';
-        action.addEventListener('click', () => toggleCleanTest(false));
       } else {
         title.textContent = current ? 'Test this mod on its own' : 'Test with mods paused';
         sub.textContent = current
           ? `Temporarily keeps only ${current.name} enabled. Restore your previous setup when finished.`
           : 'Temporarily pauses enabled mods. Restore your previous setup when finished.';
         action.textContent = current ? 'Pause other mods' : 'Pause mods';
-        action.addEventListener('click', () => toggleCleanTest(true, current?.id));
       }
-      copy.append(title, sub);
-      sandbox.append(copy, action);
+      if (confirmation?.clean === !!clean?.active && !clean?.pending) confirmCleanTest(action);
     }
 
     searchWrap.hidden = mods.length < 6 && !filterText;
@@ -450,67 +511,51 @@
       ? mods.filter(m => m.id.toLowerCase().includes(filterText) || m.name.toLowerCase().includes(filterText))
       : mods;
 
-    list.replaceChildren();
+    const keys = new Set(visible.map(mod => mod.id));
+    for (const [id, parts] of modRows) {
+      if (!keys.has(id)) {
+        parts.row.remove();
+        modRows.delete(id);
+      }
+    }
     if (!visible.length) {
-      const empty = document.createElement('div');
-      empty.className = 'md-empty';
+      if (!list.querySelector('.md-empty')) list.replaceChildren(Object.assign(document.createElement('div'), {className:'md-empty'}));
+      const empty = list.querySelector('.md-empty');
       empty.dataset.emptyArt = mods.length ? 'search' : 'mods';
       empty.textContent = mods.length ? 'No installed mods match that filter.' : 'No mods found in your ~mods folder yet.';
-      list.append(empty);
       restoreFocus();
       return;
     }
+    list.querySelector('.md-empty')?.remove();
 
     for (const [index, mod] of visible.entries()) {
-      const row = document.createElement('div');
-      row.className = 'md-row' + (mod.enabled ? '' : ' is-disabled');
-
-      const meta = document.createElement('div');
-      meta.className = 'md-meta';
-      const nameLine = document.createElement('div');
-      nameLine.className = 'md-name-line';
-      const name = document.createElement('label');
-      name.htmlFor = 'md-mod-toggle-' + index;
-      name.className = 'md-name';
-      if (window.AtelierFileLabel) window.AtelierFileLabel(name, mod.name);
-      else name.textContent = mod.name;
-      nameLine.title = mod.id;
-      nameLine.append(name);
-      if (mod.is_current) {
-        const pill = document.createElement('span');
-        pill.className = 'md-pill';
-        pill.textContent = 'This project';
-        nameLine.append(pill);
+      if (!modRows.has(mod.id)) modRows.set(mod.id, modRow(mod.id));
+      const parts = modRows.get(mod.id);
+      const {row,name,nameLine,pill,sub,sw,input} = parts;
+      row.classList.toggle('is-disabled', !mod.enabled);
+      const value = !!mod.enabled;
+      const changed = input.checked !== value;
+      if (changed) row.classList.toggle('md-toggle-confirmed', confirmation?.id === mod.id && confirmation.enabled === value);
+      input.id = name.htmlFor = 'md-mod-toggle-' + index;
+      if (parts.label !== mod.name) {
+        if (window.AtelierFileLabel) window.AtelierFileLabel(name, mod.name);
+        else name.textContent = mod.name;
+        parts.label = mod.name;
       }
-      const sub = document.createElement('span');
-      sub.className = 'md-sub';
-      sub.textContent = `${mod.kind} · ${formatBytes(mod.size_bytes)}${mod.folder ? ` · ${mod.folder}` : ''}${mod.partial ? ' · Partly enabled' : ''}`;
-      sub.title = sub.textContent;
-      meta.append(nameLine, sub);
-
-      const sw = document.createElement('label');
-      sw.className = 'switch';
+      nameLine.title = mod.id;
+      pill.hidden = !mod.is_current;
+      const detail = `${mod.kind} · ${formatBytes(mod.size_bytes)}${mod.folder ? ` · ${mod.folder}` : ''}${mod.partial ? ' · Partly enabled' : ''}`;
+      if (sub.textContent !== detail) sub.textContent = detail;
+      sub.title = detail;
       sw.title = mod.enabled ? `Disable ${mod.name}` : `Enable ${mod.name}`;
-      const input = document.createElement('input');
-      input.type = 'checkbox';
-      input.id = name.htmlFor;
-      input.checked = !!mod.enabled;
+      input.checked = value;
       input.disabled = repairBusy || !!state.game_running || !!clean?.active;
-      input.dataset.modId = mod.id;
-      input.setAttribute('role', 'switch');
       input.setAttribute('aria-label', mod.folder ? `${mod.name} in ${mod.folder}` : mod.name);
       input.setAttribute('aria-disabled', String(busy || input.disabled));
-      input.addEventListener('click', event => { if (busy) event.preventDefault(); });
-      input.addEventListener('change', () => updateMods('/api/mods/toggle', { id: mod.id, enabled: input.checked }, 'Could not switch that mod.'));
       if (modFocused === mod.id) {
         focusTarget = focused === focusedRow || input.disabled ? modAnchor(row, mod.id) : input;
       }
-      const track = document.createElement('span');
-      track.className = 'switch-track';
-      sw.append(input, track);
-
-      row.append(meta, sw);
-      list.append(row);
+      if (list.children[index] !== row) list.insertBefore(row, list.children[index] || null);
     }
     restoreFocus();
   }
@@ -518,7 +563,7 @@
   function openDrawer() {
     ensurePanel();
     if (open) return;
-    open = true;
+    open = true; drawerVersion++;
     trigger.setAttribute('aria-expanded', 'true');
     panel.hidden = false;
     panel.inert = false;
@@ -530,7 +575,8 @@
 
   function closeDrawer() {
     if (!open || !panel) return;
-    open = false;
+    open = false; drawerVersion++;
+    cancelAcknowledgement();
     trigger.setAttribute('aria-expanded', 'false');
     panel.inert = true;
     if (window.AtelierMotion?.fold) {

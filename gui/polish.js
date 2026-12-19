@@ -107,13 +107,7 @@
     }
     document.documentElement.style.setProperty('--skin-loader-accent', loader);
   }
-  // Tokens of the rows the last tray render added, so a confirmed save can tell a new piece from a re-save.
-  let freshRows = new Set();
-  // A row arriving in the Mod tray clicks in like a glyph piece (P4b.6, SPEC 4.3's click): its slot opens while
-  // the thumbnail travels in from the library's side (340 ms), comes in (110 ms), snaps 3 px past its well (80 ms),
-  // recoils (110 ms) and rests (130 ms); at the impact the thumbnail squashes and the name, tick and delete wipe in.
-  // A row saved over in place only re-seats: the snap, recoil and rest. Calm drops the squash; Off shows the row
-  // at once. Nothing fades. Calls follow a confirmed saved edit or a real pin change.
+  // Pins, workspace slots and activity rows still seat their pieces. Saved edits use the tray cue.
   function seat(row, fresh, {thumb = row.querySelector('.sb-thumb'), parts = row.querySelectorAll(':scope > .sb-info, :scope > .sb-check, :scope > .sb-clear'), horizontal = false, art = thumb?.firstElementChild || thumb} = {}) {
     seating.get(row)?.();
     const curves = window.AtelierMotion?.assembly?.curves;
@@ -194,11 +188,7 @@
     return dispose;
   }
   function fly(path) {
-    requestAnimationFrame(() => {
-      if (document.hidden || reduced()) return;
-      const row = [...document.querySelectorAll('.sb-item')].find(node=>node.dataset.gameRel===path);
-      if (row?.getClientRects().length) seat(row, freshRows.has(row.dataset.token));
-    });
+    window.AtelierAIMotion?.trayUpdate(path);
   }
   // A changed texture opens downwards over the old one from its top edge (P4b.7): the old copy's top edge
   // folds down out of the way. Nothing is blended, so every pixel on screen is one picture or the other.
@@ -226,48 +216,104 @@
     image.addEventListener('error', done, {once:true});
     image.src = src;
   }
-  let trayProject, trayRevision = 0;
+  let trayProject, trayKeys, trayRevision = 0, lastFold;
   const trayDepartures = [];
-  function sidebarBefore(list, existing, assets, project) {
-    // A filter, project switch or Undo also retires the previous render's exit cues.
-    for (const dispose of trayDepartures.splice(0)) dispose();
-    const revision = ++trayRevision, sameProject = trayProject === project;
-    trayProject = project;
-    freshRows = new Set(Object.keys(assets).filter(token => !existing.has(token)));
-    // A hidden match is still an edit. Do not measure or animate a filtered result set.
-    const removed = token => !Object.hasOwn(assets, token);
-    if (!sameProject || reduced() || document.hidden || ![...existing.keys()].some(removed)) return null;
-    const bounds = list.getBoundingClientRect(), rows = [];
-    if (!bounds.height) return null;
-    for (const [token, row] of existing) {
-      const rect = row.getBoundingClientRect();
-      if (rect.bottom > bounds.top && rect.top < bounds.bottom)
-        rows.push({token, row, rect, removed: removed(token)});
+  const trayKey = (type, path) => (path ? (type || '') + '\u0000' + path : '');
+  const trayRowKey = row => trayKey(row.dataset.fileType, row.dataset.gameRel);
+  function sidebarBefore(list, existing, assets, project, {filterOnly, ready} = {}) {
+    const revision = ++trayRevision;
+    const live = new Set(Object.values(assets).map(item => trayKey(item.file_type, item.game_rel)).filter(Boolean));
+    const prior = trayProject === project && trayKeys;
+    if (!filterOnly) {
+      trayProject = project;
+      trayKeys = ready ? live : null;
     }
-    return rows.some(entry => entry.removed) ? {revision, bounds, rows} : null;
-  }
-  function sidebarAfter(previous, list) {
-    if (!previous || previous.revision !== trayRevision || reduced() || document.hidden || !list.getClientRects().length) return;
-    const currentByToken = new Map();
-    for (const row of list.querySelectorAll('.sb-item')) currentByToken.set(row.dataset.token, row);
-    // A removed row folds back into its left edge, the side rows arrive from (P4b.7). Only then does its
-    // slot close: the rows below hold where they were for the fold, then move up on the glyph's move curve.
-    const foldMs = AtelierMotion.foldMs || 190;
-    const moves = [];
-    for (const entry of previous.rows) {
-      const next = currentByToken.get(entry.token);
-      if (next) {
-        const dy = entry.rect.y - next.getBoundingClientRect().y;
-        if (dy) moves.push([next, dy]);
+    const arrived = prior && [...live].filter(key => !prior.has(key));
+    const removed = prior && [...prior].filter(key => !live.has(key));
+    const undoing = arrived?.length && lastFold?.project === project &&
+      lastFold.until > performance.now() && arrived.includes(lastFold.key);
+    const release = () => { for (const dispose of trayDepartures.splice(0)) dispose(); };
+    if (filterOnly || !ready || !prior || !existing.size || !(arrived.length || removed.length)) {
+      release();
+      return null;
+    }
+    // Sample visual positions before cancelling an in-flight reflow so a
+    // later real edit can retarget from the current pose, not from stale rows.
+    const gone = new Set(removed), bounds = list.getBoundingClientRect(), rows = [];
+    const focused = document.activeElement?.closest('.sb-item'), scroll = list.scrollTop;
+    if (bounds.height) for (const row of existing.values()) {
+      const rect = row.getBoundingClientRect();
+      if (rect.top >= bounds.bottom) break;
+      if (rect.bottom > bounds.top && rect.top < bounds.bottom) {
+        const key = trayRowKey(row);
+        rows.push({key, row, rect, removed: gone.has(key)});
       }
     }
-    const host = list.closest('#body');
-    for (const [next, dy] of moves) {
-      const motion = play(next, [{transform:`translateY(${dy}px)`},{transform:`translateY(${dy}px)`,offset:.5,easing:AtelierMotion.assembly?.curves?.move||'cubic-bezier(.65,0,.35,1)'},{transform:'none'}], foldMs * 2, 'linear');
+    release();
+    return rows.length ? {revision, bounds, rows, project, undoing, scroll, focused,
+      singleRemoval: removed.length === 1 && !arrived.length, bulk: removed.length + arrived.length > 1} : null;
+  }
+  function sidebarAfter(previous, list) {
+    if (!previous || previous.revision !== trayRevision || !list.getClientRects().length) return;
+    const current = new Map();
+    for (const row of list.querySelectorAll('.sb-item')) {
+      const key = trayRowKey(row);
+      if (key) current.set(key, current.has(key) ? null : row);
+    }
+    const survivors = previous.rows.flatMap(entry => {
+      const next = !entry.removed && current.get(entry.key);
+      return next ? [{entry, next}] : [];
+    });
+    // Preserve what the user is reading, not a stale pixel offset. At the
+    // top, leave the new first edit visible. Do this even when motion is Off.
+    const anchor = previous.scroll > 0 &&
+      (survivors.find(({entry}) => entry.row === previous.focused) || survivors[0]);
+    if (anchor) {
+      const oldOffset = anchor.entry.rect.top - previous.bounds.top;
+      const align = () => {
+        const frame = list.getBoundingClientRect();
+        // Rects are in display pixels; scrollTop is in the box's layout units.
+        const scale = list.offsetHeight ? frame.height / list.offsetHeight : 1;
+        const displacement = anchor.next.getBoundingClientRect().top - frame.top - oldOffset;
+        if (Math.abs(displacement) >= 1) list.scrollTop += displacement / (scale || 1);
+      };
+      align();
+      const scroll = list.scrollTop, focus = document.activeElement;
+      // The browser can apply focus-related scroll after rebuilding a flex
+      // list. Check once before the next paint, never against a later input.
+      requestAnimationFrame(() => {
+        if (previous.revision === trayRevision && anchor.next.isConnected &&
+            list.scrollTop === scroll && document.activeElement === focus) align();
+      });
+    }
+    if (previous.undoing || reduced() || document.hidden) return;
+    const departure = previous.singleRemoval && previous.rows.find(entry => entry.removed);
+    if (!departure && window.AtelierMotionPolicy?.allows(3) === false) return;
+    const foldMs = AtelierMotion.foldMs || 190;
+    // A single real removal retains the original fold. A batch and a real
+    // insertion only settle their visible surviving rows, never the whole list.
+    const moves = [];
+    for (const {entry, next} of survivors) {
+      if (next === anchor?.next) continue;
+      const rect = next.getBoundingClientRect();
+      if (rect.bottom <= previous.bounds.top || rect.top >= previous.bounds.bottom) continue;
+      const dy = entry.rect.top - rect.top;
+      if (Math.abs(dy) < 1) continue;
+      const offset = previous.bulk ? Math.max(-24, Math.min(24, dy)) : dy;
+      moves.push([next, offset]);
+      if (moves.length === 8) break;
+    }
+    for (const [row, dy] of moves) {
+      const start = {transform:`translateY(${dy}px)`};
+      const end = {transform:'none'};
+      const motion = departure
+        ? play(row, [start, {...start, offset:.5, easing:AtelierMotion.assembly?.curves?.move || 'ease-in-out'}, end], foldMs * 2, 'linear')
+        : play(row, [start, end], 180);
       trayDepartures.push(motion.destroy);
     }
-    for (const entry of previous.rows) {
-      if (entry.removed) trayDepartures.push(foldAway(entry.row, entry.rect, host, previous.bounds));
+    if (departure) {
+      lastFold = {key:departure.key, project:previous.project, until:performance.now() + foldMs * 2};
+      trayDepartures.push(foldAway(departure.row, departure.rect, list.closest('#body'), previous.bounds));
     }
   }
   // A dismissed toast leaves its slot at once, so the live region, collation and the stack stay truthful,

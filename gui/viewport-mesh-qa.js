@@ -7,6 +7,7 @@
  */
 
 import { unweightedCount } from './viewport-weights.js';
+import { createReviewTween } from './viewport-review-motion.js';
 
 export function analyseMeshObjects(objects = []) {
   let triangles = 0;
@@ -57,7 +58,7 @@ export function analyseMeshObjects(objects = []) {
   };
 }
 
-export async function createMeshQa({ THREE, GLTFLoader, modelRoot, objects, primaryMeshRel, notify, onChanged }) {
+export async function createMeshQa({ THREE, GLTFLoader, modelRoot, objects, primaryMeshRel, notify, onChanged, invalidate }) {
   const loader = new GLTFLoader();
   let ghostGroup = null;
   let ghostMeshRel = '';
@@ -68,6 +69,7 @@ export async function createMeshQa({ THREE, GLTFLoader, modelRoot, objects, prim
   let stressTimer = 0;
   let stressStep = 0;
   let ghostRequestId = 0;
+  const ghostMotion = createReviewTween();
 
   function disposeMaterialWithMaps(m) {
     if (!m) return;
@@ -95,6 +97,7 @@ export async function createMeshQa({ THREE, GLTFLoader, modelRoot, objects, prim
 
   function clearGhost() {
     ++ghostRequestId;
+    ghostMotion.cancel();
     disposeGroup(ghostGroup);
     ghostGroup = null;
     ghostMeshRel = '';
@@ -164,6 +167,7 @@ export async function createMeshQa({ THREE, GLTFLoader, modelRoot, objects, prim
       ghostMeshRel = rel;
       modelRoot.add(ghostGroup);
       ghostLoading = false;
+      ghostMotion.run(180, t => { ghostMat.opacity = .36*t; invalidate?.(); });
       onChanged?.();
       return true;
     } catch (error) {

@@ -31,41 +31,38 @@ def run_retired_surfaces_checks(context, url, report, checks):
         assert gone == {'api': 0, 'scripts': [], 'styles': [], 'lattice': ['', False]}, gone
         checks.append('Working panels, workflow gestures, ink transfers, halftone reconstruction, the folder flap, contextual pigments and the dot lattice no longer load')
 
-        # A row arriving in the Mod tray clicks in like a glyph piece (P4b.6): the slot opens, the thumbnail
-        # travels in, snaps 3 px past its well and settles, and the text wipes in. A re-save only re-seats.
-        # Nothing fades, and no ink is drawn across the screen.
+        # A confirmed save points at the visible path. Re-saving an excluded edit must keep it excluded.
         arrival = tab.evaluate("""async () => {
-          sidebarData.m = {token: 'm', game_rel: 'Fixture/MI_Fixture', name: 'Material fixture', file_type: 'material', selected: true};
+          const item = {token:'m', game_rel:'Fixture/MI_Fixture', name:'Material fixture', file_type:'material', selected:true};
           const take = async () => {
-            renderSidebar();
-            AtelierPolish.fly('Fixture/MI_Fixture');
+            await refreshSidebarEntry(item.game_rel, item.name, '', item);
+            const row = document.querySelector('.sb-item[data-token="m"]');
+            const traces = row.querySelectorAll('.north-trace');
+            const animation = traces[0]?.firstChild.getAnimations()[0];
+            const out = {count:traces.length, kind:traces[0]?.dataset.trace,
+              duration:animation?.effect.getTiming().duration, checked:row.querySelector('.sb-check').getAttribute('aria-checked'),
+              summary:!!document.querySelector('.is-ripple,.is-tray-impact'),
+              moving:row.getAnimations({subtree:true}).some(a => a.effect.getKeyframes().some(f =>
+                f.height || (f.transform && !a.effect.target.closest('.north-trace'))))};
+            animation?.finish();
             await new Promise(requestAnimationFrame);
-            await new Promise(requestAnimationFrame);
-            const row = document.querySelector('.sb-item[data-game-rel="Fixture/MI_Fixture"]');
-            if (!row) throw new Error('The saved material must be present in the Mod tray');
-            const all = row.getAnimations({subtree: true}), thumb = row.querySelector('.sb-thumb').getAnimations()[0];
-            const frames = thumb?.effect.getKeyframes() || [];
-            const out = {count: all.length, duration: thumb?.effect.getTiming().duration,
-              opacity: all.some(a => a.effect.getKeyframes().some(f => 'opacity' in f)),
-              moves: frames.map(f => f.transform), slot: row.getAnimations().some(a => a.effect.getKeyframes().some(f => f.height === '0px')),
-              wipes: all.filter(a => a.effect.getKeyframes().some(f => f.clipPath)).length};
-            all.forEach(a => a.finish()); await new Promise(requestAnimationFrame);
-            out.overflow = row.style.overflow; return out;
+            out.cleaned = !row.querySelector('.north-trace');
+            return out;
           };
           const fresh = await take();
-          sidebarData.m = {...sidebarData.m, name: 'Material fixture, saved again'};
+          document.querySelector('.sb-item[data-token="m"] .sb-check').click();
           const again = await take();
-          return {fresh, again, added: document.querySelectorAll('.k-workflow-svg,.k-workflow-link,.k-workflow-canvas').length};
+          renderSidebar();
+          await Promise.resolve();
+          return {fresh, again, selected:sidebarData.m.selected,
+            added:document.querySelectorAll('.north-trace,.k-workflow-svg,.k-workflow-link,.k-workflow-canvas').length};
         }""")
-        assert arrival['added'] == 0, arrival
-        if tab.evaluate('!AtelierMotionPolicy.query().matches'):
-            fresh, again = arrival['fresh'], arrival['again']
-            assert not fresh['opacity'] and not again['opacity'], arrival
-            assert fresh['duration'] == 830 and fresh['slot'] and fresh['wipes'] == 3, arrival
-            assert fresh['moves'][:2] == ['translateX(-120px)', 'translateX(-12px)'] and 'translateX(3px)' in fresh['moves'], arrival
-            assert again['duration'] == 380 and not again['slot'] and again['wipes'] == 0 and again['moves'][0] == 'none', arrival
-            assert fresh['overflow'] == '' and again['overflow'] == '', arrival
-        checks.append('A row arriving in the Mod tray clicks in like a glyph piece and a re-save re-seats, with no fade')
+        assert arrival['added'] == 0 and not arrival['selected'], arrival
+        if tab.evaluate("AtelierNorthStar.mode() === 'full'"):
+            for key, kind, duration, checked in [('fresh', 'arrival', 520, 'true'), ('again', 'update', 200, 'false')]:
+                assert arrival[key] == dict(count=1, kind=kind, duration=duration, checked=checked,
+                                            summary=False, moving=False, cleaned=True), arrival
+        checks.append('The tray marks one new path or an existing excluded edit without moving the thumbnail, tick or row')
 
         # A changed texture opens down over the old one, never blending, and leaves nothing behind (P4b.7).
         swap = tab.evaluate("""async () => {

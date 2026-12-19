@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en-GB">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atelier · Material preview study</title>
+<style>
+ :root{color-scheme:dark;background:#0d151f;color:#f4f6f8;font-family:system-ui,sans-serif}
+ *{box-sizing:border-box}
+ body{margin:0 auto;max-width:1112px;padding:36px 38px;min-height:100vh}
+ header{max-width:770px;margin-bottom:25px}
+ .eyebrow{font-size:12px;letter-spacing:.11em;color:#b4c0ce;font-weight:650}
+ h1{font-size:35px;letter-spacing:-.03em;margin:7px 0 8px}
+ h2{font-size:16px;letter-spacing:-.01em;margin:0 0 9px}
+ p{margin:0;color:#b4c0ce;font-size:14px;line-height:1.53}
+ .panels{display:grid;grid-template-columns: minmax(240px,1fr) minmax(300px,1.25fr);gap:13px}
+ .panel{min-width:0;background:#172331;border:1px solid #293c50;border-radius:12px;padding:16px}
+ .files{display:grid;gap:7px;margin:17px 0 12px}
+ button.file{width:100%;display:grid;gap:11px;grid-template-columns:50px 1fr;align-items:center;text-align:left;min-height:66px;padding:8px;background:#1c2936;border:1px solid transparent;border-radius:7px;color:#f4f6f8;cursor:pointer}
+ button.file[aria-pressed=true]{border-color:#aebdcd;background:#212e3b}
+ button:focus-visible{outline:2px solid #f4f6f8;outline-offset:3px}
+ .file strong{font-size:14px}.file small{display:block;color:#b4c0ce;font-size:11px;margin-top:3px}
+ .tile{width:50px;height:50px;display:grid;place-content:center;background:#0d151f;border-radius:7px;overflow:hidden;}
+ .tile img{width:50px;height:50px}
+ .stripe{width:100%;height:100%;min-width:36px;min-height:36px;background:linear-gradient(135deg,#a14b31 0 50%,#cf9c5f 50% 100%);}
+ .unsupported .stripe{background:#354252;color:#b4c0ce;display:grid;place-items:center;font-size:16px}
+ .stage{height:258px;display:grid;place-items:center;border:1px solid #293c50;border-radius:9px;background:#0d151f;margin:13px 0 9px;}
+ .stage img{width:224px;height:224px}
+ .stage p{text-align:center;max-width:270px;padding:10px}
+ .label{font-variant:all-small-caps;letter-spacing:.08em;color:#b4c0ce;font-size:12px}
+ .compare{margin-top:13px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
+ .proof{display:grid;grid-template-columns:92px 1fr;gap:12px;align-items:center}
+ .proof img{height:92px;width:92px;border-radius:7px;background:#0d151f}
+ .proof .label{margin-bottom:4px}
+ .shared-colour{display:flex;gap:9px;align-items:center;margin-top:13px}
+ .shared-colour .stripe{width:28px;height:19px;min-width:28px;min-height:19px;border-radius:3px}
+
+ [hidden]{display:none!important}
+ @media(max-width:630px){body{padding:18px}.panels,.compare{grid-template-columns:1fr}}
+</style>
+<script type="importmap">{"imports":{"three":"/gui/vendor/three/three.module.min.js"}}</script>
+<header>
+  <div class="eyebrow">ATELIER / ISOLATED MATERIAL STUDY</div>
+  <h1>Same colours. Different surfaces.</h1>
+  <p>Colour stripes describe saved values. A material ball uses texture pixels and fixed studio lighting. This study uses synthetic maps, not Marvel Rivals assets.</p>
+</header>
+<div class="panels">
+  <section class="panel"><h2>Materials folder</h2><p>Keep the folder emblem. Individual materials can show a cached thumbnail after they’ve been opened.</p>
+    <div class="files" id="files">
+      <button class="file" type="button" data-id="weave" aria-pressed="false"><span class="tile" aria-hidden="true"><span class="stripe"></span></span><span><strong>Woven copper</strong><small>Parameter stripes</small></span></button>
+      <button class="file" type="button" data-id="enamel" aria-pressed="false"><span class="tile" aria-hidden="true"><span class="stripe"></span></span><span><strong>Enamel scales</strong><small>Parameter stripes</small></span></button>
+      <button class="file unsupported" type="button" data-id="glass" aria-pressed="false"><span class="tile" aria-hidden="true"><span class="stripe">◇</span></span><span><strong>Translucent glass</strong><small>Fallback icon · needs the model</small></span></button>
+    </div>
+    <p>File names and controls stay visible while the preview loads. No sphere spins in the grid.</p><div class="shared-colour" aria-hidden="true"><span class="stripe"></span><p class="label">Both start with these same stripes</p></div>
+  </section>
+  <section class="panel">
+    <div class="label">Opened material</div><h2 id="name">Choose a material</h2>
+    <div class="stage" id="stage"><p>Select a material to load its ball. Nothing renders before you open one.</p></div>
+    <p id="status" role="status">Preview only. Never changes the material.</p>
+  </section>
+</div>
+<section class="compare" id="compare" hidden aria-label="Rendered proof">
+  <div class="panel proof"><img id="weave-proof" alt="Sphere showing the copper cloth weave"><div><p class="label">Woven copper</p><p>Matte yarn, fine normal detail and a diffuse texture. Same stripe colours as enamel.</p></div></div>
+  <div class="panel proof"><img id="enamel-proof" alt="Sphere showing glossy enamel scales"><div><p class="label">Enamel scales</p><p>Painted scallops and varying roughness. Not visible from the parameter stripes.</p></div></div>
+</section>
+<script type="module" src="study.js"></script>
+</html>

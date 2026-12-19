@@ -55,6 +55,88 @@ export function buildUVLayout(surface, channel, flipY = false) {
   return {...range, attribute, index, flipY, triangles:(range.end-range.start)/3, point:uvPoint(surface,channel)};
 }
 
+// One spatial index per source channel and geometry section. Broad triangles
+// go into one overflow list rather than fanning out into every UV tile.
+const GRID_SIZE = 32;
+const grids = new WeakMap();
+const cell = value => Math.min(GRID_SIZE - 1, Math.max(0, Math.floor(value * GRID_SIZE)));
+const corners = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+const projected = new THREE.Vector3();
+function registrationGrid(layout) {
+  let grid = grids.get(layout);
+  if (grid) return grid;
+  const cells = Array.from({length:GRID_SIZE ** 2}, () => []), broad = [];
+  const {attribute, index, start, end} = layout;
+  const maxTris = Math.max(0, Math.floor((end - start) / 3));
+  const verts = new Uint32Array(maxTris * 3);
+  const faces = new Uint32Array(maxTris);
+  const data = new Float64Array(maxTris * 7);
+  let triCount = 0;
+  for (let offset = start; offset < end; offset += 3) {
+    const a = index ? index.getX(offset) : offset;
+    const b = index ? index.getX(offset + 1) : offset + 1;
+    const c = index ? index.getX(offset + 2) : offset + 2;
+    const ux = attribute.getX(a), uy = attribute.getY(a);
+    const vx = attribute.getX(b) - ux, vy = attribute.getY(b) - uy;
+    const wx = attribute.getX(c) - ux, wy = attribute.getY(c) - uy;
+    const det = vx * wy - vy * wx;
+    if (Math.abs(det) < 1e-10) continue;
+    const tri = triCount++;
+    faces[tri] = offset / 3;
+    const vOff = tri * 3, dOff = tri * 7;
+    verts[vOff] = a; verts[vOff + 1] = b; verts[vOff + 2] = c;
+    data[dOff] = ux; data[dOff + 1] = uy;
+    data[dOff + 2] = vx; data[dOff + 3] = vy;
+    data[dOff + 4] = wx; data[dOff + 5] = wy;
+    data[dOff + 6] = det;
+    const x0 = cell(ux + Math.min(0,vx,wx) - 1e-6), x1 = cell(ux + Math.max(0,vx,wx) + 1e-6);
+    const y0 = cell(uy + Math.min(0,vy,wy) - 1e-6), y1 = cell(uy + Math.max(0,vy,wy) + 1e-6);
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) > 16) { broad.push(tri); continue; }
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) cells[y * GRID_SIZE + x].push(tri);
+  }
+  grid = {cells, broad, verts, faces, data}; grids.set(layout, grid);
+  return grid;
+}
+
+// Nearby triangles may agree on a shared edge. If overlapping UV islands
+// resolve to separate points, don't put a misleading marker on either.
+export function projectUVPoint(mesh, layout, u, v, target, anchor = null) {
+  if (!mesh?.geometry?.attributes?.position || !layout?.attribute ||
+      !(u >= 0 && u <= 1 && v >= 0 && v <= 1)) return false;
+  const {cells, broad, verts, faces, data} = registrationGrid(layout);
+  const local = cells[cell(v) * GRID_SIZE + cell(u)];
+  // Refuse over-dense or stacked layouts rather than guessing which face won.
+  if (anchor && local.length + broad.length > 4096) return false;
+  let found = false;
+  mesh.updateWorldMatrix(true, false);
+  for (const candidates of [local, broad]) {
+    for (let idx = 0; idx < candidates.length; idx++) {
+      const tri = candidates[idx];
+      const dOff = tri * 7;
+      const x = u - data[dOff], y = v - data[dOff + 1];
+      const vx = data[dOff + 2], vy = data[dOff + 3];
+      const wx = data[dOff + 4], wy = data[dOff + 5];
+      const det = data[dOff + 6];
+      const wb = (x * wy - y * wx) / det, wc = (vx * y - vy * x) / det, wa = 1 - wb - wc;
+      if (wa < -1e-6 || wb < -1e-6 || wc < -1e-6) continue;
+      const vOff = tri * 3;
+      mesh.getVertexPosition(verts[vOff], corners[0]);
+      mesh.getVertexPosition(verts[vOff + 1], corners[1]);
+      mesh.getVertexPosition(verts[vOff + 2], corners[2]);
+      projected.copy(corners[0]).multiplyScalar(wa).addScaledVector(corners[1],wb)
+        .addScaledVector(corners[2],wc).applyMatrix4(mesh.matrixWorld);
+      if (!Number.isFinite(projected.x + projected.y + projected.z)) return false;
+      if (found && projected.distanceToSquared(target) > 1e-10) return false;
+      if (!found) {
+        target.copy(projected); found = true;
+        if (anchor) Object.assign(anchor,{object:mesh, geometry:mesh.geometry, faceIndex:faces[tri],
+          vertices:[verts[vOff],verts[vOff+1],verts[vOff+2]], weights:[wa,wb,wc]});
+      }
+    }
+  }
+  return found;
+}
+
 export function drawUVLayout(context, layout, width, height) {
   const {attribute, index, start, end, flipY} = layout;
   context.strokeStyle = '#ffffff'; context.lineWidth = 1; context.lineJoin = 'round';
@@ -222,7 +304,7 @@ export function createUVInspector(api) {
       <p id="viewport-uv-point" class="vp-uv-coordinate"></p>
       <p id="viewport-uv-hover" class="vp-uv-coordinate" hidden></p>
       <p id="viewport-uv-status" role="status" aria-live="polite"></p>
-      <div id="viewport-uv-scroll" tabindex="0" aria-label="Texture with mesh UV wireframe. Scroll to pan when zoomed."><div id="viewport-uv-sheet" hidden><canvas id="viewport-uv-image" aria-label="Source texture"></canvas><img id="viewport-uv-baseline" alt="Original texture" hidden><canvas id="viewport-uv-wire" aria-label="Mesh UV wireframe"></canvas></div></div>
+      <div id="viewport-uv-scroll" tabindex="0" aria-label="Texture with mesh UV wireframe. Scroll to pan when zoomed."><div id="viewport-uv-sheet" hidden><canvas id="viewport-uv-image" aria-label="Source texture"></canvas><img id="viewport-uv-baseline" alt="Original texture" hidden><canvas id="viewport-uv-wire" aria-label="Mesh UV wireframe"></canvas><span id="viewport-uv-loupe" aria-hidden="true" hidden></span></div></div>
       <p id="viewport-uv-resolution"></p>
       <div class="vp-uv-actions" role="group" aria-label="View and export">
         <button id="viewport-uv-reset-view" type="button" title="Fit the preview and restore 80% opacity. Keeps the texture and UV channel.">Reset view</button>
@@ -240,20 +322,26 @@ export function createUVInspector(api) {
   const dimensions = () => ({width:image?.naturalWidth || image?.width || 0, height:image?.naturalHeight || image?.height || 0});
   const selectedSource = () => sources[Number(sourceSelect.value)];
   const scroll = $('viewport-uv-scroll'), path = $('viewport-uv-source-path');
-  let pendingPan = null;
+  const loupe = $('viewport-uv-loupe'), sharedPoint = new THREE.Vector3();
+  const clearSourceCue = () => window.AtelierMotion?.choiceDetent?.clear(path);
+  let pendingPan = null, registrationFrame = 0, sheetWidth = 1, sheetHeight = 1;
   function viewPosition() {
     if (!image || $('viewport-uv-sheet').hidden) return pendingPan;
     return {x:scroll.scrollLeft / Math.max(1,scroll.scrollWidth-scroll.clientWidth),
       y:scroll.scrollTop / Math.max(1,scroll.scrollHeight-scroll.clientHeight)};
   }
   function resetLoupe() {
+    cancelAnimationFrame(registrationFrame);
+    registrationFrame = 0;
     hoverPoint = null;
+    loupe.hidden = true;
+    loupe.classList.remove('is-uv-echo');
     $('viewport-uv-hover').textContent = '';
     $('viewport-uv-hover').hidden = true;
     scroll.classList.remove('has-uv-reticle');
     $('viewport-uv-point').classList.remove('is-uv-locked');
     $('viewport-uv-hover').classList.remove('is-uv-locked');
-    api.onUvHover?.(null);
+    api.onUvReset?.();
   }
   function exportSizeSupported() {
     const {width,height} = dimensions();
@@ -276,6 +364,7 @@ export function createUVInspector(api) {
     $('viewport-uv-status').textContent = text; $('viewport-uv-status').dataset.kind = error ? 'warning' : 'info';
   }
   function releaseImage() {
+    clearSourceCue();
     comparison.clear();
     image = null; path.removeAttribute('data-current-slot');
     if (objectURL) URL.revokeObjectURL(objectURL);
@@ -303,7 +392,9 @@ export function createUVInspector(api) {
       if (canvas.width !== targetW) canvas.width = targetW;
       if (canvas.height !== targetH) canvas.height = targetH;
     }
+    sheetWidth = cssWidth; sheetHeight = cssHeight;
     sheet.style.width = `${cssWidth}px`; sheet.style.height = `${cssHeight}px`; sheet.hidden = false;
+    if (hoverPoint) placeLoupe(hoverPoint);
     if (pendingPan) {
       scroll.scrollTo(pendingPan.x * (scroll.scrollWidth-scroll.clientWidth),
         pendingPan.y * (scroll.scrollHeight-scroll.clientHeight));
@@ -323,24 +414,6 @@ export function createUVInspector(api) {
         wire.strokeStyle = '#000'; wire.lineWidth = 4; wire.beginPath(); wire.arc(x,y,5*scale,0,Math.PI*2); wire.stroke();
         wire.strokeStyle = '#ffcf45'; wire.lineWidth = 2; wire.stroke();
       }
-      if (hoverPoint) {
-        const hx = hoverPoint.u * wireCanvas.width;
-        const hy = (layout.flipY ? 1 - hoverPoint.v : hoverPoint.v) * wireCanvas.height;
-        const arm = 10 * scale;
-        wire.save();
-        wire.strokeStyle = '#141518'; wire.lineWidth = 3 * scale;
-        wire.beginPath();
-        wire.moveTo(hx - arm, hy); wire.lineTo(hx + arm, hy);
-        wire.moveTo(hx, hy - arm); wire.lineTo(hx, hy + arm);
-        wire.stroke();
-        wire.strokeStyle = '#eb9a72'; wire.lineWidth = 1.5 * scale;
-        wire.beginPath();
-        wire.moveTo(hx - arm, hy); wire.lineTo(hx + arm, hy);
-        wire.moveTo(hx, hy - arm); wire.lineTo(hx, hy + arm);
-        wire.stroke();
-        wire.strokeRect(hx - 3.5 * scale, hy - 3.5 * scale, 7 * scale, 7 * scale);
-        wire.restore();
-      }
     }
   }
   function scheduleRender() { cancelAnimationFrame(previewFrame); previewFrame = requestAnimationFrame(render); }
@@ -350,7 +423,8 @@ export function createUVInspector(api) {
     const pointEl = $('viewport-uv-point');
     pointEl.textContent = point ? `Clicked UV${channel}: U ${point.u.toFixed(6)} · V ${point.v.toFixed(6)}` : 'Clicked coordinates unavailable for this channel.';
   }
-  function updateLayout() {
+  function updateLayout(acknowledgeSource = false) {
+    clearSourceCue();
     path.removeAttribute('data-current-slot');
     layout = null; $('viewport-uv-export').disabled = true; $('viewport-uv-resolution').textContent = '';
     updatePoint();
@@ -370,7 +444,9 @@ export function createUVInspector(api) {
       if (source.game_rel && !info.mapping_error && !source.embedded &&
           (hair ? channel === 1 : !texture || channel === texture.channel)) {
         path.setAttribute('data-current-slot', source.slot);
-        if (layout.point && window.AtelierMotionPolicy?.mode() === 'full') {
+        if (acknowledgeSource && path.getClientRects().length) {
+          window.AtelierMotion?.choiceDetent?.mark(path, path, 'uv-source');
+        } else if (layout.point && window.AtelierMotionPolicy?.mode() === 'full') {
           window.AtelierAIMotion?.pulseClass?.($('viewport-uv-point'), 'is-uv-locked', 480);
         }
       }
@@ -382,7 +458,7 @@ export function createUVInspector(api) {
     $('viewport-uv-mapping-note').textContent = `${note}This is the decoded mesh UV layout. Cooked shader UV transformations are unavailable and are not reconstructed.`;
     render();
   }
-  async function loadSource() {
+  async function loadSource(acknowledgeSource = false) {
     const stamp = ++revision; controller?.abort(); controller = new AbortController();
     pendingPan = viewPosition();
     resetLoupe();
@@ -422,7 +498,7 @@ export function createUVInspector(api) {
         image = decoded; objectURL = pendingURL; pendingURL = null;
       }
       comparison.attach(source, info, controller.signal);
-      updateLayout();
+      updateLayout(acknowledgeSource);
     } catch (error) { if (stamp === revision && error.name !== 'AbortError') status(error.message,true); }
     finally { if (pendingURL) URL.revokeObjectURL(pendingURL); }
   }
@@ -474,26 +550,37 @@ export function createUVInspector(api) {
       canvas.width = canvas.height = 1; exporting = false; refreshExport();
     }
   }
+  function placeLoupe(point) {
+    loupe.style.translate = `${sheetWidth * point.u}px ${sheetHeight * (layout.flipY ? 1 - point.v : point.v)}px`;
+  }
   function setHoverPoint(point) {
     hoverPoint = point;
     const label = $('viewport-uv-hover');
     if (point) {
       const channel = Number(channelSelect.value) || 0;
-      label.textContent = `Loupe UV${channel}: U ${point.u.toFixed(4)} · V ${point.v.toFixed(4)}`;
+      const text = `Loupe UV${channel}: U ${point.u.toFixed(4)} · V ${point.v.toFixed(4)}`;
+      if (label.textContent !== text) label.textContent = text;
       label.hidden = false;
+      placeLoupe(point);
+      loupe.hidden = false;
     } else {
       label.textContent = '';
       label.hidden = true;
+      loupe.hidden = true;
     }
-    scheduleRender();
   }
   function hover(hit) {
-    if (!surface || !layout || !hit || hit.object !== surface.object || hit.name !== surface.name) {
+    if (!surface || !layout || !hit || hit.object !== surface.object || hit.name !== surface.name ||
+        !Number.isInteger(hit.faceIndex) || hit.faceIndex * 3 < layout.start || hit.faceIndex * 3 >= layout.end) {
       if (hoverPoint) setHoverPoint(null);
       return;
     }
     const point = uvPoint(hit, Number(channelSelect.value));
     setHoverPoint(point);
+  }
+  function registerPoint(u,v) {
+    const anchor = {material:surface.material};
+    return projectUVPoint(surface.object,layout,u,v,sharedPoint,anchor) ? anchor : null;
   }
   wireCanvas.style.pointerEvents = 'auto';
   wireCanvas.style.cursor = 'crosshair';
@@ -516,18 +603,44 @@ export function createUVInspector(api) {
       scroll.classList.add('has-uv-reticle');
     }
     setHoverPoint({ u, v });
-    api.onUvHover?.({ u, v, layout, surface });
+    if (!registrationFrame) registrationFrame = requestAnimationFrame(() => {
+      registrationFrame = 0;
+      if (!hoverPoint || !surface || !layout || host.hidden) return;
+      const {u, v} = hoverPoint;
+      api.onUvHover?.(registerPoint(u,v));
+    });
   });
-  wireCanvas.addEventListener('click', () => {
-    if (hoverPoint) window.AtelierAIMotion?.pulseClass?.($('viewport-uv-hover'), 'is-uv-locked', 480);
+  wireCanvas.addEventListener('click', event => {
+    if (!surface || !layout || host.hidden) return;
+    const rect = wireCanvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const u = Math.max(0, Math.min(1, (event.clientX-rect.left)/rect.width));
+    const y = Math.max(0, Math.min(1, (event.clientY-rect.top)/rect.height));
+    const v = layout.flipY ? 1-y : y;
+    cancelAnimationFrame(registrationFrame);
+    registrationFrame = 0;
+    setHoverPoint({u,v});
+    window.AtelierAIMotion?.pulseClass?.($('viewport-uv-hover'), 'is-uv-locked', 480);
+    const anchor = registerPoint(u,v);
+    if (anchor && api.onUvConfirm?.(anchor)) {
+      if (window.AtelierMotionPolicy?.mode?.() === 'full') {
+        window.AtelierAIMotion?.pulseClass?.(loupe, 'is-uv-echo', 260);
+      }
+    } else api.onUvHover?.(null);
   });
   wireCanvas.addEventListener('pointerleave', () => {
+    cancelAnimationFrame(registrationFrame);
+    registrationFrame = 0;
     $('viewport-uv-scroll')?.classList.remove('has-uv-reticle');
     if (hoverPoint) setHoverPoint(null);
     api.onUvHover?.(null);
   });
-  sourceSelect.addEventListener('change',loadSource);
-  channelSelect.addEventListener('change',() => { resetLoupe(); if (image) revision++; updateLayout(); });
+  sourceSelect.addEventListener('change',() => loadSource(true));
+  channelSelect.addEventListener('change',() => {
+    resetLoupe();
+    if (image) revision++;
+    updateLayout(true);
+  });
   $('viewport-uv-zoom').addEventListener('change',render);
   $('viewport-uv-opacity').addEventListener('input',event => {
     wireCanvas.style.opacity = String(Number(event.target.value)/100); $('viewport-uv-opacity-value').value = `${event.target.value}%`;

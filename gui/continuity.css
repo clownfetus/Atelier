@@ -126,6 +126,12 @@
   dialog:not([open])::backdrop { pointer-events: none; }
   @starting-style { dialog[open] { translate: 0 6px; } }
 }
+/* A verified tray flight can own the visual exit of an already retired
+   editor. Reopening is always authoritative, even before the cue cleans up. */
+.overlay[data-asset-package-retired]:not(.active):not(.mounted) {
+  transition: none;
+  display: none;
+}
 @media (prefers-reduced-motion: reduce) {
   .overlay, .overlay > :first-child, dialog, .library-hero-art, #library-hero::before { transition: none !important; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }

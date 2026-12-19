@@ -2,6 +2,32 @@
 (function () {
   'use strict';
   const active = new Set(['queued', 'running', 'cancelling']);
+  const exportPhases = new Map([
+    ['prepare','Preparing export'], ['build','Building assets'], ['pack','Packing files'],
+    ['publish','Publishing files'], ['kit','Writing release kit'], ['install-check','Checking installation'],
+  ]);
+  const phaseOutcomes = new Map([
+    ['running','In progress'], ['ended','Ended'], ['failed','Failed'],
+    ['cancelled','Cancelled'], ['interrupted','Interrupted'],
+  ]);
+  const phaseShort = new Map([
+    ['prepare','Prepare'], ['build','Build'], ['pack','Pack'], ['publish','Publish'],
+    ['kit','Release kit'], ['install-check','Install check'],
+  ]);
+  const afterBuild = new Set(['kit', 'install-check']);
+  function exportTrace(job) {
+    if (job.kind !== 'export' || !Array.isArray(job.export_trace)) return [];
+    const seen = new Set();
+    return job.export_trace.filter(phase => {
+      if (!phase || !exportPhases.has(phase.phase) || !phaseOutcomes.has(phase.state) ||
+          !Number.isSafeInteger(phase.offset_ms) || phase.offset_ms < 0 || seen.has(phase.phase)) return false;
+      seen.add(phase.phase);
+      return true;
+    }).map(({phase, state, offset_ms, duration_ms}) => ({
+      phase, state, offset_ms, duration_ms, label:exportPhases.get(phase),
+      short:phaseShort.get(phase), outcome:phaseOutcomes.get(state), afterBuild:afterBuild.has(phase),
+    }));
+  }
   const finished = new Set(['succeeded', 'failed', 'cancelled', 'interrupted']);
   const live = new Map();
   const liveSig = new Map();
@@ -90,10 +116,11 @@
     if (known?.updated > job.updated ||
         (known?.updated != null && !active.has(known.state) && active.has(job.state))) return known;
     const sig = JSON.stringify(job);
-    const changed = liveSig.get(key) !== sig;
+    // Keep the previous object when two polling sources report the same job.
+    // An unchanged foreground copy is not a newer snapshot than the history.
+    if (known && liveSig.get(key) === sig) return known;
     live.set(key, job);
     liveSig.set(key, sig);
-    if (!changed) return job;
     window.dispatchEvent(new CustomEvent('atelier-job', {detail: job}));
     if (job.kind === 'export') window.AtelierExportReview?.jobProgress?.(job);
     if (update) updateActivity();
@@ -141,17 +168,48 @@
   // Repatch workers report the ordinal of the item being processed. The last
   // package is not complete until the result arrives; verification has no count.
   function repatchProgress(job) {
+    const scan = job.label === 'Check mods folder' && job.folder_check;
+    if (job.state === 'running' && scan && Number.isInteger(scan.total) && scan.total > 0 &&
+        Number.isInteger(scan.completed) && scan.completed >= 0 && scan.completed <= scan.total) {
+      return {total: scan.total, position: scan.name && scan.completed < scan.total ? scan.completed + 1 : 0,
+        completed: scan.completed};
+    }
     const total = Number(job.total), position = Number(job.current);
     if (job.state !== 'running' || job.can_cancel === false || !Number.isInteger(total) || total <= 1 ||
         job.current == null || !Number.isInteger(position) || position < 0 || position > total) return null;
     return {total, position, completed: Math.max(0, position - 1)};
   }
+  function countedProgress(job) {
+    if (job.kind === 'repatch') return repatchProgress(job);
+    return job.state === 'running' && Number.isSafeInteger(job.total) && job.total > 0 &&
+      Number.isSafeInteger(job.current) && job.current >= 0 && job.current <= job.total
+      ? {total:job.total, completed:job.current} : null;
+  }
+  function compactProgress(jobs) {
+    const job = jobs.find(job => job.state === 'running') ||
+      jobs.find(job => job.state === 'cancelling') || jobs[0];
+    if (!job) return {stage:'', count:''};
+    const phase = job.kind === 'export' && job.export_trace?.at(-1);
+    const stage = job.state === 'queued' ? 'Waiting to start'
+      : job.state === 'cancelling' ? 'Cancelling'
+      : (phase && exportPhases.get(phase.phase)) || job.stage || job.label;
+    const count = countedProgress(job);
+    return {stage, count:count ? ` · ${count.completed} / ${count.total}` : ''};
+  }
+  function updateCompactProgress(summary) {
+    const node = activityButton.querySelector('.activity-summary');
+    if (node.firstChild.textContent !== summary.stage) node.firstChild.textContent = summary.stage;
+    if (node.lastChild.textContent !== summary.count) node.lastChild.textContent = summary.count;
+    node.hidden = !summary.stage;
+    if (summary.stage) node.title = summary.stage + summary.count;
+    else node.removeAttribute('title');
+  }
   function updateActivity() {
     if (!activityButton) return;
     const project = window.atelierProject();
     const jobs = [...live.values()].filter(job => job.project === project && active.has(job.state));
-    const counts = jobs.map(job => job.kind === 'repatch' ? repatchProgress(job)
-      : {total: Number(job.total), completed: Math.max(0, Number(job.current) || 0)});
+    const counts = jobs.map(countedProgress);
+    const summary = compactProgress(jobs);
     const determinate = counts.length > 0 && counts.every(count => count?.total > 0);
     const progress = determinate
       ? counts.reduce((n, c) => n + Math.min(c.completed, c.total), 0) / counts.reduce((n, c) => n + c.total, 0) * 100 + '%'
@@ -161,10 +219,11 @@
     const running = jobs.length - queued - cancelling;
     const parts = [[running,'running'],[queued,'queued'],[cancelling,'cancelling']]
       .filter(([count])=>count).map(([count,label])=>count+' '+label);
-    const label = parts.length ? 'Activity · ' + parts.join(', ') : 'Activity';
+    const label = parts.length ? ['Activity', parts.join(', '), summary.stage + summary.count].filter(Boolean).join(' · ') : 'Activity';
     if(activityButton.getAttribute('aria-label')!==label)activityButton.setAttribute('aria-label',label);
     const structureKey = `${jobs.length}:${determinate}`;
     if (structureKey === lastActivityKey) {
+      updateCompactProgress(summary);
       if (determinate) {
         const ring = activityButton.querySelector('.activity-ring');
         if (ring && ring.style.getPropertyValue('--job-progress') !== progress) {
@@ -176,7 +235,13 @@
     lastActivityKey = structureKey;
     const previous = activityButton.querySelector('.activity-pip')?.textContent || '';
     const working = activityButton.querySelector('.activity-ring.indeterminate');
-    activityButton.replaceChildren(document.createTextNode('Activity'));
+    const caption = el('span', 'Activity', 'activity-caption');
+    const detail = el('small', undefined, 'activity-summary');
+    detail.setAttribute('aria-hidden', 'true'); // the button's name already includes this
+    detail.append(el('span', '', 'activity-phase'), el('span', '', 'activity-count'));
+    caption.append(detail);
+    activityButton.replaceChildren(caption);
+    updateCompactProgress(summary);
     if (!jobs.length) return;
     // Uncounted work is the working glyph, kept across refreshes so its motion doesn't restart.
     const ring = !determinate && working || el('span', undefined, determinate ? 'activity-ring' : 'activity-ring indeterminate spinner');
@@ -200,6 +265,7 @@
       active.has(job.state) && (id === undefined || job.id === id));
   }
   function hide() {
+    activityButton.setAttribute('aria-expanded', 'false');
     ++receiptRequest;
     overlay.classList.remove('active');
     body.querySelectorAll('.job-review-help').forEach(note => note.remove());
@@ -213,6 +279,7 @@
     const original = job.project;
     hide();
     return async () => {
+      activityButton.setAttribute('aria-expanded', 'true');
       overlay.classList.add('active');
       const title = document.getElementById('job-title');
       title.focus({preventScroll:true});
@@ -326,7 +393,8 @@
       // Progress can change without rebuilding the row. Use its latest snapshot.
       const latest = live.get(keyOf(job));
       if (!latest || latest.project !== window.atelierProject() || !active.has(latest.state)) return;
-      window.openRepatcher({job: latest, returnToActivity:leaveFor(job, 'open')});
+      window.openRepatcher({job: latest, returnToActivity:leaveFor(job, 'open'),
+        recogniseJob:button === open && event.isTrusted});
     };
   }
   // A package can have hundreds of material-scan ticks. The live region owns
@@ -432,11 +500,14 @@
     const stage = el('span', undefined, 'job-stage');
     const file = el('span', undefined, 'job-file');
     const counts = el('span', undefined, 'job-count');
+    const findings = el('span', undefined, 'muted job-scan-findings');
+    findings.hidden = true;
     currentFile.append(ordinal, stage, file);
     detail.append(currentFile, counts);
     const bar = el('progress');
     const actions = el('div', undefined, 'job-actions');
     header.append(line, detail, actions);
+    actions.before(findings);
     target.replaceChildren(header);
     const cancel = inActivity && cancelAction(initial, phase);
     if (inActivity) {
@@ -448,6 +519,7 @@
     function update(job) {
       const label = job.label || initial.label;
       const single = label === 'Repatch mod';
+      const scan = label === 'Check mods folder' && job.folder_check;
       const count = repatchProgress(job);
       const candidate = job.state === 'running' && job.can_cancel !== false && job.skip_mod?.token ? job.skip_mod : null;
       put(name, label);
@@ -458,7 +530,12 @@
       put(ordinal, count?.position ? (single ? 'Asset ' : 'Mod ') + count.position + ' of ' + count.total + ' · ' : '');
       const step = job.stage || '';
       put(stage, step);
-      put(file, candidate?.name && !step.includes(candidate.name) ? candidate.name : '');
+      const modName = scan?.name || candidate?.name;
+      put(file, modName && !step.includes(modName) ? modName : '');
+      const interim = [scan?.already_fixed > 0 ? scan.already_fixed + ' already fixed' : '',
+        scan?.skipped > 0 ? scan.skipped + ' skipped' : ''].filter(Boolean).join(' · ');
+      put(findings, interim);
+      if (findings.hidden !== !interim) findings.hidden = !interim;
       put(counts, count ? count.completed + ' of ' + count.total + ' processed' : '');
       if (counts.hidden !== !count) counts.hidden = !count;
       if (count) {
@@ -492,6 +569,70 @@
     update(initial);
     return update;
   }
+  function updateExportTrace(row, job) {
+    if (job.kind !== 'export') return;
+    const phases = exportTrace(job);
+    let details = row.querySelector('.job-trace');
+    if (!phases.length) { details?.remove(); return; }
+    if (!details) {
+      details = el('details', undefined, 'job-trace');
+      const summary = el('summary', 'Stage timings');
+      summary.dataset.jobAction = 'trace';
+      const scale = el('p', '', 'job-trace-scale');
+      const branch = el('li', undefined, 'job-trace-branch');
+      branch.append(el('span', 'After build'), el('ol', undefined, 'job-trace-after'));
+      const list = el('ol', undefined, 'job-trace-list');
+      list.append(branch);
+      details.append(summary, scale, list);
+      // Recovery / Cancel remain at their usual positions and never travel.
+      row.append(details);
+    }
+    const list = details.querySelector('.job-trace-list');
+    const branch = details.querySelector('.job-trace-branch');
+    const extra = branch.querySelector('ol');
+    const scale = details.querySelector('.job-trace-scale');
+    const key = JSON.stringify(phases);
+    if (list.dataset.traceKey === key) return;
+    list.dataset.traceKey = key;
+    const duration = ms => Number.isSafeInteger(ms) && ms >= 0
+      ? (ms < 100 ? ms + ' ms' : (ms / 1000).toFixed(2) + ' s') : '';
+    const measured = phase => Number.isSafeInteger(phase.duration_ms) && phase.duration_ms >= 0;
+    const end = Math.max(0, ...phases.filter(measured).map(phase => phase.offset_ms + phase.duration_ms));
+    scale.hidden = end === 0;
+    scale.textContent = end > 0 ? 'Elapsed from start · 0 to ' + duration(end) : '';
+    branch.hidden = !phases.some(phase => phase.afterBuild);
+    const existing = new Map([...list.querySelectorAll('[data-phase-key]')].map(node => [node.dataset.phaseKey, node]));
+    for (const phase of phases) {
+      let line = existing.get(phase.phase);
+      existing.delete(phase.phase);
+      if (!line) {
+        line = el('li', undefined, 'job-trace-stage');
+        line.dataset.phaseKey = phase.phase;
+        // Insert core milestones before the optional ending; don't move existing nodes on polls.
+        line.append(el('span', phase.label), el('span', '', 'job-trace-duration'));
+        if (phase.afterBuild) extra.append(line);
+        else branch.before(line);
+      }
+      line.dataset.phaseState = phase.state;
+      if (phase.state === 'running') line.setAttribute('aria-current', 'step');
+      else line.removeAttribute('aria-current');
+      const status = [phase.outcome, duration(phase.duration_ms)].filter(Boolean).join(' · ');
+      if (line.children[1].textContent !== status) line.children[1].textContent = status;
+      let track = line.querySelector('.job-trace-track');
+      if (end > 0 && measured(phase) && phase.duration_ms > 0) {
+        if (!track) {
+          track = el('span', undefined, 'job-trace-track');
+          track.setAttribute('aria-hidden','true');
+          track.append(el('span', undefined, 'job-trace-bar'));
+          line.append(track);
+        }
+        track.firstElementChild.style.setProperty('--trace-offset', phase.offset_ms / end * 100 + '%');
+        track.firstElementChild.style.setProperty('--trace-duration', phase.duration_ms / end * 100 + '%');
+      } else track?.remove();
+    }
+    for (const line of existing.values()) line.remove();
+  }
+
   function updateRowProgress(row, job) {
     const stage = row.querySelector('.job-stage'), counts = row.querySelector('.job-count');
     const step = job.stage || '';
@@ -502,6 +643,7 @@
     const countText = job.kind !== 'repatch' && total > 0 ? current + ' / ' + total : '';
     if (counts.textContent !== countText) counts.textContent = countText;
     if (counts.hidden !== !countText) counts.hidden = !countText;
+    updateExportTrace(row, job);
   }
   const knownAssetJobs = new Set(['asset-add', 'asset-revert', 'mesh-replace']);
   const supportedEditors = new Set(['texture', 'material', 'curve', 'vfx', 'widget', 'mesh', 'audio']);
@@ -827,7 +969,7 @@
       if (!row.dataset.jobId) row.dataset.jobId = job.id;
       if (row !== cursor) body.insertBefore(row, cursor);
       cursor = row.nextElementSibling;
-      const {stage: step, current, total, updated, updated_at, ...structure} = job;
+      const {stage: step, current, total, updated, updated_at, export_asset, export_trace, ...structure} = job;
       const liveRepatch = job.kind === 'repatch' && active.has(job.state);
       const shape = liveRepatch ? 'live-repatch' : JSON.stringify(structure);
       if (rowShapes.get(row) === shape) {
@@ -843,6 +985,7 @@
         open: true, query: details.querySelector('input')?.value || '', category: details.querySelector('select')?.value,
         conflicts: new Set([...details.querySelectorAll('.repair-conflicts[open]')].map(node => node.dataset.mod)),
       };
+      const trace = row.querySelector('.job-trace');
       row.replaceChildren();
       row.classList.remove('job-repatch');
       row.onclick = null;
@@ -865,7 +1008,6 @@
       stage.tabIndex = -1;
       stage.dataset.jobAction = 'status';
       row.append(stage, el('p', undefined, 'job-count'));
-      updateRowProgress(row, job);
       const result = job.result || {};
       if (job.error || result.error || job.state === 'cancelled' || job.state === 'interrupted') {
         const reason = result.error || job.error;
@@ -914,6 +1056,8 @@
       }
       const asset = finishedAsset(job);
       if(asset)row.append(...actionForAsset(job,asset));
+      if (trace) row.append(trace);
+      updateRowProgress(row, job);
     }
     for (const row of existing.values()) row.remove();
     for (const [id, kept] of rowGlyphs) if (!kept.used) { try { kept.glyph.destroy(); } catch (_) {} rowGlyphs.delete(id); }
@@ -982,6 +1126,7 @@
     activityButton = el('button', 'Activity', 'menu-btn job-activity-button');
     activityButton.id = 'job-activity';
     activityButton.setAttribute('aria-haspopup', 'dialog');
+    activityButton.setAttribute('aria-expanded', 'false');
     activityButton.setAttribute('aria-controls', 'job-overlay');
     document.getElementById('topbar').insertBefore(activityButton, document.getElementById('menu-btn'));
     overlay = el('div', undefined, 'overlay job-overlay'); overlay.id = 'job-overlay';
@@ -1000,6 +1145,7 @@
     panel.append(header, body, close); overlay.append(panel); document.body.append(overlay);
     window.lucide?.createIcons({nodes: [dismiss]});
     activityButton.addEventListener('click', async () => {
+      activityButton.setAttribute('aria-expanded', 'true');
       overlay.classList.add('active'); panel.focus(); shownJobs = null;
       drawHistory();
       shownJobs = null; // The initial server fetch is still part of the baseline.
@@ -1033,7 +1179,7 @@
   };
   window.AtelierJobs = {
     repairFilters, repairCategory, repairDiagnostics, appendRepairConflicts, repatchProgress, repatchHeader,
-    current, beginLocal, bindHandoff,
+    current, beginLocal, bindHandoff, exportTrace,
     projectChanged() {
       updateActivity();
       if (overlay?.classList.contains('active')) drawHistory();

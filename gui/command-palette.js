@@ -66,6 +66,7 @@
         const advanced = search.closest('details#viewport-guided-advanced');
         if (advanced) advanced.open = true;
         search.focus(); search.select();
+        window.AtelierNorthContinuity?.destination(search);
       } },
       { group: 'Navigation', icon: 'refresh-cw', label: 'Refresh library view', keywords: 'reload grid', action: () => window.renderGrid?.() },
       { group: 'Mod tray', icon: 'download', label: 'Review & build mod…', keywords: 'export install pak', disabled: () => document.getElementById('install-btn')?.disabled, action: () => document.getElementById('install-btn')?.click() },

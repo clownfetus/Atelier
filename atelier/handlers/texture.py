@@ -1233,7 +1233,7 @@ _build_lock = threading.Lock()  # legacy staging helpers still share scratch fil
 
 def build_mod(mod_name, tex_items, mat_items, out_dir, force=True, curve_items=None, vfx_items=None,
               mesh_items=None, asset_opts=None,
-              *, audio_items=None, private_output=False, before_replace=None):
+              *, audio_items=None, private_output=False, before_replace=None, relay_assets=False):
     """Build privately, validate every container, then publish with rollback.
 
     Profile batches use private output because they publish together after all builds.
@@ -1254,7 +1254,7 @@ def build_mod(mod_name, tex_items, mat_items, out_dir, force=True, curve_items=N
         result = _build_mod_staged(mod_name, tex_items, mat_items, staged_out, force,
                                    curve_items, vfx_items,
                                    mesh_items, asset_opts, stage_dir=os.path.join(work, "assets"),
-                                   audio_items=audio_items)
+                                   audio_items=audio_items, relay_assets=relay_assets)
         if not result.get("ok"):
             return result
         audio_paks = result.get("audio_mods", [])
@@ -1267,6 +1267,8 @@ def build_mod(mod_name, tex_items, mat_items, out_dir, force=True, curve_items=N
                 sources.extend(container_files(pak[:-4]))
         jobs.checkpoint()
         if not private_output:
+            if relay_assets:
+                jobs.export_phase("publish")
             jobs.begin_publication()
         from atelier.mod_inputs import publish_mod
         result["artifacts"] = publish_mod(sources, out_dir, before_replace=before_replace)
@@ -1284,7 +1286,7 @@ def build_mod(mod_name, tex_items, mat_items, out_dir, force=True, curve_items=N
 
 def _build_mod_staged(mod_name, tex_items, mat_items, out_dir, force=True, curve_items=None, vfx_items=None,
                       mesh_items=None, asset_opts=None,
-                      stage_dir=None, audio_items=None):
+                      stage_dir=None, audio_items=None, relay_assets=False):
     """Pack texture edits (inject) + material/curve param edits + Niagara curve edits +
     Blender mesh edits into one mod. tex_items: [game_rel];
     mat_items: [{game_rel, colors, scalars}]; curve_items: [{game_rel, edits}];
@@ -1299,6 +1301,8 @@ def _build_mod_staged(mod_name, tex_items, mat_items, out_dir, force=True, curve
     stage = stage_dir
     os.makedirs(stage)
     applied, skipped = [], []
+    if relay_assets:
+        jobs.export_phase("build")
     # A model uploaded with its material bundle must keep those dependencies even
     # when a caller builds only the mesh row. The material builder includes each
     # content-addressed custom texture beside the edited material package.
@@ -1348,15 +1352,21 @@ def _build_mod_staged(mod_name, tex_items, mat_items, out_dir, force=True, curve
         detail = 'unchanged' if info.get('unchanged') and not info.get('visibility') else f'{lods} LODs'
         return f"{os.path.basename(gr)} ({detail}" + ('; hidden sections' if info.get('visibility') else '') + ')'
 
+    def asset_start(label, kind, path):
+        # Publish only a real start. Validation/promotion still controls the
+        # applied_paths receipt; a piece arriving isn't proof of a saved edit.
+        extras = {"export_asset": (kind, path)} if relay_assets else {}
+        jobs.progress(label + os.path.basename(path), **extras)
+
     for gr in (mesh_items or []):
-        jobs.progress("Building mesh " + os.path.basename(gr))
+        asset_start("Building mesh ", "mesh", gr)
         stage_one(gr, 'mesh', encode_mesh)
     for game_rel in tex_items:
-        jobs.progress("Encoding texture " + os.path.basename(game_rel))
+        asset_start("Encoding texture ", "texture", game_rel)
         stage_one(game_rel, 'tex', stage_inject, asset_opts.get(game_rel))
     for m in mat_items:
         gr = m["game_rel"]
-        jobs.progress("Building material " + os.path.basename(gr))
+        asset_start("Building material ", "material", gr)
         # Validate texture links against the successfully promoted packages.
         # All new material files stay isolated until their own readback passes.
         if not stage_one(gr, 'mat', stage_material, m.get("colors", {}), m.get("scalars", {}),
@@ -1374,6 +1384,8 @@ def _build_mod_staged(mod_name, tex_items, mat_items, out_dir, force=True, curve
     staged_any = bool(applied)   # anything that must go through create_mod_iostore (small assets)
     audio_out = []
     if audio_items:
+        if relay_assets:
+            jobs.export_phase("pack")
         jobs.progress("Packing Wwise audio mod…")
         from atelier.handlers.audio import build_audio_pak
         audio_pak_name = f"{mod_name}_Audio_9999999_P.pak" if staged_any else f"{mod_name}_9999999_P.pak"
@@ -1387,6 +1399,8 @@ def _build_mod_staged(mod_name, tex_items, mat_items, out_dir, force=True, curve
         return {"ok": False, "error": "nothing staged: " + "; ".join(skipped), "skipped": skipped}
     os.makedirs(out_dir, exist_ok=True)
     if staged_any:
+        if relay_assets:
+            jobs.export_phase("pack")
         jobs.progress("Packing mod containers…")
         packed = uat(["create_mod_iostore", os.path.abspath(base), os.path.abspath(stage), "--usmap", USMAP])
         if not packed or packed.returncode or not os.path.isfile(base + ".utoc"):

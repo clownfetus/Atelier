@@ -118,6 +118,55 @@ class ReleaseIntegrity(unittest.TestCase):
             self.assertIn('studio-dark.png', archive.namelist())
             self.assertIn('screenshots.json', archive.namelist())
 
+    def add_grouped_copy(self):
+        self.write('docs/releases/1.1.1/release-notes.md', '# Atelier 1.1.1\nGrouped release fixture\n')
+        self.write('docs/releases/1.1.1/discord.md', '**Atelier 1.1.1**\nGrouped Discord fixture\n')
+
+    def commit_copy_fixture(self):
+        subprocess.run(['git','add','-A'], cwd=self.root, check=True, capture_output=True)
+        subprocess.run(['git','-c','user.name=Release fixture','-c','user.email=release@example.invalid',
+                        'commit','-qm','Copy layout fixture'], cwd=self.root, check=True, capture_output=True)
+        self.commit = subprocess.check_output(['git','rev-parse','HEAD'], cwd=self.root, text=True).strip()
+        self.manifest['source_commit'] = self.commit
+        self.artwrite('windows-installer/installer-manifest.json', self.manifest)
+
+    def test_grouped_copy_takes_precedence_over_legacy_pair(self):
+        self.add_grouped_copy()
+        self.commit_copy_fixture()
+        self.assemble()
+        self.assertIn('Grouped release fixture', (self.out / 'RELEASE_NOTES.md').read_text())
+        self.assertIn('Grouped Discord fixture', (self.out / 'DISCORD.md').read_text())
+
+    def test_missing_grouped_discord_never_uses_legacy_discord(self):
+        self.write('docs/releases/1.1.1/release-notes.md', '# Atelier 1.1.1\nGrouped release fixture\n')
+        self.commit_copy_fixture()
+        self.refused('Incomplete grouped release copy for 1.1.1.*discord.md')
+
+    def test_missing_copy_for_this_version_does_not_use_a_neighbour(self):
+        (self.root / 'docs/release-1.1.1.md').unlink()
+        (self.root / 'docs/discord-1.1.1.md').unlink()
+        self.write('docs/releases/1.1.2/release-notes.md', '# Atelier 1.1.2\n')
+        self.write('docs/releases/1.1.2/discord.md', '**Atelier 1.1.2**\n')
+        self.commit_copy_fixture()
+        self.refused('Missing release copy for 1.1.1')
+
+    def test_grouped_assets_must_be_committed(self):
+        self.add_grouped_copy()
+        self.refused('Release inputs differ from committed HEAD')
+
+    def test_legacy_fallback_cannot_mask_a_deleted_grouped_pair(self):
+        self.add_grouped_copy()
+        self.commit_copy_fixture()
+        (self.root / 'docs/releases/1.1.1/release-notes.md').unlink()
+        (self.root / 'docs/releases/1.1.1/discord.md').unlink()
+        self.refused('Release inputs differ from committed HEAD')
+
+    def test_rejects_longer_version_token_in_grouped_copy(self):
+        self.add_grouped_copy()
+        self.write('docs/releases/1.1.1/discord.md', '**Atelier 1.1.10**\nWrong version\n')
+        self.commit_copy_fixture()
+        self.refused('Release copy is missing its version: DISCORD.md')
+
     def test_refuses_installer_from_another_commit(self):
         self.manifest['source_commit'] = '0' * 40
         self.artwrite('windows-installer/installer-manifest.json', self.manifest)

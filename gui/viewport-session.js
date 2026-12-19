@@ -40,12 +40,17 @@ export function createStudioSelection(read, pick) {
     if (detail) document.dispatchEvent(new CustomEvent('atelier:studio-selection', {detail}));
   }
 
-  async function restoreSelection(saved) {
+  function checkpoint() {
+    const ticket = revision;
+    return () => ticket === revision;
+  }
+
+  async function restoreSelection(saved, current = () => true) {
     const previous = read(), ticket = revision;
-    if (!saved || !previous.active || previous.project !== saved.project || previous.skin !== saved.skin_id) return false;
+    if (!current() || !saved || !previous.active || previous.project !== saved.project || previous.skin !== saved.skin_id) return false;
     try { await previous.loading; } catch { return false; }
     const state = read();
-    if (ticket !== revision || previous.generation !== state.generation || !state.active || state.pending ||
+    if (!current() || ticket !== revision || previous.generation !== state.generation || !state.active || state.pending ||
         state.loading || state.project !== saved.project || state.skin !== saved.skin_id) return false;
     const candidates = modelSections(state.objects, state.metadata).filter(section =>
       section.mesh_game_rel === saved.mesh_game_rel && section.groupIndex === saved.group_index &&
@@ -59,5 +64,5 @@ export function createStudioSelection(read, pick) {
     return true;
   }
 
-  return {selected, sessionSelection, restoreSelection, clear() { hit = null; revision++; }};
+  return {selected, sessionSelection, restoreSelection, checkpoint, clear() { hit = null; revision++; }};
 }

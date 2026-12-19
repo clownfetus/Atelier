@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CANON = "a5b5bbe5324a032971234af3dd72c6f75bc7ad4532117c0c3800bbe44fbacd59"
 
 
-def run(page):
+def run(page, report=None):
     brand = page.locator('#topbar .studio-brand')
     page.evaluate("document.querySelectorAll('#project-overlay,#setup-overlay').forEach(e=>e.classList.remove('active'))")
     expect(brand).to_have_attribute("role", "button")
@@ -19,6 +19,16 @@ def run(page):
     brand.press("Escape")
     expect(brand.locator("canvas")).to_be_hidden()
     assert abs(brand.bounding_box()["x"] - position["x"]) < 1
+    # Native Settings reads the role synchronously, before mutation observers run.
+    roles = brand.evaluate("""brand => {
+      const dial = document.querySelector('#settings-motion');
+      return ['off', 'full'].map(mode => {
+        dial.value = mode;
+        dial.dispatchEvent(new Event('change'));
+        return [brand.getAttribute('role'), brand.tabIndex];
+      });
+    }""")
+    assert roles == [['img', -1], ['button', 0]], roles
     assert sha256((ROOT / "docs/north-star/reference/atelier_brand_identity_sheet.html").read_bytes()).hexdigest() == CANON
 
     def start():
@@ -39,10 +49,52 @@ def run(page):
     ok={"ok":True, "pak_path":"exports/North_Star_Fixture_P.pak", "skipped":[]}
     stage=page.locator('.export-review-stage')
     start()
+    before = stage.bounding_box()
+    page.evaluate("""() => {
+      window.phaseJob = {project:northFixture.project, id:'north-star-fixture', kind:'export', state:'running',
+        stage:'Packing mod containers', updated:1, export_trace:[
+          {phase:'prepare',state:'ended',offset_ms:0,duration_ms:260},
+          {phase:'build',state:'ended',offset_ms:260,duration_ms:920},
+          {phase:'pack',state:'running',offset_ms:1180}]};
+      AtelierExportReview.attachJob(northFixture, phaseJob);
+    }""")
+    phase_rail = page.get_by_role('list', name='Recorded export stages')
+    expect(phase_rail.locator('[aria-current=step]')).to_contain_text('Pack')
+    assert stage.bounding_box() == before, 'Worker milestones cannot displace the North Star'
+    if report:
+        page.screenshot(path=str(report / 'export-stage-building.png'))
+    page.evaluate("""() => {
+      phaseJob.export_trace[2] = {phase:'pack',state:'ended',offset_ms:1180,duration_ms:320};
+      phaseJob.export_trace.push({phase:'publish',state:'ended',offset_ms:1500,duration_ms:130});
+      AtelierExportReview.jobProgress({...phaseJob,state:'succeeded',updated:2});
+    }""")
     finish(ok)
+    expect(phase_rail.locator('[data-phase-state=ended]')).to_have_count(4)
+    expect(phase_rail.locator('[aria-current]')).to_have_count(0)
+    assert stage.bounding_box() == before, 'The stage must not move from building to receipt'
+    assert page.locator('.export-review-modal').evaluate(
+        "(panel) => getComputedStyle(panel, '::after').animationName === 'none'"
+    ), 'Do not restart an old rim pulse underneath the canonical click'
     expect(page.get_by_role('button', name='Show exported files')).to_be_enabled()
     expect(stage.locator("canvas.north-star-stage")).to_be_visible()
+    assert page.evaluate("""p => {
+      const original = document.querySelector('canvas.north-star-stage');
+      const scroll = document.querySelector('.export-review-scroll');
+      scroll.dispatchEvent(new WheelEvent('wheel', {bubbles:true, deltaY:120}));
+      window.dispatchEvent(new Event('atelier:preferences'));
+      document.body.dispatchEvent(new PointerEvent('pointerdown', {bubbles:true}));
+      AtelierExportReview.finish(northFixture,p); // repeated worker completion
+      document.querySelector('#export-last-result').click(); // already open
+      return original === document.querySelector('canvas.north-star-stage') && !!original;
+    }""", ok), 'Feedback, wheel, click-away and duplicate result must not interrupt the same canvas'
+    if report:
+        # Canonical contact is 570 ms into the one-shot replay.
+        page.wait_for_timeout(620)
+        page.screenshot(path=str(report / 'export-stage-contact.png'))
     expect(stage.locator("canvas.north-star-stage")).to_have_count(0, timeout=4000)
+    assert stage.bounding_box() == before, 'The settled mark must keep the same stage'
+    if report:
+        page.screenshot(path=str(report / 'export-stage-settled.png'))
     assert page.locator('.export-review-modal[data-worklight]').count() == 0
     page.locator('.export-review-modal').get_by_role('button', name='Close', exact=True).click()
     page.locator("#export-last-result").evaluate("button=>button.click()")
@@ -57,12 +109,76 @@ def run(page):
     page.evaluate("p=>AtelierExportReview.finish(northFixture,p)",ok)
     page.locator("#export-last-result").evaluate("button=>button.click()")
     expect(stage.locator("canvas.north-star-stage")).to_have_count(0)
+    # A narrow, short surface still reserves its stage while receipt copy scrolls.
+    viewport = page.viewport_size
+    page.set_viewport_size({'width': 405, 'height': 395})
+    start()
+    compact = stage.bounding_box()
+    finish(ok)
+    assert stage.bounding_box() == compact
+    assert page.evaluate("""() => {
+      const panel = document.querySelector('.export-review-modal');
+      const body = panel.querySelector('.export-review-body');
+      const report = panel.querySelector('.export-review-report');
+      return report.getBoundingClientRect().top >= body.getBoundingClientRect().bottom;
+    }"""), 'Compact receipts scroll; diagnostics must not overlap the output path'
+    expect(stage.locator("canvas.north-star-stage")).to_have_count(0)
+    expect(stage.locator("svg").first).to_be_visible()
+    if report:
+        page.screenshot(path=str(report / 'export-stage-compact.png'))
+    page.locator('.export-review-modal').get_by_role('button', name='Close', exact=True).click()
+    expect(stage.locator("canvas.north-star-stage")).to_have_count(0)
+    page.set_viewport_size(viewport)
+    original_size = page.viewport_size
+    canvas = stage.locator("canvas.north-star-stage")
+    for width in (1050, 1024, 600):
+        page.set_viewport_size({"width": width, "height": 768})
+        start()
+        finish(ok)
+        expect(stage).to_have_attribute("data-glyph-tier", "inline")
+        expect(canvas).to_have_count(0)
+        expect(stage.locator("svg").first).to_be_visible()
+        expect(page.locator('.export-review-modal[data-worklight]')).to_have_count(0)
+        expect(page.get_by_role('button', name='Show exported files')).to_be_enabled()
+    page.set_viewport_size({"width": 1440, "height": 900})
+    for height in (95, 96):
+        style = page.add_style_tag(content=(
+            "#export-review-overlay .export-review-result .export-review-stage "
+            "{ height: %dpx !important }" % height))
+        start()
+        finish(ok)
+        expect(canvas).to_have_count(int(height == 96))
+        style.evaluate("node => node.remove()")
+    for delay in (450, 900, 1350):
+        start()
+        finish(ok)
+        expect(canvas).to_be_visible()
+        page.wait_for_timeout(delay)
+        page.set_viewport_size({"width": 1024, "height": 768})
+        expect(stage).to_have_attribute("data-glyph-tier", "inline")
+        expect(canvas).to_have_count(0, timeout=400)
+        expect(stage.locator("svg").first).to_be_visible()
+        page.set_viewport_size(original_size)
+        expect(stage).to_have_attribute("data-glyph-tier", "stage")
+        expect(canvas).to_have_count(0)
+    for result, state in ((dict(ok, skipped=['Fixture/T']), 'warning'), (dict(ok=False, cancelled=True), 'info')):
+        start()
+        finish(result)
+        expect(stage).to_have_attribute("data-glyph-state", state)
+        expect(canvas).to_have_count(0)
+    start()
+    finish(ok)
+    expect(canvas).to_be_visible()
+    page.emulate_media(forced_colors="active")
+    expect(canvas).to_have_count(0)
+    page.emulate_media(forced_colors="none")
     page.emulate_media(reduced_motion="reduce")
     start()
     finish(ok)
     expect(stage.locator("canvas.north-star-stage")).to_have_count(0)
     page.locator('.export-review-modal').get_by_role('button', name='Close', exact=True).click()
     page.emulate_media(reduced_motion="no-preference")
+    check_assembly_preview(page)
     page.evaluate("""() => {
       document.querySelector('#material-overlay').classList.add('active');
       document.querySelector('#mat-close').focus();
@@ -74,6 +190,255 @@ def run(page):
     page.keyboard.press('Escape')
     assert page.evaluate("confirmOutcome") is False
     expect(page.locator('#mat-close')).to_be_focused()
+
+    run_relay(page, report)
+
+
+def run_relay(page, report=None):
+    modal = page.locator('.export-review-modal')
+    canvas = modal.locator('canvas.north-star-stage')
+    flight = page.locator('[data-export-relay-flight]')
+    sockets = modal.locator('[data-relay-socket][data-docked]')
+    stage = modal.locator('.export-review-stage')
+    page.evaluate("document.querySelector('#material-overlay').classList.remove('active')")
+    page.evaluate("""() => {
+      const make = (game_rel, file_type) => ({game_rel, file_type, name:game_rel.split('/').pop(), selected:true});
+      window.relayItems = [
+        make('A/Meshes/Body','mesh'), make('B/Meshes/Body','mesh'),
+        make('A/Textures/T_A','texture'),
+        {...make('A/Materials/MI_A','material'), selected:false, includedWithModel:true}
+      ];
+      window.startRelay = () => {
+        const assets = relayItems;
+        window.relayFixture = {project:atelierProject(), modName:'Relay fixture',
+          included:assets, items:assets, excluded:[], profiles:[], groups:[], skipped:0, copyToMods:false};
+        window.relayTimeOrigin = Date.now()/1000;
+        AtelierExportReview.open(relayFixture, {});
+        AtelierExportReview.start(relayFixture);
+      };
+      window.relayEvent = (kind, path, sequence, updated, project=atelierProject(), id='relay-fixture') => {
+        const job = {id, project, updated:relayTimeOrigin+updated/1000, kind:'export', state:'running', stage:path ? 'Building ' + path.split('/').pop() : 'Packing…'};
+        if (path) job.export_asset = {kind, game_rel:path, sequence};
+        AtelierExportReview.attachJob(relayFixture, job);
+      };
+      startRelay();
+    }""")
+
+    def event(kind, path, sequence, age, pause=None):
+        page.evaluate("""([kind, path, sequence, age, pause]) => {
+          relayEvent(kind, path, sequence, age);
+          if (pause === null) return;
+          const node = document.querySelector('[data-export-relay-flight="' + kind + '"]');
+          const animation = node.getAnimations()[0];
+          animation.pause();
+          animation.currentTime = pause;
+        }""", [kind, path, sequence, age, pause])
+
+    assert not flight.count()
+    event('mesh', 'X/Meshes/Body', 1, 1)
+    assert not flight.count(), "A shared filename must not qualify as exact match"
+    event('mesh', 'B/Meshes/Body', 2, 2, 0 if report else None)
+    expect(flight).to_have_count(1)
+    expect(flight).to_have_attribute('data-export-relay-flight','mesh')
+    expect(page.locator('#export-job-stage .export-relay-label')).to_have_attribute('title','B/Meshes/Body')
+    if report:
+        # Freeze only local visual evidence; production uses live SVG with WAAPI.
+        for at in (0, 90, 170, 250, 289):
+            flight.evaluate("(node, t) => {node.getAnimations()[0].currentTime=t;}", at)
+            page.screenshot(path=str(report/f'export-relay-mesh-{at:03}.png'))
+        flight.evaluate("(node) => node.getAnimations()[0].play()")
+    expect(flight).to_have_count(0)
+    expect(sockets).to_have_count(1)
+    expect(sockets).to_have_attribute('data-relay-socket','mesh')
+    mesh_shape = stage.locator('[data-relay-socket="mesh"] path')
+    # A docked socket can still be completing its spring landing. Measure its
+    # real rest pose before starting the next flight and asserting it holds.
+    mesh_shape.evaluate("""async node => {
+      const spring = node.closest('[data-relay-spring]');
+      if (!spring) throw new Error('Mesh socket has no landing spring');
+      await Promise.allSettled(spring.getAnimations().map(animation => animation.finished));
+    }""")
+    settled_mesh = mesh_shape.bounding_box()
+    page.evaluate("""() => {
+      const host = document.querySelector('.export-review-stage');
+      const observer = new MutationObserver(() => {
+        if (!host.hasAttribute('data-relay-fitting')) return;
+        for (const animation of host.getAnimations({subtree:true})) {
+          if (!animation.effect?.target?.closest('.export-relay-layer')) continue;
+          animation.pause();
+          animation.currentTime = 70;
+        }
+        observer.disconnect();
+      });
+      observer.observe(host, {attributes:true, attributeFilter:['data-relay-fitting']});
+    }""")
+    event('texture', 'A/Textures/T_A', 3, 3, 140)
+    expect(flight).to_have_count(1)
+    expect(flight).to_have_attribute('data-export-relay-flight','texture')
+    assert mesh_shape.bounding_box() == settled_mesh, 'The mesh holds its pose during the approach'
+    if report:
+        page.screenshot(path=str(report/'export-relay-texture-140.png'))
+    # Duplicate and out-of-order snapshots must keep that one flight.
+    event('texture', 'A/Textures/T_A', 3, 3)
+    event('mesh', 'B/Meshes/Body', 2, 2)
+    expect(flight).to_have_count(1)
+    expect(flight).to_have_attribute('data-export-relay-flight','texture')
+    flight.evaluate("(node) => node.getAnimations()[0].finish()")
+    # A real arrival moves the pieces already present, rather than painting
+    # three inert sockets and jumping to the finished brand mark.
+    expect(sockets).to_have_count(2)
+    peer = stage.locator('[data-relay-socket="mesh"][data-docked]')
+    expect(stage).to_have_attribute('data-relay-fitting', '')
+    moved_mesh = mesh_shape.bounding_box()
+    assert abs(moved_mesh['x'] - settled_mesh['x']) + abs(moved_mesh['y'] - settled_mesh['y']) > 1, (
+        settled_mesh, moved_mesh, peer.evaluate("""node => {
+          const spring = node.querySelector('[data-relay-spring]');
+          return [getComputedStyle(spring).transform, spring.getAnimations().map(a => [a.currentTime,a.playState])];
+        }""")
+    )
+    if report:
+        page.screenshot(path=str(report/'export-relay-peer-fit.png'))
+    peer.evaluate('(node) => node.getAnimations({subtree:true}).forEach(a => a.finish())')
+    expect(stage).not_to_have_attribute('data-relay-fitting', '')
+
+    event('material', 'A/Materials/MI_A', 4, 4, 140)
+    expect(flight).to_have_attribute('data-export-relay-flight','material')
+    if report:
+        page.screenshot(path=str(report/'export-relay-material-140.png'))
+    before = stage.bounding_box()
+    page.evaluate("""() => {
+      const host = document.querySelector('.export-review-stage');
+      window.relayBeats = [];
+      new MutationObserver(items => {
+        for (const item of items) window.relayBeats.push(item.oldValue);
+      }).observe(host, {attributes:true, attributeOldValue:true, attributeFilter:['data-north-star-beat']});
+      relayEvent(null, null, 0, 5); // no fake item while packing
+      AtelierExportReview.finish(relayFixture, {ok:true, pak_path:'exports/Relay.pak'});
+      document.querySelector('[data-export-relay-flight="material"]').getAnimations()[0].play();
+    }""")
+    expect(modal.get_by_role('button', name='Show exported files')).to_be_enabled()
+    expect(flight).to_have_count(0)
+    expect(canvas).to_be_visible()
+    expect(stage).to_have_attribute('data-north-star-beat','fitting')
+    if report:
+        page.screenshot(path=str(report/'export-relay-final-fit.png'))
+    expect(stage).to_have_attribute('data-north-star-beat','contact')
+    assert page.evaluate('relayBeats.includes("fitting") && !relayBeats.includes("assembly")')
+    assert stage.bounding_box() == before
+    assert sockets.count() == 0, "The contact canvas exclusively owns finishing"
+    if report:
+        page.screenshot(path=str(report/'export-relay-contact.png'))
+    expect(canvas).to_have_count(0, timeout=4000)
+    modal.get_by_role('button', name='Close', exact=True).click()
+    page.evaluate('startRelay()')
+    modal.get_by_role('button', name='Hide', exact=True).click()
+    event('texture', 'A/Textures/T_A', 1, 1)
+    page.locator('#export-last-result').evaluate('button => button.click()')
+    event('texture', 'A/Textures/T_A', 1, 1)
+    expect(flight).to_have_count(0)
+    expect(sockets).to_have_count(0)
+
+    page.emulate_media(reduced_motion='reduce')
+    event('mesh', 'B/Meshes/Body', 2, 2)
+    expect(flight).to_have_count(0)
+    expect(page.locator('#export-job-stage')).to_contain_text('B/Meshes/Body')
+    page.evaluate("AtelierExportReview.finish(relayFixture, {ok:false,error:'Sample failure'})")
+    expect(canvas).to_have_count(0)
+    expect(modal.get_by_role('heading', name='Export failed')).to_be_visible()
+    page.emulate_media(reduced_motion='no-preference')
+
+    # Only the latest still-active event may follow the accepted departure.
+    modal.get_by_role('button', name='Close', exact=True).click()
+    viewport = page.viewport_size
+    page.set_viewport_size({'width':405, 'height':395})
+    # Resizing deliberately drops in-flight geometry. Wait for the resize
+    # to settle before sending a fresh worker event at the new dimensions.
+    page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    page.evaluate("""() => {
+      startRelay();
+      relayEvent('mesh','B/Meshes/Body',1,1);
+      const node = document.querySelector('[data-export-relay-flight=mesh]');
+      window.relayFirst = node;
+      node?.getAnimations()[0].pause();
+      relayEvent('texture','A/Textures/T_A',2,2);
+      relayEvent('material','A/Materials/MI_A',3,3);
+    }""")
+    expect(flight).to_have_attribute('data-export-relay-flight','mesh')
+    expect(page.locator('#export-job-stage .export-relay-label')).to_have_attribute('title','A/Materials/MI_A')
+    assert flight.evaluate('node => window.relayFirst === node')
+    flight.evaluate('(node) => node.getAnimations()[0].finish()')
+    expect(flight).to_have_attribute('data-export-relay-flight','material')
+    compact_stage = stage.bounding_box()
+    page.evaluate("AtelierExportReview.finish(relayFixture,{ok:true,pak_path:'Compact.pak'})")
+    expect(canvas).to_have_count(0)
+    expect(stage).not_to_have_attribute('data-north-star-beat', 'contact')
+    expect(modal.get_by_role('button', name='Show exported files')).to_be_enabled()
+    assert stage.bounding_box() == compact_stage
+    assert not modal.locator('[data-relay-socket]').count()
+    if report:
+        page.screenshot(path=str(report/'export-relay-compact-still.png'))
+    modal.get_by_role('button', name='Close', exact=True).click()
+    expect(canvas).to_have_count(0)
+    page.set_viewport_size(viewport)
+
+
+def check_assembly_preview(page):
+    page.evaluate("openPaths()")
+    view = page.locator('#assembly-preview')
+    original_size = page.viewport_size
+    page.set_viewport_size({"width": 600, "height": 550})
+    view.locator('summary').click()
+    expect(view.locator('canvas')).to_be_in_viewport(ratio=0.99)
+    expect(view.locator('[data-time="570"]')).to_be_in_viewport(ratio=0.99)
+    page.set_viewport_size(original_size)
+    view.scroll_into_view_if_needed()
+    canvas = view.locator('canvas')
+    play = view.locator('[data-play]')
+    slider = view.get_by_role('slider')
+    contact = view.get_by_role('button', name='Contact close-up')
+    expect(slider).to_have_value('1800')
+    rest = canvas.evaluate("node => node.toDataURL()")
+    view.get_by_role('button', name='Impact').click()
+    expect(slider).to_have_value('570')
+    impact = canvas.evaluate("node => node.toDataURL()")
+    contact.click()
+    expect(contact).to_have_attribute('aria-pressed', 'true')
+    assert canvas.evaluate("node => node.toDataURL()") != impact
+    slider.press("ArrowRight")
+    expect(slider).to_have_value('571')
+    view.get_by_role('button', name='Halftone').click()
+    expect(slider).to_have_value('710')
+    view.get_by_role('combobox').select_option('0.25')
+    contact_x = contact.bounding_box()['x']
+    play.click()
+    expect(play).to_have_text('Pause')
+    assert abs(contact.bounding_box()['x'] - contact_x) < 1
+    page.wait_for_function("document.querySelector('#assembly-preview input').valueAsNumber > 710")
+    play.click()
+    expect(play).to_have_text('Resume')
+    play.press('Escape')
+    expect(play).to_be_focused()
+    expect(slider).to_have_value('1800')
+    assert canvas.evaluate("node => node.toDataURL()") == rest
+    play.click()
+    play.press('Escape')
+    expect(play).to_have_text('Replay')
+    expect(view).to_be_visible()
+    play.click()
+    page.emulate_media(forced_colors='active')
+    expect(play).to_be_disabled()
+    expect(slider).to_have_value('1800')
+    page.emulate_media(forced_colors='none', reduced_motion='reduce')
+    expect(slider).to_be_disabled()
+    page.emulate_media(reduced_motion='no-preference')
+    for mode in ('calm', 'off', 'full'):
+        page.locator('#settings-motion').select_option(mode, force=True)
+        expect(play).to_be_enabled(enabled=mode == 'full')
+        expect(slider).to_have_value('1800')
+    play.click()
+    view.locator('summary').click()
+    expect(play).to_have_text('Replay')
+    page.locator('#setup-close').click()
 
 
 def run_shader(page):

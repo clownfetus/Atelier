@@ -41,6 +41,7 @@ export function createShowcaseDuo({
   renderer,
   fetchTexture,
   frame,
+  invalidate = () => {},
   notify,
   onChanged,
 }) {
@@ -49,8 +50,70 @@ export function createShowcaseDuo({
   let active = false;
   let loading = false;
   let duoGroup = null;
-  let comparisonTextures = null;
+  let comparisonTextures = null, separation = null, intent = null;
   const savedPositions = new Map();
+  const systemStill = globalThis.matchMedia?.('(prefers-reduced-motion: reduce), (forced-colors: active)');
+  const mayMove = () => !!systemStill && !!globalThis.document && !document.hidden && !systemStill.matches && globalThis.window?.AtelierMotionPolicy?.mode?.() === 'full';
+
+  function settle() {
+    intent?.abort();
+    intent = null;
+    if (!separation) return false;
+    const move = separation;
+    separation = null;
+    // Restore the final transforms, not a sampled point from the transition.
+    move.group.position.x = move.originalX;
+    for (const [root,x] of move.edited) root.position.x = x;
+    invalidate();
+    return true;
+  }
+
+  function arm() {
+    if (!mayMove()) return;
+    const guard = intent = new AbortController(), {signal} = guard;
+    const interrupt = () => { if (intent === guard) settle(); };
+    for (const type of ['pointerdown','wheel','keydown'])
+      renderer?.domElement?.addEventListener(type, interrupt, {capture:true, passive:true, signal});
+    for (const type of ['resize','atelier:preferences','pagehide'])
+      window.addEventListener(type, interrupt, {signal});
+    document.addEventListener('visibilitychange', interrupt, {signal});
+    systemStill.addEventListener('change', interrupt, {signal});
+  }
+
+  function shift(move, offset) {
+    move.group.position.x = move.originalX + offset;
+    for (const [root,x] of move.edited) root.position.x = x - offset;
+  }
+
+  function separate(group, edited, width, originalX, rel) {
+    if (!intent || !mayMove()) { settle(); return; }
+    // Use proven free space at the authored final placement. Never make the
+    // two meshes touch, even when a replacement or its held item is asymmetric.
+    const originalBox = new THREE.Box3().setFromObject(group);
+    const editedBox = new THREE.Box3();
+    for (const root of edited.keys()) editedBox.expandByObject(root);
+    const gap = editedBox.min.x - originalBox.max.x;
+    const nudge = Math.min(width * .105, gap * .32);
+    if (originalBox.isEmpty() || editedBox.isEmpty() || !Number.isFinite(nudge) || nudge <= .008) {
+      settle(); return;
+    }
+    separation = {group,edited,originalX,rel,nudge,start:performance.now()};
+    shift(separation,nudge);
+    invalidate();
+  }
+
+  // Called only by the viewer's existing demand-driven presentation frame.
+  function tick() {
+    const move = separation;
+    if (!move) return false;
+    if (!mayMove() || primaryMeshRel?.() !== move.rel || move.group.parent !== modelRoot) {
+      settle(); return false;
+    }
+    const progress = Math.min(1, (performance.now() - move.start) / 225);
+    if (progress >= 1) { settle(); return false; }
+    shift(move, move.nudge * (1-progress) ** 3);
+    return true;
+  }
 
   function restoreEditedPositions() {
     for (const [root, x] of savedPositions) {
@@ -87,6 +150,7 @@ export function createShowcaseDuo({
   }
 
   function clear() {
+    settle();
     active = false;
     loading = false;
     restoreEditedPositions();
@@ -109,6 +173,7 @@ export function createShowcaseDuo({
     clear();
     active = true;
     loading = true;
+    arm();
     const textures = createComparisonTextures(
       path => loadTexture(`/api/texture_png?game_rel=${encodeURIComponent(path)}&original=1`),
       loadCompressed,
@@ -279,7 +344,10 @@ export function createShowcaseDuo({
       await Promise.allSettled(texTasks);
       if (comparisonTextures !== textures) return false;
       loading = false;
-      frame?.(true, true);
+      // Frame and snap the ground once using the exact finished arrangement.
+      // Full mode then adds a presentation-only separation inside those bounds.
+      frame?.(true, false);
+      separate(group, new Map(visibleObjects.map(({root})=>[root,root.position.x])), width, originalX, rel);
       onChanged?.();
       notify?.('Side-by-side comparison ready (Original left · Edited right)', 'success');
       return true;
@@ -294,8 +362,8 @@ export function createShowcaseDuo({
 
   return {
     toggle: async () => (active ? (clear(), frame?.(true, true), false) : enable()),
-    clear,
-    state: () => ({ active, loading }),
+    clear, settle, tick,
+    state: () => ({ active, loading, separating: !!separation }),
   };
 }
 

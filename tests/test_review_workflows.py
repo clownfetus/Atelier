@@ -40,6 +40,68 @@ class ReviewWorkflows(unittest.TestCase):
             folder.mkdir(exist_ok=True, parents=True)
             page.screenshot(path=str(folder / (name + '.png')))
 
+    def test_model_studio_material_details_reveal_locally_and_close_on_keyboard(self):
+        page = self.open_page("""
+        window.__materialDetailsTest = {
+          open() {
+            const host = $('workspace-stage');
+            $('workspace').hidden = host.hidden = false;
+            AtelierViewport.mount(host);
+            $('viewport-overlay').classList.add('active');
+            const name = 'MI_Cape';
+            matData = {[name]: {game_rel:'Characters/Fixture/Materials/MI_Cape',
+              slot_name:'Cape', slot_index:2, colors:[], scalars:[]}};
+            selectedMaterial = name;
+            buildMaterialInspector();
+            $('viewport-guided-advanced').open = true;
+          },
+          rebuild: () => buildMaterialInspector(),
+        };
+        """)
+        page.set_viewport_size({'width': 900, 'height': 600})
+        page.emulate_media(reduced_motion='no-preference', forced_colors='none')
+        page.wait_for_function('!!window.__materialDetailsTest')
+        page.evaluate("""() => {
+          document.querySelectorAll('#project-overlay,#setup-overlay,#update-overlay').forEach(node=>node.classList.remove('active'));
+          document.documentElement.dataset.motionMode='full';
+          __materialDetailsTest.open();
+        }""")
+        details = page.locator('.vp-target-details')
+        summary = details.locator('summary')
+        stage = page.locator('#viewport-stage')
+        expect(details.locator('code')).to_be_hidden()
+        proof = summary.evaluate("""summary => {
+          const details=summary.parentElement, stage=document.getElementById('viewport-stage');
+          summary.focus({preventScroll:true});
+          const bounds=stage.getBoundingClientRect().toJSON();
+          summary.click();
+          const names=details.getAnimations({subtree:true}).map(animation=>animation.animationName);
+          const opened=stage.getBoundingClientRect().toJSON();
+          summary.click();
+          return {names,bounds,opened,closed:!details.open,hasFocus:document.activeElement===summary};
+        }""")
+        self.assertIn('vp-material-details-reveal', proof['names'])
+        self.assertEqual(proof['bounds'],proof['opened'])
+        self.assertTrue(proof['closed'] and proof['hasFocus'])
+        expect(details.locator('code')).to_be_hidden()
+        page.wait_for_function("document.querySelector('.vp-target-details').getAnimations({subtree:true}).length === 0")
+        summary.press('Enter')
+        expect(details.locator('code')).to_have_text('Characters/Fixture/Materials/MI_Cape')
+        expect(details.locator('code')).to_be_visible()
+        page.evaluate('__materialDetailsTest.rebuild()')
+        expect(details.locator('code')).to_be_visible()
+        self.assertEqual(details.evaluate('d=>d.getAnimations({subtree:true}).length'),0)
+        expect(stage).to_be_visible()
+        for motion, colours in [('reduce','none'),('no-preference','active')]:
+            page.emulate_media(reduced_motion=motion,forced_colors=colours)
+            summary.press('Enter')
+            expect(details.locator('code')).to_be_hidden()
+            summary.press('Enter')
+            expect(details.locator('code')).to_be_visible()
+            expect(summary).to_be_focused()
+            self.assertEqual(details.evaluate('d=>d.getAnimations({subtree:true}).length'),0)
+        self.save_proof(page,'model-studio-material-details-compact')
+
     def test_saved_looks_compare_then_restore_framing_without_changing_a_draft(self):
         from assembly_browser_checks import HOOK, MESH
         from atelier import view_references
@@ -51,6 +113,7 @@ class ReviewWorkflows(unittest.TestCase):
             controls.rotateLeft(.15);controls.update();invalidateFrame();return key;
           },
           value:key=>edited[key].BaseTint,
+          settleOrbit:()=>{const old=controls.enableDamping;controls.enableDamping=false;controls.update();controls.enableDamping=old;},
           shape:()=>{modelRoot.getObjectByName('Torso fixture').geometry.attributes.position.array[0]+=.02;},
         };
         """
@@ -97,7 +160,9 @@ class ReviewWorkflows(unittest.TestCase):
         key = page.evaluate('__lookTest.change()')
         open_looks()
         expect(dialog).to_contain_text('material or texture recipe')
-        expect(dialog.locator('summary')).to_contain_text('changed material value')
+        expect(dialog.locator('details:not(.look-exact-links) > summary').first).to_contain_text('changed material value')
+        dialog.get_by_text('Matched materials and maps',exact=True).click()
+        expect(dialog.get_by_text('Material slots aren’t linked: camera, pose or visible geometry differ.')).to_be_visible()
         save('New trim')
         saved = view_references.list_saved(self.root,MESH,'gameplay')['looks']
         self.assertEqual([s['name'] for s in saved], ['New trim','First fitting'])
@@ -108,9 +173,32 @@ class ReviewWorkflows(unittest.TestCase):
         right.select_option(label='New trim')
         expect(dialog.locator('img').last).to_have_attribute('alt','New trim')
         page.wait_for_function("Array.from(document.querySelectorAll('#saved-looks img')).every(i=>i.naturalWidth)")
+        page.evaluate('__lookTest.settleOrbit()')
+        preview_camera = page.evaluate('__assembly.state().camera')
+        proof_button = dialog.get_by_role('button',name='Preview camera beats')
+        expect(proof_button).to_be_enabled()
+        proof_button.click()
+        expect(dialog.get_by_role('status')).to_contain_text('exact saved end angle', timeout=6000)
+        expect(dialog.locator('.look-beat-preview canvas')).to_be_visible()
+        for actual, expected in zip(page.evaluate('__assembly.state().camera'), preview_camera):
+            self.assertAlmostEqual(actual, expected, places=10)
+        proof_button.click()
+        dialog.get_by_role('button',name='Stop preview').click()
+        expect(dialog.locator('.look-beat-preview')).to_be_hidden()
+        for actual, expected in zip(page.evaluate('__assembly.state().camera'), preview_camera):
+            self.assertAlmostEqual(actual, expected, places=10)
+        self.assertEqual(view_references.list_saved(self.root,MESH,'gameplay')['looks'],saved)
         self.save_proof(page,'looks')
         dialog.get_by_role('checkbox').check()
-        dialog.get_by_role('slider').fill('65')
+        divider = dialog.get_by_role('slider', name='Compare looks divider')
+        divider.fill('65')
+        stills = dialog.locator('.look-stills img')
+        bounds = stills.evaluate_all('nodes=>nodes.map(node=>node.getBoundingClientRect().toJSON())')
+        divider.press('ArrowRight')
+        expect(divider).to_have_value('66')
+        self.assertEqual(stills.evaluate_all('nodes=>nodes.map(node=>node.getBoundingClientRect().toJSON())'),bounds)
+        expect(stills.first).to_have_attribute('alt','First fitting')
+        expect(stills.last).to_have_attribute('alt','New trim')
         self.save_proof(page,'looks-wipe')
         dialog.get_by_role('button',name='Restore left view').click()
         expect(dialog).not_to_be_visible()
@@ -123,6 +211,9 @@ class ReviewWorkflows(unittest.TestCase):
         open_looks()
         expect(dialog).to_contain_text('geometry')
         page.set_viewport_size({'width':640,'height':480})
+        dialog.get_by_role('checkbox').check()
+        divider.press('End')
+        expect(divider).to_have_value('100')
         self.assertLessEqual(dialog.locator('.ar-body').evaluate('n=>n.scrollWidth-n.clientWidth'),1)
         self.save_proof(page,'looks-compact')
         dialog.get_by_role('button',name='Remove left look').click()

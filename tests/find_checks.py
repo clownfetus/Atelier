@@ -8,7 +8,71 @@ from playwright.sync_api import expect
 def run_find_checks(page,context,url,report,checks):
     from library_trail_checks import isolated_home_history
     with isolated_home_history(page):
+        _search_continuity(context, url, checks)
         _check(context, url, report, checks)
+
+
+def _search_continuity(context, url, checks):
+    tab = context.new_page()
+    requests = []
+    tab.add_init_script("""(() => {
+      const fetch = window.fetch;
+      let searchRequests = 0;
+      window.fetch = (...args) => {
+        if (new URL(args[0],location.origin).pathname === '/api/search' && ++searchRequests === 2) {
+          return new Promise(resolve => window.releaseSearchLabels = () => resolve(fetch(...args)));
+        }
+        return fetch(...args);
+      };
+    })()""")
+    def search(route):
+        requests.append(route.request.url)
+        final = len(requests) > 1
+        rows = [
+            {'name': 'T_First', 'game_rel': 'Fixture/T_First', 'type': 'texture', 'parent': 'Fixture'},
+            {'name': 'T_Other', 'game_rel': 'Fixture/T_Other', 'type': 'texture', 'parent': 'Fixture'},
+        ]
+        if final:
+            rows[0]['display_name'] = 'Matching texture'
+            rows.reverse()
+        route.fulfill(json={'assets': rows, 'totals': {'assets':2}, 'labels_building': not final})
+    tab.route('**/api/search?*', search)
+    try:
+        tab.set_viewport_size({'width':1024,'height':768})
+        tab.goto(url)
+        field = tab.locator('#search-input')
+        field.fill('tex')
+        rows = tab.locator('#search-results').get_by_role('option')
+        expect(rows).to_have_count(2)
+        field.press('ArrowDown')
+        tab.evaluate("""() => {
+          window.searchField = document.activeElement;
+          window.selectedResult = document.getElementById(searchField.getAttribute('aria-activedescendant'));
+          window.selectedResultIndex = [...document.querySelectorAll('#search-results [role=option]')].indexOf(selectedResult);
+          searchField.setSelectionRange(1, 2);
+        }""")
+        tab.set_viewport_size({'width':720,'height':600})
+        expect(tab.locator('#topbar #searchbar')).to_be_visible()
+        assert field.evaluate("""input => input === searchField && input === document.activeElement &&
+          input.value === 'tex' && input.selectionStart === 1 && input.selectionEnd === 2 &&
+          input.getAttribute('aria-expanded') === 'true' &&
+          document.getElementById(input.getAttribute('aria-activedescendant')) === selectedResult"""), (
+              'Relocating the live search field must retain its text, caret, expanded list and exact selected row.')
+        tab.wait_for_function("typeof releaseSearchLabels === 'function'")
+        tab.evaluate("releaseSearchLabels()")
+        expect(rows.last.locator('strong')).to_have_text('Matching texture')
+        assert rows.evaluate_all("""options => options.includes(selectedResult) &&
+          options.indexOf(selectedResult) !== selectedResultIndex &&
+          selectedResult.getAttribute('aria-selected') === 'true' &&
+          searchField.getAttribute('aria-activedescendant') === selectedResult.id &&
+          searchField.selectionStart === 1 && searchField.selectionEnd === 2"""), (
+              'Enrichment and reordering must keep the exact previously selected row.')
+        field.press('Enter')
+        tab.wait_for_function("nav.path === 'Fixture'")
+        assert len(requests) == 2, 'Neither repositioning nor maintaining selection should restart the lookup.'
+        checks.append('Compact search keeps its draft, caret and exact active result across relocation and same-query label refresh')
+    finally:
+        tab.close()
 
 
 def _check(context, url, report, checks):

@@ -50,6 +50,23 @@ def run_viewer_followup_checks(page,context,url,report,checks,*,reuse_page=False
     tab.route('**/api/mesh_fit_discard',lambda route:route.fulfill(json={'ok':True}))
     try:
         tab.goto(url);tab.wait_for_function('window.AtelierMeshEdit && window.atelierProject?.()')
+        assert tab.locator('html').get_attribute('lang') == 'en-GB'
+        reset_requests = []
+        tab.route('**/api/reset_data', lambda route: (reset_requests.append(route.request.method), route.abort())[-1])
+        tab.locator('#menu-btn').click()
+        tab.locator('#ctx-menu button').filter(has_text='Reset data').click()
+        assert tab.locator('#reset-ok').evaluate("el => el.classList.contains('danger')")
+        assert tab.locator('#reset-cancel').evaluate('el => el === document.activeElement')
+        tab.keyboard.press('Tab')
+        assert tab.locator('#reset-ok').evaluate('el => el === document.activeElement')
+        tab.keyboard.press('Shift+Tab')
+        assert tab.locator('#reset-cancel').evaluate('el => el === document.activeElement')
+        tab.keyboard.press('Escape')
+        tab.locator('#reset-overlay').wait_for(state='hidden', timeout=2500)
+        assert tab.locator('#reset-overlay.active').count() == 0
+        assert tab.locator('#menu-btn').evaluate('el => el === document.activeElement')
+        assert not reset_requests, reset_requests
+        checks.append('Reset has a danger action and defaults to Cancel; Escape restores Menu focus without submitting')
         tab.wait_for_selector('.hero-portrait.loaded')
         assert tab.locator('.card-thumb').first.evaluate('el=>getComputedStyle(el).backgroundImage')=='none'
         assert tab.locator('.card-thumb').first.evaluate('el=>getComputedStyle(el).backgroundColor')=='rgba(0, 0, 0, 0)'
@@ -85,9 +102,10 @@ def run_viewer_followup_checks(page,context,url,report,checks,*,reuse_page=False
         assert tab.locator('#mesh-edit-status').evaluate('el=>getComputedStyle(el).whiteSpace')=='pre-wrap'
         tab.screenshot(path=str(report/'model-replacement-dialog.png'))
         tab.get_by_role('combobox',name='Donor hair').select_option('Hair')
-        tab.get_by_role('searchbox',name='Find a donor').fill('donor hair')
+        tab.get_by_role('combobox',name='Find a donor').fill('donor hair')
         tab.get_by_role('button',name='Find materials').click()
-        tab.get_by_role('combobox',name='Matching donor materials').select_option('Characters/Test/Materials/MI_Donor_Hair')
+        tab.get_by_role('listbox',name='Matching donor materials').get_by_role(
+            'option',name='Donor hair Characters/Test/Materials/MI_Donor_Hair', exact=True).click()
         tab.get_by_role('button',name='Use donor').click()
         tab.get_by_role('checkbox',name='I checked the replacement in motion.').check()
         assert tab.get_by_role('button',name='Use replacement').is_disabled()

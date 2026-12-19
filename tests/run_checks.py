@@ -17,12 +17,17 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
+TESTS_ROOT = ROOT / "tests"
+sys.path.insert(0, str(ROOT / "scripts"))
+from suite_discovery import discover_test_suites
+
 BROWSER_SUITES = {
     "category_icon_checks.py": "--category-icons-only",
     "assembly_browser_checks.py": "--assembly-only",
     "shared_identity_checks.py": "--shared-identity-only",
     "texture_workflow_checks.py": "--texture-workflows-only",
     "browser_smoke.py": None,
+    "north_star_browser_checks.py": "--north-star-only",
     "benchmark_journey_checks.py": "--benchmark-journey-only",
     "material_bulk_browser_checks.py": "--material-bulk-only",
     "motionboard_browser_checks.py": "--motionboard-only",
@@ -43,16 +48,27 @@ BROWSER_SUITES = {
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--report-dir", type=Path)
-    parser.add_argument("--suite", action="append", help="Test filename, repeatable")
+    selectors = parser.add_mutually_exclusive_group()
+    selectors.add_argument("--suite", action="append", help="Test filename, repeatable")
+    selectors.add_argument("--list-suites", action="store_true", help="List the default suite IDs without running them")
     args = parser.parse_args()
-    suites = args.suite or [p.name for p in sorted((ROOT / "tests").glob("test_*.py"))]
+    try:
+        inventory = discover_test_suites(TESTS_ROOT)
+    except ValueError as exc:
+        parser.error(str(exc))
+    if args.list_suites:
+        print("\n".join(inventory))
+        return 0
+    suites = args.suite or inventory
     report = args.report_dir.resolve() if args.report_dir else None
     if report:
         report.mkdir(parents=True, exist_ok=True)
     results = []
     for suite in suites:
-        if Path(suite).name != suite or not (ROOT / "tests" / suite).is_file():
+        source = inventory.get(suite, TESTS_ROOT / suite)
+        if Path(suite).name != suite or not source.is_file():
             parser.error(f"Unknown test script: {suite}")
+        suite_path = source.relative_to(TESTS_ROOT)
         with tempfile.TemporaryDirectory(prefix="atelier-check-") as scratch:
             checkout = Path(scratch)
             for name in ("atelier", "gui", "tests", "scripts", "toolchain", "native", "packaging"):
@@ -62,16 +78,22 @@ def main():
                 shutil.copy2(ROOT / name, checkout / name)
             if suite in ("browser_smoke.py", "surfaces_checks.py"):
                 shutil.copytree(ROOT / "docs" / "review", checkout / "docs" / "review")
+            if suite in ("browser_smoke.py", "fluid_work_checks.py", "north_star_browser_checks.py"):
+                reference = Path("docs/north-star/reference")
+                shutil.copytree(ROOT / reference, checkout / reference)
             if suite in ("browser_smoke.py", "category_icon_checks.py"):
                 artwork = Path("docs/motion-v2/assets")
                 shutil.copytree(ROOT / artwork, checkout / artwork)
             env = dict(os.environ, PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1")
             env['ATELIER_CHECK_SOURCE_ROOT'] = str(ROOT)
-            env['PYTHONPATH'] = str(checkout)
+            # Nested tests may still use shared fixtures imported from tests/.
+            env['PYTHONPATH'] = os.pathsep.join(
+                [str(checkout), str(checkout / "tests")] if len(suite_path.parts) > 1 else [str(checkout)]
+            )
             env.pop("MR_TOOLS", None)
             env.pop("ATELIER_DATA_DIR", None)
             started = time.monotonic()
-            command = [sys.executable, "-B", str(checkout / "tests" / suite)]
+            command = [sys.executable, "-B", str(checkout / "tests" / suite_path)]
             if suite in BROWSER_SUITES:
                 browser_report = report / suite.removesuffix(".py") if report else checkout / "report"
                 command = [sys.executable, "-B", str(checkout / "tests" / "browser_smoke.py")]
