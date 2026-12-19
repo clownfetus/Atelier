@@ -40,9 +40,27 @@ def run(page, report=None):
     stage=page.locator('.export-review-stage')
     start()
     before = stage.bounding_box()
+    page.evaluate("""() => {
+      window.phaseJob = {project:northFixture.project, id:'north-star-fixture', kind:'export', state:'running',
+        stage:'Packing mod containers', updated:1, export_trace:[
+          {phase:'prepare',state:'ended',offset_ms:0,duration_ms:260},
+          {phase:'build',state:'ended',offset_ms:260,duration_ms:920},
+          {phase:'pack',state:'running',offset_ms:1180}]};
+      AtelierExportReview.attachJob(northFixture, phaseJob);
+    }""")
+    phase_rail = page.get_by_role('list', name='Recorded export stages')
+    expect(phase_rail.locator('[aria-current=step]')).to_contain_text('Pack')
+    assert stage.bounding_box() == before, 'Worker milestones cannot displace the North Star'
     if report:
         page.screenshot(path=str(report / 'export-stage-building.png'))
+    page.evaluate("""() => {
+      phaseJob.export_trace[2] = {phase:'pack',state:'ended',offset_ms:1180,duration_ms:320};
+      phaseJob.export_trace.push({phase:'publish',state:'ended',offset_ms:1500,duration_ms:130});
+      AtelierExportReview.jobProgress({...phaseJob,state:'succeeded',updated:2});
+    }""")
     finish(ok)
+    expect(phase_rail.locator('[data-phase-state=ended]')).to_have_count(4)
+    expect(phase_rail.locator('[aria-current]')).to_have_count(0)
     assert stage.bounding_box() == before, 'The stage must not move from building to receipt'
     assert page.locator('.export-review-modal').evaluate(
         "(panel) => getComputedStyle(panel, '::after').animationName === 'none'"
@@ -271,6 +289,9 @@ def run_relay(page, report=None):
     modal.get_by_role('button', name='Close', exact=True).click()
     viewport = page.viewport_size
     page.set_viewport_size({'width':405, 'height':395})
+    # Resizing deliberately drops in-flight geometry. Wait for the resize
+    # to settle before sending a fresh worker event at the new dimensions.
+    page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
     page.evaluate("""() => {
       startRelay();
       relayEvent('mesh','B/Meshes/Body',1,1);

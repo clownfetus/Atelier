@@ -1,7 +1,7 @@
 /* Export review and read-only job receipts. No build logic or credentials live here. */
 (function () {
   'use strict';
-  let overlay, panel, banner, body, title, count, report, actions, opener, stageHost, glyph = null;
+  let overlay, panel, banner, body, title, count, report, actions, opener, stageHost, phaseRail, glyph = null;
   let current = null, busy = false, lastResult = null, preferredFormat = 'standard', includeReleaseKit = false, bannerToken = 0;
   let hiddenByUser = false, glyphStill = false, endNorthStar = null;
   let bannerOwner = null, bannerSource = '', inlineOverwrite = null;
@@ -209,6 +209,35 @@
     if (className) node.className = className;
     return node;
   }
+  // This rail is a record, not a progress estimate: no step appears until the
+  // worker reports it. The North Star stage and live asset text remain separate.
+  function renderPhases(phases = [], terminal = false, animate = false) {
+    phaseRail.hidden = !phases.length;
+    const existing = new Map([...phaseRail.children].map(node => [node.dataset.phaseKey, node]));
+    for (const phase of phases) {
+      let stop = existing.get(phase.phase);
+      existing.delete(phase.phase);
+      const state = terminal && phase.state === 'running' ? 'last-seen' : phase.state;
+      const outcome = state === 'last-seen' ? 'Last seen here' : phase.outcome;
+      if (!stop) {
+        stop = el('li', undefined, 'export-phase-stop');
+        stop.dataset.phaseKey = phase.phase;
+        const marker = el('span', undefined, 'export-phase-mark');
+        marker.setAttribute('aria-hidden','true');
+        stop.append(marker, el('span', phase.short, 'export-phase-name'), el('span', '', 'export-phase-outcome'));
+        stop.toggleAttribute('data-seating', animate);
+        phaseRail.append(stop);
+      }
+      if (stop.dataset.phaseState === state) continue;
+      stop.dataset.phaseState = state;
+      if (state === 'running') stop.setAttribute('aria-current','step');
+      else stop.removeAttribute('aria-current');
+      stop.firstElementChild.textContent = state === 'ended' ? '✓' : state === 'failed' ? '×'
+        : state === 'running' ? '●' : '–';
+      stop.lastElementChild.textContent = outcome;
+    }
+    for (const stop of existing.values()) stop.remove();
+  }
   function button(label, action, primary = false, purpose = 'utility') {
     const node = el('button', label, 'btn' + (primary ? ' primary' : ''));
     node.dataset.purpose = action === hide ? 'close' : primary ? 'commit' : purpose;
@@ -258,7 +287,11 @@
     actions.setAttribute('aria-label', 'Export actions');
     stageHost = el('div', undefined, 'export-review-stage');
     const scroll = el('div', undefined, 'export-review-scroll');
-    scroll.append(banner, body, report);
+    phaseRail = el('ol', undefined, 'export-phase-rail');
+    phaseRail.setAttribute('role','list');
+    phaseRail.setAttribute('aria-label','Recorded export stages');
+    phaseRail.hidden = true;
+    scroll.append(banner, phaseRail, body, report);
     content.append(stageHost, scroll);
     panel.append(header, context, content, actions); overlay.append(panel); document.body.append(overlay);
     addReceiptButton('install-btn', 'export-last-result', 'btn export-last-result');
@@ -430,6 +463,7 @@
     else clearRelay();
     restoreOverwrite();
     title.textContent = heading; body.replaceChildren(); actions.replaceChildren();
+    renderPhases(current.phases, result);
     count.hidden = true; report.hidden = true; report.replaceChildren();
     panel.classList.toggle('export-review-result', result);
     const decision = !!(result && !current.history && current.result?.install_token);
@@ -1329,6 +1363,7 @@
         },
       };
       current = {snapshot, result, callbacks, history:true, jobId:job.id, format:saved?.format,
+        phases: window.AtelierJobs?.exportTrace(job),
         awaitedDecision:saved ? saved.awaitedDecision : !!install_token, fresh:false};
       returnToActivity = back;
       renderResult();
@@ -1414,6 +1449,7 @@
       busy = true;
       current.jobId = null;
       current.progressUpdated = -Infinity;
+      current.phases = [];
       current.relaySeen = 0; current.relayUpdated = -Infinity; current.relayActive = null;
       reset(snapshot.batch ? 'Building profile variants…' : 'Building mod…', 'busy');
       const stage = el('p', 'Starting…'); stage.id = 'export-job-stage'; stage.setAttribute('role','status');
@@ -1480,6 +1516,8 @@
       }
       const stage = document.getElementById('export-job-stage');
       const active = working.has(job.state);
+      current.phases = window.AtelierJobs?.exportTrace(job) || [];
+      renderPhases(current.phases, !active, active && overlay.classList.contains('active'));
       // The terminal receipt supplies the result; do not announce a second result
       // here just before replacing the status. Unchanged phases stay silent.
       if (active && stage && typeof job.stage === 'string' && job.stage &&

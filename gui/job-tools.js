@@ -10,6 +10,24 @@
     ['running','In progress'], ['ended','Ended'], ['failed','Failed'],
     ['cancelled','Cancelled'], ['interrupted','Interrupted'],
   ]);
+  const phaseShort = new Map([
+    ['prepare','Prepare'], ['build','Build'], ['pack','Pack'], ['publish','Publish'],
+    ['kit','Release kit'], ['install-check','Install check'],
+  ]);
+  const afterBuild = new Set(['kit', 'install-check']);
+  function exportTrace(job) {
+    if (job.kind !== 'export' || !Array.isArray(job.export_trace)) return [];
+    const seen = new Set();
+    return job.export_trace.filter(phase => {
+      if (!phase || !exportPhases.has(phase.phase) || !phaseOutcomes.has(phase.state) ||
+          !Number.isSafeInteger(phase.offset_ms) || phase.offset_ms < 0 || seen.has(phase.phase)) return false;
+      seen.add(phase.phase);
+      return true;
+    }).map(({phase, state, offset_ms, duration_ms}) => ({
+      phase, state, offset_ms, duration_ms, label:exportPhases.get(phase),
+      short:phaseShort.get(phase), outcome:phaseOutcomes.get(state), afterBuild:afterBuild.has(phase),
+    }));
+  }
   const finished = new Set(['succeeded', 'failed', 'cancelled', 'interrupted']);
   const live = new Map();
   const liveSig = new Map();
@@ -553,20 +571,26 @@
   }
   function updateExportTrace(row, job) {
     if (job.kind !== 'export') return;
-    const phases = Array.isArray(job.export_trace) ? job.export_trace.filter(phase =>
-      exportPhases.has(phase.phase) && phaseOutcomes.has(phase.state) &&
-      Number.isSafeInteger(phase.offset_ms) && phase.offset_ms >= 0) : [];
+    const phases = exportTrace(job);
     let details = row.querySelector('.job-trace');
     if (!phases.length) { details?.remove(); return; }
     if (!details) {
       details = el('details', undefined, 'job-trace');
       const summary = el('summary', 'Stage timings');
       summary.dataset.jobAction = 'trace';
-      details.append(summary, el('ol', undefined, 'job-trace-list'));
+      const scale = el('p', '', 'job-trace-scale');
+      const branch = el('li', undefined, 'job-trace-branch');
+      branch.append(el('span', 'After build'), el('ol', undefined, 'job-trace-after'));
+      const list = el('ol', undefined, 'job-trace-list');
+      list.append(branch);
+      details.append(summary, scale, list);
       // Recovery / Cancel remain at their usual positions and never travel.
       row.append(details);
     }
-    const list = details.lastElementChild;
+    const list = details.querySelector('.job-trace-list');
+    const branch = details.querySelector('.job-trace-branch');
+    const extra = branch.querySelector('ol');
+    const scale = details.querySelector('.job-trace-scale');
     const key = JSON.stringify(phases);
     if (list.dataset.traceKey === key) return;
     list.dataset.traceKey = key;
@@ -574,31 +598,41 @@
       ? (ms < 100 ? ms + ' ms' : (ms / 1000).toFixed(2) + ' s') : '';
     const measured = phase => Number.isSafeInteger(phase.duration_ms) && phase.duration_ms >= 0;
     const end = Math.max(0, ...phases.filter(measured).map(phase => phase.offset_ms + phase.duration_ms));
-    details.querySelector('.job-trace-scale')?.remove();
-    if (end > 0) {
-      // All bars share a scale measured from the first worker milestone.
-      const scale = el('p', 'Elapsed from start · 0 to ' + duration(end), 'job-trace-scale');
-      details.insertBefore(scale, list);
-    }
-    list.replaceChildren(...phases.map(phase => {
-      const line = el('li', undefined, 'job-trace-stage');
+    scale.hidden = end === 0;
+    scale.textContent = end > 0 ? 'Elapsed from start · 0 to ' + duration(end) : '';
+    branch.hidden = !phases.some(phase => phase.afterBuild);
+    const existing = new Map([...list.querySelectorAll('[data-phase-key]')].map(node => [node.dataset.phaseKey, node]));
+    for (const phase of phases) {
+      let line = existing.get(phase.phase);
+      existing.delete(phase.phase);
+      if (!line) {
+        line = el('li', undefined, 'job-trace-stage');
+        line.dataset.phaseKey = phase.phase;
+        // Insert core milestones before the optional ending; don't move existing nodes on polls.
+        line.append(el('span', phase.label), el('span', '', 'job-trace-duration'));
+        if (phase.afterBuild) extra.append(line);
+        else branch.before(line);
+      }
       line.dataset.phaseState = phase.state;
       if (phase.state === 'running') line.setAttribute('aria-current', 'step');
-      line.append(el('span', exportPhases.get(phase.phase)), el('span',
-        [phaseOutcomes.get(phase.state), duration(phase.duration_ms)].filter(Boolean).join(' · '),
-        'job-trace-duration'));
+      else line.removeAttribute('aria-current');
+      const status = [phase.outcome, duration(phase.duration_ms)].filter(Boolean).join(' · ');
+      if (line.children[1].textContent !== status) line.children[1].textContent = status;
+      let track = line.querySelector('.job-trace-track');
       if (end > 0 && measured(phase) && phase.duration_ms > 0) {
-        const track = el('span', undefined, 'job-trace-track');
-        track.setAttribute('aria-hidden','true');
-        const bar = el('span', undefined, 'job-trace-bar');
-        bar.style.setProperty('--trace-offset', phase.offset_ms / end * 100 + '%');
-        bar.style.setProperty('--trace-duration', phase.duration_ms / end * 100 + '%');
-        track.append(bar);
-        line.append(track);
-      }
-      return line;
-    }));
+        if (!track) {
+          track = el('span', undefined, 'job-trace-track');
+          track.setAttribute('aria-hidden','true');
+          track.append(el('span', undefined, 'job-trace-bar'));
+          line.append(track);
+        }
+        track.firstElementChild.style.setProperty('--trace-offset', phase.offset_ms / end * 100 + '%');
+        track.firstElementChild.style.setProperty('--trace-duration', phase.duration_ms / end * 100 + '%');
+      } else track?.remove();
+    }
+    for (const line of existing.values()) line.remove();
   }
+
   function updateRowProgress(row, job) {
     const stage = row.querySelector('.job-stage'), counts = row.querySelector('.job-count');
     const step = job.stage || '';
@@ -1145,7 +1179,7 @@
   };
   window.AtelierJobs = {
     repairFilters, repairCategory, repairDiagnostics, appendRepairConflicts, repatchProgress, repatchHeader,
-    current, beginLocal, bindHandoff,
+    current, beginLocal, bindHandoff, exportTrace,
     projectChanged() {
       updateActivity();
       if (overlay?.classList.contains('active')) drawHistory();

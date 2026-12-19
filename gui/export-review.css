@@ -356,3 +356,64 @@ body:has(.export-review-overlay.active) #toast-area [data-review-feedback] { dis
 .export-relay-label { min-width: 0; overflow-wrap: anywhere; }
 
 .export-review-modal:not([data-state='busy']) .export-review-asset > svg[data-relay-path] { display: none; }
+
+/* A quiet record from build to receipt. The branded stage above the other
+   column owns the only expressive completion animation. */
+.export-phase-rail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 8px;
+  list-style: none;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--studio-shape-small);
+  background: var(--bg);
+}
+.export-phase-rail[hidden] { display: none; }
+.export-phase-stop {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 5px;
+  min-inline-size: 0;
+  color: var(--muted);
+  font: var(--studio-type-detail);
+}
+.export-phase-mark {
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  inline-size: 1.3em;
+  block-size: 1.3em;
+  font-size: .92em;
+  line-height: 1;
+}
+.export-phase-stop:not(:last-child)::after {
+  content: '';
+  inline-size: 8px;
+  border-block-start: 1px solid var(--border2);
+}
+.export-phase-stop[data-phase-state="running"] { color: var(--text); font-weight: 650; }
+.export-phase-stop[data-phase-state="ended"] .export-phase-mark { color: var(--status-complete-text); }
+.export-phase-stop[data-phase-state="failed"] { color: var(--status-error-text); }
+.export-phase-stop:is([data-phase-state="ended"], [data-phase-state="running"]) .export-phase-outcome {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.export-phase-outcome { font-size: var(--studio-text-micro); }
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root[data-motion-mode="full"]:not([data-motion="reduce"]) .export-phase-stop[data-seating] .export-phase-mark {
+    animation: export-phase-seat var(--studio-motion-fast) var(--studio-easing) both;
+  }
+}
+@keyframes export-phase-seat { from { transform: scale(.78); opacity: .65; } }
+@media (forced-colors: active) {
+  .export-phase-stop[aria-current] .export-phase-mark { outline: 1px solid CanvasText; outline-offset: 2px; }
+  .export-phase-stop[data-phase-state="failed"] .export-phase-name { text-decoration: underline; }
+}

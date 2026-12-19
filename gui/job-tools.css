@@ -309,3 +309,12 @@
   }
 }
 @keyframes job-trace-in { from { opacity: .5; translate: 0 -2px; } }
+
+.job-trace-branch { margin-block-start: 6px; color: var(--muted); }
+.job-trace-after {
+  list-style: none;
+  margin: 3px 0 0;
+  padding-inline-start: 10px;
+  border-inline-start: 1px solid var(--border2);
+}
+.job-trace-stage > :first-child { color: var(--text); overflow-wrap: anywhere; }
