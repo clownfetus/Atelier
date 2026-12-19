@@ -950,6 +950,6 @@ name and choose **Build** with the game closed. Scan your mods and choose
 wheel to toggle each effect. If you use a custom Niagara system, install its
 cooked asset package and ship it alongside the generated VFX mod.
 
-![Skin VFX editor with a Niagara system and its attachment point selected on Magik’s costume](../images/readme-skin-vfx.png)
+![Skin VFX editor with a Niagara system and its attachment point selected on Magik’s costume](../images/readme/skin-vfx.png)
 
 [Project Galacta Skin VFX guide](https://projectgalacta.dev/docs/skin-vfx/)
