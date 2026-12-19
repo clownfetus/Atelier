@@ -113,6 +113,7 @@ class ReviewWorkflows(unittest.TestCase):
             controls.rotateLeft(.15);controls.update();invalidateFrame();return key;
           },
           value:key=>edited[key].BaseTint,
+          settleOrbit:()=>{const old=controls.enableDamping;controls.enableDamping=false;controls.update();controls.enableDamping=old;},
           shape:()=>{modelRoot.getObjectByName('Torso fixture').geometry.attributes.position.array[0]+=.02;},
         };
         """
@@ -172,6 +173,19 @@ class ReviewWorkflows(unittest.TestCase):
         right.select_option(label='New trim')
         expect(dialog.locator('img').last).to_have_attribute('alt','New trim')
         page.wait_for_function("Array.from(document.querySelectorAll('#saved-looks img')).every(i=>i.naturalWidth)")
+        page.evaluate('__lookTest.settleOrbit()')
+        preview_camera = page.evaluate('__assembly.state().camera')
+        proof_button = dialog.get_by_role('button',name='Preview camera beats')
+        expect(proof_button).to_be_enabled()
+        proof_button.click()
+        expect(dialog.get_by_role('status')).to_contain_text('exact saved end angle', timeout=6000)
+        expect(dialog.locator('.look-beat-preview canvas')).to_be_visible()
+        self.assertEqual(page.evaluate('__assembly.state().camera'),preview_camera)
+        proof_button.click()
+        dialog.get_by_role('button',name='Stop preview').click()
+        expect(dialog.locator('.look-beat-preview')).to_be_hidden()
+        self.assertEqual(page.evaluate('__assembly.state().camera'),preview_camera)
+        self.assertEqual(view_references.list_saved(self.root,MESH,'gameplay')['looks'],saved)
         self.save_proof(page,'looks')
         dialog.get_by_role('checkbox').check()
         divider = dialog.get_by_role('slider', name='Compare looks divider')

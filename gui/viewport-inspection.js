@@ -7,6 +7,7 @@ import { drawShareCardTrim } from './viewport-share-card.js';
 import { verifiedBinding } from './assembly-data.js';
 import { materialProofRows, materialProofSnapshot } from './viewport-proof.js';
 import { createSavedLooks } from './viewport-saved-looks.js';
+import { createCaptureProof } from './viewport-capture-preview.js';
 import { createReviewTween, reviewMotionAllowed } from './viewport-review-motion.js';
 import { isHairSlot, hasShadowUV, characterSurfaceDetails, applyPreviewOrm, eyeShadowLayer, previewOpacityMap, previewEffects, translucentTextureSlot, loadYggrootRuneAtlas, hairShadowSources, preparePreviewTexture, repairCollapsedPreviewNormals, addLunaEyeAtlasUV } from './viewport-materials.js';
 
@@ -1353,6 +1354,66 @@ export function createViewportInspection(api) {
     return output;
   }
 
+  function withPreviewRenderer(width, height, draw) {
+    const dimensions=renderer.getSize(new THREE.Vector2()), ratio=renderer.getPixelRatio();
+    const saved={position:camera.position.clone(), quaternion:camera.quaternion.clone(),
+      up:camera.up.clone(), target:controls.target.clone(), zoom:camera.zoom,
+      aspect:camera.aspect, near:camera.near, far:camera.far, fitOnResize,
+      gridPosition:grid.position.clone(), gridScale:grid.scale.clone(),
+      min:controls.minDistance, max:controls.maxDistance};
+    try {
+      renderer.setPixelRatio(1); renderer.setSize(width,height,false);
+      camera.aspect=width/height; camera.updateProjectionMatrix();
+      return draw();
+    } finally {
+      camera.position.copy(saved.position); camera.quaternion.copy(saved.quaternion);
+      camera.up.copy(saved.up); controls.target.copy(saved.target);
+      camera.aspect=saved.aspect; camera.zoom=saved.zoom; camera.near=saved.near; camera.far=saved.far;
+      controls.minDistance=saved.min; controls.maxDistance=saved.max; fitOnResize=saved.fitOnResize;
+      grid.position.copy(saved.gridPosition); grid.scale.copy(saved.gridScale);
+      camera.updateProjectionMatrix(); camera.updateMatrixWorld(true);
+      renderer.setPixelRatio(ratio); renderer.setSize(dimensions.x,dimensions.y,false);
+      invalidate();
+    }
+  }
+  function framePoster(mode) { if (mode !== 'use') frame(true); }
+  const captureProof = createCaptureProof({
+    identity:() => api.references?.identity?.().generation ?? revision,
+    async paint(mode) {
+      if (capture || cameraMove || weightedMotion || !api.ready() || bounds().isEmpty())
+        throw Error('Wait for the model or camera to settle, then open the framing preview again.');
+      const owner=api.references?.identity?.().generation ?? revision;
+      const backdropMode=viewport-backdrop.value;
+      if (showcaseMode && STUDIO_SHOWCASE_MODES.includes(backdropMode)) {
+        if (!await studioBackdrop(backdropMode).loaded)
+          throw Error('The selected backdrop could not load. Choose another backdrop and try again.');
+      }
+      if ((api.references?.identity?.().generation ?? revision)!==owner || capture || cameraMove || weightedMotion)
+        throw Error('The model or camera changed. Open the framing preview again.');
+      const width=420;
+      return withPreviewRenderer(width,width,()=>{
+        framePoster(mode); camera.lookAt(controls.target); render(true);
+        // 420/1400 of the real poster's image and 120px footer.
+        return posterCanvas(width,36);
+      });
+    },
+  });
+  function paintAngleBeat(canvas, saved) {
+    if (capture || !api.ready() || comparison !== 'edited' || regions || showcaseMode || uvOpen)
+      throw Error('Return to the ready Edited view to preview saved angles.');
+    const size=420, width=Math.max(1,Math.round(Math.min(size,size*saved.aspect)));
+    const height=Math.max(1,Math.round(Math.min(size,size/saved.aspect)));
+    withPreviewRenderer(width,height,()=>{
+      camera.position.fromArray(saved.position); camera.up.fromArray(saved.up);
+      camera.aspect=saved.aspect; camera.zoom=saved.zoom;
+      camera.updateProjectionMatrix();
+      camera.lookAt(new THREE.Vector3().fromArray(saved.target)); render(true);
+      if (canvas.width!==width || canvas.height!==height) { canvas.width=width; canvas.height=height; }
+      const ctx=canvas.getContext('2d');
+      ctx.clearRect(0,0,width,height); drawCaptureBackdrop(ctx,width,height);
+      ctx.drawImage(renderer.domElement,0,0,width,height);
+    });
+  }
   let poseGuide = null;
   const poseMotion = createReviewTween();
   function clearPoseGuide() { poseMotion.cancel(); poseGuide?.remove(); poseGuide = null; }
@@ -1373,7 +1434,7 @@ export function createViewportInspection(api) {
 
   const savedLooks = api.references && createSavedLooks({
     ...api.references, objects:api.objects, meshPath:api.meshPath, materials:api.materials,
-    notify:api.notify, acknowledgePose:showPoseGuide,
+    notify:api.notify, acknowledgePose:showPoseGuide, paintAngleBeat,
     capture() {
       if (capture || !api.ready() || bounds().isEmpty()) throw Error('Wait for the model to finish loading.');
       if (comparison !== 'edited' || regions || showcaseMode || uvOpen) {
@@ -1666,7 +1727,8 @@ export function createViewportInspection(api) {
         if (!image) throw new Error('The selected backdrop could not load. Choose another backdrop and try again.');
       }
       const width = turntable ? 720 : 1400;
-      renderer.setPixelRatio(1); renderer.setSize(width,width,false); camera.aspect = 1; camera.updateProjectionMatrix(); frame(true);
+      renderer.setPixelRatio(1); renderer.setSize(width,width,false); camera.aspect = 1; camera.updateProjectionMatrix();
+      framePoster(turntable ? 'fit' : captureProof.mode());
       const offset = camera.position.clone().sub(controls.target);
       if (turntable) {
         const radius = bounds().getBoundingSphere(new THREE.Sphere()).radius;
@@ -1852,6 +1914,7 @@ export function createViewportInspection(api) {
     originalPromise = regionPromise = null; regions = false; updateRegions(); setComparison('edited'); clearHover();
   }
   function reset() {
+    captureProof.clear();
     clearPoseGuide();
     savedLooks?.close();
     related = null;
@@ -1875,7 +1938,7 @@ export function createViewportInspection(api) {
     $('viewport-overlay').classList.add('active');
     requestAnimationFrame(() => { if ($('viewport-overlay').classList.contains('active')) renderer.domElement.focus({preventScroll:true}); });
   }
-  function closed() { clearPoseGuide(); savedLooks?.close(); pinnedProof = null; syncComparisonChrome(); gameStage.use(''); if (uvOpen) void openUV(); clearUV(); meshQa?.clearAll(); showcaseDuo?.clear(); capture?.abort(); handoffs.reset(); finishCamera(false); finishLighting(); if (opener?.isConnected) opener.focus({preventScroll:true}); }
+  function closed() { captureProof.clear(); clearPoseGuide(); savedLooks?.close(); pinnedProof = null; syncComparisonChrome(); gameStage.use(''); if (uvOpen) void openUV(); clearUV(); meshQa?.clearAll(); showcaseDuo?.clear(); capture?.abort(); handoffs.reset(); finishCamera(false); finishLighting(); if (opener?.isConnected) opener.focus({preventScroll:true}); }
   function keydown(event) {
     if (event.defaultPrevented || document.querySelector('#material-overlay.active')) return;
     if (event.key === 'Tab') {

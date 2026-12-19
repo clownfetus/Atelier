@@ -65,6 +65,8 @@ function changes(left, right) {
   return rows;
 }
 
+import { playAngleBeat } from './viewport-capture-preview.js';
+
 export function createSavedLooks(api) {
   const openButton = byId('viewport-saved-looks');
   if (!openButton) return;
@@ -86,6 +88,12 @@ export function createSavedLooks(api) {
         <input type="range" aria-label="Compare looks divider" min="0" max="100" value="50" hidden></div>
       <div class="look-facts"><span></span><span></span></div>
       <label class="look-toggle"><input type="checkbox"> Slide to compare</label>
+      <div class="look-beat-controls" hidden>
+        <button class="btn" data-beat-play type="button">Preview camera beats</button>
+        <button class="btn" data-beat-stop type="button" disabled>Stop preview</button>
+        <span class="muted">Camera only. Does not change the turntable or working view.</span>
+      </div>
+      <div class="look-beat-preview" hidden><canvas aria-label="Saved camera angle preview"></canvas></div>
       <p class="look-warning" hidden></p>
       <details hidden><summary></summary><ul></ul></details>
       <details class="look-exact-links" hidden><summary>Matched materials and maps</summary><p></p><ul></ul></details>
@@ -106,7 +114,39 @@ export function createSavedLooks(api) {
   const toggle = one('.look-toggle input'), slider = one('input[type=range]');
   const warn = one('.look-warning'), details = one('details'), exact = one('.look-exact-links');
   const remove = one('.look-remove'), cancel = one('.look-cancel'), restore = one('.look-restore');
-  let session;
+  const beatControls = one('.look-beat-controls'), beatStage = one('.look-beat-preview');
+  const beatCanvas = beatStage.querySelector('canvas'), play = one('[data-beat-play]'), stop = one('[data-beat-stop]');
+  let session, stopBeat = null;
+  function endBeat({hide=true}={}) {
+    stopBeat?.(); stopBeat = null; stop.disabled = true;
+    if (hide) {beatStage.hidden = true; beatCanvas.width=beatCanvas.height=0;}
+  }
+  function validPair(ctx) {
+    return !!(current(ctx) && api.paintAngleBeat && ctx.left?.id && ctx.right?.id &&
+      ctx.left.id !== ctx.right.id && [ctx.left,ctx.right].every(look=>look.state.geometry===ctx.live.state.geometry &&
+        look.state.camera && Array.isArray(look.state.camera.position)));
+  }
+  play.onclick = () => {
+    const ctx=session;
+    if (!ctx || !validPair(ctx)) return;
+    endBeat(); beatStage.hidden = false; stop.disabled = false;
+    status.textContent = 'Previewing saved camera angles…';
+    try {
+      stopBeat = playAngleBeat({left:ctx.left.state.camera,right:ctx.right.state.camera,
+        valid:()=>validPair(ctx),
+        paint:camera=>api.paintAngleBeat(beatCanvas,camera),
+        done:()=>{endBeat({hide:false});status.textContent='At the exact saved end angle. Your working camera is unchanged.';},
+        failed:error=>{endBeat();status.textContent=error.message;},
+      });
+    } catch (error) { endBeat(); status.textContent=error.message; }
+  };
+  stop.onclick = () => {endBeat();status.textContent='Camera preview stopped.';play.focus({preventScroll:true});};
+  dialog.addEventListener('pointerdown', event => {
+    if (stopBeat && event.target!==stop && event.target!==play) {
+      endBeat(); status.textContent='Camera preview stopped.';
+    }
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) endBeat(); });
   const current = ctx => dialog.open && session === ctx && ctx.project === window.atelierProject() &&
     ctx.generation === api.identity().generation;
   const url = (ctx, id) => endpoint+'?'+new URLSearchParams({mesh:ctx.mesh, form:ctx.form, ...(id ? {id} : {})});
@@ -120,7 +160,7 @@ export function createSavedLooks(api) {
   }
   function close() {
     if (!session) return;
-    const ctx = session; session = null;
+    const ctx = session; session = null; endBeat(); beatControls.hidden = true;
     if (ctx.generation === api.identity().generation && !ctx.restored) api.resume(ctx.playing);
     images.forEach(image=>image.removeAttribute('src'));
     dialog.close();
@@ -138,7 +178,7 @@ export function createSavedLooks(api) {
     remove.disabled = restore.disabled = waiting || !sides[0].value || !session?.left;
   }
   function showPair(ctx, left, right) {
-    ctx.left = left;
+    ctx.left = left; ctx.right=right; beatControls.hidden=!validPair(ctx);
     [left,right].forEach(({name,image,state}, i) => {
       images[i].src = image; images[i].alt = name;
       const shown = state.parts.filter(part=>part.visible).length;
@@ -189,7 +229,8 @@ export function createSavedLooks(api) {
       ctx.items.length+' of '+ctx.limit+' saved for this form.'+(ctx.unavailable ? ' Some saved looks could not be read.' : '');
   }
   async function display(ctx) {
-    busy(true); resetRemoval(); ctx.left = null;
+    endBeat(); beatControls.hidden = true;
+    busy(true); resetRemoval(); ctx.left = ctx.right = null;
     status.textContent = 'Opening looks…';
     const read = id => id ? request(ctx,url(ctx,id)) : Promise.resolve(ctx.live);
     try {
