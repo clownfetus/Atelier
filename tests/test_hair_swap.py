@@ -97,7 +97,7 @@ class Hair(unittest.TestCase):
     def test_picker_checks_every_level_per_form_and_skips_an_unsupported_donor(self):
         blocked = DONOR.replace('1015800', '1015001')
         models = {TARGET:body(), DONOR:body(offset=100), TARGET+'_Lobby':body(), DONOR+'_Lobby':body()}
-        def load(path):
+        def load(path, *, donor=False):
             if path.startswith(blocked):
                 raise ValueError('Cloth')
             return models[path]
@@ -118,7 +118,7 @@ class Hair(unittest.TestCase):
         models = {TARGET:body(strands=True), DONOR:body(offset=100, strands=True)}
         with patch('atelier.web.browse.char_skin_ids', return_value=['1015800']), \
                 patch('atelier.index.index_lookup', return_value={DONOR.lower()+'.uasset':(DONOR+'.uasset',)}), \
-                patch('atelier.handlers.texture.prefetch_exact'), patch.object(hair, '_load', side_effect=models.__getitem__), \
+                patch('atelier.handlers.texture.prefetch_exact'), patch.object(hair, '_load', side_effect=lambda p, **kw: models[p]), \
                 patch.object(hair, '_sections', lambda model, level: list(model.parts[level])):
             candidate, = hair.choices(TARGET)['candidates']
             self.assertEqual(candidate['parts'], ['hair-1'])
@@ -132,7 +132,7 @@ class Hair(unittest.TestCase):
         models[donor].model.parts[0][0] = dict(cut, positions=cut['positions']+100)
         with patch('atelier.web.browse.char_skin_ids', return_value=['1015800']), \
                 patch('atelier.index.index_lookup', return_value={p.lower()+'.uasset':(p+'.uasset',) for p in models}), \
-                patch('atelier.handlers.texture.prefetch_exact'), patch.object(hair, '_load', side_effect=models.__getitem__), \
+                patch('atelier.handlers.texture.prefetch_exact'), patch.object(hair, '_load', side_effect=lambda p, **kw: models[p]), \
                 patch.object(hair, '_sections', lambda model, level: list(model.parts[level])):
             self.assertFalse(hair.choices(target)['candidates'])
             self.assertIsNotNone(hair._matching_form(TARGET, DONOR, ['strands']))
@@ -196,7 +196,7 @@ class Hair(unittest.TestCase):
             self.assertEqual(result['retry_parts'], options)
 
     def test_missing_layer_on_other_form_explains_how_to_preview_its_parts(self):
-        lobby = SimpleNamespace(roles={1: (0, 'cut')}, strands=None, rim=(2, 'edge'))
+        lobby = SimpleNamespace(roles={1: (0, 'cut')}, strands=None, rim=(2, 'edge'), cut_only=False)
         with self.assertRaisesRegex(ValueError, 'unavailable.*Preview hair'):
             hair.part_choices(lobby, ['hair-1', 'strands'])
         self.assertEqual([row['id'] for row in hair.part_choices(lobby)], ['hair-1', 'outline'])
@@ -457,6 +457,119 @@ class Hair(unittest.TestCase):
                      weight=np.tile([.99,.01], (6,1)))):
             with self.subTest(fields=tuple(compromised)), self.assertRaises(ValueError):
                 hair_strands.scalp_mask(dict(part, **compromised), bones)
+
+    def test_only_tiny_head_bound_pieces_entirely_against_the_cut_can_follow_it(self):
+        part, bones = islands()
+        # One detached detail among 100 triangles, next to the proven locks.
+        part.update(triangles=np.array([[0,1,2]]*98+[[3,4,5], [6,7,8]]),
+                    global_idx=np.vstack((part['global_idx'], [[1],[1],[1]])),
+                    weight=np.ones((9,1)), seams=struct.pack('<II', 0, 0))
+        part['positions'] = np.vstack((part['positions'], part['positions'][:3]+.05))
+        expected = [True]*3+[False]*3+[True]*3
+        np.testing.assert_array_equal(hair_strands.scalp_mask(part,bones), expected)
+        # A broad face triangle can cross the detail even when all three
+        # protected vertices are far away.
+        crossing = part['positions'].copy()
+        crossing[3:6] = crossing[7]+[[-5,-5,0], [5,-5,0], [0,5,0]]
+        with self.assertRaises(ValueError):
+            hair_strands.scalp_mask(dict(part, positions=crossing),bones)
+        # A loose vertex alone cannot prove that a piece belongs to the cut.
+        loose = part['triangles'].copy()
+        loose[-1] = [6,7,7]
+        with self.assertRaises(ValueError):
+            hair_strands.scalp_mask(dict(part, triangles=loose),bones)
+        for destination in (part['positions'][5], part['positions'][2]+.3):
+            moved = part['positions'].copy()
+            moved[-1] = destination
+            with self.assertRaises(ValueError):
+                hair_strands.scalp_mask(dict(part, positions=moved),bones)
+        for name in ('neck_01','Hair_001_Root'):
+            with self.assertRaises(ValueError):
+                hair_strands.scalp_mask(part,[bones[0],dict(name=name),bones[2]])
+        with self.assertRaises(ValueError):
+            hair_strands.scalp_mask(dict(part,triangles=part['triangles'][1:]),bones)
+        part['positions'][3:6] = part['positions'][:3]+.1
+        with self.assertRaises(ValueError):
+            hair_strands.scalp_mask(part,bones)
+
+    def test_hari_locks_need_whole_joint_names_and_never_override_ear_weights(self):
+        part,bones = islands()
+        for name in ('hari_001_J3', 'Hari_003_A1'):
+            bones[0]['name'] = name
+            np.testing.assert_array_equal(hair_strands.scalp_mask(part,bones), [True]*3+[False]*3)
+        for name in ('Hari', 'Ear_hari_001_A3', 'hari_001_Ear1', 'hari_003_A1_fx'):
+            self.assertIsNone(hair._HAIR_BONE.search(name))
+        bones[2]['name'] = 'Ear_001_A2'
+        part['global_idx'][2] = 2
+        with self.assertRaises(ValueError):
+            hair_strands.scalp_mask(part,bones)
+
+    def test_nape_support_requires_a_neck_chain_and_only_trace_spine_weight(self):
+        names = ['spine_05','neck_01','neck_02','head','hari_001_K1','jaw']
+        bones = [dict(name=n, parent=i-1) for i,n in enumerate(names)]
+        part = dict(global_idx=np.array([[4,3],[1,0],[2,3]]),
+                    weight=np.array([[1,0],[.99,.01],[.9,.1]]))
+        self.assertTrue(hair_strands.nape_support(part,bones))
+        for joints,weights in (([1,0],[.8,.2]),([3,0],[.99,.01]),([1,5],[.99,.01])):
+            changed = dict(global_idx=part['global_idx'].copy(),weight=part['weight'].copy())
+            changed['global_idx'][1] = joints
+            changed['weight'][1] = weights
+            self.assertFalse(hair_strands.nape_support(changed,bones))
+        bones[2]['parent'] = 0
+        self.assertFalse(hair_strands.nape_support(part,bones))
+
+    def test_joined_details_can_only_donate_an_explicit_independent_main_cut(self):
+        target, donor = body(strands=True), body(strands=True)
+        donor.cut_only = True
+        with patch.object(hair, '_sections', lambda model, level: list(model.parts[level])):
+            self.assertEqual(hair._suggest_parts(target,donor,[]), ['hair-1'])
+            self.assertEqual([r['id'] for r in hair.part_choices(donor,['hair-1'])], ['hair-1'])
+            for bad in (None, ['strands'], ['hair-1','strands'], ['outline']):
+                with self.assertRaises(ValueError):
+                    hair._check_fit(target,donor,bad,[])
+            with self.assertRaises(ValueError):
+                hair._check_fit(donor,target,['hair-1'],[])
+            with self.assertRaises(ValueError):
+                hair._suggest_parts(target,donor,[dict(slot_index=0)])
+            donor.model.parts[1][0] = dict(donor.model.parts[1][0],
+                                            positions=donor.model.parts[1][0]['positions']+100)
+            with self.assertRaises(ValueError):
+                hair._suggest_parts(target,donor,[])
+
+    def test_only_joined_details_allow_a_donor_fallback_and_all_cut_levels_must_pass(self):
+        donor = body(strands=True)
+        donor.standalone = False
+        part,bones = islands()
+        donor.model.bones = bones
+        mixed = dict(part, triangles=np.array([[0,1,3],[3,4,5]]))
+        for level in donor.model.parts:
+            level[1] = mixed
+        with patch.object(hair, '_sections', lambda model, i: list(model.parts[i])):
+            with self.assertRaisesRegex(ValueError,'share geometry'):
+                hair._prepare_details(donor,donor=False)
+            hair._prepare_details(donor,donor=True)
+            self.assertTrue(donor.cut_only)
+            donor.model.parts[1][0] = mixed
+            with self.assertRaises(ValueError):
+                hair._prepare_details(donor,donor=True)
+            with patch.object(hair,'_strand_masks',side_effect=ValueError('Bad seams')), \
+                    self.assertRaisesRegex(ValueError,'Bad seams'):
+                hair._prepare_details(donor,donor=True)
+
+    def test_shared_strand_size_is_checked_after_excluding_face_triangles(self):
+        base = shared_body()
+        base.strands = (1,'ink')
+        part,bones = islands()
+        base.model.bones = bones
+        main = dict(part,triangles=np.array([[0,1,2]]*6+[[3,4,5]]))
+        detail = dict(part,triangles=np.array([[0,1,2]]+[[3,4,5]]*5))
+        base.levels = [[0,1],[0,1]]
+        with patch.object(hair, '_sections', return_value=[main,detail]):
+            masks = hair._strand_masks(base)
+            np.testing.assert_array_equal(masks[0], [True]*3+[False]*3)
+            detail['triangles'][1] = [0,1,2]
+            with self.assertRaises(ValueError):
+                hair._strand_masks(base)
 
     def test_shared_cut_requires_matching_numbered_imports_and_no_face_tag(self):
         labels = ['MI_1015502_Hair_02', 'MI_1015502_Hair_01']

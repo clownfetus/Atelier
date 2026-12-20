@@ -518,7 +518,9 @@ request doesn't confirm where your browser saved the file. Turning off
 To [swap a hairstyle](tutorials/hair-textures.md#swap-hair-from-another-costume),
 click the hair in the viewer and choose **Swap hair**. Atelier checks each
 style for the current form. **Main hair only** means the cut fits without
-the extra detail layers. Pick a costume or choose **Find a fit for me** when
+the extra detail layers. If those layers are joined to the donor’s face or
+costume, they stay off the list of parts. A costume can supply a cut even
+when it cannot receive one. Pick a costume or choose **Find a fit for me** when
 there are several matches. If the style has separate layers, tick the parts you
 want and choose **Update preview**. Untick **Main hair** to keep the original
 cut. Check the original and proposed style side by side. **Use hair

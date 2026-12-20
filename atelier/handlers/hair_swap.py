@@ -184,13 +184,20 @@ def _roles(model, path, levels):
             raise ValueError('The hair depends on a disabled or cloth section. Use Blender for this costume.')
         tags = slot.get('gameplay_tags') or []
         facial = any(_FACE_TAG.search(tag) for tag in tags)
+        number = _NUMBERED_HAIR.fullmatch(label)
+        if (not independent and not facial and number and number[1] == '1'
+                and _NUMBERED_HAIR.fullmatch(material_name) and material_name.lower().endswith('_01')
+                and all(len(group) == 1 for group in sections)
+                and any('spine_05' in palette for palette in palettes)
+                and all(any(name.lower().startswith('hari_') for name in palette) for palette in palettes)):
+            independent = all(hair_strands.nape_support(_sections(model, i)[mapping.index(index)], model.bones)
+                              for i, mapping in enumerate(levels))
         if not independent:
             mixed.append((index, material))
             # Some Lobby bodies share both numbered material slots with
             # facial features. Names only nominate them for the island test.
-            number = _NUMBERED_HAIR.fullmatch(label)
             if number and material_name.casefold() == label.casefold() and not facial:
-                numbered[int(number[1])] = ((index, material), sections[0][0]['num_tris'])
+                numbered[int(number[1])] = (index, material)
             continue
         if facial:
             if contains_hair:
@@ -205,11 +212,11 @@ def _roles(model, path, levels):
         roles[role] = (index, material)
         sizes[role] = sections[0][0]['num_tris']
         has_roots |= contains_hair
-    shared = (not roles and len(numbered) == len(mixed) and 1 in numbered
-              and (2 not in numbered or numbered[2][1]*3 < numbered[1][1]))
+    # Compare the size of both shared layers after removing face triangles.
+    shared = not roles and len(numbered) == len(mixed) and 1 in numbered
     if shared:
-        roles[1] = numbered[1][0]
-        mixed = [numbered[2][0]] if 2 in numbered else []
+        roles[1] = numbered[1]
+        mixed = [numbered[2]] if 2 in numbered else []
     elif not roles or not has_roots:
         raise ValueError('No separate scalp hair was found. Face, brow and mixed sections stay on the original model.')
     if len(mixed) > 1:
@@ -237,6 +244,7 @@ class Body:
     rim: tuple | None = None
     rim_masks: tuple = ()
     scalp_masks: tuple = ()
+    cut_only: bool = False
 
     def scalp(self, level, parts, role):
         part = parts[self.levels[level].index(self.roles[role][0])]
@@ -264,7 +272,7 @@ def _check_layout(report, path):
         raise ValueError(f'{os.path.basename(path)} cannot be rebuilt at every detail level. Choose another costume.')
 
 
-def _load(path):
+def _load(path, *, donor=False):
     from atelier.index import index_lookup
     hit = index_lookup().get(path.lower() + '.uasset')
     if not hit or hit[0] != path + '.uasset':
@@ -294,11 +302,28 @@ def _load(path):
             cut = _sections(model, level)[mapping.index(roles[1][0])]
             masks.append(hair_strands.scalp_mask(cut, model.bones))
         body.scalp_masks = tuple(masks)
-    if strands and not standalone:
-        body.masks = _strand_masks(body)
-    if rim:
-        body.rim_masks = _strand_masks(body, outline=True)
+    _prepare_details(body, donor=donor)
     return body
+
+
+def _prepare_details(body, *, donor):
+    try:
+        if body.strands and not body.standalone:
+            body.masks = _strand_masks(body)
+        if body.rim:
+            body.rim_masks = _strand_masks(body, outline=True)
+    except hair_strands.JoinedGeometry:
+        # A donor can supply its independent cut without touching any of
+        # its joined detail. A receiver must be able to remove old detail.
+        if not donor or body.scalp_masks or set(body.roles) != {1}:
+            raise
+        for i in range(len(body.levels)):
+            jobs.checkpoint()
+            cut = body.scalp(i, _sections(body.model, i), 1)
+            _, flags = hair_strands._islands(cut, body.model.bones, shared_cut=True)
+            if (flags & 4).any() or not (flags & 1).any():
+                raise
+        body.cut_only = True
 
 
 def _strand_masks(body, *, outline=False):
@@ -316,6 +341,10 @@ def _strand_masks(body, *, outline=False):
         mask = hair_strands.strand_mask(parts[idx], body.model.bones, reference)
         if level == 0 and (not mask.any() or mask.all()):
             raise ValueError('The fine hair cannot be separated from the face or costume.')
+        if level == 0 and body.scalp_masks and not outline:
+            detail_count = mask[parts[idx]['triangles'][:, 0]].sum()
+            if detail_count*3 >= len(main['triangles']):
+                raise ValueError('The shared hair layer is too large to identify as fine strands.')
         masks.append(mask)
     return tuple(masks)
 
@@ -405,9 +434,9 @@ def part_choices(body, selected=None):
     """Offer independently verified surfaces only. Keys never name arbitrary mesh slots."""
     rows = [{'id': f'hair-{role}', 'label': 'Main hair' if len(body.roles) == 1 else f'Hair {role}'}
             for role in sorted(body.roles)]
-    if body.strands:
+    if body.strands and not body.cut_only:
         rows.append({'id':'strands', 'label':'Fine strands'})
-    if body.rim:
+    if body.rim and not body.cut_only:
         rows.append({'id':'outline', 'label':'Hair outline'})
     keys = [row['id'] for row in rows]
     if selected is None:
@@ -471,6 +500,8 @@ def _layer_plan(base, other, selected):
 
 def _fit_plan(base, other, selected, hidden):
     model = base.model
+    if base.cut_only or (other.cut_only and selected != ['hair-1']):
+        raise ValueError('This costume can only supply the main cut. Its other layers share geometry.')
     # Single-level Lobby models use only the full resolution donor. Never
     # invent a missing LOD, or change the receiver's detail table.
     same_levels = len(model.lods) == len(other.model.lods)
@@ -554,6 +585,8 @@ def _check_fit(base, other, selected, hidden):
 
 def _suggest_parts(base, other, hidden, selected=None):
     """Prefer the whole style. Offer a main cut only after checking it independently."""
+    if other.cut_only and selected is None:
+        selected = ['hair-1']
     if selected is not None:
         # The matching form may request just the strands from a cut that does not fit.
         _check_fit(base, other, selected, hidden)
@@ -597,7 +630,7 @@ def choices(target, *, limit=None, preferred=None, selected=None):
         result['checked'] += 1
         try:
             requested = selected if row['game_rel'] == preferred else None
-            parts = _suggest_parts(base, _load(row['game_rel']), hidden, requested)
+            parts = _suggest_parts(base, _load(row['game_rel'], donor=True), hidden, requested)
         except ValueError:
             continue
         except (RuntimeError, OSError):
@@ -621,7 +654,7 @@ def _matching_form(target, donor, selected):
         jobs.progress(f"Checking the matching {other['form']} hairstyle…")
         base = _load(path)
         jobs.checkpoint()
-        _check_fit(base, _load(other['donor']), selected, hidden_sections(path))
+        _check_fit(base, _load(other['donor'], donor=True), selected, hidden_sections(path))
     except (ValueError, RuntimeError, OSError):
         return None
     return other
@@ -635,7 +668,7 @@ def rebuild(target, donor, stage, expected=None, *, selected=None):
     base = _load(target)
     jobs.checkpoint()
     jobs.progress('Checking the other costume’s scalp and hair sections…')
-    other = _load(donor)
+    other = _load(donor, donor=True)
     model = base.model
     from atelier.handlers.meshvisibility import hidden_sections
     selected = expected.get('parts') if expected else selected
@@ -694,6 +727,8 @@ def rebuild(target, donor, stage, expected=None, *, selected=None):
     if result['visibility']:
         verified = mesh.Mesh(rebuilt_base)
     warnings = []
+    if other.cut_only:
+        warnings.append('Only the main cut is available. The donor’s fine details are joined to the face or costume.')
     if base.scalp_masks or other.scalp_masks:
         warnings.append('This style shares a material with other features. Check the hairline and brows in the preview.')
     if base.attachments or other.attachments:
@@ -703,7 +738,7 @@ def rebuild(target, donor, stage, expected=None, *, selected=None):
     info = {'hair_swap':True, 'lods':len(applied), 'skeleton_preserved':True, 'rig_bones':len(verified.bones),
             'transferred_weight_vertices':transferred, 'material_donors':donors,
             'preserved_parts':[name for i, name in enumerate(preview_names) if i not in target_slots],
-            'parts':options, 'strand_triangles':counts['strands'] if 'strands' in chosen else [],
+            'parts':options, 'cut_only':other.cut_only, 'strand_triangles':counts['strands'] if 'strands' in chosen else [],
             'outline_triangles':counts['outline'] if 'outline' in chosen else [], 'warnings':warnings,
             'kept_accessories':list(base.attachments), 'excluded_accessories':list(other.attachments)}
     return result, identity, info, verified
@@ -746,7 +781,7 @@ def prepare(target, donor, selected=None):
                    for ext, source in zip(suffixes, (preview, record))]
         jobs.checkpoint()
         del verified
-        partial = identity['parts'] if any(not part['selected'] for part in info['parts']) else None
+        partial = identity['parts'] if info.get('cut_only') or any(not part['selected'] for part in info['parts']) else None
         other_form = _matching_form(target, donor, partial)
         token = remember(root, target, preview, None, changes, info)
         return {'ok':True, 'game_rel':target, 'donor':donor, 'state':'fit-preview', 'fit_token':token,

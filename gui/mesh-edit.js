@@ -84,7 +84,7 @@
     active.hair=!!info.hair_swap;
     if(active.hair && result.other_form && !returnContext.savedForm){
       active.other=result.other_form;
-      active.parts=info.parts?.some(part=>!part.selected)
+      active.parts=info.cut_only || info.parts?.some(part=>!part.selected)
         ? info.parts.filter(part=>part.selected).map(part=>part.id) : null;
       const current=target.game_rel.endsWith('_Lobby')?'Lobby':'Gameplay';
       previewOther.nextElementSibling.textContent='Preview '+active.other.form+' after saving '+current;

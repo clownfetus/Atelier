@@ -10,8 +10,10 @@
    can have different lists. Pick a costume and choose **Preview hair**.
    When several styles fit, **Find a fit for me** can try up to three previews.
 3. **Main hair only** means the cut fits without the fine strands or outline.
-   Those details start unticked under **Take from this style**. For a full
-   style, all parts start ticked. Untick **Main hair** to keep the original cut and take
+   If those details are joined to the donor’s face or costume, Atelier leaves
+   them out of the preview controls and the export. Otherwise they start
+   unticked under **Take from this style**. For a full style, all parts start
+   ticked. Untick **Main hair** to keep the original cut and take
    just the details. With the cut ticked, leaving out fine strands or the
    outline removes those old lines from the new cut. Lines painted into a
    hair texture travel with it. Choose **Update preview** after a change.
@@ -32,10 +34,16 @@
    for export. **Restore original** removes the swap from the chosen form.
 
 Some Lobby costumes put the main hair and facial features in one material.
-Atelier can separate them when the triangles, seams and bone weights show
-which pieces belong to the cut. The face keeps its own material and weights.
-If any piece connects the hair to the face or its weights are inconclusive,
-the shared cut stays off the list.
+Atelier checks the triangles, seams and bone weights before measuring the
+hair and fine strands separately. The face keeps its own material and weights.
+Only tiny pieces attached to the head alone can follow a shared cut, and
+only when every vertex sits close to the hair and clear of protected features.
+If hair and face still share a connected piece, that piece cannot move.
+
+A costume can supply its separate main cut even when the strands around
+the eyes cannot move. The same costume can be unavailable as a receiver
+because Atelier would need to remove those strands to fit another cut.
+When you preview the other form, **Main hair only** keeps that selection.
 
 Thin lines can live in the hairstyle’s textures, in separate geometry, or
 alongside the eyebrows. For fine lines that move with the head alone, Atelier

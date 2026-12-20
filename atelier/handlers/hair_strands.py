@@ -16,11 +16,38 @@ from atelier.handlers import mesh
 # names so facial hair, decorations and control joints stay protected.
 HAIR_BONE = re.compile(
     r'(?:^|_)(?:hair(?:[a-h](?=\d))?|bangs?|braids?|ponytail|fringe)(?:_|\d|$)'
-    r'|^(?:hairmain\d+|longhair_\d{3}_[a-z]\d*|backhair_\d{3}_(?:[a-z]_?\d+|root))$', re.I)
+    r'|^(?:hairmain\d+|longhair_\d{3}_[a-z]\d*|backhair_\d{3}_(?:[a-z]_?\d+|root)'
+    r'|hari_\d{3}_(?:[a-z]\d+|root))$', re.I)
 SUPPORT = re.compile(r'(?:head|neck_0[12])', re.I)
-_HAIR_ROOT = re.compile(r'(?:back)?hair_\d+_root', re.I)
+_HAIR_ROOT = re.compile(r'(?:(?:back)?hair_\d+|hari_\d{3})_root', re.I)
 _FIELDS = ('positions', 'uv', 'color', 'normal', 'tangent', 'tan_w', 'morph_ids',
            'morph_lods', 'morph_rest', 'global_idx', 'weight', 'skin_source')
+
+
+class JoinedGeometry(ValueError):
+    """An island cannot move independently of a face or accessory."""
+
+
+def nape_support(part, bones):
+    """Check trace spine weights on the neck end of a numbered hari cut."""
+    chain = ('spine_05', 'neck_01', 'neck_02', 'head')
+    names = [bone['name'].lower() for bone in bones]
+    if any(names.count(name) != 1 for name in chain):
+        return False
+    spine, lower, upper, head = (names.index(name) for name in chain)
+    if [bones[i]['parent'] for i in (lower, upper, head)] != [spine, lower, upper]:
+        return False
+    locks = [i for i, name in enumerate(names) if re.fullmatch(r'hari_\d{3}_[a-z]\d+', name)]
+    idx, weight = part['global_idx'], part['weight']
+    active = idx[weight > 0]
+    if not np.isin(active, locks).any() or not np.isin(active, [spine, lower, upper, head, *locks]).all():
+        return False
+    # The last neck vertices may include up to three byte units from the
+    # neck's parent. Never treat the spine as general scalp support.
+    tail = np.where(idx == spine, weight, 0).sum(axis=1)
+    neck = np.where((idx == lower) | (idx == upper), weight, 0).sum(axis=1)
+    return bool((weight > 0).any(axis=1).all() and (tail <= 3/255 + 1e-7).all()
+                and (neck[tail > 0] >= .8).all())
 
 
 def _islands(part, bones, *, shared_cut=False):
@@ -52,22 +79,52 @@ def _islands(part, bones, *, shared_cut=False):
     if not shared_cut:
         islands[(islands & 12) == 8] |= 1
     if np.any((islands & 5) == 5):
-        raise ValueError('Strands share geometry with the face or another attachment. Fit this style in Blender.')
+        raise JoinedGeometry('Strands share geometry with the face or another attachment. Fit this style in Blender.')
     return labels, islands
 
 
 def scalp_mask(part, bones):
-    """Split a shared main cut only where every island has positive evidence."""
+    """Keep protected islands intact. Require an independently weighted majority."""
     labels, islands = _islands(part, bones, shared_cut=True)
-    # A root or the head alone can drive lashes as well as hair. Never use
-    # proximity to guess which main surface to remove from a character.
-    if np.any((islands & 5) == 0):
-        raise ValueError('A shared scalp has pieces with no independent hair or face weights.')
-    mask = (islands[labels] & 1) != 0
-    triangles = mask[part['triangles'][:, 0]]
-    if not triangles.any() or triangles.all() or triangles.sum()*2 < len(triangles):
+    flags = islands[labels]
+    hair, protected = (flags & 1) != 0, (flags & 4) != 0
+    starts = part['triangles'][:, 0]
+    if not protected[starts].any() or hair[starts].sum()*2 < len(starts):
         raise ValueError('A separate main cut could not be verified in this shared material.')
-    return mask
+    unknown = ~(hair | protected)
+    if unknown.any() and not _scalp_detail(part, bones, unknown, hair, protected):
+        raise ValueError('A shared scalp has pieces with no independent hair or face weights.')
+    return ~protected
+
+
+def _scalp_detail(part, bones, unknown, hair, protected):
+    """Allow only tiny head-bound details that hug the proven cut at every vertex."""
+    from scipy.spatial import cKDTree
+    triangles = part['triangles']
+    count = unknown[triangles[:, 0]].sum()
+    if not count or count*100 > len(triangles):
+        return False
+    # Both the reference vertices and the detail must belong to triangles.
+    used = np.zeros(len(unknown), dtype=bool)
+    used[triangles] = True
+    if not used.all():
+        return False
+    idx = part['global_idx'][unknown][part['weight'][unknown] > 0]
+    if any(bones[i]['name'].lower() != 'head' for i in np.unique(idx)):
+        return False
+    # Centimetres. Compare against the original, independently identified
+    # groups only. Never grow the reference by chaining uncertain pieces.
+    pos = part['positions']
+    points = pos[unknown]
+    if not (cKDTree(pos[hair]).query(points)[0] <= .2).all():
+        return False
+    # A broad face triangle can span the detail between distant vertices.
+    # Bound the whole detail against each protected triangle, rejecting
+    # even an overlap of their boxes. This stays linear in the mesh size.
+    faces = pos[triangles[protected[triangles[:, 0]]]]
+    gap = np.maximum(faces.min(axis=1) - points.max(axis=0),
+                     points.min(axis=0) - faces.max(axis=1))
+    return bool((np.linalg.norm(np.maximum(gap, 0), axis=1) >= 2).all())
 
 
 def references(main, mixed, bones):

@@ -47,7 +47,7 @@ def main():
             choices = hair.choices(args.mesh, preferred=args.donor, selected=args.parts)
             [choice] = [r for r in choices['candidates'] if r['game_rel'] == args.donor]
             original = hair._load(args.mesh)
-            donor = hair._load(args.donor)
+            donor = hair._load(args.donor, donor=True)
             fit = hair.prepare(args.mesh, args.donor, choice['parts'])
             selected = {row['id'] for row in fit['validation']['parts'] if row['selected']}
             if args.parts:
