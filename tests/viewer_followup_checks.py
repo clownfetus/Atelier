@@ -1,7 +1,95 @@
 """UI integration for folder art, contextual batch controls and model replacements."""
 from io import BytesIO
+from urllib.parse import parse_qs, urlsplit
+
 from PIL import Image
 from gltf_fixture import triangle_glb
+
+
+def check_hair_forms(tab, report, checks):
+    target = 'Characters/1015/1015502/Meshes/SK_1015_1015502'
+    donor = 'Characters/1015/1015800/Meshes/SK_1015_1015800'
+    previews, accepted = [], []
+
+    def choices(route):
+        path = parse_qs(urlsplit(route.request.url).query)['game_rel'][0]
+        suffix = '_Lobby' if path == target+'_Lobby' else ''
+        if suffix and len(accepted) == 4:
+            return route.fulfill(json={'ok':False, 'error':'This Lobby body already has a model edit.'})
+        route.fulfill(json={'ok':True, 'form':'Lobby' if suffix else 'Gameplay', 'target_label':'1015502',
+                            'candidates':[{'label':'1015001','game_rel':donor.replace('1015800','1015001')+suffix},
+                                          {'label':'1015800','game_rel':donor+suffix}]})
+
+    def preview(route):
+        body = route.request.post_data_json
+        previews.append((body['game_rel'], body['donor'], body.get('parts')))
+        lobby = body['game_rel'] == target+'_Lobby'
+        route.fulfill(json={'ok':True, 'state':'fit-preview', 'fit_token':'trial-'+str(len(previews)),
+                            'donor':body['donor'], 'game_rel':body['game_rel'],
+                            'validation':{'hair_swap':True, 'lods':1 if lobby else 4,
+                                          'parts':[{'id':'hair-1','label':'Main hair','selected':True},
+                                                   {'id':'strands','label':'Fine strands','selected':not body.get('parts')}]},
+                            'other_form':{'game_rel':target+'_Lobby','donor':donor+'_Lobby','form':'Lobby'}
+                                if not lobby else {'game_rel':target,'donor':donor,'form':'Gameplay'}})
+
+    def accept(route):
+        accepted.append(route.request.post_data_json['fit_token'])
+        route.fulfill(json={'ok':True,'state':'hair-swap'})
+
+    tab.route('**/api/hair_swap/choices?*', choices)
+    tab.route('**/api/hair_swap/preview', preview)
+    tab.route('**/api/mesh_fit_accept', accept)
+    tab.route('**/api/mesh_fit_discard', lambda route:route.fulfill(json={'ok':True}))
+    original = tab.viewport_size
+    tab.set_viewport_size({'width':1024, 'height':768})
+    dialog = tab.locator('#mesh-edit-overlay.active')
+    confirm = dialog.get_by_role('checkbox', name='I checked the fit against the face and shoulders.')
+    use = dialog.get_by_role('button', name='Use hair swap')
+    for action in ('cancel', 'save', 'blocked'):
+        tab.evaluate('path => AtelierMeshEdit.open({game_rel:path},{preserveViewport:true,hairSwap:true})',target)
+        dialog.locator('#mesh-hair-donor').select_option(donor)
+        dialog.get_by_role('button',name='Preview hair').click()
+        confirm.wait_for()
+        follow = dialog.get_by_role('checkbox', name='Preview Lobby after saving Gameplay')
+        assert not follow.is_checked(timeout=3000)
+        follow.check()
+        if action == 'save':
+            dialog.get_by_role('checkbox',name='Fine strands').uncheck()
+            dialog.get_by_role('button',name='Update preview').click()
+            dialog.locator('.mesh-fit-confirm:last-of-type input:enabled').wait_for()
+            assert follow.is_checked()
+        assert use.is_disabled()
+        confirm.check()
+        if action == 'cancel':
+            tab.screenshot(path=str(report/'hair-gameplay-review.png'))
+        use.click()
+        if action == 'blocked':
+            dialog.get_by_text('This Lobby body already has a model edit.', exact=True).wait_for()
+            assert 'Gameplay' in dialog.locator('#mesh-edit-status').inner_text()
+            assert 'saved' in dialog.locator('#mesh-edit-status').inner_text()
+            assert previews[-1] == (target,donor,None) and accepted[-1] == 'trial-6'
+            assert use.is_hidden()
+            tab.keyboard.press('Escape')
+            dialog.wait_for(state='hidden')
+            continue
+        tab.wait_for_function("document.querySelector('#mesh-edit-overlay .mesh-edit-path').textContent.includes('Lobby')")
+        confirm.wait_for()
+        parts = ['hair-1'] if action == 'save' else None
+        assert previews[-2:] == [(target,donor,parts),(target+'_Lobby',donor+'_Lobby',parts)]
+        assert accepted[-1] == 'trial-'+str(len(previews)-1)
+        assert not confirm.is_checked() and use.is_disabled()
+        assert not dialog.get_by_role('checkbox',name='Preview Gameplay after saving Lobby').count()
+        if action == 'cancel':
+            tab.keyboard.press('Escape')
+            dialog.wait_for(state='hidden')
+            assert accepted == ['trial-1']
+        else:
+            confirm.check()
+            use.click()
+            dialog.wait_for(state='hidden')
+            assert accepted == ['trial-1','trial-4','trial-5']
+    tab.set_viewport_size(original)
+    checks.append('Lobby uses the same donor and a separate review. Cancelling or blocking Lobby keeps the Gameplay save.')
 
 
 def has_border_of_at_least(locator, px):
@@ -132,6 +220,7 @@ def run_viewer_followup_checks(page,context,url,report,checks,*,reuse_page=False
         tab.set_viewport_size(original_viewport)
         checks.append('Replacement warnings use separate list items; multiline preflight errors wrap and scroll by keyboard without hiding retry or Close')
         tab.get_by_role('button',name='Close',exact=True).last.click()
+        check_hair_forms(tab, report, checks)
         imported=[];browse_requests=[]
         textures=[{'type':'asset','file_type':'texture','name':name,'game_rel':'Fixture/'+name,'imported':False} for name in ('T_One','T_Two')]
         tab.unroute('**/api/browse?*')

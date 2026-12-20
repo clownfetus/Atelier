@@ -76,6 +76,7 @@ def main():
             assert len(cooked.lods) == len(original.model.lods)
             verify_repoints(str(uasset), fit['validation']['material_donors'])
             for i, lod in enumerate(cooked.lods):
+                assert lod['hi_prec_tangent'] == original.model.lods[i]['hi_prec_tangent']
                 replacements = {original.levels[i].index(index): donor.levels[i].index(donor.roles[key][0])
                                 for key, (index, _) in original.roles.items() if f'hair-{key}' in selected}
                 target_parts, donor_parts = hair._sections(original.model, i), hair._sections(donor.model, i)
@@ -119,8 +120,15 @@ def main():
                 assert len(parts) == next_section
                 for j, part in enumerate(parts):
                     source = extra.get(j) or (donor_parts[replacements[j]] if j in replacements else target_parts[j])
-                    for field in ('positions', 'triangles', 'uv', 'normal', 'tangent', 'color'):
+                    for field in ('positions', 'triangles', 'uv', 'color'):
                         np.testing.assert_array_equal(part[field], source[field])
+                    for field in ('normal', 'tangent', 'tan_w'):
+                        if ((j in replacements or j >= len(target_parts))
+                                and lod['hi_prec_tangent'] != donor.model.lods[i]['hi_prec_tangent']):
+                            tolerance = 0.5 / 32767 if lod['hi_prec_tangent'] else 1 / 255
+                            np.testing.assert_allclose(part[field], source[field], rtol=0, atol=tolerance + 1e-7)
+                        else:
+                            np.testing.assert_array_equal(part[field], source[field])
                     assert part['seams'] == source['seams']
                     if j >= len(target_parts):
                         continue

@@ -42,6 +42,19 @@ def _pair(target, donor):
         raise ValueError('Choose another costume for the same hero, body and form.')
 
 
+def _other_form(target, donor):
+    """Offer a second review only for the exact counterpart of a validated pair."""
+    from atelier.index import index_lookup
+    lobby = target.endswith('_Lobby')
+    paths = [path.removesuffix('_Lobby') if lobby else path + '_Lobby' for path in (target, donor)]
+    lookup = index_lookup()
+    for path in paths:
+        hit = lookup.get(path.lower() + '.uasset')
+        if not hit or hit[0] != path + '.uasset':
+            return None
+    return {'game_rel': paths[0], 'donor': paths[1], 'form': 'Gameplay' if lobby else 'Lobby'}
+
+
 def choices(target):
     """List only installed candidates with this exact rig and presentation."""
     from atelier.handlers.skinnames import skin_name
@@ -212,15 +225,26 @@ class Body:
         return None
 
 
+def _check_layout(report, path):
+    # The general Blender preflight still excludes high-precision tangents.
+    # Hair swaps can preserve that layout without changing other restrictions.
+    if 'cloth' in report.get('unsupported', ()):
+        raise ValueError(f'{os.path.basename(path)} uses cloth simulation. '
+                         'Swapping hair could break the cloth mapping. Choose another costume.')
+    tangents_only = (report.get('status') == 'unsupported'
+                     and report.get('unsupported') == ['high_precision_tangent'])
+    if ((report.get('status') != 'ok' and not tangents_only)
+            or any(lod.get('blob') == 'missing' for lod in report.get('lods', []))):
+        raise ValueError(f'{os.path.basename(path)} cannot be rebuilt at every detail level. Choose another costume.')
+
+
 def _load(path):
     from atelier.index import index_lookup
     hit = index_lookup().get(path.lower() + '.uasset')
     if not hit or hit[0] != path + '.uasset':
         raise ValueError('This exact body is unavailable in the installed game files.')
     base = meshedit._resolve_base(path)
-    report = meshsurvey.probe(base)
-    if report.get('status') != 'ok' or any(lod.get('blob') == 'missing' for lod in report.get('lods', [])):
-        raise ValueError(f'{os.path.basename(path)} cannot be rebuilt at every detail level. Choose another costume.')
+    _check_layout(meshsurvey.probe(base), path)
     try:
         model = mesh.Mesh(base)
     except NotImplementedError as error:
@@ -229,7 +253,7 @@ def _load(path):
     levels = []
     for index, lod in enumerate(model.lods):
         rank = lod.get('layout', {}).get('source_index', index)
-        if rank != index or lod.get('hi_prec_tangent') or lod.get('bone_weight_16'):
+        if rank != index or lod.get('bone_weight_16'):
             raise ValueError('This costume has an unsupported detail or weight layout.')
         mapping = maps[rank] if rank < len(maps) else []
         levels.append([mesh_lods.material_index(section, mapping) for section in lod['sections']])
@@ -263,12 +287,16 @@ def _strand_masks(body, *, outline=False):
     return tuple(masks)
 
 
-def _geometry(sections):
+def _geometry(sections, high_precision):
+    """Compare the basis at the destination's precision when Lobby formats differ."""
     digest = hashlib.sha256()
+    digest.update(bytes([high_precision]))
     for section in sections:
         digest.update(section['seams'])
         for name in ('positions', 'triangles', 'uv', 'color', 'normal', 'tangent', 'tan_w', 'bonemap', 'mat'):
             values = np.asarray(section[name] if section[name] is not None else ())
+            if name in ('normal', 'tangent', 'tan_w'):
+                values = mesh.encode_packed_normal(values, high_precision=high_precision)
             digest.update(str(values.shape).encode())
             digest.update(values.tobytes())
     return digest.digest()
@@ -345,9 +373,11 @@ def part_choices(body, selected=None):
     keys = [row['id'] for row in rows]
     if selected is None:
         selected = keys
-    if (not isinstance(selected, list) or not selected or not all(isinstance(k, str) and k in keys for k in selected)
+    if (not isinstance(selected, list) or not selected or not all(isinstance(k, str) for k in selected)
             or len(set(selected)) != len(selected)):
         raise ValueError('Select at least one available hair part and update the preview.')
+    if any(key not in keys for key in selected):
+        raise ValueError('Some selected parts are unavailable on this model. Choose Preview hair to see the available parts.')
     return [dict(row, selected=row['id'] in selected) for row in rows]
 
 
@@ -473,7 +503,7 @@ def rebuild(target, donor, stage, expected=None, *, selected=None):
         source_layout = dict(lod, sections=[*lod['sections'], *(lod['sections'][i] for i in palettes)])
         seam_tables.append({j:parts[j]['seams'] for j, index in enumerate(base.levels[level]) if index in target_slots})
         weights = copy_skin_rows(model, source_layout, parts)
-        checks.append((_geometry(parts), hashlib.sha256(weights.encode()).digest()))
+        checks.append((_geometry(parts, lod['hi_prec_tangent']), hashlib.sha256(weights.encode()).digest()))
         stats = model.rebuild_lod(level, parts, copy_skin=True, split_palettes=palettes)
         splits.append([dict(result, seams=parts[len(lod['sections']) + i]['seams'])
                        for i, result in enumerate(stats.pop('splits', ()))])
@@ -483,8 +513,7 @@ def rebuild(target, donor, stage, expected=None, *, selected=None):
     jobs.progress('Verifying hair materials, untouched geometry and original weights…')
     result = meshedit.finish_mesh(target, stage, model, applied, {}, donors, apply_visibility=False)
     rebuilt_base = result['uasset'][:-7]
-    if meshsurvey.probe(rebuilt_base)['status'] != 'ok':
-        raise ValueError('The rebuilt hair did not pass the cooked mesh checks.')
+    _check_layout(meshsurvey.probe(rebuilt_base), target)
     verified = mesh.Mesh(rebuilt_base)
     if (verified.bones != model.bones or mesh.material_fnames(verified.materials) != preview_names
             or len(verified.lods) != len(checks)):
@@ -493,7 +522,8 @@ def rebuild(target, donor, stage, expected=None, *, selected=None):
         jobs.checkpoint()
         parts = _sections(verified, level)
         skin = copy_skin_rows(verified, verified.lods[level], parts)
-        if geometry != _geometry(parts) or hashlib.sha256(skin.encode()).digest() != weights:
+        if (geometry != _geometry(parts, verified.lods[level]['hi_prec_tangent'])
+                or hashlib.sha256(skin.encode()).digest() != weights):
             raise ValueError(f'The saved mesh did not preserve geometry and weights at detail level {level+1}.')
     from atelier.handlers.meshvisibility import apply_to_staged
     result['visibility'] = apply_to_staged(target, result['uasset'])
@@ -549,8 +579,10 @@ def prepare(target, donor, selected=None):
         changes = [{'path':os.path.relpath(base + ext, root), 'before':before[ext], 'source':source}
                    for ext, source in zip(suffixes, (preview, record))]
         jobs.checkpoint()
+        other_form = _other_form(target, donor)
         token = remember(root, target, preview, None, changes, info)
-        return {'ok':True, 'game_rel':target, 'donor':donor, 'state':'fit-preview', 'fit_token':token, 'validation':info}
+        return {'ok':True, 'game_rel':target, 'donor':donor, 'state':'fit-preview', 'fit_token':token,
+                'validation':info, 'other_form':other_form}
 
 
 def preview_selection(target, donor, selected=None):

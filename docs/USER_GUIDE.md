@@ -520,8 +520,10 @@ click the hair in the viewer and choose **Swap hair**. Pick a costume or choose
 **Find a fit for me**. If the style has separate layers, tick the parts you
 want and choose **Update preview**. Untick **Main hair** to keep the original
 cut. Check the original and proposed style side by side. **Use hair
-swap** saves only the selected body and form to the mod tray. Check the other
-form separately. Check the fine strands near the eyebrows and any accessories
+swap** saves only the selected body and form to the mod tray. When both costumes
+have a matching Lobby model, tick **Preview Lobby after saving Gameplay** to
+review it next. Save each form and select both models for export.
+Check the fine strands near the eyebrows and any accessories
 that move with the hair. The preview cannot confirm in-game physics or clipping.
 
 Use the section eye controls to save which parts are hidden in the exported

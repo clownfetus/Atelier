@@ -19,9 +19,15 @@
    loose strands share a section with brows or lashes, Atelier separates the
    strands and gives them their own material. Check the fine lines along
    the fringe and the little pieces near the ears. The preview approximates shading.
-5. Choose **Try another style** to discard the preview or tick the fit check and
-   choose **Use hair swap**. This saves the body to the mod tray. Repeat for
-   the other form if needed. **Restore original** on the model removes the swap.
+5. Choose **Try another style** to discard the preview. To keep the style, tick
+   the fit check and choose **Use hair swap**. This saves the current model to
+   the mod tray.
+6. To change both forms, tick **Preview Lobby after saving Gameplay** before
+   saving the first model. If you start in Lobby, the option offers Gameplay.
+   It appears when both costumes have matching models in the other form.
+   Check the second preview and choose **Use hair swap** again. Cancelling
+   the second preview keeps the first save. Select both models in the mod tray
+   for export. **Restore original** removes the swap from the chosen form.
 
 Thin lines can live in the hairstyle’s textures, in separate geometry, or
 alongside the eyebrows. The swap takes the donor’s hair materials and keeps
@@ -34,7 +40,9 @@ The list shows installed candidates. A preview can fail if the face and hair
 are inseparable, the rig or detail levels differ, a hair section is hidden, or
 the new hair extends too far from its supporting bones. A body already edited
 in Blender needs a separate project for this shortcut. Export checks the
-original meshes and all rebuilt detail levels again. Test clipping, accessories
+original meshes, rebuilt detail levels and donor material dependencies again.
+Re-export an older saved swap to include the corrected material links.
+Test clipping, accessories
 and physics in the game before sharing. A style that fits in one direction
 can be too long for the other costume’s rig in the reverse direction.
 

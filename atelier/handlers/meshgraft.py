@@ -52,6 +52,7 @@ from pathlib import Path
 
 from atelier.config import USMAP
 from atelier.tools import uat
+from atelier.unreal_refs import imported_package, link_replacement_import
 
 _GAME_PREFIX = "/Game/Marvel/"
 
@@ -179,6 +180,17 @@ def _import_at(doc, pkg_idx):
     return imports[ii]
 
 
+def _slot_export(doc, header_size, offset):
+    """Locate the export containing this four-byte MaterialInterface reference."""
+    address = header_size + offset
+    owners = [entry for entry in doc['Exports']
+              if entry['SerialOffset'] <= address
+              and address + 4 <= entry['SerialOffset'] + entry['SerialSize']]
+    if len(owners) != 1:
+        raise RuntimeError('Could not identify the mesh export for the material dependency.')
+    return owners[0]
+
+
 def repoint(base, repoints, usmap=None, verbose=True, *, unique_names=False):
     """Repoint material slots on the staged mesh at `base` (a path with no extension).
 
@@ -217,6 +229,7 @@ def repoint(base, repoints, usmap=None, verbose=True, *, unique_names=False):
         # even for an untouched model. Only imports change in this round trip.
         from atelier.unreal_exports import preserve_export_bytes
         preserve_export_bytes(doc, uasset)
+        header_size = os.path.getsize(uasset)
         applied, patches = [], []
         slots = _mesh.material_slot_names(materials) if unique_names else []
         for slot_name, donor in repoints.items():
@@ -235,6 +248,10 @@ def repoint(base, repoints, usmap=None, verbose=True, *, unique_names=False):
 
             new_pkg_idx = _add_import(doc, pkg_path, 0, old_pkg)
             new_obj_idx = _add_import(doc, obj_name, new_pkg_idx, old)
+            # The async loader needs the donor object before it reads the mesh.
+            # Keep the old edge too, as other sections can share that material.
+            owner = _slot_export(doc, header_size, mat["pkg_off"])
+            link_replacement_import(doc, owner, mat["pkg_idx"], new_obj_idx)
             patches.append((mat["pkg_off"], new_obj_idx))
             applied.append(f"{slot_name}: {old['ObjectName']} -> {obj_name} ({pkg_path})")
             if verbose:
@@ -272,7 +289,6 @@ def repoint(base, repoints, usmap=None, verbose=True, *, unique_names=False):
 def verify_repoints(uasset, repoints, usmap=None):
     """Read the rebuilt package, not the index fallback, for every requested binding."""
     from atelier.handlers import mesh
-    from atelier.unreal_refs import imported_package
     path = Path(uasset)
     _, names = mesh.skeletal_name_table(path.read_bytes(), path.stem)
     raw = path.with_suffix('.uexp').read_bytes()
@@ -284,11 +300,20 @@ def verify_repoints(uasset, repoints, usmap=None):
         if result.returncode or not receipt.is_file():
             raise RuntimeError('Could not read back the replacement mesh material slots.')
         doc = json.loads(receipt.read_text(encoding='utf-8-sig'))
+        header_size = path.stat().st_size
         for name, donor in repoints.items():
-            index = slots.index(name)
-            package = imported_package(doc, materials[index]['pkg_idx'])
+            mat = materials[slots.index(name)]
+            index = mat['pkg_idx']
+            package = imported_package(doc, index)
+            # Legacy extraction of a standalone mod can label external objects
+            # Export_N. The package path and object index survive that round trip.
             if not package or package[1] != donor:
                 raise RuntimeError('The cooked mesh did not retain the donor material for ' + name)
+            owner = _slot_export(doc, header_size, mat['pkg_off'])
+            if not any(index in (owner.get(field) or ()) for field in (
+                    'CreateBeforeSerializationDependencies', 'SerializationBeforeSerializationDependencies',
+                    'CreateBeforeCreateDependencies', 'SerializationBeforeCreateDependencies')):
+                raise RuntimeError('The cooked mesh lost the donor material dependency for ' + name)
 
 
 def _main(argv):

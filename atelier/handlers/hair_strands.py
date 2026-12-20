@@ -12,8 +12,9 @@ import numpy as np
 
 from atelier.handlers import mesh
 
-HAIR_BONE = re.compile(r'(?:^|_)(?:hair(?:[a-c](?=\d))?|bangs?|braids?|ponytail|fringe)(?:_|\d|$)', re.I)
+HAIR_BONE = re.compile(r'(?:^|_)(?:hair(?:[a-h](?=\d))?|bangs?|braids?|ponytail|fringe)(?:_|\d|$)', re.I)
 SUPPORT = re.compile(r'(?:head|neck_0[12])', re.I)
+_HAIR_ROOT = re.compile(r'hair_\d+_root', re.I)
 _FIELDS = ('positions', 'uv', 'color', 'normal', 'tangent', 'tan_w', 'morph_ids',
            'morph_lods', 'morph_rest', 'global_idx', 'weight', 'skin_source')
 
@@ -29,13 +30,18 @@ def _islands(part, bones):
     edges = tris.ravel(), np.roll(tris, 1, axis=1).ravel()
     graph = csr_matrix((np.ones(tris.size, dtype='u1'), edges), shape=(n, n))
     count, labels = connected_components(graph, directed=False)
-    groups = np.array([1 if HAIR_BONE.search(bone['name']) else
+    groups = np.array([8 if _HAIR_ROOT.fullmatch(bone['name']) else
+                       1 if HAIR_BONE.search(bone['name']) else
                        2 if SUPPORT.fullmatch(bone['name']) else 4 for bone in bones], dtype='u1')
     flags = np.bitwise_or.reduce(np.where(part['weight'] > 0, groups[part['global_idx']], 0), axis=1)
     if not flags.all():
         raise ValueError('The fine hair has unweighted vertices.')
     islands = np.zeros(count, dtype='u1')
     np.bitwise_or.at(islands, labels, flags)
+    # Some Lobby eyelashes also follow Hair_800_Root. Protect the whole
+    # island if the root is its only hair influence. Actual locks joined
+    # to a face or attachment must still fail the check below.
+    islands[(islands & 12) == 8] |= 1
     if np.any((islands & 5) == 5):
         raise ValueError('Strands share geometry with the face or another attachment. Fit this style in Blender.')
     return labels, islands

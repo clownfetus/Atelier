@@ -41,6 +41,40 @@ def decoded_blob(sections, **options):
 
 
 class BoneIndices(unittest.TestCase):
+    def test_lobby_signed_tangents_survive_readback_and_streamed_metadata(self):
+        source = section(20)
+        source['tan_w'][1] = -1
+        model, lod, _ = decoded_blob([source], high_precision=True)
+        self.assertEqual(struct.unpack_from('<II', model.uexp, lod['tan_off']-8), (16, 3))
+        self.assertEqual(struct.unpack_from('<8h', model.uexp, lod['tan_off']+16),
+                         (32767, 0, 0, 32767, 0, 0, 32767, -32767))
+        normal, tangent, sign = model.normals_tangents(lod)
+        np.testing.assert_array_equal(normal, source['normal'])
+        np.testing.assert_array_equal(tangent, source['tangent'])
+        np.testing.assert_array_equal(sign, source['tan_w'])
+        streamed = types.SimpleNamespace(uexp=bytearray(128))
+        struct.pack_into('<I', streamed.uexp, 0, 100)
+        lod['layout']['size_offset'] = 0
+        mesh.Mesh._patch_mirror(streamed, lod, 100, len(model.uexp), 3, 3, 3, 3)
+        header, _ = meshsurvey._read_availability(streamed.uexp, 8, False, len(streamed.uexp))
+        self.assertEqual(header['hi_prec_tangent'], 1)
+        self.assertIn(lod['tail_off'], meshsurvey._tail_candidates(header))
+
+    def test_lobby_decoder_reads_signed_words_and_checks_the_stride(self):
+        model, lod, _ = decoded_blob([section(20)])
+        start = lod['tan_off']
+        model.uexp[start:start+24] = struct.pack('<8h', 7126,11440,-29867,32767,-11463,29480,8557,-32767)*3
+        lod['layout']['blob_end'] += 24
+        struct.pack_into('<I', model.uexp, start-12, 1)
+        struct.pack_into('<I', model.uexp, start-8, 16)
+        model._locate_vertex_buffers(lod)
+        normal, tangent, sign = model.normals_tangents(lod)
+        np.testing.assert_allclose(normal[2], np.array([-11463,29480,8557])/32767)
+        np.testing.assert_array_equal(sign, [-1,-1,-1])
+        struct.pack_into('<I', model.uexp, start-12, 0)
+        with self.assertRaisesRegex(ValueError, 'tangent'):
+            model._locate_vertex_buffers(lod)
+
     def test_reuse_fixed_skin_rows_requires_the_same_section_and_palette(self):
         from atelier.handlers.mesh_skin import copy_skin_rows
         sections = [section(274), section(24, 1)]
