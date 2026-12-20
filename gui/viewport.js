@@ -5,9 +5,10 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader }    from 'three/addons/loaders/GLTFLoader.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { studioEnvironment, studioRoom } from './studio-environment.js';
 import './viewport-skinning.js';
 import { createPreviewGltfLoader } from './viewport-preview-gltf.js';
+import { presentationClock } from './viewport-preparation.js';
 import { createViewportInspection } from './viewport-inspection.js';
 import { createViewportIsolation } from './viewport-isolation.js';
 import { createViewportAnimation } from './viewport-animation.js';
@@ -65,6 +66,13 @@ function stopTextureScan() {
   paintNorthScan(0);
   delete $('viewport-stage').dataset.northTextures;
   invalidateFrame();
+}
+function advanceTextureScan() {
+  if (!textureScan) return;
+  const t = textureScan.progress();
+  if (t >= 1 || window.AtelierNorthContinuity?.mode() !== 'full') return stopTextureScan();
+  const gain = Math.min(1, t*12, (1-t)*7);
+  paintNorthScan(gain, t*1.38-.17, renderer.getPixelRatio());
 }
 function clearTextureBacklight() {
   stopTextureScan();
@@ -333,10 +341,26 @@ async function materialTexture(url, load = materialLoad) {
   if (!response.ok) throw Error('Texture unavailable');
   const blob = await response.blob();
   load?.controller.signal.throwIfAborted();
+  // Preview maps use the glTF UV orientation. Decode off the draw path.
+  // Keeping straight alpha also preserves RGB in transparent mask pixels.
+  if (typeof createImageBitmap === 'function' && blob.type === 'image/png') {
+    const image = await createImageBitmap(blob, {premultiplyAlpha:'none', colorSpaceConversion:'none'}).catch(() => null);
+    if (image) {
+      if (load?.controller.signal.aborted) { image.close(); load.controller.signal.throwIfAborted(); }
+      const texture = new THREE.Texture(image);
+      texture.flipY = false;
+      texture.needsUpdate = true;
+      texture.addEventListener('dispose', () => image.close());
+      return texture;
+    }
+  }
   const objectUrl = URL.createObjectURL(blob);
   let texture;
   try {
     texture = await texLoader.loadAsync(objectUrl);
+    // The image load event may precede decoding. Do not make first paint
+    // synchronously decode every map in the same frame as the pose change.
+    await texture.image.decode?.();
     load?.controller.signal.throwIfAborted();
     return texture;
   } catch (error) { texture?.dispose(); throw error; }
@@ -481,11 +505,14 @@ function paramRgb(name, idx) {
   return rgba.slice(0,3).map(value=>Math.max(0,value)); // The renderer applies filmic tone mapping once.
 }
 
-function init() {
+function init(roomPixels) {
   if (inited) return;
   const canvas = $('viewport-canvas');
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  // Read the driver limit once before submitting any scene work. The first
+  // map must not synchronously drain the draw queue for this capability.
+  renderer.capabilities.getMaxAnisotropy();
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
@@ -493,11 +520,8 @@ function init() {
   let environment = null;
   function buildEnvironment() {
     environment?.dispose();
-    const room = new RoomEnvironment(), pmrem = new THREE.PMREMGenerator(renderer);
-    // One small, offline studio environment shared by every model open.
-    environment = pmrem.fromScene(room, .04);
+    environment = studioEnvironment(renderer, roomPixels);
     scene.environment = environment.texture;
-    room.dispose(); pmrem.dispose();
   }
   buildEnvironment();
   window.addEventListener('pagehide', () => environment?.dispose(), {once:true});
@@ -581,6 +605,7 @@ function init() {
     comparisonChanged:refreshSignalRail,
     context:()=>({project:viewportProject,skin:currentSkin||meshSkin}),
     references:{
+      lookRow:target => assembly?.lookRow(target),
       fetch:projectFetch, identity:() => ({project:viewportProject, generation,
         mesh:meshMeta.find(row => row?.kind === 'body')?.game_rel || meshMeta[0]?.game_rel,
         form:lobbyShape == null ? 'gameplay' : 'lobby-'+lobbyShape, skin:meshSkin, chroma:chromaSkin}),
@@ -594,6 +619,7 @@ function init() {
     withSurfaceIsolation:surfaceIsolation.run,
     deforming:() => animation.playing() || animation.loading(),
     settleArtwork:artwork.settle,
+    advanceTextureScan, stopTextureScan,
     pickingArea:() => artwork.active() || areaProof?.picking(),
     pickArea:hit => artwork.active() ? artwork.pick(hit) : areaProof?.pick(hit),
     pickingColour:() => recolour.picking(),
@@ -752,6 +778,13 @@ function stopFrames() {
 function animate(now) {
   raf = 0;
   if (!canRender()) { lastFrame = 0; return; }
+  if (modelLoading && !modelRoot.children.length) {
+    // Keep the loading glyph responsive while geometry is still in flight.
+    // Clear the old scene without linking grid and floor shaders in isolation.
+    renderer.clear();
+    lastFrame = 0;
+    return;
+  }
   animation.update(lastFrame ? Math.min((now-lastFrame)/1000,.05) : 0); lastFrame = now;
   for (const object of objects) if (object.kind === 'weapon') {
     if(object.paired)object.paired.root.visible=object.root.visible && object.hand==='both' && !!object.paired.binding;
@@ -759,19 +792,9 @@ function animate(now) {
     if(object.paired?.root.visible)updateWeapon(object.paired,object.paired.binding);
   }
   controls.update();
-  let scanning = false;
-  if (textureScan) {
-    const t = (now - textureScan.start) / 1120;
-    if (t >= 1 || window.AtelierNorthContinuity?.mode() !== 'full') stopTextureScan();
-    else {
-      const gain = Math.min(1, t*12, (1-t)*7);
-      paintNorthScan(Math.max(0,gain), t*1.38-.17, renderer.getPixelRatio());
-      scanning = true;
-    }
-  }
   const moving = surfaceIsolation.run(() => inspection.render());
   skinVfx.drawGuide(camera, $('viewport-showcase').getAttribute('aria-pressed') !== 'true');
-  if (moving || scanning || animation.playing()) invalidateFrame();
+  if (moving || textureScan || animation.playing()) invalidateFrame();
   if (!raf) lastFrame = 0;
 }
 document.addEventListener('visibilitychange', () => {
@@ -1814,7 +1837,12 @@ async function refreshAssemblyMeshes(changed, handoff) {
     if(!replacements.length)return;
     // Decode in parallel. Keep the current scene painted until the dock flight
     // finishes or is interrupted, before the first expensive replacement draw.
-    if (handoff) await handoff;
+    if (handoff) {
+      await handoff;
+      // Let the last contact paint before replacing the rig. A promise
+      // continuation alone runs inside the final animation frame.
+      if (gen === generation && !document.hidden) await new Promise(resolve => setTimeout(resolve, 0));
+    }
     if (gen !== generation) return;
     if (hasPendingEdits() || recolour.pending()) {
       note('The replacement was saved. Finish your current edits, then reopen the preview to see it.', 'warning');
@@ -2221,13 +2249,16 @@ async function loadMaterialSet(skinId, load, additions=null) {
   backlight.hidden = false;
   if (!textureScan && canRender() && modelRoot?.children.length &&
       textureBacklightBatches.size === 1 && window.AtelierNorthContinuity?.mode() === 'full') {
-    textureScan = {start:performance.now(), token:backlightBatch};
+    textureScan = {start:performance.now(), token:backlightBatch, progress:presentationClock(1120)};
     $('viewport-stage').dataset.northTextures = '';
     invalidateFrame();
   }
   const results = await Promise.allSettled(texJobs.map(job => job.pending.finally(() => { done++; tick(); }))).finally(() => {
     textureBacklightBatches.delete(backlightBatch);
-    if (textureScan?.token === backlightBatch) stopTextureScan();
+    // The loading indicator ends with the real requests. The light belongs
+    // to the first drawable model, which can arrive after the final upload.
+    // A cache hit too brief to reveal the backlight needs no scan.
+    if (textureScan?.token === backlightBatch && performance.now() - textureScan.start < 160) stopTextureScan();
     backlight.hidden = !textureBacklightBatches.size;
   });
   if (spinner) spinner.remove();
@@ -3058,7 +3089,11 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
   if (!current() || !(await canLeave()) || !current()) return;
   // Capture the card before Studio obscures the Library. Never retain its DOM node in the loader.
   const origin = intent?.origin || (intent?.sourceTile?.isConnected ? intent.sourceTile.getBoundingClientRect() : null);
-  init();
+  if (!inited) {
+    const pixels = await studioRoom();
+    if (!current()) return;
+    init(pixels);
+  }
   viewportProject = window.atelierProject?.() || '';
   loader.setRequestHeader({ 'X-Atelier-Project': encodeURIComponent(viewportProject) });
   meshSkin = skinId; chromaSkin = materialSet;
@@ -3166,7 +3201,11 @@ async function openMesh(gameRel, name, skinId, angleRequest = null) {
   const current = beginSceneIntent();
   window.atelierCancelRosterOpen?.();
   if (!(await canLeave()) || !current()) return;
-  init();
+  if (!inited) {
+    const pixels = await studioRoom();
+    if (!current()) return;
+    init(pixels);
+  }
   viewportProject = window.atelierProject?.() || '';
   loader.setRequestHeader({ 'X-Atelier-Project': encodeURIComponent(viewportProject) });
   const _sk = skinId || skinFromGameRel(gameRel);

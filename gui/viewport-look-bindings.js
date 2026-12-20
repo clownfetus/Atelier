@@ -1,4 +1,5 @@
 // Compare only independently verified cooked mesh/slot/material identities.
+import {materialProofRows} from './viewport-proof.js';
 import {assetKey, boundTextures, verifiedBinding} from './assembly-data.js';
 
 export function lookBinding(info) {
@@ -48,7 +49,8 @@ export function matchedLookBindings(left,right) {
           first.custom !== second.custom) { unmatched = true; continue; }
       maps.push({slot:parameter,path:second.path,changed:!!(first.version && second.version && first.version !== second.version)});
     }
-    rows.push({name:b.name,path:b.path, mesh:b.binding.mesh,slot:b.binding.slot,maps});
+    const changed = maps.some(map => map.changed) || materialProofRows(a,b).length > 0;
+    rows.push({name:b.name,path:b.path, mesh:b.binding.mesh,slot:b.binding.slot,maps,changed});
   }
   if ([...left.materials,...right.materials].some(row=>row.visible && !key(row))) unmatched = true;
   return {matched:rows.length > 0, rows, note:!rows.length

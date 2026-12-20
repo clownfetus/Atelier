@@ -272,8 +272,9 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
     modelRoot.traverse(mesh=>{if(mesh.isMesh){restore.push([mesh,mesh.material]);mesh.material=Array.isArray(mesh.material)?mesh.material.map(m=>shown(m,mesh)):shown(mesh.material,mesh);}});
     try{draw();}finally{for(const [mesh,material]of restore)mesh.material=material;grid.visible=floorVisible;}
   }
-  function drawOutline(selection, originalFor = null, contour = false) {
+  function drawOutline(selection, originalFor = null, contour = false, preparation = null) {
     if(!selection && !contour)return;
+    let pending = false;
     const names = selection?.names || (selection instanceof Set ? selection : new Set([selection]));
     const section=selection?.section, geometry=section?.object?.geometry;
     const range=geometry ? {...geometry.drawRange} : null;
@@ -290,9 +291,20 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
         const outlined = contour ? !source.transparent && !source.userData.skipGalleryContour
           && !(source.userData.hairSurface && source.alphaTest > 0)
           : names.has(m.name) && (!section || mesh === section.object);
-        return outlined ? outlineFor(source) : invisible;
-      },()=>renderer.render(scene,camera));
-    } finally {renderer.autoClear=clear;if(geometry)geometry.setDrawRange(range.start,range.count);}
+        if (!outlined) return invisible;
+        const material = outlineFor(source);
+        preparation?.observe(mesh, material);
+        return material;
+      },()=>{
+        if (preparation && !preparation.ready()) { pending = true; return; }
+        renderer.render(scene, camera);
+      });
+      return pending;
+    } finally {
+      preparation?.finish();
+      renderer.autoClear=clear;
+      if(geometry)geometry.setDrawRange(range.start,range.count);
+    }
   }
   function renderGallery(drawScene, reticle) {
     const opaque = new Set(), translucent = new Set();

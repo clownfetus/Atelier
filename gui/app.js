@@ -1041,6 +1041,9 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
         if (grid.children[index] !== root) grid.insertBefore(root, grid.children[index] || null);
       });
       for (const root of roots.values()) { forgetCard(root); root.remove(); }
+      // Home alone reserves the metadata line. Resolve it on reconciliation,
+      // not via a descendant :has() invalidated by every editor mutation.
+      if (!nav.path) grid.classList.toggle('has-specimens', !!grid.querySelector('.card-specimen-meta'));
       if (!grid.isConnected) area.replaceChildren(grid);
       if (added.length) lucide.createIcons({nodes: added});
       AtelierLibraryTools.ready(grid, focus);
@@ -2980,7 +2983,7 @@ async function saveMaterial() {
       // Refill just the preview the user already opened, from its saved
       // revision. Browsing cards alone must never start the renderer.
       if (hadStill && hadChanges && !warning && project === _activeProjectName) {
-        ball.open(submitted.game_rel, project, {}).then(result => {
+        ball.open(submitted.game_rel, project, {afterFlight:receipt?.finished}).then(result => {
           if (result?.ok) refreshLibraryMaterialStills(submitted.game_rel, project);
         }).catch(() => {}); // Superseded edits leave the ordinary swatches in place.
       }

@@ -548,6 +548,23 @@ export function createAssemblyView(api) {
     return sameLibraryBinding(actual, target) ? {section, source} : null;
   }
 
+  // A saved look identifies a cooked slot, never a transient section index.
+  // Only offer a jump when that slot still has one visible Assembly row.
+  function lookRow(target) {
+    if (!active || !target.changed) return null;
+    const {objects, metadata, data, loading} = api.state();
+    if (loading) return null;
+    const matches = modelSections(objects, metadata).filter(section => {
+      const binding = libraryBinding(section, data[section.name]);
+      return binding && binding.mesh === target.mesh && binding.slotIndex === target.slot &&
+        binding.material === target.path && section.material.visible;
+    });
+    if (matches.length !== 1) return null;
+    const row = [...$('assembly-sections').querySelectorAll('.assembly-section')]
+      .find(node => node.dataset.section === matches[0].id);
+    return row?.getClientRects().length && !row.disabled ? row : null;
+  }
+
   function resolveReviewedSlot(target) {
     const {objects, metadata, data} = api.state();
     for (const section of modelSections(objects, metadata)) {
@@ -1001,7 +1018,7 @@ export function createAssemblyView(api) {
   window.addEventListener('atelier:project-assets', schedule);
   window.addEventListener('pagehide', () => { reset(); cancelAnimationFrame(syncFrame); });
   setActive(false);
-  return {setActive, setPanelsVisible, sync:schedule, syncIsolation, restoreIsolation, reset, canEditCandidate, resolveLibraryBinding, resolveReviewedSlot, restoreLibraryBinding, clearWorklight:clearLink, clearSurfaceLabel, surfacePicked(hit) {
+  return {setActive, setPanelsVisible, sync:schedule, syncIsolation, restoreIsolation, reset, canEditCandidate, resolveLibraryBinding, resolveReviewedSlot, lookRow, restoreLibraryBinding, clearWorklight:clearLink, clearSurfaceLabel, surfacePicked(hit) {
     clearLink(); clearSurfaceLabel();
     if (hit.point) labelHit = hit;
     surface = hit; texture = null; materialFocus = false; lastMaterial = hit.name;

@@ -209,6 +209,28 @@ export function createSavedLooks(api) {
     exact.querySelector('ul').replaceChildren(...pair.rows.map(row => {
       const item = document.createElement('li');
       item.textContent = row.name+' · slot '+row.slot+' · '+row.path+' · '+row.mesh;
+      // Focus the live section only on an explicit request. A comparison
+      // must never apply an edit, change the selected surface or move the view.
+      if (row.changed && right.state.geometry === ctx.live.state.geometry && api.lookRow?.(row)) {
+        const jump = document.createElement('button');
+        jump.type = 'button';
+        jump.className = 'btn';
+        jump.textContent = 'Show in Assembly';
+        jump.setAttribute('aria-label', 'Show '+row.name+' in Assembly');
+        jump.onclick = () => {
+          if (!current(ctx) || ctx.left !== left || ctx.right !== right || sides.some(side => side.disabled)) return;
+          const target = api.lookRow(row);
+          if (!target) {
+            status.textContent = 'This slot is no longer visible in Assembly.';
+            return;
+          }
+          close();
+          target.scrollIntoView({block:'nearest', inline:'nearest', behavior:'instant'});
+          target.focus({preventScroll:true});
+          window.AtelierNorthContinuity?.destination(target);
+        };
+        item.append(' ', jump);
+      }
       if (row.maps.length) {
         const maps = document.createElement('ul');
         for (const map of row.maps) {

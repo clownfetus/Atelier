@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createViewportPreparation } from './viewport-preparation.js';
 import { createCaptureHandoff } from './viewport-capture-handoff.js';
 import { createSurfaceAnchorProbe, createViewportPicking } from './viewport-picking.js';
 import { createViewportEffects } from './viewport-effects.js';
@@ -18,6 +19,8 @@ const directions = {perspective:[.32,.10,1], front:[0,0,1], back:[0,0,-1], left:
 export function createViewportInspection(api) {
   const {renderer, scene, camera, controls, grid, modelRoot, lights, invalidate} = api;
   const handoffs = createCaptureHandoff(api);
+  const preparation = createViewportPreparation(renderer, scene, camera);
+  renderer.domElement.addEventListener('webglcontextrestored', preparation.reset);
   let view = 'perspective', fitOnResize = true, wireframe = false, showGrid = true;
   let gameGrid = false;
   const gameStage = createGalleryStage($('viewport-stage'), refresh, () => reducedMotion.matches, api.beginGalleryLoad);
@@ -214,6 +217,7 @@ export function createViewportInspection(api) {
   let cameraMove = null, weightedMotion = null, lightingMove = null;
   // Showcase keeps its own floor toggle so its default look stays floorless.
   let showcaseMode=false,showcaseBackdrop=null,showcaseGrid=false;
+  let showcasePresented = false;
   // Inspection overlays would leak into Showcase captures, so Showcase disables them with a reason.
   const editingControls=new Map(['viewport-wireframe','viewport-regions','viewport-edited','viewport-original','viewport-wipe','viewport-qa-ghost','viewport-qa-backfaces','viewport-qa-stress'].map(id=>[id,$(id)?.title || '']));
   let meshQa = null, meshQaPromise = null;
@@ -418,12 +422,16 @@ export function createViewportInspection(api) {
   function drawShowcase(){
     if(!showcaseArt()){showcaseBackdrop?.remove();showcaseBackdrop=null;return;}
     if(!showcaseBackdrop){showcaseBackdrop=document.createElement('canvas');showcaseBackdrop.className='vp-showcase-backdrop';showcaseBackdrop.setAttribute('aria-hidden','true');$('viewport-stage').prepend(showcaseBackdrop);}
+    // A cold toon pass may still be linking. Keep the old floor and its
+    // background together until the model can change in the same paint.
+    showcaseBackdrop.hidden = !showcasePresented && modelRoot.children.length > 0;
     const width=Math.max(1,$('viewport-stage').clientWidth),height=Math.max(1,$('viewport-stage').clientHeight-58);
     showcaseBackdrop.width=width;showcaseBackdrop.height=height;
     const context=showcaseBackdrop.getContext('2d');if(context)window.AtelierShowcaseArt.draw(context,width,height,showcaseDrawOptions());
   }
   function setShowcase(value){
     finishLighting();
+    if (!value) showcasePresented = false;
     showcaseMode=!!value;$('viewport-showcase').setAttribute('aria-pressed',String(showcaseMode));
     $('viewport-stage').classList.toggle('vp-showcase',showcaseMode);showcaseBackdrop?.remove();showcaseBackdrop=null;
     const select=$('viewport-backdrop');
@@ -987,7 +995,7 @@ export function createViewportInspection(api) {
   }
 
   // Showcase honours View settings; the canonical mod-card poster ignores them.
-  function renderPass(original = false, showcase = false, comic=false,canonical=false) {
+  function renderPass(original = false, showcase = false, comic=false,canonical=false, interactive=false) {
     const restore = [];
     const gridVisible=grid.visible,toon=comic&&lighting!=='hero-gallery'&&(canonical||!['flat','emissive'].includes(lighting));
     const {showAbilityWeapons} = api.materials();
@@ -999,7 +1007,11 @@ export function createViewportInspection(api) {
       const shown = m => m.userData?.heldDuplicate || (m.userData?.previewAbilityWeapon && !showAbilityWeapons)
         ? replacedCopy : !m.visible ? m : displayMaterial(m, original, showcase, toon, mesh);
       mesh.material = Array.isArray(mesh.material) ? mesh.material.map(shown) : shown(mesh.material);
+      if (interactive) preparation.observe(mesh);
     });
+      if (interactive && !preparation.ready()) return false;
+      if (interactive && comic) showcaseDuo?.tick();
+      if (interactive && !showcase) api.advanceTextureScan?.();
       const previousClear = renderer.autoClear;
       try {
         if (!canonical && gameBackdrop() && gameStage.render(renderer)) renderer.autoClear = false;
@@ -1008,14 +1020,23 @@ export function createViewportInspection(api) {
         } else renderer.render(scene, camera);
       } finally { renderer.autoClear = previousClear; }
       if (!canonical && lighting !== 'flat' && !(regions && !showcase)) effects.drawBloom();
+      if (interactive && comic && showcaseMode && !showcasePresented) {
+        showcasePresented = true;
+        if (showcaseBackdrop) showcaseBackdrop.hidden = false;
+      }
     }
-    finally { for (const [mesh, material] of restore) mesh.material = material;grid.visible=gridVisible; }
+    finally {
+      if (interactive) preparation.finish();
+      for (const [mesh, material] of restore) mesh.material = material;
+      grid.visible = gridVisible;
+    }
   }
 
   function render(showcase = false,comic=showcaseMode,canonical=false) {
     const captured=showcase;
     if (captured || canonical) showcaseDuo?.settle();
-    const separating = !captured && !canonical && showcaseDuo?.tick();
+    if (captured || canonical || capture || comic || comparison === 'wipe') api.stopTextureScan?.();
+    const separating = !captured && !canonical && showcaseDuo?.state().separating;
     meshQa?.syncPose();
     showcaseDuo?.syncPose();
     const moving = () => separating || !!cameraMove || !!weightedMotion || !!lightingMove || effects.moving() || (gameBackdrop() && gameStage.moving());
@@ -1033,8 +1054,9 @@ export function createViewportInspection(api) {
     uvMarker.visible = !!uvAnchor && !showcase && !capture;
     const originalFor = material => originals.get(material);
     if (comparison !== 'wipe' || showcase) {
-      renderPass(!showcase && comparison === 'original', showcase,comic,canonical);
-      if (!showcase) effects.drawOutline(related || hovered, comparison === 'original' ? originalFor : null);
+      if (renderPass(!showcase && comparison === 'original', showcase, comic, canonical, !captured && !capture && !canonical) === false) return true;
+      if (!showcase && effects.drawOutline(related || hovered, comparison === 'original' ? originalFor : null,
+        false, capture ? null : preparation)) return true;
       return moving();
     }
     const size = renderer.getSize(new THREE.Vector2());
@@ -1892,6 +1914,7 @@ export function createViewportInspection(api) {
   $('viewport-capture-cancel').addEventListener('click', () => capture?.abort());
 
   function clearMaterials() {
+    preparation.reset();
     clearPoseGuide();
     clearUV();
     showcaseDuo?.clear();

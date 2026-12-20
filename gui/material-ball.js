@@ -36,7 +36,7 @@
     return image;
   }
 
-  async function open(gameRel, project, {signal, canvas} = {}) {
+  async function open(gameRel, project, {signal, canvas, afterFlight} = {}) {
     const epoch = projectEpoch.get(project) || 0;
     const guard = () => {
       if (signal?.aborted || (projectEpoch.get(project) || 0) !== epoch || window.atelierProject?.() !== project) throw stale();
@@ -78,6 +78,9 @@
         } catch (error) { prepared.dispose(); throw error; }
       }
       if (image) return retain(assetKey, revisionKey, image);
+      // Fetch the committed recipe immediately. Keep the new offscreen
+      // WebGL render and readback out of the closing editor's flight.
+      if (afterFlight) { await afterFlight; guard(); }
       const task = tail.then(async () => {
         guard();
         const existing = byRevision.get(revisionKey);

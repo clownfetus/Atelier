@@ -45,7 +45,7 @@
 }
 #material-overlay[data-north-answer] .mat-modal > :is(.material-editor-workspace,.mat-foot,.shared-banner) { display:none; }
 #material-overlay[data-north-answer] #mat-close { visibility:hidden; }
-#viewport-materials:has(> .north-question) > :not(.north-question) { display:none; }
+#viewport-overlay[data-north-answer] #viewport-materials > :not(.north-question) { display:none; }
 #viewport-overlay.active #viewport-stage[data-north-textures] #viewport-texture-backlight:not([hidden])::before {
   display: none;
 }

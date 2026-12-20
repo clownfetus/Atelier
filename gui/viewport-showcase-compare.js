@@ -4,6 +4,7 @@
  *   2. Client-side WebM turntable video capture (Discord / Nexus ready)
  */
 import {createComparisonTextures, createCompressedTextureLoader} from './showcase-texture.js';
+import {presentationClock} from './viewport-preparation.js';
 import {bindComparisonPose} from './viewport-comparison-pose.js';
 
 export function computeDuoOffsets(boxWidth, minGap = 0.28) {
@@ -106,7 +107,7 @@ export function createShowcaseDuo({
     if (originalBox.isEmpty() || editedBox.isEmpty() || !Number.isFinite(nudge) || nudge <= .008) {
       settle(); return;
     }
-    separation = {group,edited,originalX,rel,nudge,start:performance.now()};
+    separation = {group,edited,originalX,rel,nudge,progress:presentationClock(225)};
     shift(separation,nudge);
     invalidate();
   }
@@ -118,7 +119,9 @@ export function createShowcaseDuo({
     if (!mayMove() || primaryMeshRel?.() !== move.rel || move.group.parent !== modelRoot) {
       settle(); return false;
     }
-    const progress = Math.min(1, (performance.now() - move.start) / 225);
+    // Shader and map preparation can span several frames. Spend the
+    // separation on the first drawable pair, never on load time.
+    const progress = move.progress();
     if (progress >= 1) { settle(); return false; }
     shift(move, move.nudge * (1-progress) ** 3);
     return true;

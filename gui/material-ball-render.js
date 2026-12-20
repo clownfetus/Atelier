@@ -1,6 +1,6 @@
 // One deliberately lazy, short-lived renderer. Displays existing texture maps only.
 import * as THREE from 'three';
-import { RoomEnvironment } from './vendor/three/jsm/environments/RoomEnvironment.js';
+import { studioEnvironment, studioRoom } from './studio-environment.js';
 
 const SIZE = 192;
 const DEFAULT_YAW = .22;
@@ -22,7 +22,7 @@ function dispose() {
   render.forceContextLoss();
 }
 
-function studio() {
+function studio(pixels) {
   if (rig) return rig;
   const render = new THREE.WebGLRenderer({alpha:true, antialias:true, preserveDrawingBuffer:false});
   try {
@@ -31,15 +31,7 @@ function studio() {
     render.outputColorSpace = THREE.SRGBColorSpace;
     render.toneMapping = THREE.NeutralToneMapping;
     const scene = new THREE.Scene();
-    const room = new RoomEnvironment();
-    const pmrem = new THREE.PMREMGenerator(render);
-    let lighting;
-    try {
-      lighting = pmrem.fromScene(room, .04);
-    } finally {
-      room.dispose();
-      pmrem.dispose();
-    }
+    const lighting = studioEnvironment(render, pixels);
     scene.environment = lighting.texture;
     scene.environmentIntensity = .68;
     const key = new THREE.DirectionalLight(0xffffff, 2.1);
@@ -124,9 +116,11 @@ export async function prepare(spec, get, guard) {
     for (const bitmap of Object.values(bitmaps)) bitmap.close();
   };
   try {
+    const room = studioRoom();
     const results = await Promise.allSettled(Object.entries(spec.maps).map(async ([role, url]) => {
       bitmaps[role] = await imageFor(url, get);
     }));
+    const pixels = await room;
     guard();
     const failed = results.find(result => result.status === 'rejected');
     if (failed) throw failed.reason;
@@ -136,6 +130,17 @@ export async function prepare(spec, get, guard) {
     activeSessions++;
     counted = true;
     clearTimeout(expire);
+    const {render, scene, camera, ball, key:keyLight} = studio(pixels);
+    if (render.extensions.has('KHR_parallel_shader_compile')) {
+      // Only the synchronous submission needs the shared sphere. Another
+      // draft may replace it while this shader program is linking.
+      let linked;
+      ball.material = material;
+      try { linked = render.compileAsync(scene, camera); }
+      finally { ball.material = null; }
+      await linked;
+      guard();
+    }
     function renderFrame(draft, size, view) {
       guard();
       if (closed) throw new Error('Material preview closed.');
@@ -147,7 +152,6 @@ export async function prepare(spec, get, guard) {
       material.normalScale.setScalar(bound(scalars.normalintensity, normalStrength, 2));
       material.roughness = bound(scalars.roughness, roughness);
       material.metalness = bound(scalars.metallic ?? scalars.metailic, metallic);
-      const {render, scene, camera, ball, key:keyLight} = studio();
       if (render.domElement.width !== size) render.setSize(size, size, false);
       const yaw = Number.isFinite(view?.yaw) ? view.yaw : DEFAULT_YAW;
       const pitch = Number.isFinite(view?.pitch) ? view.pitch : 0;

@@ -69,7 +69,8 @@ window.__showcase={
         tab.wait_for_timeout(500);tab.evaluate('__showcase.watch();__inspection.swapMap([120,70,160])')
         baseline=tab.evaluate('__showcase.snapshot()')
         for value in ['full','calm','off']:
-            motion(value);tab.locator('#viewport-showcase').click();tab.wait_for_timeout(80)
+            motion(value);tab.locator('#viewport-showcase').click()
+            tab.locator('.vp-showcase-backdrop').wait_for(state='visible',timeout=3000)
             if value == 'full':
                 assert tab.locator('#viewport-showcase').get_attribute('aria-pressed') == 'true'
                 tab.screenshot(path=str(report/'workflow-showcase-mode.png'))
@@ -286,7 +287,9 @@ window.__showcase={
           try {
             setMode('full');await duo.toggle();
             const start=points(), full=duo.state().separating;
-            now=85;const moving=duo.tick(), mid=points();
+            now=800;duo.tick();
+            const firstFrame=points();
+            now=885;const moving=duo.tick(), mid=points();
             canvas.dispatchEvent(new PointerEvent('pointerdown'));
             const stopped=points();
             const dormant=!duo.tick()&&!duo.state().separating;
@@ -296,12 +299,13 @@ window.__showcase={
             setMode('off');await duo.toggle();
             const off=points(), offStatic=!duo.tick();
             const targets=computeDuoOffsets(1), end=[targets.editedX,targets.originalX];
-            return {start,mid,end,full,moving,stopped,dormant,originalX,calm,calmStatic,off,offStatic,
+            return {start,firstFrame,mid,end,full,moving,stopped,dormant,originalX,calm,calmStatic,off,offStatic,
                 fitted:fitted.filter(row=>row[0]===end[0]),draws};
           } finally {
             duo.clear(); performance.now=realNow; setMode(saved); edited.children[0].geometry.dispose();edited.children[0].material.dispose();
           }
         }''')
+        assert separation['firstFrame'] == separation['start'], separation
         assert separation['full'] and separation['moving'] and separation['dormant'], separation
         assert separation['start'][0] >= .5 and separation['start'][0] < separation['mid'][0] < separation['end'][0], separation
         assert separation['stopped'] == separation['end'] == separation['calm'] == separation['off'], separation
