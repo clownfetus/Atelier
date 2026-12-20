@@ -525,8 +525,10 @@ cut. Check the original and proposed style side by side. **Use hair
 swap** saves only the selected body and form to the mod tray. When the chosen
 parts also fit in Lobby, tick **Preview Lobby after saving Gameplay** to
 review it next. Save each form and select both models for export.
-Check the fine strands near the eyebrows and any accessories
-that move with the hair. The preview cannot confirm in-game physics or clipping.
+Some Lobby models share a material between the cut and facial features.
+Atelier checks that it can separate them before offering the swap. Inspect
+the eyebrows, hairline and accessories in each preview. Check the movement
+and clipping in the game before sharing.
 
 Use the section eye controls to save which parts are hidden in the exported
 mesh. In **Replace model**, choose the body or a separate weapon, then drop in

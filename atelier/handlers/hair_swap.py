@@ -25,6 +25,8 @@ _HAIR_BONE = hair_strands.HAIR_BONE
 _RIM = re.compile(r'MI_\d+(?:_\d{5,6})?(?:_MK)?_Rim_HeroDetails$', re.I)
 _RIM_SLOT = re.compile(r'(?:SK_\w+_Lobby_Rim_)?MI_Rim1?$', re.I)
 _DETAIL_SLOT = re.compile(r'MI_\w+_(?:Hair_?Cup|Lines)$', re.I)
+_NUMBERED_HAIR = re.compile(r'MI_\w+_Hair_0([12])$', re.I)
+_FACE_TAG = re.compile('睫毛|眉毛|胡须|eyelash|beard|brow', re.I)
 _RETRY = 'The installed hair or mesh changed. Preview the swap again.'
 
 
@@ -126,6 +128,7 @@ def _roles(model, path, levels):
     names = mesh.material_fnames(model.materials)
     roles = {}
     mixed = []
+    numbered = {}
     rim = None
     attachments = []
     sizes = {}
@@ -180,10 +183,16 @@ def _roles(model, path, levels):
         if any(row.get('disabled') or row.get('cloth_asset', -1) >= 0 for matches in sections for row in matches):
             raise ValueError('The hair depends on a disabled or cloth section. Use Blender for this costume.')
         tags = slot.get('gameplay_tags') or []
+        facial = any(_FACE_TAG.search(tag) for tag in tags)
         if not independent:
             mixed.append((index, material))
+            # Some Lobby bodies share both numbered material slots with
+            # facial features. Names only nominate them for the island test.
+            number = _NUMBERED_HAIR.fullmatch(label)
+            if number and material_name.casefold() == label.casefold() and not facial:
+                numbered[int(number[1])] = ((index, material), sections[0][0]['num_tris'])
             continue
-        if any(re.search('睫毛|眉毛|胡须|eyelash|beard|brow', tag, re.I) for tag in tags):
+        if facial:
             if contains_hair:
                 raise ValueError('A combined hair and face material cannot be separated safely.')
             continue
@@ -196,7 +205,12 @@ def _roles(model, path, levels):
         roles[role] = (index, material)
         sizes[role] = sections[0][0]['num_tris']
         has_roots |= contains_hair
-    if not roles or not has_roots:
+    shared = (not roles and len(numbered) == len(mixed) and 1 in numbered
+              and (2 not in numbered or numbered[2][1]*3 < numbered[1][1]))
+    if shared:
+        roles[1] = numbered[1][0]
+        mixed = [numbered[2][0]] if 2 in numbered else []
+    elif not roles or not has_roots:
         raise ValueError('No separate scalp hair was found. Face, brow and mixed sections stay on the original model.')
     if len(mixed) > 1:
         raise ValueError('Several hair layers share other body parts. Choose another costume or use Blender.')
@@ -206,7 +220,7 @@ def _roles(model, path, levels):
     detail = roles.pop(2) if standalone else mixed[0] if mixed else None
     if any(index not in mapping for index, _ in roles.values() for mapping in levels):
         raise ValueError('The scalp is missing at a lower detail level.')
-    return roles, detail, standalone, attachments, rim
+    return roles, detail, standalone, attachments, rim, shared
 
 
 @dataclass
@@ -222,6 +236,13 @@ class Body:
     slot_reserved: bool = False
     rim: tuple | None = None
     rim_masks: tuple = ()
+    scalp_masks: tuple = ()
+
+    def scalp(self, level, parts, role):
+        part = parts[self.levels[level].index(self.roles[role][0])]
+        if self.scalp_masks:
+            return hair_strands.portion(part, self.scalp_masks[level])
+        return part
 
     def detail_index(self, level, *, outline=False):
         layer = self.rim if outline else self.strands
@@ -263,9 +284,16 @@ def _load(path):
         mapping = maps[rank] if rank < len(maps) else []
         levels.append([mesh_lods.material_index(section, mapping) for section in lod['sections']])
     stamp = [meshreplace.digest(base + ext) for ext in ('.uasset', '.uexp', '.ubulk')]
-    roles, strands, standalone, attachments, rim = _roles(model, path, levels)
+    roles, strands, standalone, attachments, rim, shared = _roles(model, path, levels)
     body = Body(model, levels, roles, stamp, strands, standalone, tuple(attachments), rim=rim)
     body.slot_reserved = any(len(mapping) > len(model.materials) for mapping in maps)
+    if shared:
+        masks = []
+        for level, mapping in enumerate(levels):
+            jobs.checkpoint()
+            cut = _sections(model, level)[mapping.index(roles[1][0])]
+            masks.append(hair_strands.scalp_mask(cut, model.bones))
+        body.scalp_masks = tuple(masks)
     if strands and not standalone:
         body.masks = _strand_masks(body)
     if rim:
@@ -283,7 +311,7 @@ def _strand_masks(body, *, outline=False):
             continue
         parts = _sections(body.model, level)
         if level == 0:
-            main = parts[mapping.index(body.roles[min(body.roles)][0])]
+            main = body.scalp(level, parts, min(body.roles))
             reference = hair_strands.references(main, parts[idx], body.model.bones)
         mask = hair_strands.strand_mask(parts[idx], body.model.bones, reference)
         if level == 0 and (not mask.any() or mask.all()):
@@ -317,7 +345,12 @@ def _sections(model, level):
 
 def _swap_part(original, part, *, strands=False):
     from scipy.spatial import cKDTree
-    if original['uv'].shape[1:] != part['uv'].shape[1:] or (original['color'] is None) != (part['color'] is None):
+    uv = part['uv']
+    if original['uv'].shape[1:] == (4, 2) and uv.shape[1:] == (3, 2):
+        # Keep the destination stride and all three donor channels. The
+        # donor has no fourth set. Never truncate a wider donor layout.
+        uv = np.pad(uv, ((0,0), (0,1), (0,0)))
+    if original['uv'].shape[1:] != uv.shape[1:] or (original['color'] is None) != (part['color'] is None):
         raise ValueError('The hair uses different UV channels or vertex colours. Choose another costume.')
     if not len(part['positions']) or not len(part['triangles']) or part['triangles'].max() >= len(part['positions']):
         raise ValueError('The source hair has an incomplete triangle layout.')
@@ -327,8 +360,8 @@ def _swap_part(original, part, *, strands=False):
     if not np.all(np.isfinite(distance)) or np.median(distance) > 8 or np.max(distance) > 40:
         raise ValueError('The new hair extends too far from the original rig. Choose a closer shape or fit it in Blender.')
     # Keep the destination palette. Never import the other costume's bones, morph IDs or weights.
-    swapped = {key: part[key] for key in ('positions', 'normal', 'tangent', 'tan_w', 'color', 'uv', 'triangles', 'seams')}
-    swapped.update(mat=original['mat'], bonemap=original['bonemap'],
+    swapped = {key: part[key] for key in ('positions', 'normal', 'tangent', 'tan_w', 'color', 'triangles', 'seams')}
+    swapped.update(uv=uv, mat=original['mat'], bonemap=original['bonemap'],
                    skin_source=original['morph_ids'][nearest],
                    morph_rest=original['morph_rest'][nearest], morph_ids=original['morph_ids'][nearest],
                    morph_lods=original['morph_lods'][nearest])
@@ -396,6 +429,14 @@ def _layer_plan(base, other, selected):
     slots = {base.roles[role][0]: other.roles[role][1] for role in roles}
     touched = set(slots)
     extras = []
+    if base.scalp_masks and roles:
+        # The original material must stay on the face. Reserve the first
+        # appended slot for the new cut before allocating fine layers.
+        if base.slot_reserved:
+            raise ValueError('The lower detail material table reserves the next hair slot.')
+        index = base.roles[1][0]
+        slots[len(model.materials)] = slots.pop(index)
+        extras.append(hair_strands.extra_material(model, index))
     layers = []
     for key, outline in [('strands', False), ('outline', True)]:
         current = base.rim if outline else base.strands
@@ -430,7 +471,11 @@ def _layer_plan(base, other, selected):
 
 def _fit_plan(base, other, selected, hidden):
     model = base.model
-    if len(model.lods) != len(other.model.lods) or base.roles.keys() != other.roles.keys():
+    # Single-level Lobby models use only the full resolution donor. Never
+    # invent a missing LOD, or change the receiver's detail table.
+    same_levels = len(model.lods) == len(other.model.lods)
+    full_only = len(model.lods) == 1 and len(other.model.lods) > 1
+    if not (same_levels or full_only) or base.roles.keys() != other.roles.keys():
         raise ValueError('The hairstyles have different scalp sections or detail levels. Choose another costume.')
     if not np.allclose(_head(model), _head(other.model), rtol=0, atol=.002):
         raise ValueError('The head joints do not line up. Fit this model in Blender.')
@@ -457,14 +502,25 @@ def _fit_level(base, other, level, options, roles, layers):
 
     parts = _sections(model, level)
     source = _sections(other.model, level)
+    palettes = []
+    template = base.levels[level].index(base.roles[min(base.roles)][0])
+    anchor = base.scalp(level, parts, min(base.roles))
     for role in roles:
         index = base.roles[role][0]
         here = base.levels[level].index(index)
-        there = other.levels[level].index(other.roles[role][0])
-        parts[here], distance = fit_part(f'hair-{role}', parts[here], source[there])
-        transferred += len(parts[here]['positions'])
+        original = anchor if here == template else parts[here]
+        cut, distance = fit_part(f'hair-{role}', original, other.scalp(level, source, role))
+        if here == template:
+            anchor = cut
+        if base.scalp_masks:
+            parts[here] = hair_strands.portion(parts[here], ~base.scalp_masks[level])
+            cut['mat'] = len(model.materials)
+            parts.append(cut)
+            palettes.append(here)
+        else:
+            parts[here] = cut
+        transferred += len(cut['positions'])
         max_distance = max(max_distance, distance)
-    palettes = []
     for key, outline, destination, append in layers:
         detail = _lines(other, level, source, outline=outline) if destination is not None else None
         if append or detail is None:
@@ -474,8 +530,7 @@ def _fit_level(base, other, level, options, roles, layers):
             continue
         if append:
             # Copy skin weights from the nearest lock of the fitted scalp.
-            template = base.levels[level].index(base.roles[min(base.roles)][0])
-            piece, distance = fit_part(key, parts[template], detail, strands=True)
+            piece, distance = fit_part(key, anchor, detail, strands=True)
             piece['mat'] = destination
             parts.append(piece)
             palettes.append(template)
@@ -639,6 +694,8 @@ def rebuild(target, donor, stage, expected=None, *, selected=None):
     if result['visibility']:
         verified = mesh.Mesh(rebuilt_base)
     warnings = []
+    if base.scalp_masks or other.scalp_masks:
+        warnings.append('This style shares a material with other features. Check the hairline and brows in the preview.')
     if base.attachments or other.attachments:
         warnings.append('Some accessories follow hair joints. They stay with their original costume. Check for floating pieces.')
     if max_distance > 10:

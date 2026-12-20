@@ -31,12 +31,17 @@
    the second preview keeps the first save. Select both models in the mod tray
    for export. **Restore original** removes the swap from the chosen form.
 
+Some Lobby costumes put the main hair and facial features in one material.
+Atelier can separate them when the triangles, seams and bone weights show
+which pieces belong to the cut. The face keeps its own material and weights.
+If any piece connects the hair to the face or its weights are inconclusive,
+the shared cut stays off the list.
+
 Thin lines can live in the hairstyle’s textures, in separate geometry, or
-alongside the eyebrows. The swap takes the donor’s hair materials and keeps
-the original face. For pieces that move with the head alone, Atelier checks
-the whole piece against the original scalp and face. Uncertain pieces stay
-with the original. A separate equipment slot, such as a hat or ribbon, also
-stays with its costume. Check the fit from the side and behind before saving.
+alongside the eyebrows. For fine lines that move with the head alone, Atelier
+compares each piece with the original scalp and face. Uncertain lines and
+separate accessories such as hats stay with the original. Check the hairline,
+brows and shoulders from several angles before saving.
 
 If the list is empty, check whether the target hair is hidden. Atelier
 excludes styles when it cannot separate the hair from the face, preserve
@@ -44,10 +49,15 @@ cloth, match the rig and detail levels or keep hair close enough to the
 supporting bones. Preview still checks the rebuilt mesh. A body already edited
 in Blender needs a separate project for this shortcut. Export checks the
 original meshes, rebuilt detail levels and donor material dependencies again.
+
+Swaps can work in one direction. A Lobby model with one detail level can
+take the full-resolution hair from a costume with more levels. The reverse
+would leave the distant views without hair. A model with four UV channels
+can take hair with three, while a three-channel model cannot take all four.
+The new cut must also stay close enough to its supporting bones.
+
 Re-export an older saved swap to include the corrected material links.
-Test clipping, accessories
-and physics in the game before sharing. A style that fits in one direction
-can be too long for the other costume’s rig in the reverse direction.
+Test clipping, accessories and physics in the game before sharing.
 
 ## Paint the colour and shine maps
 

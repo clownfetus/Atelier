@@ -23,7 +23,7 @@ _FIELDS = ('positions', 'uv', 'color', 'normal', 'tangent', 'tan_w', 'morph_ids'
            'morph_lods', 'morph_rest', 'global_idx', 'weight', 'skin_source')
 
 
-def _islands(part, bones):
+def _islands(part, bones, *, shared_cut=False):
     """Collapse the full weight palette onto whole, disconnected pieces."""
     from scipy.sparse import csr_matrix
     from scipy.sparse.csgraph import connected_components
@@ -31,8 +31,12 @@ def _islands(part, bones):
     n = len(part['positions'])
     if not tris.size or np.any(tris >= n) or np.any(tris < 0):
         raise ValueError('Invalid triangles in the fine hair section.')
-    edges = tris.ravel(), np.roll(tris, 1, axis=1).ravel()
-    graph = csr_matrix((np.ones(tris.size, dtype='u1'), edges), shape=(n, n))
+    start, end = tris.ravel(), np.roll(tris, 1, axis=1).ravel()
+    if shared_cut:
+        # A UV seam can split one surface into disconnected triangle sets.
+        owners, refs, _ = _seam_links(part['seams'], n)
+        start, end = np.concatenate((start, owners)), np.concatenate((end, refs))
+    graph = csr_matrix((np.ones(start.size, dtype='u1'), (start, end)), shape=(n, n))
     count, labels = connected_components(graph, directed=False)
     groups = np.array([8 if _HAIR_ROOT.fullmatch(bone['name']) else
                        1 if HAIR_BONE.search(bone['name']) else
@@ -45,10 +49,25 @@ def _islands(part, bones):
     # Some Lobby eyelashes also follow Hair_800_Root. Protect the whole
     # island if the root is its only hair influence. Actual locks joined
     # to a face or attachment must still fail the check below.
-    islands[(islands & 12) == 8] |= 1
+    if not shared_cut:
+        islands[(islands & 12) == 8] |= 1
     if np.any((islands & 5) == 5):
         raise ValueError('Strands share geometry with the face or another attachment. Fit this style in Blender.')
     return labels, islands
+
+
+def scalp_mask(part, bones):
+    """Split a shared main cut only where every island has positive evidence."""
+    labels, islands = _islands(part, bones, shared_cut=True)
+    # A root or the head alone can drive lashes as well as hair. Never use
+    # proximity to guess which main surface to remove from a character.
+    if np.any((islands & 5) == 0):
+        raise ValueError('A shared scalp has pieces with no independent hair or face weights.')
+    mask = (islands[labels] & 1) != 0
+    triangles = mask[part['triangles'][:, 0]]
+    if not triangles.any() or triangles.all() or triangles.sum()*2 < len(triangles):
+        raise ValueError('A separate main cut could not be verified in this shared material.')
+    return mask
 
 
 def references(main, mixed, bones):
@@ -126,13 +145,12 @@ def seams(model, section):
     return bytes(data[offset:section['after']-4])
 
 
-def trim_seams(raw, mask):
-    """Remap duplicate indices when an island moves into a different section."""
+def _seam_links(raw, vertices):
     count, = struct.unpack_from('<I', raw)
     size, = struct.unpack_from('<I', raw, 4 + 4*count)
     if not size and not count:
-        return raw
-    if len(mask) != size:
+        return np.empty(0, dtype='u4'), np.empty(0, dtype='u4'), 0
+    if vertices != size:
         raise ValueError('Invalid hair seam vertex count.')
     values = np.frombuffer(raw, '<u4', count, 4)
     rows = np.frombuffer(raw, '<u4', size*2, 8 + 4*count).reshape(-1, 2)
@@ -142,6 +160,15 @@ def trim_seams(raw, mask):
         raise ValueError('Invalid duplicate references in the hair section.')
     owners = np.repeat(np.arange(size), lengths)
     refs = values[:len(owners)]
+    return owners, refs, count
+
+
+def trim_seams(raw, mask):
+    """Remap duplicate indices when an island moves into a different section."""
+    owners, refs, count = _seam_links(raw, len(mask))
+    size = len(mask)
+    if not count and len(raw) == 8:
+        return raw
     take = mask[owners] & mask[refs]
     indices = (np.cumsum(mask) - 1).astype('<u4')
     links = indices[refs[take]]

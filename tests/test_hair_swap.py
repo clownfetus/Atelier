@@ -58,6 +58,19 @@ def body(*, offset=0, strands=False):
                      (1,'ink') if strands else None, standalone=strands)
 
 
+def shared_body():
+    part, bones = islands()
+    part.update(mat=0, morph_ids=np.arange(6))
+    shared = body()
+    for lod in shared.model.lods:
+        lod.update(num_verts=6, sw_cnt=12)
+        lod['sections'][0].update(num_verts=6)
+    shared.model._blob = lambda _: bytes([0, 255, 0, 255, 1, 255, 2, 255, 1, 255, 2, 255])
+    shared.model.parts = [[part], [part]]
+    shared.scalp_masks = (hair_strands.scalp_mask(part, bones),)*2
+    return shared
+
+
 class Hair(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -395,7 +408,8 @@ class Hair(unittest.TestCase):
                                 section_bonemap=lambda _: [0], bones=[dict(name='Hair_05_L')])
         with patch.object(hair.meshstudio, 'cooked_slots', return_value=slots), \
                 patch.object(hair.meshstudio, 'material_bindings', return_value=bindings):
-            roles, detail, standalone, _, rim = hair._roles(model, path, [[0, 1, 2]])
+            roles, detail, standalone, _, rim, shared = hair._roles(model, path, [[0, 1, 2]])
+            self.assertFalse(shared)
             self.assertEqual(roles, {1:(0, 'MI_1029500_Hair_01')})
             self.assertEqual(detail, (1, 'MI_1029500_Hair_02'))
             self.assertTrue(standalone)
@@ -427,6 +441,105 @@ class Hair(unittest.TestCase):
         hair._remove_lines(body, 2, parts)
         self.assertFalse(parts[0]['triangles'].any())
         self.assertTrue(part['triangles'].any())
+
+    def test_shared_scalp_requires_complete_islands_including_seams_and_all_influences(self):
+        part, bones = islands()
+        np.testing.assert_array_equal(hair_strands.scalp_mask(part, bones), [True]*3+[False]*3)
+        # The duplicate table connects the first lock to a brow across a UV seam.
+        bridge = bytearray(part['seams'])
+        struct.pack_into('<I', bridge, 4, 3)
+        for compromised in (
+                dict(seams=bytes(bridge)),
+                dict(triangles=np.array([[0,1,2], [2,3,4], [3,4,5]])),
+                dict(global_idx=np.array([[1],[1],[1],[2],[1],[2]])),
+                dict(global_idx=np.array([[0],[0],[1],[1],[1],[1]])),
+                dict(global_idx=np.column_stack((part['global_idx'], [2,1,1,1,1,1])),
+                     weight=np.tile([.99,.01], (6,1)))):
+            with self.subTest(fields=tuple(compromised)), self.assertRaises(ValueError):
+                hair_strands.scalp_mask(dict(part, **compromised), bones)
+
+    def test_shared_cut_requires_matching_numbered_imports_and_no_face_tag(self):
+        labels = ['MI_1015502_Hair_02', 'MI_1015502_Hair_01']
+        slots = [dict(index=i, slot=name, mi='Materials/'+name, via='imports') for i,name in enumerate(labels)]
+        bindings = [dict(slot_index=s['index'], mapping_via='imports', game_rel=s['mi']) for s in slots]
+        model = SimpleNamespace(materials=[dict(slot_name=label) for label in labels],
+                                lods=[dict(sections=[dict(num_tris=n) for n in (100, 800)])],
+                                section_bonemap=lambda _: [0, 1], bones=[dict(name='Hair_05_L'), dict(name='l_brow')])
+        with patch.object(hair.meshstudio, 'cooked_slots', return_value=slots), \
+                patch.object(hair.meshstudio, 'material_bindings', return_value=bindings):
+            roles, detail, _, _, _, shared = hair._roles(model, TARGET, [[0, 1]])
+            self.assertTrue(shared)
+            self.assertEqual(roles[1][0], 1)
+            self.assertEqual(detail[0], 0)
+            with patch.dict(slots[1], gameplay_tags=['MaterialTag.眉毛']), self.assertRaises(ValueError):
+                hair._roles(model, TARGET, [[0, 1]])
+            with patch.dict(bindings[1], material_set_override=True), self.assertRaises(ValueError):
+                hair._roles(model, TARGET, [[0, 1]])
+            with patch.dict(slots[1], mi='Materials/MI_Other_Hair_01'), \
+                    patch.dict(bindings[1], game_rel='Materials/MI_Other_Hair_01'), self.assertRaises(ValueError):
+                hair._roles(model, TARGET, [[0, 1]])
+
+    def test_seam_can_prove_a_head_only_island_belongs_to_the_cut(self):
+        part, bones = islands()
+        part['triangles'] = np.array([[0,1,2], [3,4,5], [6,7,8]])
+        part['positions'] = np.zeros((9,3))
+        part['global_idx'] = np.vstack((part['global_idx'], [[1],[1],[1]]))
+        part['weight'] = np.ones((9,1))
+        part['seams'] = struct.pack('<II', 0, 0)
+        with self.assertRaises(ValueError):
+            hair_strands.scalp_mask(part, bones)
+        table = [(1,0)] + [(0,1)]*5 + [(1,1),(0,2),(0,2)]
+        part['seams'] = struct.pack('<4I', 2, 6, 0, 9)+np.asarray(table,'<u4').tobytes()
+        np.testing.assert_array_equal(hair_strands.scalp_mask(part, bones), [True]*3+[False]*3+[True]*3)
+
+    def test_shared_cut_keeps_the_face_slot_and_never_borrows_its_weights(self):
+        base, donor = shared_body(), body(strands=True)
+        options, roles, slots, touched, layers, extras = hair._fit_plan(base, donor, None, [])
+        self.assertEqual(slots, {2:'cut', 3:'ink'})
+        self.assertEqual(len(extras), 2)
+        self.assertIn(0, touched)
+        with patch.object(hair, '_sections', lambda model, level: list(model.parts[level])):
+            parts, palettes, *_ = hair._fit_level(base, donor, 0, options, roles, layers)
+            self.assertEqual(palettes, [0,0])
+            self.assertEqual([p['mat'] for p in parts], [0,2,3])
+            np.testing.assert_array_equal(parts[0]['skin_source'], [3,4,5])
+            np.testing.assert_array_equal(parts[0]['positions'], base.model.parts[0][0]['positions'][3:])
+            for section in parts[1:]:
+                np.testing.assert_array_equal(section['skin_source'], [0,1,2])
+            # Reversing the swap must also exclude the donor's face.
+            options, roles, _, _, layers, _ = hair._fit_plan(donor, base, None, [])
+            reverse, _, *_ = hair._fit_level(donor, base, 0, options, roles, layers)
+            np.testing.assert_array_equal(reverse[0]['positions'], base.model.parts[0][0]['positions'][:3])
+            with self.assertRaisesRegex(ValueError, 'Show'):
+                hair._check_fit(base, donor, None, [dict(slot_index=0)])
+            base.slot_reserved = True
+            with self.assertRaisesRegex(ValueError, 'reserves'):
+                hair._check_fit(base, donor, ['hair-1'], [])
+
+    def test_four_channel_target_accepts_three_without_dropping_donor_uvs(self):
+        part, _ = islands()
+        donor = dict(part, uv=np.arange(36, dtype='f4').reshape(6,3,2))
+        target = dict(part, uv=np.full((6,4,2),.5,dtype='f4'))
+        fitted, _ = hair._swap_part(target, donor)
+        self.assertEqual(fitted['uv'].shape, target['uv'].shape)
+        np.testing.assert_array_equal(fitted['uv'][:,:3], donor['uv'])
+        self.assertFalse(fitted['uv'][:,3].any())
+        self.assertTrue((target['uv']==.5).all())
+        with self.assertRaises(ValueError):
+            hair._swap_part(donor, target)
+        with self.assertRaises(ValueError):
+            hair._swap_part(target, dict(donor, color=np.ones((6,4))))
+
+    def test_single_level_target_needs_only_the_full_resolution_donor(self):
+        single, multi = body(), body(offset=100)
+        single.levels = single.levels[:1]
+        single.model.lods = single.model.lods[:1]
+        with patch.object(hair, '_sections', lambda model, level: list(model.parts[level])):
+            hair._check_fit(single, multi, None, [])
+            with self.assertRaisesRegex(ValueError, 'detail levels'):
+                hair._check_fit(multi, single, None, [])
+            with self.assertRaisesRegex(ValueError, 'too far'):
+                hair._check_fit(body(), multi, None, [])
 
     def test_weight_transfer_keeps_target_source_indices_and_rejects_implausible_fits(self):
         part, bones = islands()
