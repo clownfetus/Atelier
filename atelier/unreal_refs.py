@@ -38,11 +38,15 @@ def link_replacement_import(d, export, old_index, new_index):
                   "SerializationBeforeCreateDependencies", "CreateBeforeCreateDependencies"):
         dependencies = export.get(field)
         if isinstance(dependencies, list) and old_index in dependencies:
-            dependencies.append(new_index)
+            if new_index not in dependencies:
+                dependencies.append(new_index)
             linked = True
     if not linked:
-        export.setdefault("CreateBeforeSerializationDependencies", []).append(new_index)
+        dependencies = export.setdefault("CreateBeforeSerializationDependencies", [])
+        if new_index not in dependencies:
+            dependencies.append(new_index)
     export_index = next(i for i, entry in enumerate(d["Exports"]) if entry is export)
     depends = d.get("DependsMap", [])
-    if export_index < len(depends) and isinstance(depends[export_index], list) and old_index in depends[export_index]:
+    if (export_index < len(depends) and isinstance(depends[export_index], list)
+            and old_index in depends[export_index] and new_index not in depends[export_index]):
         depends[export_index].append(new_index)

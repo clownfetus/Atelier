@@ -12,9 +12,13 @@ import numpy as np
 
 from atelier.handlers import mesh
 
-HAIR_BONE = re.compile(r'(?:^|_)(?:hair(?:[a-h](?=\d))?|bangs?|braids?|ponytail|fringe)(?:_|\d|$)', re.I)
+# The compact joint names have no separator before "hair". Match whole
+# names so facial hair, decorations and control joints stay protected.
+HAIR_BONE = re.compile(
+    r'(?:^|_)(?:hair(?:[a-h](?=\d))?|bangs?|braids?|ponytail|fringe)(?:_|\d|$)'
+    r'|^(?:hairmain\d+|longhair_\d{3}_[a-z]\d*|backhair_\d{3}_(?:[a-z]_?\d+|root))$', re.I)
 SUPPORT = re.compile(r'(?:head|neck_0[12])', re.I)
-_HAIR_ROOT = re.compile(r'hair_\d+_root', re.I)
+_HAIR_ROOT = re.compile(r'(?:back)?hair_\d+_root', re.I)
 _FIELDS = ('positions', 'uv', 'color', 'normal', 'tangent', 'tan_w', 'morph_ids',
            'morph_lods', 'morph_rest', 'global_idx', 'weight', 'skin_source')
 

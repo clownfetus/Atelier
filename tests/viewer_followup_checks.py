@@ -1,6 +1,5 @@
 """UI integration for folder art, contextual batch controls and model replacements."""
 from io import BytesIO
-from urllib.parse import parse_qs, urlsplit
 
 from PIL import Image
 from gltf_fixture import triangle_glb
@@ -9,34 +8,42 @@ from gltf_fixture import triangle_glb
 def check_hair_forms(tab, report, checks):
     target = 'Characters/1015/1015502/Meshes/SK_1015_1015502'
     donor = 'Characters/1015/1015800/Meshes/SK_1015_1015800'
+    cut = donor.replace('1015800','1015001')
     previews, accepted = [], []
 
     def choices(route):
-        path = parse_qs(urlsplit(route.request.url).query)['game_rel'][0]
+        body = route.request.post_data_json
+        path = body['game_rel']
         suffix = '_Lobby' if path == target+'_Lobby' else ''
+        if path == cut:
+            return route.fulfill(json={'ok':True, 'form':'Gameplay', 'target_label':'1015001', 'checked':3, 'candidates':[]})
         if suffix and len(accepted) == 4:
             return route.fulfill(json={'ok':False, 'error':'This Lobby body already has a model edit.'})
+        if suffix:
+            assert body['preferred'] == donor+suffix
+            assert body['parts'] == previews[-1][2]
         route.fulfill(json={'ok':True, 'form':'Lobby' if suffix else 'Gameplay', 'target_label':'1015502',
-                            'candidates':[{'label':'1015001','game_rel':donor.replace('1015800','1015001')+suffix},
-                                          {'label':'1015800','game_rel':donor+suffix}]})
+                            'checked':5, 'candidates':[{'label':'1015001','game_rel':cut+suffix, 'parts':['hair-1']},
+                                          {'label':'1015800','game_rel':donor+suffix,'parts':body.get('parts')}]})
 
     def preview(route):
         body = route.request.post_data_json
         previews.append((body['game_rel'], body['donor'], body.get('parts')))
         lobby = body['game_rel'] == target+'_Lobby'
+        other = {'game_rel':target,'donor':donor,'form':'Gameplay'} if lobby else {
+            'game_rel':target+'_Lobby','donor':donor+'_Lobby','form':'Lobby'}
         route.fulfill(json={'ok':True, 'state':'fit-preview', 'fit_token':'trial-'+str(len(previews)),
                             'donor':body['donor'], 'game_rel':body['game_rel'],
                             'validation':{'hair_swap':True, 'lods':1 if lobby else 4,
                                           'parts':[{'id':'hair-1','label':'Main hair','selected':True},
                                                    {'id':'strands','label':'Fine strands','selected':not body.get('parts')}]},
-                            'other_form':{'game_rel':target+'_Lobby','donor':donor+'_Lobby','form':'Lobby'}
-                                if not lobby else {'game_rel':target,'donor':donor,'form':'Gameplay'}})
+                            'other_form':None if body['donor'] == cut else other})
 
     def accept(route):
         accepted.append(route.request.post_data_json['fit_token'])
         route.fulfill(json={'ok':True,'state':'hair-swap'})
 
-    tab.route('**/api/hair_swap/choices?*', choices)
+    tab.route('**/api/hair_swap/choices', choices)
     tab.route('**/api/hair_swap/preview', preview)
     tab.route('**/api/mesh_fit_accept', accept)
     tab.route('**/api/mesh_fit_discard', lambda route:route.fulfill(json={'ok':True}))
@@ -88,7 +95,26 @@ def check_hair_forms(tab, report, checks):
             use.click()
             dialog.wait_for(state='hidden')
             assert accepted == ['trial-1','trial-4','trial-5']
+    tab.evaluate('path => AtelierMeshEdit.open({game_rel:path},{preserveViewport:true,hairSwap:true})', target)
+    select = dialog.locator('#mesh-hair-donor')
+    select.select_option(cut)
+    assert 'Main hair only' in select.locator('option:checked').inner_text()
+    dialog.get_by_role('button',name='Preview hair').click()
+    confirm.wait_for()
+    assert previews[-1] == (target,cut,['hair-1'])
+    assert not dialog.get_by_role('checkbox', name='Preview Lobby after saving Gameplay').count()
+    assert not dialog.get_by_role('checkbox',name='Fine strands').is_checked()
+    tab.keyboard.press('Escape')
+    dialog.wait_for(state='hidden')
+    tab.evaluate('path => AtelierMeshEdit.open({game_rel:path},{preserveViewport:true,hairSwap:true})', cut)
+    dialog.get_by_text('No compatible hairstyles found for Gameplay.', exact=True).wait_for()
+    assert select.is_disabled() and not select.locator('option').count()
+    assert dialog.get_by_role('button',name='Preview hair').is_disabled()
+    assert 'another costume' in dialog.locator('#mesh-edit-status').inner_text()
+    tab.keyboard.press('Escape')
+    dialog.wait_for(state='hidden')
     tab.set_viewport_size(original)
+    checks.append('The picker labels main cuts, submits their checked parts and clears old options on an empty form.')
     checks.append('Lobby uses the same donor and a separate review. Cancelling or blocking Lobby keeps the Gameplay save.')
 
 

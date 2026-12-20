@@ -36,6 +36,28 @@ def islands():
     return part, bones
 
 
+def body(*, offset=0, strands=False):
+    """Two levels with three fixed-weight vertices per section, on the same head."""
+    part, bones = islands()
+    surface = hair_strands.portion(part, hair_strands.strand_mask(part, bones))
+    sections, parts = [], []
+    for i in range(2 if strands else 1):
+        ids = np.arange(3*i, 3*i+3)
+        sections.append(dict(base_vertex=3*i, num_verts=3))
+        parts.append(dict(surface, mat=i, morph_ids=ids, skin_source=ids))
+    n = 3*len(parts)
+    lod = dict(sections=sections, num_verts=n, max_bone_influences=1, variable_bones=False,
+               bone_index_16=False, bone_weight_16=False, sw_esz=1, sw_cnt=2*n, sw_off=0, lookup_cnt=0)
+    distant = list(parts)
+    distant[-1] = dict(parts[-1], positions=parts[-1]['positions'] + offset)
+    model = SimpleNamespace(materials=[dict(slot_name='Hair'), dict(slot_name='Lines')],
+                            bones=[dict(name='head', translation=[0]*3, rotation=[0,0,0,1], scale=[1]*3, parent=-1)],
+                            lods=[lod, lod], parts=[parts, distant], section_bonemap=lambda _: [0, 1, 2],
+                            _blob=lambda _: b'\x00\xff'*n)
+    return hair.Body(model, [list(range(len(parts)))]*2, {1:(0,'cut')}, [],
+                     (1,'ink') if strands else None, standalone=strands)
+
+
 class Hair(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -56,8 +78,64 @@ class Hair(unittest.TestCase):
     def test_selector_uses_installed_assets_in_the_exact_form(self):
         with patch('atelier.web.browse.char_skin_ids', return_value=['1015502','1015800','1015001']), \
                 patch('atelier.index.index_lookup', return_value={DONOR.lower()+'.uasset':(DONOR+'.uasset',)}):
-            self.assertEqual([r['game_rel'] for r in hair.choices(TARGET)['candidates']], [DONOR])
-            self.assertFalse(hair.choices(TARGET+'_Lobby')['candidates'])
+            self.assertEqual([r['game_rel'] for r in hair._installed_choices(TARGET)['candidates']], [DONOR])
+            self.assertFalse(hair._installed_choices(TARGET+'_Lobby')['candidates'])
+
+    def test_picker_checks_every_level_per_form_and_skips_an_unsupported_donor(self):
+        blocked = DONOR.replace('1015800', '1015001')
+        models = {TARGET:body(), DONOR:body(offset=100), TARGET+'_Lobby':body(), DONOR+'_Lobby':body()}
+        def load(path):
+            if path.startswith(blocked):
+                raise ValueError('Cloth')
+            return models[path]
+        lookup = {p.lower()+'.uasset':(p+'.uasset',) for p in [*models, blocked, blocked+'_Lobby']}
+        with patch('atelier.web.browse.char_skin_ids', return_value=['1015001','1015800']), \
+                patch('atelier.index.index_lookup', return_value=lookup), \
+                patch('atelier.handlers.texture.prefetch_exact'), patch.object(hair, '_load', side_effect=load), \
+                patch.object(hair, '_sections', lambda model, level: list(model.parts[level])):
+            self.assertFalse(hair.choices(TARGET)['candidates'])
+            self.assertEqual([r['game_rel'] for r in hair.choices(TARGET+'_Lobby')['candidates']], [DONOR+'_Lobby'])
+            self.assertIsNone(hair._matching_form(TARGET+'_Lobby', DONOR+'_Lobby', None))
+            self.assertEqual(hair._matching_form(TARGET, DONOR, None)['donor'], DONOR+'_Lobby')
+            with patch('atelier.handlers.meshvisibility.hidden_sections', return_value=[dict(slot_index=0)]):
+                self.assertFalse(hair.choices(TARGET+'_Lobby')['candidates'])
+                self.assertIsNone(hair._matching_form(TARGET, DONOR, None))
+
+    def test_picker_offers_a_verified_main_cut_when_only_strands_fail(self):
+        models = {TARGET:body(strands=True), DONOR:body(offset=100, strands=True)}
+        with patch('atelier.web.browse.char_skin_ids', return_value=['1015800']), \
+                patch('atelier.index.index_lookup', return_value={DONOR.lower()+'.uasset':(DONOR+'.uasset',)}), \
+                patch('atelier.handlers.texture.prefetch_exact'), patch.object(hair, '_load', side_effect=models.__getitem__), \
+                patch.object(hair, '_sections', lambda model, level: list(model.parts[level])):
+            candidate, = hair.choices(TARGET)['candidates']
+            self.assertEqual(candidate['parts'], ['hair-1'])
+            models[DONOR].model.parts[1][0] = models[DONOR].model.parts[1][1]
+            self.assertFalse(hair.choices(TARGET)['candidates'])
+
+    def test_follow_up_can_check_just_the_requested_details_without_offering_an_unfit_cut(self):
+        target, donor = TARGET+'_Lobby', DONOR+'_Lobby'
+        models = {target:body(strands=True), donor:body(strands=True)}
+        cut = models[donor].model.parts[0][0]
+        models[donor].model.parts[0][0] = dict(cut, positions=cut['positions']+100)
+        with patch('atelier.web.browse.char_skin_ids', return_value=['1015800']), \
+                patch('atelier.index.index_lookup', return_value={p.lower()+'.uasset':(p+'.uasset',) for p in models}), \
+                patch('atelier.handlers.texture.prefetch_exact'), patch.object(hair, '_load', side_effect=models.__getitem__), \
+                patch.object(hair, '_sections', lambda model, level: list(model.parts[level])):
+            self.assertFalse(hair.choices(target)['candidates'])
+            self.assertIsNotNone(hair._matching_form(TARGET, DONOR, ['strands']))
+            selection = hair.choices(target, preferred=donor, selected=['strands'])
+            self.assertEqual(selection['candidates'][0]['parts'], ['strands'])
+            self.assertFalse(hair.choices(target, preferred=DONOR, selected=['strands'])['candidates'])
+
+    def test_unsupported_target_stops_before_donors_and_hidden_hair_explains_recovery(self):
+        with patch('atelier.web.browse.char_skin_ids', return_value=['1015800']), \
+                patch('atelier.index.index_lookup', return_value={DONOR.lower()+'.uasset':(DONOR+'.uasset',)}), \
+                patch('atelier.handlers.texture.prefetch_exact') as prefetch, \
+                patch.object(hair, '_load', side_effect=[ValueError('Cloth'), body()]):
+            self.assertEqual(hair.choices(TARGET)['reason'], 'Cloth')
+            with patch('atelier.handlers.meshvisibility.hidden_sections', return_value=[dict(slot_index=0)]):
+                self.assertIn('Show', hair.choices(TARGET)['reason'])
+            prefetch.assert_not_called()
 
     def test_other_form_requires_both_exact_installed_bodies(self):
         lobby = [path+'_Lobby' for path in (TARGET, DONOR)]
@@ -154,6 +232,40 @@ class Hair(unittest.TestCase):
             meshgraft.repoint(self.base,{'Hair':'Characters/B'},verbose=False)
             self.assertEqual(asset.read_bytes(),raw[:8]+struct.pack('<i',-4)+raw[12:])
 
+    def test_cut_and_strands_using_one_material_share_a_single_load_dependency(self):
+        from subprocess import CompletedProcess
+        from atelier.handlers import mesh, meshgraft
+        header = Path(self.base+'.uasset')
+        header.write_bytes(b'header')
+        asset = header.with_suffix('.uexp')
+        raw = struct.pack('<ii', -2, -4) + b'\xc1\x83\x2a\x9e'
+        asset.write_bytes(raw)
+        doc = {'ObjectVersionUE5':'DATA_RESOURCES', 'NameMap':['None'],
+               'Exports':[dict(SerialOffset=6, SerialSize=8, CreateBeforeSerializationDependencies=[-2, -4])],
+               'DependsMap':[[-2,-4]],
+               'Imports':[dict(ObjectName='/Game/Marvel/A', OuterIndex=0), dict(ObjectName='A', OuterIndex=-1),
+                          dict(ObjectName='/Game/Marvel/B', OuterIndex=0), dict(ObjectName='B', OuterIndex=-3)]}
+        written = {}
+        def tool(args):
+            if args[0] == 'to_json':
+                Path(args[3], header.stem+'.json').write_text(json.dumps(doc))
+            else:
+                written.update(json.loads(Path(args[1]).read_text()))
+                Path(args[2]).write_bytes(b'output')
+                Path(args[2]).with_suffix('.uexp').write_bytes(raw)
+            return CompletedProcess(args, 0)
+        materials = [dict(slot_name='Cut', pkg_idx=-2, pkg_off=0), dict(slot_name='Lines', pkg_idx=-4, pkg_off=4)]
+        with patch.object(meshgraft, 'uat', side_effect=tool), patch.object(meshgraft, '_verify_donor'), \
+                patch.object(mesh, 'find_name_table', return_value=(0,[])), \
+                patch.object(mesh, 'find_extras', return_value={'materials':[]}), \
+                patch.object(mesh, 'resolve_materials', return_value=materials):
+            meshgraft.repoint(self.base, {'Cut':'Characters/Shared', 'Lines':'Characters/Shared'},
+                              verbose=False, unique_names=True)
+        self.assertEqual(struct.unpack_from('<ii', asset.read_bytes()), (-6, -6))
+        self.assertEqual(len(written['Imports']), 6)
+        self.assertEqual(written['Exports'][0]['CreateBeforeSerializationDependencies'], [-2, -4, -6])
+        self.assertEqual(written['DependsMap'], [[-2, -4, -6]])
+
     def test_readback_rejects_donor_linked_only_to_an_unrelated_export(self):
         from subprocess import CompletedProcess
         from atelier.handlers import mesh, meshgraft
@@ -189,11 +301,12 @@ class Hair(unittest.TestCase):
         self.assertEqual(json.dumps(doc),original)
 
     def test_find_a_fit_only_returns_the_first_valid_preview_and_respects_cancellation(self):
-        rows = [dict(game_rel=str(i), label=str(i)) for i in range(3)]
-        with patch.object(hair, 'choices', return_value=dict(candidates=rows)), patch.object(hair, '_load'), \
+        rows = [dict(game_rel=str(i), label=str(i), parts=['hair-1'] if i == 1 else None) for i in range(3)]
+        with patch.object(hair, 'choices', return_value=dict(candidates=rows)), \
                 patch.object(hair, 'prepare', side_effect=[ValueError('mixed'), {'fit_token':'checked'}]) as trial:
             self.assertEqual(hair.find_fit(TARGET), {'fit_token':'checked'})
             self.assertEqual(trial.call_count, 2)
+            trial.assert_called_with(TARGET, '1', ['hair-1'])
             trial.side_effect = hair.jobs.Cancelled()
             with self.assertRaises(hair.jobs.Cancelled):
                 hair.find_fit(TARGET)
@@ -257,6 +370,43 @@ class Hair(unittest.TestCase):
         part, bones = islands()
         bones[1]['name'] = 'neck_02'
         np.testing.assert_array_equal(hair_strands.strand_mask(part, bones), [True]*3+[False]*3)
+
+    def test_numbered_locks_are_recognised_in_both_scalp_and_mixed_layers(self):
+        part, bones = islands()
+        for name in ('longhair_316_f', 'BackHair_501_L2', 'backhair_500_c_03', 'HairMain8'):
+            with self.subTest(name=name):
+                self.assertTrue(hair._scalp_bones(['head', name]))
+                bones[0]['name'] = name
+                np.testing.assert_array_equal(hair_strands.strand_mask(part, bones), [True]*3+[False]*3)
+                self.assertFalse(hair._scalp_bones(['head', name, 'L_brow_01']))
+        for name in ('BackHair_501_Ribbon', 'LongHair_316_face', 'FacialHairMain1', 'HairMain8_ctrl'):
+            self.assertFalse(hair._scalp_bones(['head', name]))
+
+    def test_imported_rim_and_detail_aliases_still_require_verified_bindings(self):
+        path = 'Characters/1029/1029500/Meshes/10290/SK_10290_1029500_Lobby'
+        material = 'MI_1029500_MK_Rim_HeroDetails'
+        slots = [dict(index=i, slot=label, mi=mi, via='imports') for i, (label, mi) in enumerate([
+            ('MI_1029500_Hair_01', 'MI_1029500_Hair_01'),
+            ('MI_1029500_HairCup', 'MI_1029500_Hair_02'),
+            ('MI_Rim', material)])]
+        bindings = [dict(slot_index=s['index'], mapping_via='imports', game_rel=s['mi']) for s in slots]
+        model = SimpleNamespace(materials=[dict(slot_name=s['slot']) for s in slots],
+                                lods=[dict(sections=[dict(num_tris=n) for n in (6000, 200, 100)])],
+                                section_bonemap=lambda _: [0], bones=[dict(name='Hair_05_L')])
+        with patch.object(hair.meshstudio, 'cooked_slots', return_value=slots), \
+                patch.object(hair.meshstudio, 'material_bindings', return_value=bindings):
+            roles, detail, standalone, _, rim = hair._roles(model, path, [[0, 1, 2]])
+            self.assertEqual(roles, {1:(0, 'MI_1029500_Hair_01')})
+            self.assertEqual(detail, (1, 'MI_1029500_Hair_02'))
+            self.assertTrue(standalone)
+            self.assertEqual(rim, (2, material))
+            for index in (1, 2):
+                with self.subTest(index=index), patch.dict(bindings[index], material_set_override=True):
+                    with self.assertRaises(ValueError):
+                        hair._roles(model, path, [[0, 1, 2]])
+            slots[2]['mi'] = bindings[2]['game_rel'] = 'MI_1029500_Equipment_Rim_HeroDetails'
+            with self.assertRaisesRegex(ValueError, 'uncertain'):
+                hair._roles(model, path, [[0, 1, 2]])
 
     def test_a_graft_record_is_an_existing_edit_even_without_a_blend(self):
         Path(self.base+'.graft.json').write_text('{"slots":{}}')

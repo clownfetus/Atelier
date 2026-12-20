@@ -18,7 +18,7 @@ HOW THE REFERENCE IS ADDED. FSkeletalMaterial.MaterialInterface is an FPackageIn
 package's import table, and the import table lives in the .uasset while the material array
 lives in the .uexp. The two halves are therefore patched by different means:
 
-  .uasset -- two imports are appended (a Package import naming the donor's package path, and
+  .uasset -- each distinct donor needs two imports (a Package import naming the donor's package path, and
              a MaterialInstanceConstant import whose OuterIndex points at it) via
              `uat to_json` -> mutate -> `uat from_json`. Growing the import table shifts the
              name table, every summary offset and every export's SerialOffset; UAssetAPI
@@ -231,6 +231,7 @@ def repoint(base, repoints, usmap=None, verbose=True, *, unique_names=False):
         preserve_export_bytes(doc, uasset)
         header_size = os.path.getsize(uasset)
         applied, patches = [], []
+        donor_imports = {}
         slots = _mesh.material_slot_names(materials) if unique_names else []
         for slot_name, donor in repoints.items():
             if unique_names:
@@ -243,11 +244,16 @@ def repoint(base, repoints, usmap=None, verbose=True, *, unique_names=False):
             old = _import_at(doc, mat["pkg_idx"])
             old_pkg = _import_at(doc, old["OuterIndex"])
             pkg_path = _pkg_path(donor)
-            _verify_donor(pkg_path)
             obj_name = pkg_path.rsplit("/", 1)[-1]
 
-            new_pkg_idx = _add_import(doc, pkg_path, 0, old_pkg)
-            new_obj_idx = _add_import(doc, obj_name, new_pkg_idx, old)
+            # The main cut and its lines can share one material. IoStore
+            # collapses duplicate dependencies, leaving one slot unlinked
+            # if the same donor object has two different import indices.
+            if pkg_path not in donor_imports:
+                _verify_donor(pkg_path)
+                new_pkg_idx = _add_import(doc, pkg_path, 0, old_pkg)
+                donor_imports[pkg_path] = _add_import(doc, obj_name, new_pkg_idx, old)
+            new_obj_idx = donor_imports[pkg_path]
             # The async loader needs the donor object before it reads the mesh.
             # Keep the old edge too, as other sections can share that material.
             owner = _slot_export(doc, header_size, mat["pkg_off"])

@@ -44,13 +44,16 @@ def main():
     before = game_stamps()
     try:
         with config.project_context(str(project)):
-            assert args.donor in {r['game_rel'] for r in hair.choices(args.mesh)['candidates']}
+            choices = hair.choices(args.mesh, preferred=args.donor, selected=args.parts)
+            [choice] = [r for r in choices['candidates'] if r['game_rel'] == args.donor]
             original = hair._load(args.mesh)
             donor = hair._load(args.donor)
-            fit = hair.prepare(args.mesh, args.donor, args.parts)
+            fit = hair.prepare(args.mesh, args.donor, choice['parts'])
             selected = {row['id'] for row in fit['validation']['parts'] if row['selected']}
             if args.parts:
                 assert selected == set(args.parts)
+            if choice['parts']:
+                assert selected == set(choice['parts'])
             assert fit['ok'] and not routes.all_imported()
             with meshfit_preview.use(fit['fit_token']) as trial:
                 assert mesh.is_current_preview(trial.preview) and trial.blend is None

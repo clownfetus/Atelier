@@ -5,11 +5,13 @@
 1. Open the costume in Model Studio and choose **Gameplay** or **Lobby**.
    Click the hair on the model, then choose **Swap hair** in the selected part’s
    controls. You can also open **Replace model → Swap hair from another costume**.
-2. Pick a costume and choose **Preview hair**. Atelier checks the two meshes
-   you chose. **Find a fit for me** can try up to three suggestions for the
-   same hero, body and form. You can cancel while it reads the meshes.
-3. When the style has separate parts, **Take from this style** starts with
-   them all ticked. Untick **Main hair** to keep the original cut and take
+2. Wait for Atelier to check the costumes for this body and form. The list
+   only includes styles that fit at every detail level. Gameplay and Lobby
+   can have different lists. Pick a costume and choose **Preview hair**.
+   When several styles fit, **Find a fit for me** can try up to three previews.
+3. **Main hair only** means the cut fits without the fine strands or outline.
+   Those details start unticked under **Take from this style**. For a full
+   style, all parts start ticked. Untick **Main hair** to keep the original cut and take
    just the details. With the cut ticked, leaving out fine strands or the
    outline removes those old lines from the new cut. Lines painted into a
    hair texture travel with it. Choose **Update preview** after a change.
@@ -24,7 +26,7 @@
    the mod tray.
 6. To change both forms, tick **Preview Lobby after saving Gameplay** before
    saving the first model. If you start in Lobby, the option offers Gameplay.
-   It appears when both costumes have matching models in the other form.
+   This option appears when the same selection fits the other form too.
    Check the second preview and choose **Use hair swap** again. Cancelling
    the second preview keeps the first save. Select both models in the mod tray
    for export. **Restore original** removes the swap from the chosen form.
@@ -36,9 +38,10 @@ the whole piece against the original scalp and face. Uncertain pieces stay
 with the original. A separate equipment slot, such as a hat or ribbon, also
 stays with its costume. Check the fit from the side and behind before saving.
 
-The list shows installed candidates. A preview can fail if the face and hair
-are inseparable, the rig or detail levels differ, a hair section is hidden, or
-the new hair extends too far from its supporting bones. A body already edited
+If the list is empty, check whether the target hair is hidden. Atelier
+excludes styles when it cannot separate the hair from the face, preserve
+cloth, match the rig and detail levels or keep hair close enough to the
+supporting bones. Preview still checks the rebuilt mesh. A body already edited
 in Blender needs a separate project for this shortcut. Export checks the
 original meshes, rebuilt detail levels and donor material dependencies again.
 Re-export an older saved swap to include the corrected material links.

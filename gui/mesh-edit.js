@@ -7,6 +7,7 @@
   let content, proofPanel, proofHost, scrub, scrubTime, motionStatus, materialStatus, fitStatus;
   let confirmFit, acceptFit, blenderFit, discardFit, rest, slotReview, fit = null, proofRequest;
   let hair, hairStatus, donorList, previewHair, hairRequest, donorProject, hairSummary, retryParts, previewOther;
+  const hairParts=new WeakMap();
   const postJSON=(url, body, project)=>atelierFetch(url,{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),project
   }).then(response=>response.json());
@@ -249,22 +250,54 @@
     hairRequest?.abort();
     const request=hairRequest=new AbortController();
     donorList.replaceChildren();donorProject=null;refreshHairButton();
-    hairStatus.textContent='Looking for other costumes in this form…';
+    hairStatus.textContent='Checking hairstyles for this form…';
+    let jobId;
+    const cancelCheck=()=>{
+      if(jobId)void AtelierJobs.cancelCurrent('hair-choices',project,jobId).catch(()=>{});
+    };
+    request.signal.addEventListener('abort',cancelCheck,{once:true});
     try{
-      const response=await atelierFetch('/api/hair_swap/choices?game_rel='+encodeURIComponent(target),{project,signal:request.signal});
-      const result=await response.json();
+      const result=await AtelierJobs.run('/api/hair_swap/choices',{
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({game_rel:target,preferred,parts}),project,
+        onUpdate(job){
+          if(!jobId){
+            jobId=job.id;
+            if(request.signal.aborted)cancelCheck();
+          }
+          if(!request.signal.aborted && job.state==='running')hairStatus.textContent=job.stage;
+        }
+      });
       if(request.signal.aborted || item.game_rel!==target || project!==atelierProject())return;
       if(!result.ok)throw Error(result.error||'Could not load hairstyles.');
-      if(!result.candidates.length)throw Error('No other installed costumes were found for this body and form.');
-      donorProject=project;
-      donorList.append(...result.candidates.map(row=>new Option(row.label,row.game_rel)),new Option('Find a fit for me (up to 3 styles)','auto'));
-      if(preferred)donorList.value=preferred;
-      hairStatus.textContent=result.form+' only. Preview checks the fit and separates loose strands from brows and lashes. Your face and body stay in place.';
       if(returnContext.hairSwap)description.textContent=result.target_label+' · '+result.form;
+      const missing=result.unreadable?' Some costumes could not be read.':'';
+      if(!result.candidates.length){
+        const message=result.checked?'No compatible hairstyles found for '+result.form+'.':
+          'No other installed costumes were found for this body and form.';
+        hairStatus.textContent=(result.reason||message)+missing;
+        if(returnContext.hairSwap || preferred){
+          stage('unsupported');
+          showStatus((preferred?returnContext.savedForm+' saved to the mod tray. ':'')+
+            'Try the other form or another costume in Model Studio.');
+        }
+        return;
+      }
+      donorProject=project;
+      for(const row of result.candidates){
+        const detail=row.game_rel===preferred && parts?' · Selected parts':' · Main hair only';
+        const option=new Option(row.label+(row.parts?detail:''),row.game_rel);
+        if(row.parts)hairParts.set(option,row.parts);
+        donorList.append(option);
+      }
+      if(result.candidates.length>1)donorList.append(new Option('Find a fit for me (up to 3 styles)','auto'));
+      if(preferred)donorList.value=preferred;
+      const count=result.candidates.length;
+      hairStatus.textContent=count+' compatible '+(count===1?'style':'styles')+' for '+result.form+
+        '. Preview to check the hairline and shoulders.'+missing;
       refreshHairButton();
       if(returnContext.hairSwap && document.activeElement===panel)donorList.focus();
       if(preferred){
-        if(!donorList.value)throw Error('This costume is no longer available. Choose another style.');
+        if(!donorList.value)throw Error('This style no longer fits this form. Choose another style.');
         await replace([],null,null,preferred,parts);
       }
     }catch(error){
@@ -275,7 +308,7 @@
           showStatus(returnContext.savedForm+' saved to the mod tray. The other form is unchanged.');
         }
       }
-    }
+    }finally{request.signal.removeEventListener('abort',cancelCheck);}
   }
   function selectTarget(target){
     if(busy)return;
@@ -420,7 +453,9 @@
     donorList.addEventListener('change',()=>{clearRetryParts();refreshHairButton();});
     const donorLabel=el('label','Take hair from');donorLabel.htmlFor=donorList.id;
     previewHair=el('button','Preview hair','btn primary');previewHair.id='mesh-hair-preview';
-    previewHair.addEventListener('click',()=>{if(!previewHair.disabled)replace([],null,null,donorList.value);});
+    previewHair.addEventListener('click',()=>{
+      if(!previewHair.disabled)replace([],null,null,donorList.value,hairParts.get(donorList.selectedOptions[0])||null);
+    });
     const pick=el('div',undefined,'mesh-hair-pick');pick.append(donorList,previewHair);
     retryParts=el('div',undefined,'mesh-hair-retry');
     hair.append(hairSummary,hairStatus,donorLabel,pick,retryParts);
