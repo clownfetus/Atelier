@@ -10,6 +10,7 @@ The app, installers and update checker identify each release by its full number,
 - **See where a texture edit lands.** UV X-Ray connects the point on the sheet to the same point on the model without moving the camera. Quick Preview keeps its crop when you change channels or drag the comparison.
 - **See your material as you work.** The editor puts the live sphere beside its controls. Undo updates it in place, and a confirmed save can send a copy to the exact matching Mod tray item.
 - Assembly marks the exact shared references you are inspecting. Model Studio keeps comparisons and camera feedback attached to the current model, even if an earlier request finishes late.
+- Model imports prefer the higher-priority game archive when a base game file and a patch contain the same asset.
 
 ### Export and motion
 
