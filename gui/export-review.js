@@ -209,7 +209,15 @@
       if (stage.textContent !== job.stage) stage.textContent = job.stage;
       return;
     }
-    if (event.sequence <= (current.relaySeen ?? 0)) return;
+    if (event.sequence <= (current.relaySeen ?? 0)) {
+      // Detail-level progress keeps the same departure and disambiguating path.
+      const label = stage.querySelector('.export-relay-label');
+      if (event.sequence === current.relayActive && label?.title === event.game_rel) {
+        const text = job.stage + (label.dataset.suffix || '');
+        if (label.textContent !== text) label.textContent = text;
+      }
+      return;
+    }
     current.relaySeen = event.sequence;
     const matches = current.snapshot.included.filter(item =>
       item.file_type === event.kind && item.game_rel === event.game_rel && !item.reason);
@@ -225,7 +233,10 @@
     label.title = item.game_rel;
     const sameName = current.snapshot.included.some(other => other !== item &&
       other.file_type === item.file_type && fileName(other.game_rel) === fileName(item.game_rel));
-    if (sameName) label.textContent = job.stage + ' · ' + item.game_rel;
+    if (sameName) {
+      label.dataset.suffix = ' · ' + item.game_rel;
+      label.textContent = job.stage + label.dataset.suffix;
+    }
 
     stage.replaceChildren(...(marker ? [marker, label] : [label]));
     if (!canRelay() || job.updated < (current.relayAfter ?? -Infinity)) return;
@@ -1598,7 +1609,10 @@
       cancel.id = 'export-job-cancel'; cancel.disabled = true;
       button('Hide', hide);
       updateReceipt('View export progress');
-      if (!hiddenByUser) show();
+      if (!hiddenByUser) {
+        show();
+        window.AtelierNorthStar?.prepareStage?.(stageHost);
+      }
     },
     attachJob(snapshot, job) {
       if (!busy || current?.snapshot !== snapshot || snapshot?.project !== job.project ||

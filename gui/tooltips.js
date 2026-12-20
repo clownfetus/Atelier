@@ -42,7 +42,8 @@
     return !known.some(part => normal(part) === normal(value));
   }
   function show() {
-    if (!owner?.isConnected) { hide(); return; }
+    // A retiring editor can expose unrelated controls beneath a stationary pointer.
+    if (!owner?.isConnected || document.querySelector('[data-asset-composed], [data-asset-flight]')) { hide(); return; }
     tooltip ||= Object.assign(document.createElement('div'), {id, className: 'studio-tooltip'});
     delete tooltip.dataset.folding;
     tooltip.setAttribute('role', 'tooltip');

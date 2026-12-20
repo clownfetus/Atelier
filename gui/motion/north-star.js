@@ -25,6 +25,7 @@
      3. MATH, COLOUR & PRECOMPUTED 26-DEGREE HALFTONE GRID
      ======================================================================== */
   const IMPACT = 570;
+  const SCREEN = IMPACT + 140;
   const T = 1800;
   const SEAM_X = 202;
   const SEAM_Y = 146;
@@ -44,7 +45,7 @@
 
   // At header size a 7.5u cell would be 0.93 CSS pixels. Resample the
   // original screen and proportional radii in local space for the click only.
-  function buildHalftone(step) {
+  function* buildHalftone(step) {
     const pieceDots = [[], [], []];
     const hCtx = document.createElement('canvas').getContext('2d');
     const angle = 26 * Math.PI / 180;
@@ -106,15 +107,36 @@
           pieceDots[2].push({ x, y, baseR, dist, diag, col: mixRgb([255, 208, 20], [255, 194, 226], blushMix) });
         }
       }
+      yield; // A complete grid column is a safe point to return to the browser.
     }
     hCtx.restore();
     return pieceDots;
   }
   const screens = new Map();
-  function screenFor(compact) {
+  function screenFor(compact, pause) {
     const step = compact ? 25 : 7.5;
-    if (!screens.has(step)) screens.set(step, buildHalftone(step));
-    return screens.get(step);
+    if (!screens.has(step)) screens.set(step, {columns:buildHalftone(step)});
+    const screen = screens.get(step);
+    while (!screen.dots && !pause?.()) {
+      const next = screen.columns.next();
+      if (next.done) screen.dots = next.value;
+    }
+    return screen.dots;
+  }
+
+  // Calculate the screen during a visible build, without painting a result.
+  // An immediate finish (or a host without idle callbacks) uses the same
+  // iterator synchronously. No timer or worker milestone gates the receipt.
+  function prepareStage(host) {
+    if (!window.requestIdleCallback || screens.get(7.5)?.dots) return;
+    function prepare(deadline) {
+      if (document.hidden || mode() !== 'full' || host.dataset.glyphState !== 'busy' || !stageEligible(host)) return;
+      const until = performance.now() + 3;
+      if (!screenFor(false, () => deadline.timeRemaining() < 1 || performance.now() >= until)) {
+        window.requestIdleCallback(prepare);
+      }
+    }
+    window.requestIdleCallback(prepare);
   }
 
   /* ========================================================================
@@ -259,7 +281,7 @@
 
   function draw(c, {w = 680, h = 410, t = T, liveSec = 0, scale = 0.94,
                     bgColor = null, light = false, compact = false, gain = 1,
-                    useHalftone = true, showAuras = true, docks = null, focus = 0, DPR = c.canvas.width / w} = {}) {
+                    useHalftone = true, showAuras = true, focus = 0, DPR = c.canvas.width / w} = {}) {
     const pieceDots = screenFor(compact);
     const dotGain = compact ? 25 / 7.5 : 1;
     const rimGain = compact ? 2.2 : 1;
@@ -294,13 +316,8 @@
 
     for (let i = 0; i < 3; i++) {
       const tf = pos[i];
-      // A relay continuation shows the pieces already on the stage through
-      // the original fitting pose. Unobserved ones only resolve into the mark
-      // on confirmed success; they do not perform a fictitious arrival.
-      const opacity = !docks || docks.has(i) ? 1 : smooth(age / 145);
-      if (!opacity) continue;
       c.save();
-      c.globalAlpha = opacity;
+      c.globalAlpha = 1;
       c.translate(tf.x, tf.y);
       if (tf.rot !== 0) {
         c.translate(tf.px, tf.py);
@@ -322,7 +339,7 @@
         c.save();
         c.clip(P[i]);
 
-        c.globalAlpha = opacity * aiGain;
+        c.globalAlpha = aiGain;
         c.fillStyle = getPieceGradient(c, i, light);
         c.fill(P[i]);
 
@@ -353,7 +370,7 @@
         }
         c.restore();
 
-        c.globalAlpha = opacity * 0.22 * aiGain;
+        c.globalAlpha = 0.22 * aiGain;
         c.strokeStyle = '#FFFFFF';
         c.lineWidth = rimGain * 3.0;
         c.stroke(P[i]);
@@ -363,10 +380,10 @@
         c.save();
         c.strokeStyle = getRimGradient(c, i);
         c.lineJoin = 'round';
-        c.globalAlpha = opacity * (light ? 0.18 : 0.26) * aiGain;
+        c.globalAlpha = (light ? 0.18 : 0.26) * aiGain;
         c.lineWidth = rimGain * 6.5;
         c.stroke(P[i]);
-        c.globalAlpha = opacity * aiGain;
+        c.globalAlpha = aiGain;
         c.lineWidth = rimGain * 2.2;
         c.stroke(P[i]);
         c.restore();
@@ -570,7 +587,10 @@
   function playStage(host, {contacts = []} = {}) {
     if (!stageEligible(host) || mode() !== 'full' || document.hidden) return null;
     const canvas = document.createElement('canvas');
-    const context = canvas.getContext('2d');
+    // Only the small, one-shot receipt surface needs a software backing
+    // hint. On a cold WebView2 the first gradients and clipped dots otherwise
+    // stall presentation at contact. Keep the reference drawing unchanged.
+    const context = canvas.getContext('2d', {willReadFrequently:true});
     if (!context) return null;
     canvas.className = 'north-star-stage';
     canvas.setAttribute('aria-hidden', 'true');
@@ -579,8 +599,9 @@
     canvas.height = 310 * dpr;
     host.append(canvas);
     host.dataset.northStar = 'playing';
-    const docked = new Set(contacts.map(kind => stageKinds.indexOf(kind)).filter(id => id >= 0));
-    const offset = docked.size ? STAGE_FIT : 0;
+    // Once success is confirmed, fit the full opaque mark even when only
+    // one kind travelled. Missing kinds never make a catch-up flight.
+    const offset = contacts.some(kind => stageKinds.includes(kind)) ? STAGE_FIT : 0;
     host.dataset.northStarBeat = offset ? 'fitting' : 'assembly';
     const control = new AbortController();
     const options = {signal: control.signal};
@@ -598,11 +619,17 @@
     window.addEventListener('atelier:preferences', policy, options);
     window.addEventListener('pagehide', stop, options);
     const start = performance.now();
+    let previous = offset;
     function tick(now) {
-      const t = offset + Math.max(0, now - start);
-      if (t >= T || !stageEligible(host) || mode() !== 'full' || document.hidden) return stop();
-      if (offset && t >= IMPACT && host.dataset.northStarBeat === 'fitting') host.dataset.northStarBeat = 'contact';
-      draw(context, {w:440, h:310, DPR:dpr, scale:.78, t, docks:docked.size ? docked : null,
+      const elapsed = offset + Math.max(0, now - start);
+      if (elapsed >= T || !stageEligible(host) || mode() !== 'full' || document.hidden) return stop();
+      // Sample contact and the full screen in order, even across a missed
+      // frame. The next frame rejoins the same clock and never extends T.
+      const t = previous < IMPACT && elapsed >= IMPACT ? IMPACT
+        : previous < SCREEN && elapsed >= SCREEN ? SCREEN : elapsed;
+      previous = t;
+      if (offset && t === IMPACT) host.dataset.northStarBeat = 'contact';
+      draw(context, {w:440, h:310, DPR:dpr, scale:.78, t,
         gain:1-smooth((t-1280)/(T-1280)),
         light:(root.dataset.glyphSurface || root.dataset.theme) === 'light'});
       frame = requestAnimationFrame(tick);
@@ -610,6 +637,6 @@
     try { tick(start); } catch (_) { stop(); return null; }
     return stop;
   }
-  window.AtelierNorthStar = Object.freeze({mount, playStage, stageFitPiece, stageEligible, mode, drawPreview, duration:T});
+  window.AtelierNorthStar = Object.freeze({mount, prepareStage, playStage, stageFitPiece, stageEligible, mode, drawPreview, duration:T});
   window.AtelierNorthStar.mount(document.querySelector('#topbar .studio-brand'));
 })();

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -36,6 +37,23 @@ class CatalogueTests(unittest.TestCase):
             '1029': {'name': 'Magik', 'kind': 'hero', 'image': IMAGE},
             '1029100': {'name': 'Amethyst Armor', 'kind': 'skin', 'image': IMAGE}}}))
         self.catalogue = Catalogue(self.root / 'cache', self.seed)
+
+    def test_material_donor_labels_can_use_installed_names_under_the_catalogue_lock(self):
+        # The donor picker builds a consistent list while holding this lock.
+        # With no installed labels, identity skips its display cache entirely.
+        shown = []
+
+        def read_label():
+            with self.catalogue.lock:
+                shown.append(self.catalogue.identity("Characters/1029/1029100/Materials/MI_Equip.uasset"))
+
+        with patch("atelier.handlers.asset_labels.installed_identities",
+                   return_value={"1029": {"name": "Installed name"}}):
+            reader = threading.Thread(target=read_label, daemon=True)
+            reader.start()
+            reader.join(timeout=2)
+            self.assertFalse(reader.is_alive(), "Donor search blocked the catalogue and Mod tray")
+        self.assertEqual(shown[0]["skin_name"], "Amethyst Armor")
 
     def test_costume_icons_sit_beside_their_art_and_fallbacks_have_none(self):
         base = 'https://rivalskins.com/wp-content/uploads/marvel-assets/items/costume/1/'

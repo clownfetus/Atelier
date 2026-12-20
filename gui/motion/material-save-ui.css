@@ -25,6 +25,10 @@
 .toast.material-save-toast.warning .material-save-fallback { color: var(--studio-warning, #785300); }
 .toast.material-save-toast.error .material-save-fallback { color: var(--md-sys-color-error, #ba1a1a); }
 
+/* Preserve the form's spacing while its confirmed saved frame is still visible. */
+#material-overlay[data-asset-composed] .mat-changed { visibility: hidden; }
+#material-overlay[data-asset-composed] #bulk-edit-open[hidden] { display: inline-flex !important; }
+
 /* A single opaque category piece, placed on the thumbnail rather than between panels. */
 :is(.sb-thumb, .workspace-slot-visual):has(> .material-tray-receipt) { position: relative; }
 .material-tray-receipt {

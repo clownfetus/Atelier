@@ -458,6 +458,37 @@ class Cases(unittest.TestCase):
         self.assertIsNone(entry["OriginalStructHeader"])
         self.assertEqual(info["OriginalStructHeader"],{"keep":True})
 
+    def test_mesh_relay_is_still_current_when_first_polled_during_lod_work(self):
+        from atelier.handlers import meshedit
+        blend = self.root / 'Body.blend'
+        blend.touch()
+        snapshots = []
+
+        def work(job):
+            J.export_phase("build")
+            path = "A/Meshes/Body"
+            J.progress("Building mesh Body", export_asset=("mesh", path))
+            # Stop at the first native boundary, after the real detail-level
+            # report has superseded the initial label but before the first poll.
+            with patch.object(meshedit._mesh, "Mesh") as mesh, \
+                 patch.object(meshedit, "_run_blender", side_effect=RuntimeError("stop here")):
+                mesh.return_value.materials = []
+                mesh.return_value.lods = [{"sections": [{"mat": 0, "num_tris": 1}]}]
+                with self.assertRaisesRegex(RuntimeError, "stop here"):
+                    meshedit.stage_mesh(path, str(self.root), blend_path=str(blend),
+                                        base_path=str(self.root / "Body"), preserve_parts=[], material_donors={})
+            snapshots.append(self.manager.snapshot(job.id, "A"))
+            J.export_phase("pack")
+            snapshots.append(self.manager.snapshot(job.id, "A"))
+            return {"ok": True}
+
+        result = self.wait(self.submit(work))
+        self.assertEqual(result["state"], "succeeded", result.get("error"))
+        detail, packing = snapshots
+        self.assertIn("detail level 1", detail["stage"])
+        self.assertEqual(detail.get("export_asset"), {"kind":"mesh", "game_rel":"A/Meshes/Body", "sequence":1})
+        self.assertNotIn("export_asset", packing)
+
     def test_export_relay_is_exact_monotonic_and_not_recorded_in_activity(self):
         reached = threading.Event()
         advance = threading.Event()

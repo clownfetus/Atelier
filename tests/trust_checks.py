@@ -25,7 +25,17 @@ window.__trustViewport={seed(){generation++;viewportProject=atelierProject();edi
         tab.locator('#atelier-confirm-ok').click()
         undo=tab.locator('#toast-area .toast-undo');undo.wait_for()
         tab.wait_for_function("document.querySelectorAll('.sb-item').length===1")
+        tab.evaluate("""() => {
+          window.undoEvents = [];
+          for(const name of ['animationstart','animationend','animationcancel'])
+            document.addEventListener(name, event => {
+              if(event.animationName === 'confirmed-tray-undo') undoEvents.push(event.type);
+            }, true);
+        }""")
         undo.click();tab.wait_for_function("document.querySelectorAll('.sb-item').length===2")
+        tab.evaluate('() => loadSidebar()')
+        tab.wait_for_function("undoEvents.includes('animationend')", timeout=3000)
+        assert tab.evaluate('undoEvents') == ['animationstart','animationend']
         assert [p.read_bytes() for p in files]==originals
         tab.evaluate("() => {_sbMarked=new Set(Object.keys(sidebarData));window.batch=sbDeleteMarked();}")
         tab.locator('#atelier-confirm-ok').click();tab.evaluate('batch')

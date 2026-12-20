@@ -192,6 +192,40 @@ def run(page, report=None):
     expect(page.locator('#mat-close')).to_be_focused()
 
     run_relay(page, report)
+    check_contact_frames(page)
+
+
+def check_contact_frames(page):
+    # Replay the recorded frame gaps with a deterministic clock. A single
+    # material relay must still reach the original complete, opaque impact.
+    samples = page.evaluate("""() => {
+      const host = document.createElement('div');
+      host.style.cssText = 'position:fixed;width:440px;height:310px';
+      host.dataset.glyphTier = 'stage';
+      document.body.append(host);
+      const raf = window.requestAnimationFrame;
+      let tick, stop;
+      try {
+        window.requestAnimationFrame = callback => { tick = callback; return 0; };
+        performance.now = () => 0;
+        function frame(ms) {
+          tick(ms);
+          return host.querySelector('canvas')?.toDataURL();
+        }
+        stop = AtelierNorthStar.playStage(host);
+        const fit = frame(380), impact = frame(570), screen = frame(710);
+        stop();
+        stop = AtelierNorthStar.playStage(host, {contacts:['material']});
+        return [frame(0) === fit, frame(375) === impact, frame(687) === screen,
+                frame(1420) === undefined];
+      } finally {
+        stop?.();
+        host.remove();
+        window.requestAnimationFrame = raf;
+        delete performance.now;
+      }
+    }""")
+    assert samples == [True] * 4, ('fitting, impact, screen, settlement', samples)
 
 
 def run_relay(page, report=None):
@@ -251,6 +285,15 @@ def run_relay(page, report=None):
     expect(sockets).to_have_count(1)
     expect(sockets).to_have_attribute('data-relay-socket','mesh')
     mesh_shape = stage.locator('[data-relay-socket="mesh"] path')
+    # A later level retains the same active mesh. Only the status text changes.
+    page.evaluate("""() => {
+      AtelierExportReview.attachJob(relayFixture, {id:'relay-fixture', project:atelierProject(),
+        kind:'export', state:'running', updated:relayTimeOrigin+.0025, stage:'Building Body · detail level 2 of 4…',
+        export_asset:{kind:'mesh', game_rel:'B/Meshes/Body', sequence:2}});
+    }""")
+    expect(page.locator('#export-job-stage .export-relay-label')).to_have_text(
+        'Building Body · detail level 2 of 4… · B/Meshes/Body')
+    expect(flight).to_have_count(0)
     # A docked socket can still be completing its spring landing. Measure its
     # real rest pose before starting the next flight and asserting it holds.
     mesh_shape.evaluate("""async node => {

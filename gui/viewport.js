@@ -1788,12 +1788,14 @@ function canSwapHair(info) {
 
 function editAssemblyMesh(gameRel, hairSwap = false) {
   const changed = new Set();
+  let handoff;
   return openConnectedEditor('mesh-edit-overlay',()=>window.AtelierMeshEdit?.open(
-    {game_rel:gameRel,name:gameRel.split('/').pop()}, {preserveViewport:true,hairSwap,onChanged:path=>changed.add(path)}),
-    ()=>changed.size ? refreshAssemblyMeshes(changed) : undefined);
+    {game_rel:gameRel,name:gameRel.split('/').pop()}, {preserveViewport:true,hairSwap,
+      onChanged(path, finished) { changed.add(path); handoff = finished; }}),
+    ()=>changed.size ? refreshAssemblyMeshes(changed, handoff) : undefined);
 }
 
-async function refreshAssemblyMeshes(changed) {
+async function refreshAssemblyMeshes(changed, handoff) {
   surfaceIsolation.clear();
   const gen = generation;
   const replacements = [];
@@ -1810,6 +1812,10 @@ async function refreshAssemblyMeshes(changed) {
       replacements.push({object,meta,gltf,rig});
     }
     if(!replacements.length)return;
+    // Decode in parallel. Keep the current scene painted until the dock flight
+    // finishes or is interrupted, before the first expensive replacement draw.
+    if (handoff) await handoff;
+    if (gen !== generation) return;
     if (hasPendingEdits() || recolour.pending()) {
       note('The replacement was saved. Finish your current edits, then reopen the preview to see it.', 'warning');
       return;
@@ -3176,6 +3182,13 @@ async function openMesh(gameRel, name, skinId, angleRequest = null) {
   invalidateFrame();
   clearModel();
   const gen = generation;
+  // An angle sheet borrows Studio until the user takes control of its scene.
+  const borrowed = angleRequest && new AbortController();
+  if (borrowed) {
+    const claim = () => borrowed.abort();
+    for (const type of ['pointerdown', 'keydown', 'wheel'])
+      $('viewport-overlay').addEventListener(type, claim, {capture:true, passive:true, signal:borrowed.signal});
+  }
   beginModelPreview();
   window.AtelierMotion?.viewportPoster?.begin({skinId:_sk, loading:$('viewport-loading')});
   startViewportLoader();
@@ -3205,7 +3218,12 @@ async function openMesh(gameRel, name, skinId, angleRequest = null) {
       if (!owns()) return null;
       const result = ready === false || !angleRequest.valid() ? null : staticAssetAngles({renderer, scene, object:gltf.scene, grid});
       if (!owns()) return null;
-      await close({navigate:false,current:angleRequest.current});
+      if (borrowed.signal.aborted) {
+        animation.discover(gameRel);
+        buildChromaPicker(_sk, gameRel);
+      } else {
+        await close({navigate:false,current:angleRequest.current});
+      }
       return angleRequest.current() && angleRequest.valid() ? result : null;
     }
     animation.discover(gameRel);
@@ -3217,6 +3235,7 @@ async function openMesh(gameRel, name, skinId, angleRequest = null) {
     setViewportLoaderState('error');
     $('viewport-loading-msg').textContent = 'Failed to load: ' + reason;
   } finally {
+    borrowed?.abort();
     if(gen===generation){modelLoading=false;if(!materialTask)inspection.setLoading(false);}
   }
 }

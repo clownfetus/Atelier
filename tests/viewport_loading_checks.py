@@ -50,7 +50,7 @@ def run_viewport_loading_checks(page, context, url, report, checks):
         def spinners():
             return tab.locator('#viewport-status .vp-load-status').count()
         backlight = tab.locator('#viewport-texture-backlight')
-        effects = "(el) => { const s=getComputedStyle(el,'::before'); return [s.display,s.animationName,s.transform,s.filter]; }"
+        effects = "(el) => { const s=getComputedStyle(el.querySelector('.vp-spectrum')); return [s.display,s.animationName,s.transform,s.filter]; }"
         tab.get_by_role('button',name='Fixture costume',exact=True).click()
         tab.wait_for_function("/Loading materials|Loading textures/.test(document.getElementById('viewport-status').textContent)")
         assert len(mesh_requests) == 1, mesh_requests
@@ -78,7 +78,7 @@ def run_viewport_loading_checks(page, context, url, report, checks):
         texture_url = texture_request.value.url
         tab.wait_for_function("document.getElementById('viewport-status').textContent.includes('Loading textures')")
         tab.evaluate("document.documentElement.dataset.motionMode='full'")
-        tab.wait_for_function("getComputedStyle(document.querySelector('#viewport-texture-backlight'),'::before').opacity > .5")
+        tab.wait_for_function("getComputedStyle(document.querySelector('#viewport-texture-backlight .vp-spectrum')).opacity > .5")
         first_frame = backlight.evaluate(effects)
         assert 'vp-texture-spectrum' in first_frame[1], first_frame
         assert backlight.evaluate("el => getComputedStyle(el).pointerEvents") == 'none'
@@ -86,7 +86,11 @@ def run_viewport_loading_checks(page, context, url, report, checks):
         assert backlight.get_attribute('aria-hidden') == 'true'
         tab.wait_for_timeout(140)
         frame = backlight.evaluate(effects)
-        assert first_frame[2] != frame[2] and first_frame[3] != frame[3], (first_frame, frame)
+        assert first_frame[2] != frame[2] and first_frame[3] == frame[3] == 'none', (first_frame, frame)
+        tab.wait_for_function("document.querySelector('.vp-spectrum').getAnimations()[0]?.playState === 'finished'")
+        settled = backlight.evaluate(effects)
+        tab.wait_for_timeout(180)
+        assert settled == backlight.evaluate(effects) and settled[2] == 'matrix(1, 0, 0, 1, 0, 0)'
         for theme in ('light', 'dark'):
             tab.evaluate("(theme) => { document.documentElement.dataset.theme=theme; }", theme)
             assert 'vp-texture-spectrum' in backlight.evaluate(effects)[1]
@@ -103,7 +107,7 @@ def run_viewport_loading_checks(page, context, url, report, checks):
         tab.evaluate("document.querySelector('#viewport-stage').dataset.gameScene='fixture'")
         assert backlight.evaluate(effects)[0:2] == ['none','none']
         tab.evaluate("delete document.querySelector('#viewport-stage').dataset.gameScene")
-        checks.append('Slow textures rotate and hue-cycle a behind-canvas light; Calm, Off, reduced motion, forced colours and 3D lobby suppress it')
+        checks.append('Slow textures settle into a stationary three-ink backlight; Calm, Off, reduced motion, forced colours and 3D lobby suppress it')
         with tab.expect_event('requestfailed', predicate=lambda request: request.url == texture_url):
             tab.locator('#viewport-close').click()
             assert spinners()==0
@@ -423,6 +427,16 @@ def run_library_angle_sheet(context, url, report, checks):
         button.click()
         sheet.wait_for(state='visible')
         assert tab.evaluate('__inspection.decoded.length') == 2, 'A saved appearance change must invalidate cached angles'
+        tab.evaluate("window.dispatchEvent(new CustomEvent('atelier:asset-updated',{detail:{project:atelierProject()}}))")
+        pending = []
+        tab.route('**/api/skin_materials', lambda route: pending.append(route), times=1)
+        with tab.expect_request('**/api/skin_materials'):
+            button.click()
+        tab.locator('#viewport-canvas').click()
+        pending[0].fulfill(json={'ok':True,'materials':{}})
+        tab.wait_for_function("angleWork === null")
+        assert tab.locator('#viewport-overlay.active').count() == 1, 'A viewer being used belongs to the user'
+        tab.locator('#viewport-close').click()
         assert not errors, errors
         before = tab.evaluate('__inspection.decoded.length')
         card.evaluate('''node => {

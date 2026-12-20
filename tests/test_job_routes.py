@@ -51,6 +51,29 @@ class JobRoutesTest(unittest.TestCase):
         self.result = page.locator('#repatch-result')
         self.activity = page.locator('#job-activity')
 
+    def test_export_keeps_activity_summary_live_without_building_hidden_history(self):
+        page = self.page
+        page.evaluate("""async () => {
+            const snapshot = {project,modName:'Body',included:[{game_rel:'Body'}],excluded:[]};
+            AtelierExportReview.open(snapshot,{});
+            AtelierExportReview.start(snapshot);
+            jobs.push({id:'body', project,kind:'export',label:'Export Body',state:'running',
+                       stage:'Building mesh Body',updated:1});
+            await AtelierJobs.refresh();
+        }""")
+        expect(self.activity.locator('.activity-summary')).to_have_text('Building mesh Body')
+        expect(page.locator('.job-row')).to_have_count(0)
+        page.evaluate("""async () => {
+            Object.assign(jobs[0], {state:'succeeded',stage:'Finished',updated:2,result:{ok:true}});
+            await AtelierJobs.refresh();
+        }""")
+        expect(self.activity.locator('.activity-summary')).to_be_hidden()
+        expect(page.locator('.job-row')).to_have_count(0)
+        page.keyboard.press('Escape')
+        self.activity.click()
+        expect(page.locator('.job-row')).to_contain_text('Export Body')
+        expect(page.locator('.job-state')).to_contain_text('succeeded')
+
     def test_activity_retains_actual_stage_and_trace_disclosure(self):
         page = self.page
         page.set_viewport_size({'width': 1024, 'height': 768})

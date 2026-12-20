@@ -400,8 +400,14 @@ def run_material_save_motion_checks(page, context, url, report, checks):
           const cache = new Map(), key = (path, project) => JSON.stringify([path, project]);
           window.ballCalls = []; window.ballDraws = [];
           const paint = (canvas,draft) => {
-            const context=canvas.getContext('2d'); context.fillStyle=draft?.colors?.[0]?.rgba?.[0] === .25 ? 'peru' : 'teal';
-            context.fillRect(0,0,canvas.width,canvas.height); ballDraws.push(draft);
+            const context=canvas.getContext('2d'), r=canvas.width/2;
+            const shade=context.createRadialGradient(r*.8,r*.55,0,r,r,.9*r);
+            shade.addColorStop(0,'#feeedc');
+            shade.addColorStop(.55,draft?.colors?.[0]?.rgba?.[0] === .25 ? 'peru' : 'teal');
+            shade.addColorStop(1,'#342433');
+            context.clearRect(0,0,canvas.width,canvas.height);
+            context.fillStyle=shade; context.beginPath(); context.arc(r,r,.88*r,0,Math.PI*2); context.fill();
+            ballDraws.push(structuredClone(draft));
           };
           window.AtelierMaterialBall = {
             cached:(path,project)=>cache.get(key(path,project)),
@@ -470,11 +476,35 @@ def run_material_save_motion_checks(page, context, url, report, checks):
           return renderGrid();
         }""")
         card_stills = material_page.locator('#grid-area .material-ball-still')
-        card_stills.wait_for()
+        card_stills.wait_for(timeout=3000)
         assert card_stills.count() == 1
         assert card_stills.evaluate("el=>el.closest('.card')._libraryCard.game_rel") == 'Fixture/MI_Body'
         assert material_page.evaluate('ballCalls.length') == 2
 
+        # With keyboard focus on Close, a delayed tooltip must not consume Escape.
+        card = material_page.locator('#grid-area .card[data-library-path="Fixture/MI_Body"]')
+        card.press('Enter')
+        material_page.locator('#material-overlay.active #mat-close:focus').wait_for(timeout=3000)
+        material_page.wait_for_timeout(550)
+        material_page.keyboard.press('Escape')
+        assert not material_page.locator('#material-overlay.active').count(), 'First Escape left the clean editor open'
+        assert card.evaluate('el=>el===document.activeElement')
+        # Revisit without re-rendering any material. Hidden lazy images may
+        # never intersect the grid in the native WebView.
+        calls = material_page.evaluate('ballCalls.length')
+        material_page.evaluate('renderGrid()')
+        card_stills.wait_for(timeout=3000)
+        assert card_stills.evaluate('el=>el.naturalWidth > 0 && el.loading !== "lazy"')
+        assert material_page.evaluate('ballCalls.length') == calls
+        card.press('Enter')
+        material_page.locator('#material-overlay.active #mathx0').wait_for()
+        material_page.evaluate('matEditor.colors[0].rgba[0]=.7; _matRefreshDirty()')
+        material_page.keyboard.press('Escape')
+        material_page.locator('#atelier-confirm-cancel').wait_for()
+        material_page.keyboard.press('Escape')
+        assert material_page.evaluate("matEditor.colors[0].rgba[0] === .7 && !document.querySelector('.north-question')")
+        material_page.evaluate('closeMaterialEditor(true)')
+        checks.append('At compact width a single Escape closes the clean material editor after keyboard focus settles')
         editor_ball = material_page.locator('#material-overlay .material-ball-hero')
         open_editor('MI_Masked')
         canvas = editor_ball.locator('canvas')
@@ -546,15 +576,33 @@ def run_material_save_motion_checks(page, context, url, report, checks):
           matEditor.colors[0].rgba[0]=.75; _matRefreshDirty();
         }""")
         material_page.wait_for_function('ballDraws.at(-1)?.colors[0]?.rgba[0] === .75')
+        material_page.evaluate('loadSidebar()')
+        material_page.evaluate("""async()=>{await Promise.all(document.querySelector('.mat-modal').getAnimations()
+            .map(a=>a.finished.catch(()=>{})))}""")
         source = canvas.bounding_box()
+        material_page.evaluate("window.savedPaint = document.querySelector('#mat-stage canvas').toDataURL()")
+        controls = material_page.locator('#mat-body')
+        original = controls.bounding_box()
+        # Hold the confirmed refresh. The closed editor must keep its exact
+        # composed paint while the destination is being verified.
+        deferred_tray = []
+        material_page.route('**/api/imported', lambda route: deferred_tray.append(route), times=1)
         material_page.evaluate('saveMaterial()')
         wait_editor_closed()
+        material_page.wait_for_timeout(185)
+        assert len(deferred_tray) == 1
+        assert controls.bounding_box() == original and canvas.bounding_box() == source, 'The editor lost its composition while waiting for the tray'
+        assert material_page.evaluate("""()=>{const o=document.querySelector('#material-overlay');
+          return o.inert && !matEditor && !o.contains(document.activeElement) && !document.querySelector('[data-asset-flight]') &&
+            document.querySelector('#mat-status').textContent === 'Saved'}""")
+        deferred_tray[0].fulfill(json=imports)
         material_page.wait_for_function('sphereFlights.length === 1',timeout=4000)
         launched = material_page.evaluate('sphereFlights[0]')
         assert launched['sample'] and launched['disk'] and launched['path'] == 'Fixture/MI_SavedSphere'
         retired = material_page.locator('#material-overlay')
         assert retired.get_attribute('data-asset-package-retired') == ''
-        assert retired.evaluate("node=>getComputedStyle(node).display==='none' && !node.getClientRects().length")
+        assert retired.evaluate("""node=>node.inert && !node.classList.contains('active') &&
+            getComputedStyle(node).pointerEvents==='none' && !node.contains(document.elementFromPoint(innerWidth/2,innerHeight/2))""")
         for label, progress in (('start',0),('early',.13),('mid',.33),('sealed',.595),('flight',.86),('arrival',.975)):
             material_page.evaluate(r'''progress => {
               for (const animation of document.getAnimations()) {
@@ -562,6 +610,12 @@ def run_material_save_motion_checks(page, context, url, report, checks):
                 animation.pause(); animation.currentTime=progress*animation.effect.getTiming().duration;
               }
             }''',progress)
+            if label == 'start':
+                assert controls.bounding_box() == original and canvas.bounding_box() == source
+            if label in ('start', 'early', 'mid'):
+                assert canvas.evaluate("""node=>node.closest('[data-asset-contour]')?.contains(document.querySelector('#mat-body')) &&
+                    getComputedStyle(node).visibility==='visible' && getComputedStyle(node).opacity==='1' &&
+                    node.toDataURL()===savedPaint"""), 'The original frame must seal without a fade or blank panel'
             material_page.screenshot(path=str(report/f'asset-material-retired-editor-contour-{label}.png'))
         positions = launched['frames']
         def anchored(frame, x, y):
@@ -580,6 +634,22 @@ def run_material_save_motion_checks(page, context, url, report, checks):
         assert retired.get_attribute('data-asset-package-retired') is None
         assert not material_page.locator('[data-asset-package]').count()
 
+        assert retired.evaluate('node=>!node.inert && !node.getClientRects().length')
+        # A quick refresh uses the same fold, and a programme-driven reopen
+        # must recover the real editor without a pending cleanup clearing it.
+        clear_toasts()
+        open_editor('MI_SavedSphere')
+        canvas.wait_for()
+        material_page.evaluate("matEditor.colors[0].rgba[0]=.72; _matRefreshDirty()")
+        material_page.wait_for_function('ballDraws.at(-1)?.colors[0]?.rgba[0] === .72')
+        material_page.evaluate('loadSidebar()')
+        material_page.evaluate('saveMaterial()')
+        material_page.wait_for_function('sphereFlights.length === 2',timeout=4000)
+        open_editor('MI_Replacement')
+        canvas.wait_for()
+        assert retired.evaluate("node=>!node.inert && !node.hasAttribute('data-asset-composed')")
+        assert not material_page.locator('[data-asset-flight],[data-asset-contour]').count()
+        material_page.evaluate('closeMaterialEditor(true)')
         # Reduced motion and rejected writes must not create a flying copy.
         for reduced in (True, False):
             clear_toasts()
@@ -593,13 +663,13 @@ def run_material_save_motion_checks(page, context, url, report, checks):
             else:
                 material_page.get_by_text('Error: Fixture rejected',exact=True).first.wait_for()
                 material_page.evaluate('closeMaterialEditor(true)')
-            assert material_page.evaluate('sphereFlights.length') == 1
+            assert material_page.evaluate('sphereFlights.length') == 2
         clear_toasts()
         open_editor('MI_SavedSphere')
         canvas.wait_for()
         material_page.keyboard.press('Escape')
         wait_editor_closed()
-        assert material_page.evaluate('sphereFlights.length') == 1
+        assert material_page.evaluate('sphereFlights.length') == 2
         assert not material_page.locator('[data-asset-contour]').count()
         checks.append('A confirmed material save reforms the retiring editor and its live sphere into the exact copper disc; failure, reduced motion and Escape-only never morph')
         assert not errors, errors

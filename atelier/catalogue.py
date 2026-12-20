@@ -426,7 +426,9 @@ def build_entries(chars, roster, load_page, load_items, hero_nameplates=None, sk
 class Catalogue:
     def __init__(self, root, seed):
         self.root, self.seed = Path(root), Path(seed)
-        self.lock, self.download_slots = threading.Lock(), threading.BoundedSemaphore(3)
+        # Donor search holds one catalogue snapshot across all labels. Looking
+        # up an installed name can re-enter this lock through display_entries.
+        self.lock, self.download_slots = threading.RLock(), threading.BoundedSemaphore(3)
         self.started = False
         self._display_cache = None
         self.failed_images = {}

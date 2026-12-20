@@ -283,7 +283,8 @@
       overlay.classList.add('active');
       const title = document.getElementById('job-title');
       title.focus({preventScroll:true});
-      if (renderedProject !== window.atelierProject()) drawHistory();
+      // The export pane can have received newer jobs while Activity was closed.
+      drawHistory();
       try { await refresh(); }
       catch (error) { connectionNotice(error.message); }
       if (!overlay.classList.contains('active') || original !== window.atelierProject() ||
@@ -1103,7 +1104,11 @@
       liveSig.delete(key);
     }
     updateActivity();
-    drawHistory();
+    // Mounting hidden row glyphs forces layout during the export handoff.
+    // Both routes back to Activity draw the latest rows before refreshing.
+    if (overlay?.classList.contains('active') || !document.getElementById('export-review-overlay')?.classList.contains('active')) {
+      drawHistory();
+    }
     renderedHistory = {project, revision: result.revision};
   }
   async function tick() {

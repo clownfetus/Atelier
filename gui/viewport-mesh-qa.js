@@ -8,6 +8,7 @@
 
 import { unweightedCount } from './viewport-weights.js';
 import { createReviewTween } from './viewport-review-motion.js';
+import { bindComparisonPose } from './viewport-comparison-pose.js';
 
 export function analyseMeshObjects(objects = []) {
   let triangles = 0;
@@ -58,9 +59,10 @@ export function analyseMeshObjects(objects = []) {
   };
 }
 
-export async function createMeshQa({ THREE, GLTFLoader, modelRoot, objects, primaryMeshRel, notify, onChanged, invalidate }) {
+export async function createMeshQa({ THREE, GLTFLoader, modelRoot, objects, primaryMeshRel, meshPath, notify, onChanged, invalidate }) {
   const loader = new GLTFLoader();
   let ghostGroup = null;
+  let ghostPose = null;
   let ghostMeshRel = '';
   let ghostLoading = false;
   let ghostOn = false;
@@ -98,6 +100,7 @@ export async function createMeshQa({ THREE, GLTFLoader, modelRoot, objects, prim
   function clearGhost() {
     ++ghostRequestId;
     ghostMotion.cancel();
+    ghostPose = null;
     disposeGroup(ghostGroup);
     ghostGroup = null;
     ghostMeshRel = '';
@@ -163,6 +166,22 @@ export async function createMeshQa({ THREE, GLTFLoader, modelRoot, objects, prim
       });
       oldMats.forEach(disposeMaterialWithMaps);
       ghostGroup = gltf.scene;
+      const edited = objects().find(o => o.root.visible && o.kind !== 'weapon' && (!meshPath || meshPath(o) === rel));
+      if (!edited || primaryMeshRel() !== rel) throw Error('The selected mesh is no longer visible.');
+      const root = edited.root;
+      const copyPose = bindComparisonPose(edited, ghostGroup);
+      ghostPose = () => {
+        if (root !== edited.root || !root.visible || primaryMeshRel() !== rel) {
+          clearGhost();
+          onChanged?.();
+          return;
+        }
+        ghostGroup.position.copy(root.position);
+        ghostGroup.quaternion.copy(root.quaternion);
+        ghostGroup.scale.copy(root.scale);
+        copyPose();
+      };
+      ghostPose();
       ghostGroup.name = '__atelier_qa_ghost__';
       ghostMeshRel = rel;
       modelRoot.add(ghostGroup);
@@ -294,6 +313,7 @@ export async function createMeshQa({ THREE, GLTFLoader, modelRoot, objects, prim
 
   return {
     analyse: () => analyseMeshObjects(objects() || []),
+    syncPose: () => ghostPose?.(),
     setGhost,
     setBackfaces,
     toggleStress,

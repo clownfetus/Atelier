@@ -110,10 +110,11 @@ def cancellable_lock(lock):
         lock.release()
 
 
-def progress(stage, current_count=None, total=None, *, folder_check=None, export_asset=None):
+def progress(stage, current_count=None, total=None, *, folder_check=None, export_asset=None, continuing_asset=None):
     job = current()
     if job:
-        job.update(stage, current_count, total, folder_check=folder_check, export_asset=export_asset)
+        job.update(stage, current_count, total, folder_check=folder_check,
+                   export_asset=export_asset, continuing_asset=continuing_asset)
 
 
 def export_phase(phase):
@@ -180,12 +181,17 @@ class Job:
         if self.cancelled.is_set():
             raise Cancelled()
 
-    def update(self, stage, current_count=None, total=None, *, folder_check=None, export_asset=None):
+    def update(self, stage, current_count=None, total=None, *, folder_check=None,
+               export_asset=None, continuing_asset=None):
         self.checkpoint()
         with self.manager.lock:
             if not (self.record.get("skip_mod") or {}).get("pending"):
                 self.record["stage"] = stage
-            self.export_asset = None
+            # A detail level can replace the start label before the first poll.
+            # Keep only the exact current asset, without publishing another start.
+            active = self.export_asset
+            if active and continuing_asset != (active["kind"], active["game_rel"]):
+                self.export_asset = None
             if self.record["kind"] == "export" and export_asset is not None:
                 kind, game_rel = export_asset
                 if kind in ("texture", "mesh", "material") and isinstance(game_rel, str) and game_rel:

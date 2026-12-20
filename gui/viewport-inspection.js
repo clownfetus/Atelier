@@ -228,6 +228,7 @@ export function createViewportInspection(api) {
           modelRoot,
           objects: () => api.objects(),
           primaryMeshRel: () => api.primaryMeshRel?.() || '',
+          meshPath: api.meshPath,
           notify: (msg, kind) => api.notify?.(msg, kind),
           onChanged: syncMeshQaUI, invalidate,
         });
@@ -465,6 +466,8 @@ export function createViewportInspection(api) {
 
   function worldBoxes() {
     const boxes = [];
+    meshQa?.syncPose();
+    showcaseDuo?.syncPose();
     modelRoot.updateMatrixWorld(true);
     modelRoot.traverseVisible(mesh => {
       if (!mesh.isMesh) return;
@@ -1013,6 +1016,8 @@ export function createViewportInspection(api) {
     const captured=showcase;
     if (captured || canonical) showcaseDuo?.settle();
     const separating = !captured && !canonical && showcaseDuo?.tick();
+    meshQa?.syncPose();
+    showcaseDuo?.syncPose();
     const moving = () => separating || !!cameraMove || !!weightedMotion || !!lightingMove || effects.moving() || (gameBackdrop() && gameStage.moving());
     if (captured || capture) finishLighting(); else updateLighting();
     if (captured || canonical || capture || showcaseMode) api.settleArtwork?.();

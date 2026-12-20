@@ -141,14 +141,7 @@
     if(busy||!fit||fit.dirty||!confirmFit.checked||confirmFit.disabled||fit.project!==atelierProject())return;
     const active=fit,{target,project}=active, context=returnContext;
     const retires=!!context.preserveViewport, motion=window.AtelierAssetHandoff;
-    let sample, packageBounds, receipt;
-    try {
-      sample = active.snapshot?.();
-      if (sample && retires) packageBounds = motion?.foldBounds(panel);
-      if (sample) receipt = window.AtelierMaterialSaveFeedback?.beginCapturedReceipt(project, target.game_rel, 'mesh', sample,
-        () => returnContext === context && (retires ? !overlay.classList.contains('active')
-          : overlay.classList.contains('active') && !fit), packageBounds);
-    } catch (_) { /* The approved fit works even if its frame cannot be sampled. */ }
+    let receipt;
     busy=true;slotReview.inert=true;acceptFit.disabled=discardFit.disabled=blenderFit.disabled=true;cancel.hidden=false;
     choose.disabled=preview.disabled=true;confirmFit.disabled=true;busyProject=project;
     stage('working');showStatus('Adding the reviewed replacement to the mod tray.');showMotion();
@@ -158,17 +151,44 @@
         body:JSON.stringify({fit_token:active.token,reviewed:true}),project
       });
       if(!result.ok)throw Error(result.error||'Replacement was not added.');
-      resetProof(false);
+      stopMotion();
+      const current = project===atelierProject() && returnContext===context && fit===active && overlay.classList.contains('active');
+      // Scrubbing remains possible during publication. Borrow the actual last
+      // reviewed frame, and only after the matching replacement has succeeded.
+      if (current && result.game_rel===target.game_rel && motion?.enabled()) {
+        try {
+          const bounds = retires && motion.foldBounds(panel);
+          const sample = (!retires || bounds) && active.snapshot?.();
+          if (sample) receipt = window.AtelierMaterialSaveFeedback?.beginCapturedReceipt(
+            project, target.game_rel, 'mesh', sample, () => returnContext === context &&
+              (retires ? !overlay.classList.contains('active') : overlay.classList.contains('active') && !fit), bounds);
+        } catch (_) { /* A missing frame must never block a successful save. */ }
+      }
+      const held = retires && receipt?.retire(() => {
+        if (fit===active) resetProof(false);
+      });
+      const fly = receipt?.ready() && (!retires || held);
+      if (!held) resetProof(false);
       let trayUpdate;
-      const current = project===atelierProject() && returnContext===context && overlay.classList.contains('active');
-      const fly = current && result.game_rel===target.game_rel && receipt?.ready();
       if (current) {
         trayUpdate = fly ? loadSidebar({quietTrayPath:target.game_rel}) : refreshSidebarEntry(target.game_rel,target.name,'');
-        renderGrid();returnContext.onChanged?.(target.game_rel);
+        // Reloading the Library repaints the costume banner, even behind Studio.
+        // Wait for the last fit frame, unless a newer navigation took ownership.
+        if (fly) {
+          const grid = _gridRequest;
+          receipt.finished.then(() => {
+            if (grid === _gridRequest && project === atelierProject()) renderGrid();
+          });
+        } else renderGrid();
+        context.onChanged?.(target.game_rel, held ? receipt.finished : null);
       }
-      stage('done');showStatus('Model saved to the mod tray. Nothing was installed in the game.');
-      if(returnContext.preserveViewport){busy=false;hide();toast(active.hair?'Hair swap added to the mod tray.':'Replacement added to the mod tray.','success');}
-      else if(overlay.classList.contains('active'))preview.focus();
+      if (!held) {
+        stage('done');showStatus('Model saved to the mod tray. Nothing was installed in the game.');
+      }
+      if(retires){
+        busy=false;hide(held);
+        toast(active.hair?'Hair swap added to the mod tray.':'Replacement added to the mod tray.','success');
+      } else if(overlay.classList.contains('active'))preview.focus();
       if (fly) Promise.resolve(trayUpdate).then(ok => {
         if (ok) receipt();
         else receipt.dispose();
@@ -226,10 +246,10 @@
     const live=()=>busy&&overlay.classList.contains('active')&&busyProject===atelierProject();
     if(live())stopWorking=window.AtelierMaterialSaveFeedback?.saving(status,live,'mesh');
   }
-  function hide(){
+  function hide(keepProof=false){
     if(busy&&returnContext.preserveViewport){showStatus('Wait for the preview to finish, or cancel before returning to the model.');return;}
     stopMotion();targetGeneration++;targetRequest?.abort();hairRequest?.abort();
-    if(!busy)resetProof();
+    if(!busy && keepProof!==true)resetProof();
     overlay.classList.remove('active');if(opener?.isConnected)opener.focus();
   }
   function refreshHairButton(){
@@ -425,6 +445,7 @@
   }
   async function open(target, context={}){
     if(!overlay)init();
+    window.AtelierMaterialSaveFeedback?.stopRetiring(overlay);
     if(busy){overlay.classList.add('active');showMotion();panel.focus();return;}
     if(AtelierViewport?.hasPendingEdits()){AtelierViewport.focusPendingEdits();toast('Save or revert the current recolours before replacing a model.','warning');return;}
     if(!context.preserveViewport)await AtelierViewport?.close();

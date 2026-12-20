@@ -278,6 +278,23 @@ function placeShortClub(socket, fingers, side) {
   socket.multiply(_alignMat.makeRotationFromQuaternion(_clubRotation).setPosition(_clubCentre));
 }
 
+// Cosmic Warlock's shaft runs along Align Y, 7.75 mm ahead of that joint.
+// In weapon_r space the two idles have different grip centres and angles.
+// The last middle finger joint bends 44° from rest in Lobby_Stand_Idle
+// and 62–66° in HoverIdle. Its angle interpolates cleanly through a blend,
+// whereas compensated glTF joint translations overshoot between poses.
+const wandCentre = new THREE.Matrix4().makeTranslation(0, 0, -.00775);
+const wandUp = new THREE.Vector3(0, 1, 0), wandDirection = new THREE.Vector3();
+const wandRotation = new THREE.Quaternion();
+function placeWarlockWand(socket, finger) {
+  const {lerp, radToDeg, smoothstep} = THREE.MathUtils;
+  const curl = smoothstep(radToDeg(finger.local.quaternion.angleTo(finger.node.quaternion)), 45, 61);
+  wandDirection.set(lerp(-.39, -.05, curl), 1, lerp(-.032, 0, curl)).normalize();
+  wandRotation.setFromUnitVectors(wandUp, wandDirection);
+  _alignMat.makeRotationFromQuaternion(wandRotation).setPosition(lerp(-.007, -.018, curl), 0, lerp(-.040, -.054, curl));
+  socket.multiply(_alignMat).multiply(wandCentre);
+}
+
 export function weaponSide(name, hand='auto') {
   if(hand==='left')return 'l';
   if(hand==='right')return 'r';
@@ -361,8 +378,11 @@ export function bindWeapon(weapon, body, hand='auto') {
   }
   const fingers = clubGrip && ['index_02','pinky_02','middle_01','middle_03','ring_01','ring_03','thumb_03']
     .map(name => target.nodes.get(name + '_' + side));
+  const wandFinger = side === 'r' && grip === alignment && alignment?.node.name === 'Align' &&
+    weapon.name === 'SK_WP_1046302_Wand_1046302' && /^SK_1046_1046302(?:_Lobby)?$/.test(body.name) &&
+    socket.node.parent?.name === 'hand_r' && target.nodes.get('middle_03_r');
   return {body,kind:'socket',side,socket,grip,inverseGrip,
-    clubFingers: fingers?.every(Boolean) ? fingers : null};
+    clubFingers: fingers?.every(Boolean) ? fingers : null, wandFinger};
 }
 
 export function updateWeapon(weapon, binding) {
@@ -386,6 +406,7 @@ export function updateWeapon(weapon, binding) {
     } else if (!binding.gunFit || !fitStarLordGun(root, binding.gunFit, matrix)) {
       physicalWorldInto(binding.socket, matrix);
       if (binding.clubFingers) placeShortClub(matrix, binding.clubFingers, binding.side);
+      if (binding.wandFinger) placeWarlockWand(matrix, binding.wandFinger);
       matrix.multiply(binding.inverseGrip);
     }
     if (root.parent) matrix.premultiply(_invMat.copy(root.parent.matrixWorld).invert());

@@ -130,10 +130,13 @@
       normalIntensity: Number.isFinite(normalRow?.value) ? Math.max(0, Math.min(2, normalRow.value)) : null,
     };
   }
-  function clearHero(host) {
+  function clearHero(host, keepPaint = false) {
     if (!host) return;
     heroes.get(host)?.dispose();
     heroes.delete(host);
+    // Release maps and listeners immediately. The inert editor may still
+    // own its last 2D frame until the verified save finishes folding.
+    if (keepPaint) return;
     host.replaceChildren();
     host.hidden = true;
   }
@@ -400,10 +403,7 @@
         snapback = null;
       }
       if (lastDraft !== signature) return null;
-      const copy = document.createElement('canvas');
-      copy.width = copy.height = 160;
-      copy.getContext('2d').drawImage(canvas, 0, 0, 160, 160);
-      return {canvas:copy, width:rect.width, from:{x,y}};
+      return {canvas, width:rect.width, height:rect.height, from:{x,y}};
     }
 
     function drop() {

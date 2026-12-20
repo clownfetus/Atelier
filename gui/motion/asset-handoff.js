@@ -61,8 +61,7 @@
     const style=getComputedStyle(node);
     return {left,top,width:right-left,height:bottom-top,
       radius: Math.max(0, parseFloat(style.borderTopLeftRadius)||0),
-      background:style.backgroundColor, border:style.borderTopColor,
-      retiringRoot:node.closest('.overlay')};
+      panel:node, retiringRoot:node.closest('.overlay')};
   }
 
   // Planes are cut from one decoded preview. The pinned side stays flat
@@ -176,53 +175,72 @@
     } catch (_) { return null; }
     finally { measure.remove(); }
     if(!start||!outline) return null;
-    const shell=document.createElement('span'), pixels=sample.canvas;
-    const cx=sample.from.x-bounds.left, cy=sample.from.y-bounds.top;
-    const accent='var(--atelier-'+piece+')';
-    const surface=bounds.background==='rgba(0, 0, 0, 0)' ? 'var(--studio-surface, #20202a)' : bounds.background;
-    const target=outline.map(({x,y})=>({x:cx+(x-8)*contourScale,y:cy+(y-8)*contourScale}));
-    const polygon = points => 'polygon('+points.map(({x,y})=>x.toFixed(2)+'px '+y.toFixed(2)+'px').join(',')+')';
-    function sweep(t, bend=0) {
-      return polygon(start.map(({x,y}, i) => {
-        const tail=(y/h-.5), side=(x/w-.5), next=target[i];
-        return {x:x+(next.x-x)*t+tail*w*bend, y:y+(next.y-y)*t+side*h*bend*.45};
-      }));
+    // Cut the real, already inert editor. Both panes stay in their original
+    // layout until the moving edge meets the exact rendered sample.
+    const shell = bounds.panel, pixels = sample.canvas;
+    const rect = shell.getBoundingClientRect();
+    if (['left','top','width','height'].some(k => Math.abs(rect[k] - bounds[k]) > 2)) return null;
+    const cx = sample.from.x - bounds.left, cy = sample.from.y - bounds.top;
+    const edge = document.createElement('span');
+    const left = shell.clientLeft, top = shell.clientTop;
+    Object.assign(edge.style, {position:'absolute', left:-left+'px', top:-top+'px',
+      width:w+'px', height:h+'px', pointerEvents:'none', zIndex:10,
+      background:'var(--atelier-'+piece+')'});
+    edge.setAttribute('aria-hidden','true');
+    // The material is a retained 2D canvas. Fit captures just the approved
+    // half of a non-preserved WebGL buffer, aligned over its exact old bounds.
+    const insert = !shell.contains(pixels);
+    if (insert) {
+      Object.assign(pixels.style, {position:'absolute', display:'block', pointerEvents:'none',
+        left:cx-left-sample.width/2+'px', top:cy-top-sample.height/2+'px',
+        width:sample.width+'px', height:sample.height+'px'});
+      shell.append(pixels);
     }
-    shell.dataset.assetPackage=piece;
-    shell.dataset.assetContour='';
-    shell.setAttribute('aria-hidden','true');
-    Object.assign(shell.style, {position:'fixed', zIndex:'var(--studio-layer-top, 10000)', pointerEvents:'none',
-      left:bounds.left+'px',top:bounds.top+'px',width:w+'px',height:h+'px', clipPath:polygon(start),
-      border:'1px solid '+bounds.border, boxSizing:'border-box',backgroundColor:surface});
-    pixels.dataset.assetSample='';
-    Object.assign(pixels.style,{position:'absolute',display:'block',maxWidth:'none',maxHeight:'none',
-      left:cx+'px',top:cy+'px',width:sample.width+'px',height:sample.height+'px',pointerEvents:'none',
-      transform:'translate(-50%, -50%)',borderRadius:piece==='material'?'50%':'0'});
-    shell.append(pixels);
-    return {shell, scale:contourScale, animate(duration) {
-      const options={duration,fill:'both'};
-      const held='cubic-bezier(.25,.74,.38,1)';
-      const tint=fraction=>'color-mix(in srgb, '+accent+' '+fraction+'%, '+surface+')';
-      const sx=Math.min(contourSize/sample.width,1), sy=Math.min(contourSize/sample.height,1);
-      const fit=(x,y)=>'translate(-50%, -50%) scale('+x+', '+y+')';
-      return [
-        shell.animate([
-          {clipPath:polygon(start), backgroundColor:surface, visibility:'visible', easing:'cubic-bezier(.3,.03,.44,1)'},
-          {clipPath:sweep(.20,-.083), backgroundColor:tint(13), visibility:'visible', offset:.16, easing:held},
-          {clipPath:sweep(.77,.034), backgroundColor:tint(39), visibility:'visible', offset:.38, easing:held},
-          {clipPath:polygon(target), backgroundColor:accent, visibility:'visible', offset:contourSeal-.006},
-          {clipPath:polygon(target), backgroundColor:accent, visibility:'hidden', offset:contourSeal},
-          {clipPath:polygon(target), backgroundColor:accent, visibility:'hidden'},
-        ],options),
-        pixels.animate([
-          {transform:fit(1,1), opacity:1},
-          {transform:fit(.96,.96), opacity:1, offset:.16, easing:held},
-          {transform:fit(Math.max(sx,.42),Math.max(sy,.42)), opacity:.94, offset:.38, easing:held},
-          {transform:fit(sx,sy), opacity:0, offset:contourSeal-.006},
-          {transform:fit(sx,sy), opacity:0},
-        ],options),
-      ];
-    }};
+    shell.dataset.assetPackage = piece;
+    shell.dataset.assetContour = '';
+    pixels.dataset.assetSample = '';
+    shell.append(edge);
+
+    const around = scale => outline.map(({x,y}) => ({x:cx+(x-8)*scale, y:cy+(y-8)*scale}));
+    const seal = around(contourScale);
+    const rim = around(Math.max(contourScale, Math.min(sample.width,sample.height)/14));
+    const coords = points => points.map(({x,y}) => x.toFixed(2)+'px '+y.toFixed(2)+'px').join(',');
+    const path = points => 'polygon('+coords(points)+')';
+    // An opaque edge rolls in from the outside. The last opening seals
+    // against the exact same SVG perimeter that starts the flight.
+    const ring = points => 'polygon(evenodd, 0 0,100% 0,100% 100%,0 100%,0 0,'+
+      coords([...points,points[0]])+')';
+    const fold = start.map(({x,y},i) => ({
+      x:x+(rim[i].x-x)*.32-(y/h-.5)*w*.075,
+      y:y+(rim[i].y-y)*.32-(x/w-.5)*h*.032,
+    }));
+    const steps = [
+      {points:start, offset:0, ease:'cubic-bezier(.3,.03,.46,1)'},
+      {points:fold, offset:.155, ease:'cubic-bezier(.35,0,.37,1)'},
+      {points:rim, offset:.34, ease:'cubic-bezier(.34,.1,.28,1)'},
+      {points:seal, offset:contourSeal-.005},
+    ];
+    return {shell, scale:contourScale,
+      remove() {
+        delete shell.dataset.assetPackage;
+        delete shell.dataset.assetContour;
+        delete pixels.dataset.assetSample;
+        if (insert) pixels.remove();
+        edge.remove();
+      },
+      animate(duration, layers) {
+        const options={duration,fill:'both'};
+        layers.push(shell.animate([
+          ...steps.map(({points,offset,ease})=>({clipPath:path(points),offset,easing:ease||'linear',visibility:'visible'})),
+          {clipPath:path(seal), visibility:'hidden', offset:contourSeal},
+          {clipPath:path(seal), visibility:'hidden'},
+        ],options));
+        layers.push(edge.animate(steps.map(({points,offset,ease},index) => {
+          const inset = [0,.013,.08,1][index];
+          const inner = points.map(({x,y}) => ({x:x+(cx-x)*inset,y:y+(cy-y)*inset}));
+          return {clipPath:ring(inner),offset,easing:ease||'linear'};
+        }),options));
+      }};
   }
 
   function fly({piece, from, to, host = document.body, valid = () => true, stateValid = null, observe = [], direction = 'in', onDone, sample, sourceArt, packageBounds, destination}) {
@@ -234,7 +252,7 @@
     const disk = window.AtelierMotion?.microPiece?.(piece, 16);
     if (!disk || typeof disk.animate !== 'function') return null;
     const choreography = sample && planes[piece], retiring = packageBounds?.retiringRoot;
-    const isRetired = () => retiring?.isConnected && !retiring.classList.contains('active') &&
+    const isRetired = () => retiring?.isConnected && retiring.inert && !retiring.classList.contains('active') &&
       !retiring.classList.contains('mounted');
     if (sample && (!choreography || !sample.canvas || !(sample.width > 0))) return null;
     if (packageBounds && !isRetired()) return null;
@@ -258,11 +276,7 @@
         border:'1px solid currentColor', color:'var(--atelier-'+piece+')', boxSizing:'border-box',
         pointerEvents:'none', visibility:'hidden'});
       Object.assign(disk.style, {gridArea:'1 / 1', width:'16px', height:'16px', pointerEvents:'none', visibility:'hidden'});
-      if (contour) disk.style.filter='drop-shadow(0 0 1.6px color-mix(in srgb, var(--atelier-'+piece+') 65%, transparent))';
       shape.append(disk, ...faces.map(face=>face.hinge), contact);
-      // Never clone a live editor. The contour contains only a surface and
-      // the same sampled pixels; the real modal has already closed normally.
-      if (shell) host.append(shell);
     }
     Object.assign(shape.style, {position:'fixed', zIndex:'var(--studio-layer-top, 10000)', left:'0', top:'0', pointerEvents:'none'});
     const pose = (x, y, scale, scaleY = scale) => 'translate3d('+(x - 8)+'px, '+(y - 8)+'px, 0) '+
@@ -289,7 +303,7 @@
       animation?.cancel();
       for (const layer of layers) layer.cancel();
       shape.remove();
-      shell?.remove();
+      contour?.remove();
       if (borrowing) sourceArt.removeAttribute('data-asset-borrowed');
       if (ownsRetirement) retiring.removeAttribute('data-asset-package-retired');
       onDone?.();
@@ -358,7 +372,7 @@
             {visibility:'visible', opacity:0, transform:'scale(1.4)'},
           ], {duration, fill:'both'}),
         );
-        if (contour) layers.push(...contour.animate(duration));
+        contour?.animate(duration, layers);
       }
     } catch (_) { cancel(); return null; }
     active = cancel;

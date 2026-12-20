@@ -1077,12 +1077,15 @@ function libraryMaterialStill(thumb, gameRel, project = _activeProjectName) {
   const result = window.AtelierMaterialBall?.cached(gameRel, project);
   if (!result?.src || result.hasColourId !== false) return;
   const still = document.createElement('img');
-  still.alt = ''; still.loading = 'lazy'; still.decoding = 'async';
+  // A hidden lazy image never intersects the grid. Only this card's already
+  // cached saved still is decoded, without requesting a material render.
+  still.alt = ''; still.loading = 'eager'; still.decoding = 'async';
   still.className = 'material-ball-still';
   still.hidden = true;
   still.onerror = () => still.remove();
   still.onload = () => {
-    if (still.parentNode !== thumb || project !== _activeProjectName ||
+    if (still.parentNode !== thumb || thumb.closest('.card')?._libraryCard?.game_rel !== gameRel ||
+        project !== _activeProjectName ||
         window.AtelierMaterialBall?.cached(gameRel, project)?.src !== result.src) return still.remove();
     still.hidden = false;
   };
@@ -1937,6 +1940,7 @@ function _decorateMaterialHead(gameRel, overlayId = 'material-overlay') {
 }
 
 async function openMaterialEditor(item, prepared = null) {
+  window.AtelierMaterialSaveFeedback?.stopRetiring?.(document.getElementById('material-overlay'));
   window.AtelierRoster?.rememberEditor(item.game_rel,'material',_activeProjectName);
   if (materialDirtyCount() && !(await _confirmAction("Discard unsaved material parameters and open another material?"))) return;
   _syncBulkEditorAction();
@@ -2896,6 +2900,7 @@ async function saveMaterial() {
   const editor = matEditor, project = _activeProjectName, name = editor.name;
   const hadChanges = materialDirtyCount() > 0;
   const submitted = materialSaveSnapshot(editor);
+  const hadStill = window.AtelierMaterialBall?.cached(submitted.game_rel, project)?.hasColourId === false;
   _matHistory?.endStep();
   const body = JSON.stringify(submitted);
   // The native preview and the editable JSON can differ in float precision.
@@ -2943,7 +2948,6 @@ async function saveMaterial() {
               !document.getElementById('material-overlay').classList.contains('active'));
         } catch (_) { /* A missing preview must not affect saving. */ }
       }
-      window.AtelierMaterialBall?.invalidate(project);
       if (receipt) toast(message, "success", 3200);
       else notify(message, warning ? "warning" : "success", warning ? 8000 : 3200);
       if (project === _activeProjectName) {
@@ -2962,12 +2966,23 @@ async function saveMaterial() {
         };
         if (newerEdits) document.getElementById("mat-status").textContent = status;
         else {
-          closeMaterialEditor(true);
+          closeMaterialEditor(true, receipt);
           if (receipt) Promise.resolve(trayUpdate).then(refreshed => {
             if (refreshed) receipt();
             else receipt.dispose();
           }).catch(() => receipt.dispose());
         }
+      }
+      // Dispose the retiring renderer before notifying the remaining live
+      // previews. Refreshing the old hero here would overwrite the saved frame.
+      const ball = window.AtelierMaterialBall;
+      ball?.invalidate(project);
+      // Refill just the preview the user already opened, from its saved
+      // revision. Browsing cards alone must never start the renderer.
+      if (hadStill && hadChanges && !warning && project === _activeProjectName) {
+        ball.open(submitted.game_rel, project, {}).then(result => {
+          if (result?.ok) refreshLibraryMaterialStills(submitted.game_rel, project);
+        }).catch(() => {}); // Superseded edits leave the ordinary swatches in place.
       }
     } else {
       stopWorking('error');
@@ -3028,15 +3043,33 @@ async function resetMaterial() {
   }
 }
 
-async function closeMaterialEditor(force = false) {
+async function closeMaterialEditor(force = false, receipt = null) {
   if (force !== true && materialDirtyCount() && !(await _confirmAction("Discard unsaved material parameters?", 'Discard edits?', 'Continue', 'danger',
     document.querySelector('#material-overlay .mat-modal')))) return false;
   ++_materialOpenRevision; ++_dyePreviewRevision; clearTimeout(_dyeTimer);
   const img = document.getElementById("dye-prev");
   if (img?.dataset.url) URL.revokeObjectURL(img.dataset.url);
   const overlay = document.getElementById('material-overlay');
-  _decorateMaterialHead('');
-  window.AtelierMaterialBallUI?.clearHero(document.getElementById('mat-stage'));
+  const stage = document.getElementById('mat-stage'), revision = _materialOpenRevision;
+  const held = receipt?.retire?.(() => {
+    if (revision !== _materialOpenRevision) return;
+    _decorateMaterialHead('');
+    window.AtelierMaterialBallUI?.clearHero(stage);
+  });
+  if (held) {
+    // The inert panel remains visible through the edge of the fold. Keep its
+    // status truthful without rebuilding the form or changing its scroll.
+    document.getElementById('mat-status').textContent = 'Saved';
+    document.getElementById('mat-save').textContent = 'Saved';
+    const badge = document.getElementById('mat-dirty');
+    if (badge) {
+      badge.textContent = 'All changes saved';
+      badge.classList.remove('dirty');
+    }
+    const caption = stage.querySelector('.material-ball-caption');
+    if (caption) caption.textContent = 'Saved preview';
+  } else _decorateMaterialHead('');
+  window.AtelierMaterialBallUI?.clearHero(stage, held);
   if (window.AtelierContinuity) window.AtelierContinuity.closeEditor(overlay);
   else overlay.classList.remove('active');
   matEditor = null;
@@ -3911,7 +3944,9 @@ function renderSidebar({filterOnly = false, quietTrayPath, savedPath} = {}) {
     window.AtelierPolish?.sidebarAfter(previousRows, list);
   });
   window.AtelierEmptyAssetsUI?.dispose();
-  list.innerHTML = "";
+  // Keep unchanged rows connected. Detaching and re-appending even the same
+  // element restarts an in-progress Undo acknowledgement on a second refresh.
+  const nextRows = [];
   if (!filterOnly) {
     const next = new Set(all.filter(item => item.file_type === 'material').flatMap(item => item.export_links || []));
     const previous = linkedTexturePaths;
@@ -3964,6 +3999,7 @@ function renderSidebar({filterOnly = false, quietTrayPath, savedPath} = {}) {
   }
   if (!items.length) {
     // The pinned tray summary owns both zero matches and the local recovery action.
+    list.replaceChildren();
     updateInstallBtn();
     return;
   }
@@ -3974,13 +4010,13 @@ function renderSidebar({filterOnly = false, quietTrayPath, savedPath} = {}) {
     bar.innerHTML = `<span>${_sbMarked.size} selected</span><span class="grow"></span>
       <button onclick="sbMarkClear()">Clear</button>
       <button class="danger" onclick="sbDeleteMarked()">Delete</button>`;
-    list.appendChild(bar);
+    nextRows.push(bar);
   }
   items.forEach(item => {
     const link = textureLinkLabel(item);
     const signature = _trayRowSignature(item);
     const previous=existing.get(item.token);
-    if(previous?._sidebarSignature===signature){list.appendChild(previous);return;}
+    if(previous?._sidebarSignature===signature){nextRows.push(previous);return;}
     const el = document.createElement("div");
     el._sidebarSignature=signature;
     el.className = "sb-item" + (item.selected ? " selected" : "") + (_sbMarked.has(item.token) ? " marked" : "");
@@ -4038,8 +4074,15 @@ function renderSidebar({filterOnly = false, quietTrayPath, savedPath} = {}) {
       handleImportedFileAction(item);
     });
     el.addEventListener("contextmenu", e => _ctxShow(e, _ctxItemsSidebar(item)));
-    list.appendChild(el);
+    nextRows.push(el);
   });
+  const kept = new Set(nextRows);
+  for (const row of [...list.children]) if (!kept.has(row)) row.remove();
+  let cursor = list.firstElementChild;
+  for (const row of nextRows) {
+    if (row !== cursor) list.insertBefore(row, cursor);
+    cursor = row.nextElementSibling;
+  }
   _bindTrayPeek();
   if (_trayPeekToken && !sidebarData[_trayPeekToken]) _hideTrayPeek();
   lucide.createIcons({ nodes: [list] });
@@ -4627,7 +4670,7 @@ function _trashUndo(result, project, message, exactItem) {
             const viewport = row.closest('#sidebar-list, #workspace')?.getBoundingClientRect();
             const b = row.getBoundingClientRect();
             if (viewport && b.bottom > viewport.top && b.top < viewport.bottom)
-              window.AtelierAIMotion?.pulseClass(row, 'is-confirmed-tray-undo', 210);
+              window.AtelierAIMotion?.pulseClass(row, 'is-confirmed-tray-undo', 380);
           }
         }
         await renderGrid();

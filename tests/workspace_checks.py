@@ -427,6 +427,13 @@ def run_workspace_checks(context, url, report, checks):
 
         slot = page.locator('#workspace-dock-list .workspace-slot')
         slot.wait_for()
+        imported.append(dict(game_rel='Characters/1029/1029001/Meshes/Body', token='mesh',
+                             name='Body', file_type='mesh', selected=True))
+        page.evaluate('() => loadSidebar()')
+        visual = page.locator('.workspace-slot[data-file-type="mesh"] .workspace-slot-visual')
+        assert visual.evaluate('el => el.offsetHeight === 40 && el.offsetWidth === 40')
+        imported.pop()
+        page.evaluate('() => loadSidebar()')
         page.wait_for_selector('.workspace-slot[data-changes="2"]')
         assert slot.locator('strong').inner_text() == 'Body'
         assert 'Magik / Original costume' in slot.inner_text()

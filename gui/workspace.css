@@ -130,6 +130,13 @@ body[data-page=workspace] .topbar-navigation { margin-right:auto; }
 .workspace-slot--left-out { opacity:.6; }
 .workspace-slot-visual { flex:none; display:flex; align-items:center; gap:4px; min-width:40px; color:var(--text-muted); font-size:11px; }
 .workspace-slot-art { display:flex; align-items:center; gap:4px; }
+/* Mesh entries without a thumbnail still own the same 40px destination. */
+.workspace-slot[data-file-type="mesh"] .workspace-slot-art:empty {
+  width:40px; height:40px; justify-content:center;
+}
+.workspace-slot[data-file-type="mesh"] .workspace-slot-art:empty::before {
+  content:''; width:24px; height:24px;
+}
 .workspace-slot-visual img { width:40px; height:40px; object-fit:cover; border-radius:6px; background:var(--surface-sunk); }
 .workspace-swatch { width:20px; height:20px; border-radius:50%; box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--text) 18%, transparent); }
 .workspace-swatch--none { box-shadow:none; border:1px dashed var(--text-muted); box-sizing:border-box; }

@@ -13,7 +13,7 @@ def check_asset_packages(page, report):
       body { margin:0;font:16px system-ui; } .at-micro-piece[data-piece=texture]{color:var(--atelier-texture)}
       .at-micro-piece[data-piece=mesh]{color:var(--atelier-mesh)}
       .at-micro-piece[data-piece=material]{color:var(--atelier-material)}
-      .overlay:not(.active) #panel { visibility:hidden; } #panel { background:#202532; position:absolute;top:70px;left:58px;width:480px;height:310px;border:1px solid #454957;border-radius:18px;display:grid;place-content:center; }
+      .overlay:not(.active):not([inert]) #panel { visibility:hidden; } #panel { background:#202532; position:absolute;top:70px;left:58px;width:480px;height:310px;border:1px solid #454957;border-radius:18px;display:grid;place-content:center; }
       #sample { width:174px;height:168px; } #row { position:absolute;top:266px;right:80px;width:195px;height:54px;background:#272b35;border-radius:9px;display:flex;align-items:center;gap:9px;padding:4px 12px; }
       #target {display:block;width:38px;height:38px;background:#414652;border-radius:6px;}
       h1 {margin:18px 42px;font:600 17px system-ui;letter-spacing:.09em}
@@ -22,11 +22,14 @@ def check_asset_packages(page, report):
     page.evaluate("window.AtelierMotionPolicy={mode:()=>window.fullMode ? 'full' : 'off'};window.fullMode=true; window.AtelierMotion={ease:{standard:'linear'}}")
     for name in ('enhancements.js', 'asset-handoff.js'):
         page.add_script_tag(path=ROOT / 'gui' / 'motion' / name)
+    # Let the fixture's initial viewport resize settle before testing interruption.
+    page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
     signatures = []
     for kind in ('texture', 'mesh', 'material'):
         page.evaluate(r"""kind=>{
           const c=document.querySelector('#sample'), ctx=c.getContext('2d'), p=document.querySelector('#panel');
-          document.querySelector('#fixture-overlay').classList.add('active'); ctx.clearRect(0,0,c.width,c.height);
+          const overlay=document.querySelector('#fixture-overlay');
+          overlay.inert=false; overlay.classList.add('active'); ctx.clearRect(0,0,c.width,c.height);
           if(kind==='texture'){
             ctx.fillStyle='#525888';ctx.fillRect(0,0,174,168);ctx.fillStyle='#b692b7';
             ctx.beginPath();ctx.moveTo(0,125);ctx.lineTo(49,24);ctx.lineTo(108,60);ctx.lineTo(174,11);ctx.lineTo(174,168);ctx.lineTo(0,168);ctx.fill();
@@ -44,7 +47,8 @@ def check_asset_packages(page, report):
           if (packaging) {
             if (AtelierAssetHandoff.fly({piece:kind,from:sample.from,to,sample,packageBounds:packaging}))
               throw Error('A live editor acquired retirement paint');
-            document.querySelector('#fixture-overlay').classList.remove('active');
+            overlay.inert=true;
+            overlay.classList.remove('active');
           }
           const done=AtelierAssetHandoff.fly({piece:kind,from:sample.from,to,sample,packageBounds:packaging,
             destination:'Fixture/'+kind,sourceArt:kind==='texture'?c:null,valid:()=>window.fullMode});
@@ -60,9 +64,10 @@ def check_asset_packages(page, report):
           const matches=(frame,x,y)=>{const [a,b]=Array.from(frame.transform.matchAll(/(-?[\d.]+)px/g),m=>+m[1]);return Math.abs(a-x+8)<1&&Math.abs(b-y+8)<1};
           const to=AtelierAssetHandoff.visiblePoint(document.querySelector('#target'));
           const fixed=shell?.getBoundingClientRect(), panel=document.querySelector('#panel').getBoundingClientRect();
-          const shellMatched=!shell || (shell.children.length===1 && ['left','top','width','height'].every(k=>Math.abs(fixed[k]-panel[k])<1));
+          const shellMatched=!shell || (shell===document.querySelector('#panel') && shell.contains(preview) &&
+            ['left','top','width','height'].every(k=>Math.abs(fixed[k]-panel[k])<1));
           const holds=move.slice(0,shell?3:4).every(frame=>matches(frame,point.x,point.y));
-          const noFade = [...faces,...(shell?[shell]:[])].every(node=>node.getAnimations().every(animation=>
+          const noFade = [...faces,...(shell?[shell,preview]:[])].every(node=>node.getAnimations().every(animation=>
              animation.effect.getKeyframes().every(frame=>!('opacity' in frame))));
           const contour=shell?.getAnimations()[0].effect.getKeyframes();
           const trueMorph=!shell || (new Set(contour.slice(0,4).map(frame=>frame.clipPath)).size===4 &&
@@ -85,7 +90,7 @@ def check_asset_packages(page, report):
                 assert page.evaluate("getComputedStyle(window.moveOwner.querySelector('[data-asset-crease]')).visibility==='visible'")
             if label == 'fold' and kind != 'texture':
                 assert page.locator('[data-asset-contour]').evaluate("node=>getComputedStyle(node).visibility==='visible'")
-                assert page.locator('[data-asset-contour] canvas').evaluate("node=>Number(getComputedStyle(node).opacity)>.8")
+                assert page.locator('[data-asset-contour] [data-asset-sample]').evaluate("node=>getComputedStyle(node).opacity==='1'")
             if label == 'sealed':
                 assert page.evaluate("getComputedStyle(window.moveOwner.querySelector('svg[data-piece]')).visibility==='visible'")
                 if kind=='texture':
@@ -194,37 +199,48 @@ def check_asset_package_routes(context, url, report, checks):
     page.evaluate(async_open, {'mesh':mesh,'retire':True})
     confirm=page.get_by_role('checkbox',name='I checked the rest pose and understand motion was not checked.')
     confirm.wait_for(); confirm.check()
+    grid_request = page.evaluate('_gridRequest')
     rows.append({'token':'mesh-package','game_rel':mesh,'name':'Receipt mesh','file_type':'mesh','selected':True})
     page.get_by_role('button',name='Use replacement',exact=True).click()
     page.wait_for_function('__flights.length===2', timeout=5000)
     assert page.evaluate('__flights[1]') == {'piece':'mesh','path':mesh,'sample':True,'package':True}
     assert not page.locator('#mesh-edit-overlay.active').count()
+    assert page.evaluate('_gridRequest') == grid_request, 'Library artwork reload interrupted the mesh contour'
     retired=page.locator('#mesh-edit-overlay')
     assert retired.get_attribute('data-asset-package-retired') == ''
-    assert retired.evaluate("node=>getComputedStyle(node).display==='none' && !node.getClientRects().length")
-    pixels=page.evaluate("""()=>{const c=document.querySelector('[data-asset-contour=""][data-asset-package="mesh"] canvas');
+    assert retired.evaluate("""node=>node.inert && getComputedStyle(node).pointerEvents==='none' &&
+        !node.contains(document.elementFromPoint(innerWidth/2,innerHeight/2)) &&
+        !!node.querySelector('[data-asset-contour] .mesh-fit-canvas canvas')""")
+    pixels=page.evaluate("""()=>{const c=document.querySelector('[data-asset-contour=""][data-asset-package="mesh"] canvas[data-asset-sample]');
       const data=c.getContext('2d').getImageData(0,0,c.width,c.height).data, colours=new Set();
       for(let i=0;i<data.length;i+=16) colours.add((data[i]<<16)+(data[i+1]<<8)+data[i+2]);return colours.size}""")
     assert pixels>4, 'The real fit snapshot must show geometry, not an undrawn WebGL buffer'
     capture('asset-mesh-retired-editor-contour')
-    assert retired.evaluate("node=>!node.querySelector('.mesh-edit-modal').getClientRects().length")
+    assert retired.evaluate("node=>getComputedStyle(node.querySelector('.mesh-edit-modal')).visibility==='hidden'")
     page.keyboard.press('Tab')
     assert retired.get_attribute('data-asset-package-retired') is None
     assert not page.locator('[data-asset-package]').count()
 
+    page.wait_for_function('id => _gridRequest > id', arg=grid_request)
+
     # The file-first success path does not independently close its editor and
     # must never manufacture a retiring-window shell.
     page.evaluate(async_open, {'mesh':mesh,'retire':False})
+    grid_request = page.evaluate('_gridRequest')
     confirm.wait_for(); confirm.check()
     page.get_by_role('button',name='Use replacement',exact=True).click()
     page.get_by_text('Model saved to the mod tray.',exact=False).wait_for()
     assert page.locator('#mesh-edit-overlay.active').count() == 1
+    page.wait_for_function('__flights.length===3', timeout=2500)
+    assert page.evaluate('_gridRequest') == grid_request, 'Library banner rerendered underneath the live sample'
+    assert page.evaluate('__flights[2]') == {'piece':'mesh','path':mesh,'sample':True,'package':False}
     assert retired.evaluate("node=>getComputedStyle(node).display!=='none' && !!node.getClientRects().length")
     assert retired.get_attribute('data-asset-package-retired') is None
     assert not page.locator('[data-asset-package]').count()
     # Ordinary dismissal itself is not a confirmed save.
     previous_flights = page.evaluate('__flights.length')
     page.keyboard.press('Tab')
+    page.wait_for_function('id => _gridRequest > id', arg=grid_request)
     retired.get_by_role('button',name='Close',exact=True).click()
     page.wait_for_function("!document.querySelector('#mesh-edit-overlay.active')")
     assert not page.locator('[data-asset-contour]').count()

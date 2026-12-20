@@ -117,11 +117,17 @@
     : {list: document.getElementById('sidebar-list'), row:'.sb-item', thumb:'.sb-thumb'};
   let epoch = 0, activeReceipt = null;
   const full = () => !document.hidden && window.AtelierMotionPolicy?.mode?.() === 'full';
-  function visible(node) {
+  function visible(node, piece) {
     if (!node?.isConnected || node.checkVisibility?.({visibilityProperty:true, opacityProperty:true}) === false) return false;
     const rect = node.getBoundingClientRect();
-    return rect.width > 0 && rect.height > 0 &&
-      node.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+    if (!rect.width || !rect.height) return false;
+    const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+    // A fit can return to Model Studio, or leave its chooser open. Only
+    // their translucent scrims allow sight of the tray through them.
+    const hit = piece === 'mesh'
+      ? document.elementsFromPoint(x,y).find(el => !el.matches('#mesh-edit-overlay, #viewport-overlay'))
+      : document.elementFromPoint(x,y);
+    return !!hit && node.contains(hit);
   }
   const foreground = () => [...document.querySelectorAll('[data-north-star="playing"], [data-glyph-tier="stage"][data-glyph-state="busy"], #toast-area .material-save-toast')]
     .some(visible);
@@ -197,15 +203,18 @@
     return complete;
   }
 
-  // The editor closes normally. Only its exact last rendered frame may carry
-  // forward, and only while the same tray projection still owns the save.
+  // No cloned controls or deferred close. Hold only the already dismissed
+  // panel's paint, and give it back synchronously on any new interaction.
+  const retiringEditors = new WeakMap();
+  const stopRetiring = overlay => retiringEditors.get(overlay)?.();
   function beginSphereReceipt(project, gameRel, host, stillCurrent) {
     const motion = window.AtelierAssetHandoff;
     if (!full() || !motion?.enabled() || foreground()) return null;
     const sample = window.AtelierMaterialBallUI?.snapshot(host);
     if (!sample) return null;
     const panel = host?.closest('.modal');
-    return beginCapturedReceipt(project, gameRel, 'material', sample, stillCurrent, motion.foldBounds(panel));
+    const bounds = motion.foldBounds(panel);
+    return bounds && beginCapturedReceipt(project, gameRel, 'material', sample, stillCurrent, bounds);
   }
 
   function beginCapturedReceipt(project, gameRel, piece, sample, stillCurrent, packageBounds) {
@@ -215,36 +224,59 @@
     if (!list?.getClientRects().length || list.closest('[hidden]')) return null;
     const begun = epoch;
     const intent = new AbortController();
-    let frame, timer, waitFrames = 0, retiredAt;
-    const retiring=packageBounds?.retiringRoot;
-    const retirement=retiring && new MutationObserver(() => {
-      if (retiring.classList.contains('active') || retiring.classList.contains('mounted')) return;
-      retiredAt ??= performance.now();
+    let frame, timer, waitFrames = 0, releasePaint, flight;
+    const retiring = packageBounds?.retiringRoot;
+    let settle;
+    const finished = new Promise(resolve => { settle = resolve; });
+    const release = () => {
+      // Both a sample and a retiring panel can own the last frame. Releasing
+      // either one also unblocks deferred work if a user interrupts the trip.
+      settle();
+      if (!releasePaint) return;
+      const clean = releasePaint;
+      releasePaint = null;
+      retiringEditors.delete(retiring);
+      retiring.removeAttribute('data-asset-composed');
+      // This panel already exited. Do not start a second discrete display
+      // transition when relinquishing its last frame.
+      for (const animation of retiring.getAnimations()) {
+        if (animation.transitionProperty === 'display') animation.cancel();
+      }
+      retiring.inert = false;
+      clean();
+    };
+    const retirements = retiring && new MutationObserver(() => {
+      if (releasePaint && (retiring.classList.contains('active') || retiring.classList.contains('mounted'))) abandon();
     });
-    retirement?.observe(retiring, {attributes:true,attributeFilter:['class']});
-    const abandon = () => {
+    const finishWait = () => {
       cancelAnimationFrame(frame);
       clearTimeout(timer);
-      retirement?.disconnect();
+      retirements?.disconnect();
       intent.abort();
     };
-    for (const type of ['keydown','pointerdown','wheel','resize','pagehide'])
+    const abandon = () => {
+      finishWait();
+      flight?.();
+      release();
+    };
+    window.addEventListener('atelier:project-assets', event => {
+      if (event.detail?.project !== project || event.detail.quietTrayPath !== gameRel) abandon();
+    }, {signal:intent.signal});
+    for (const type of ['keydown','pointerdown','wheel','resize','pagehide','visibilitychange','atelier:preferences'])
       window.addEventListener(type, abandon, {capture:true, signal:intent.signal});
     timer = setTimeout(abandon, piece === 'mesh' ? 2000 : 600);
     const currentState = () => begun === epoch && stillCurrent() && window.atelierProject?.() === project &&
       presentation().list === list;
     const current = () => currentState() && !foreground();
     const complete = () => {
-      // Don't resurrect the editor if its normal exit has visibly finished
-      // while a slow tray refresh was still in flight.
-      if (intent.signal.aborted || !current() || !motion.enabled() ||
-          (retiredAt!=null && performance.now()-retiredAt>=165) || document.querySelector('[data-asset-flight]')) {
+      if (intent.signal.aborted) return;
+      if (!current() || !motion.enabled() || (packageBounds && !releasePaint) || document.querySelector('[data-asset-flight]')) {
         abandon(); return;
       }
       const rows = [...list.querySelectorAll(row + '[data-file-type="' + piece + '"]')].filter(node => node.dataset.gameRel === gameRel);
       const thumb = rows.length === 1 && rows[0].querySelector(thumbnail);
       if (!thumb?.isConnected) { abandon(); return; }
-      const point = () => visible(thumb) && motion.visiblePoint(thumb, {clip:[list]});
+      const point = () => visible(thumb, piece) && motion.visiblePoint(thumb, {clip:[list]});
       // A closing overlay can still paint above the new row for a frame or two.
       // Wait at most three frames before concluding the row is offscreen/clipped.
       const to = point();
@@ -252,23 +284,38 @@
         if (++waitFrames < 3) { frame = requestAnimationFrame(complete); return; }
         abandon(); return;
       }
-      abandon();
+      finishWait();
       const valid = () => {
         if (!current()) return false;
         const anchor = point();
         return !!anchor && Math.hypot(anchor.x - to.x, anchor.y - to.y) <= 2;
       };
-      motion.fly({
-        piece, from:sample.from, to, valid, packageBounds,
+      flight = motion.fly({
+        piece, from:sample.from, to, valid, packageBounds, onDone: release,
         stateValid: () => currentState() && thumb.isConnected,
         observe: [list, thumb, document.getElementById('toast-area')].filter(Boolean),
         sample, destination:gameRel,
       });
+      if (!flight) release();
     };
     complete.dispose = abandon;
+    complete.finished = finished;
     complete.ready = () => !intent.signal.aborted && begun === epoch && motion.enabled();
+    complete.retire = clean => {
+      if (!complete.ready() || !retiring?.classList.contains('active') || retiring.inert ||
+          !packageBounds.panel?.isConnected || retiringEditors.has(retiring)) return false;
+      releasePaint = clean;
+      retiringEditors.set(retiring, abandon);
+      retiring.setAttribute('data-asset-composed','');
+      retiring.inert = true;
+      retirements.observe(retiring, {attributes:true,attributeFilter:['class']});
+      clearTimeout(timer);
+      // A slow or failed tray never delays the save or revives a closed panel.
+      timer = setTimeout(abandon, 480);
+      return true;
+    };
     return complete;
   }
 
-  window.AtelierMaterialSaveFeedback = Object.freeze({toast, saving, beginTrayReceipt, beginSphereReceipt, beginCapturedReceipt});
+  window.AtelierMaterialSaveFeedback = Object.freeze({toast, saving, beginTrayReceipt, beginSphereReceipt, beginCapturedReceipt, stopRetiring});
 })();

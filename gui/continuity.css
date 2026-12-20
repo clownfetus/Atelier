@@ -128,10 +128,17 @@
 }
 /* A verified tray flight can own the visual exit of an already retired
    editor. Reopening is always authoritative, even before the cue cleans up. */
-.overlay[data-asset-package-retired]:not(.active):not(.mounted) {
-  transition: none;
-  display: none;
+.overlay[data-asset-composed]:not(.active):not(.mounted) {
+  display: flex;
+  pointer-events: none;
+  background-color: transparent;
+  transition: background-color var(--studio-motion-exit) var(--studio-easing);
 }
+.overlay[data-asset-composed]:not(.active):not(.mounted) > :first-child {
+  translate: none;
+  transition: none;
+}
+.overlay[data-asset-composed]:not(.active):not(.mounted) * { pointer-events: none !important; }
 @media (prefers-reduced-motion: reduce) {
   .overlay, .overlay > :first-child, dialog, .library-hero-art, #library-hero::before { transition: none !important; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
