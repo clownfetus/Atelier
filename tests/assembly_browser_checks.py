@@ -16,7 +16,9 @@ window.__assembly = {
  meshes:()=>meshMeta.map(meta=>meta.game_rel),
  refresh:()=>refreshAssemblyMeshes(new Set(meshMeta.map(meta=>meta.game_rel))),
  orbitAndOpen:()=>{controls.rotateLeft(.12);const before=window.__assembly.state();document.querySelector('#assembly-material-context .assembly-primary').click();return before;},
- state:()=>({camera:camera.position.toArray(),target:controls.target.toArray(),selected:selectedMaterial,raf,
+ // A cold open awaits the studio environment before constructing the camera.
+ // Selection predicates should keep polling until the viewport is initialised.
+ state:()=>!inited ? {selected:null} : ({camera:camera.position.toArray(),target:controls.target.toArray(),selected:selectedMaterial,raf,
    draft:JSON.stringify(edited), visible:modelRoot.children.map(child=>child.visible),
    form:lobbyShape, handoffPending:!!libraryHandoff?.busy, mesh:matData[selectedMaterial]?.mesh_game_rel, instance:assembly.selectedSurface()?.object?.uuid,
    canvas:[renderer.domElement.width,renderer.domElement.height,renderer.domElement.clientWidth,renderer.domElement.clientHeight],
