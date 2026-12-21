@@ -464,23 +464,27 @@
         searchTimer = setTimeout(() => { searchTimer = 0; renderFilter(); }, 100);
       });
     }
-    window.addEventListener('atelier:project-assets', event => {
-      const next = event.detail?.project || '';
-      if (profilesSession && profilesSession.project !== next) closeProfiles();
-      if (next !== activeProject) {
-        clearTimeout(searchTimer);
-        searchTimer = 0;
-        activeProject = next;
-        reveal = '';
-        knownProfileCount = 0;
-        if (next) refreshProfileCount(next);
-        query = '';
-        type = 'all';
-        hero = '';
-        if (input) input.value = '';
-      }
-    });
   }
+
+  // The first tray render can precede DOMContentLoaded while Studio modules load.
+  // Missing it would treat the first checkbox edit as a change of project.
+  window.addEventListener('atelier:project-assets', event => {
+    const next = event.detail?.project || '';
+    if (profilesSession && profilesSession.project !== next) closeProfiles();
+    if (next !== activeProject) {
+      clearTimeout(searchTimer);
+      searchTimer = 0;
+      activeProject = next;
+      reveal = '';
+      knownProfileCount = 0;
+      if (next) refreshProfileCount(next);
+      query = '';
+      type = 'all';
+      hero = '';
+      const input = document.getElementById('tray-search');
+      if (input) input.value = '';
+    }
+  });
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
   else init();

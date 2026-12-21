@@ -4,7 +4,7 @@ from playwright.sync_api import expect
 
 
 @contextmanager
-def tray_fixture(context, url, *, excluded=()):
+def tray_fixture(context, url, *, excluded=(), defer_viewport=False):
     tab = context.new_page()
     errors, writes = [], []
     tab.on('pageerror', lambda e: errors.append(str(e)))
@@ -29,7 +29,17 @@ def tray_fixture(context, url, *, excluded=()):
     tab.emulate_media(reduced_motion='no-preference')
     saved = None
     try:
-        tab.goto(url)
+        if defer_viewport:
+            # A cold module can delay DOMContentLoaded past the initial tray render.
+            pending = []
+            tab.route('**/static/viewport.js', lambda route: pending.append(route), times=1)
+            tab.goto(url, wait_until='commit')
+            tab.wait_for_function("""document.readyState === 'interactive' &&
+                document.querySelectorAll('#sidebar-list .sb-item').length === 3""")
+            pending[0].continue_()
+            tab.wait_for_load_state()
+        else:
+            tab.goto(url)
         saved = tab.evaluate("""() => Object.fromEntries(['motion', 'density', 'theme', 'appearance']
             .map(key => ['atelier.' + key, localStorage.getItem('atelier.' + key)]))""")
         tab.wait_for_function("document.querySelectorAll('#sidebar-list .sb-item').length===3 && !document.querySelector('.overlay.active')")
@@ -350,7 +360,7 @@ def run_reflow_checks(context, url, report, checks):
 
 
 def run_included_reveal_checks(context, url, report, checks):
-    with tray_fixture(context, url, excluded=('b',)) as (tab, items, writes):
+    with tray_fixture(context, url, excluded=('b',), defer_viewport=True) as (tab, items, writes):
         tab.locator('#search-scope').click()
         tab.locator('#search-input').fill('Absent')
         status = tab.locator('#tray-hidden-included')
