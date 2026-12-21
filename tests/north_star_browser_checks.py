@@ -204,6 +204,8 @@ def check_contact_frames(page):
       host.dataset.glyphTier = 'stage';
       document.body.append(host);
       const raf = window.requestAnimationFrame;
+      // An earlier Playwright clock can supply its own now() on this context.
+      const now = Object.getOwnPropertyDescriptor(performance, 'now');
       let tick, stop;
       try {
         window.requestAnimationFrame = callback => { tick = callback; return 0; };
@@ -222,7 +224,8 @@ def check_contact_frames(page):
         stop?.();
         host.remove();
         window.requestAnimationFrame = raf;
-        delete performance.now;
+        if (now) Object.defineProperty(performance, 'now', now);
+        else delete performance.now;
       }
     }""")
     assert samples == [True] * 4, ('fitting, impact, screen, settlement', samples)
