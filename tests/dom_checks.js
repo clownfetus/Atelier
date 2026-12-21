@@ -111,6 +111,12 @@ if (!Object.values(sidebarData).every(i => i.selected === (i.token !== "c")))
   throw new Error("marking changed the export checkboxes");
 sbMarkClear();
 if (_sbMarked.size !== 0) throw new Error("clear failed");
+const trayList = document.getElementById("sidebar-list");
+const originalRows = trayList.querySelectorAll(".sb-item");
+if (originalRows.map(row => row.dataset.token).join() !== "a,b,c") throw new Error("Unexpected tray order");
+renderSidebar();
+if (trayList.children.length !== 3 || originalRows.some((row, i) => trayList.children[i] !== row))
+  throw new Error("Refreshing an unchanged tray replaced or duplicated rows");
 
 // ── projects search ──────────────────────────────────────────────────────────
 _renderProjectPicker([{ name: "Rocket Recolor", asset_count: 2, mtime: 1 },

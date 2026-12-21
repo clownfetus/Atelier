@@ -18,21 +18,50 @@ function mkEl(id) {
   const el = {
     id, value: "", textContent: "", _html: "", dataset: {},
     style: { setProperty(name, value){ this[name] = String(value); }, getPropertyValue(name){ return this[name] || ""; } },
-    children: [],
+    children: [], parentNode: null,
+    get firstElementChild(){ return this.children[0] ?? null; },
+    get nextElementSibling(){
+      const siblings = this.parentNode?.children;
+      return siblings?.[siblings.indexOf(this) + 1] ?? null;
+    },
     attributes: {},
     setAttribute(name, value){ this.attributes[name] = String(value); },
     getAttribute(name){ return this.attributes[name] ?? null; },
     removeAttribute(name){ delete this.attributes[name]; },
     contains(){ return false; },
     classList: { add(){}, remove(){}, toggle(){}, contains(){return false;} },
-    addEventListener(){}, removeEventListener(){}, appendChild(c){ this.children.push(c); }, prepend(...nodes){ this.children.unshift(...nodes); },
-    querySelector(){ return mkEl(id + "-q"); }, querySelectorAll(){ return []; },
-    closest(){ return mkEl(id + "-c"); }, scrollIntoView(){}, focus(){}, select(){}, remove(){},
+    addEventListener(){}, removeEventListener(){},
+    insertBefore(child, before){
+      if (child === before) return child;
+      if (before != null && before.parentNode !== this) throw new Error("Invalid reference node");
+      child.remove();
+      this.children.splice(before == null ? this.children.length : this.children.indexOf(before), 0, child);
+      child.parentNode = this;
+      return child;
+    },
+    appendChild(child){ return this.insertBefore(child, null); },
+    prepend(...nodes){ for (const node of nodes.reverse()) this.insertBefore(node, this.firstElementChild); },
+    replaceChildren(...nodes){
+      for (const child of this.children) child.parentNode = null;
+      this.children.length = 0;
+      for (const node of nodes) this.appendChild(node);
+    },
+    remove(){
+      if (!this.parentNode) return;
+      const siblings = this.parentNode.children;
+      siblings.splice(siblings.indexOf(this), 1);
+      this.parentNode = null;
+    },
+    querySelector(){ return mkEl(id + "-q"); },
+    querySelectorAll(selector){
+      return selector === ".sb-item" ? this.children.filter(c => c.className?.split(" ").includes("sb-item")) : [];
+    },
+    closest(){ return mkEl(id + "-c"); }, scrollIntoView(){}, focus(){}, select(){},
     insertAdjacentHTML(){}, getBoundingClientRect(){ return {top:0,left:0,width:0,height:0}; },
   };
   // innerHTML = "" must also drop appended children, like a real node does
   Object.defineProperty(el, "innerHTML",
-    { get(){ return this._html; }, set(v){ this._html = v; this.children.length = 0; } });
+    { get(){ return this._html; }, set(v){ this._html = v; this.replaceChildren(); } });
   return (els[id] = el);
 }
 sandbox.document = {
