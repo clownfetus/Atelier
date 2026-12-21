@@ -473,7 +473,7 @@ def run_workspace_checks(context, url, report, checks):
         expect(page.get_by_role('button', name='Export mod', exact=True)).to_be_in_viewport(ratio=1)
         footer_scope = page.locator('.export-review-action-scope')
         expect(footer_scope).to_have_text('Export folder only · Installed mods stay unchanged')
-        page.locator('.export-review-content').evaluate('el => el.scrollTop = el.scrollHeight')
+        page.locator('.export-review-scroll').evaluate('el => el.scrollTop = el.scrollHeight')
         expect(footer_scope).to_be_in_viewport(ratio=1)
         expect(page.get_by_role('button', name='Export mod', exact=True)).to_be_in_viewport(ratio=1)
         expect(page.locator('.export-review-packing-slip summary')).to_have_count(0)
