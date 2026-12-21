@@ -349,7 +349,7 @@
   font-family: var(--studio-mono);
   font-size: var(--studio-text-micro);
   font-weight: 600;
-  letter-spacing: .04em;
+  letter-spacing: var(--studio-label-tracking);
   text-transform: uppercase;
   pointer-events: none;
 }
