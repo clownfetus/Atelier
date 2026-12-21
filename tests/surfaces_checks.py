@@ -36,6 +36,10 @@ def run_surfaces_checks(page,context,url,report,checks):
             {'token':'fixture-token','game_rel':'Fixture/T_Fixture','name':'T_Fixture','file_type':'texture','selected':True},
         ]
         tab.route('**/api/imported', lambda route: route.fulfill(json=imported))
+        # The handoff samples the visible texture. The synthetic card has no
+        # game package from which the thumbnail worker could decode pixels.
+        tab.route('**/api/thumb?game_rel=Fixture%2FT_Fixture&*',
+                  lambda route: route.fulfill(content_type='image/png', body=png))
         tab.evaluate('loadSidebar()')
         tab.evaluate("""() => {
           window.replacementReceipts = [];
@@ -50,6 +54,7 @@ def run_surfaces_checks(page,context,url,report,checks):
           };
         }""")
         tab.evaluate("document.getElementById('toast-area').replaceChildren();window.replaced=[];window.oldRefresh=refreshEditedTexture;refreshEditedTexture=(...args)=>replaced.push(args);nav={path:'Texture fixture'};buildGrid([_makeCard({type:'asset',name:'T_Fixture',file_type:'texture',game_rel:'Fixture/T_Fixture',imported:true}),_makeCard({type:'asset',name:'T_Plain',file_type:'texture',game_rel:'Fixture/T_Plain'})]);")
+        tab.locator('#grid-area .card.imported .card-thumb img').evaluate('img => img.decode()')
         def replace(route):
             uploads.append((route.request.headers.get('x-atelier-project'),route.request.post_data_buffer))
             route.fulfill(json={'ok':True,'token':'fixture-token','game_rel':'Fixture/T_Fixture'})
