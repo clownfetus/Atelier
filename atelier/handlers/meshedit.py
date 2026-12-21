@@ -288,7 +288,8 @@ def stage_mesh(game_rel, stage, blend_path=None, base_path=None, preserve_parts=
     with tempfile.TemporaryDirectory(prefix='atelier-rebuild-lods-') as work:
         top_glb = os.path.join(work, 'top.glb')
         for i, lod in enumerate(m.lods):
-            jobs.progress(f'Building {os.path.basename(game_rel)} · detail level {i+1} of {len(m.lods)}…')
+            jobs.progress(f'Building {os.path.basename(game_rel)} · detail level {i+1} of {len(m.lods)}…',
+                          continuing_asset=("mesh", game_rel))
             ratio = 1.0 if i == 0 else sum(s['num_tris'] for s in lod['sections']) / lod0_tris
             if i == 0:
                 top_report = _run_blender('blend_to_glb.py', [blend_path, top_glb, '1'], 'GLB')

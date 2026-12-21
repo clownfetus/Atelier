@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import {buildAreaIndex} from './viewport-area-mask.js';
 import {sectionsFor} from './viewport-area-recolour.js';
+import {reviewMotionAllowed} from './viewport-review-motion.js';
 
 function encodedTriangles(index, selected) {
   const values = new Float32Array(index.triangles.length * 7);
@@ -39,9 +40,48 @@ function maskChannel(mask, width, height) {
 }
 
 export function createArtwork(api) {
-  let panel, state;
+  let panel, state, endContact;
+  const settle = () => endContact?.();
+  function confirmPlacement(edit, exact, mask) {
+    if (!live(edit) || !edit.review || !reviewMotionAllowed(3) || !api.canContact?.() ||
+        exact.width !== mask.width || exact.height !== mask.height) return;
+    const base = edit.texture;
+    const layer = canvas(exact.width,exact.height);
+    const ink = maskChannel(mask,layer.width,layer.height), ctx = ink.getContext('2d');
+    ctx.globalCompositeOperation = 'source-in';
+    ctx.fillStyle = 'rgba(235,154,114,.25)';
+    ctx.fillRect(0,0,layer.width,layer.height);
+    const out = layer.getContext('2d');
+    out.drawImage(exact,0,0);
+    out.globalCompositeOperation = 'source-atop';
+    out.drawImage(ink,0,0);
+    const contact = new THREE.CanvasTexture(layer);
+    contact.name = 'Artwork review contact';
+    for (const key of ['wrapS','wrapT','flipY','channel','colorSpace','anisotropy']) contact[key] = base[key];
+    const targets = [...edit.maps.keys()].filter(material => material.map === base);
+    if (!targets.length) { contact.dispose(); return; }
+    const still = matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)');
+    const events = [[window,'atelier:preferences'],[still,'change'],[document,'visibilitychange'],
+      [window,'pagehide'],[window,'pointerdown'],[window,'keydown']];
+    const stop = () => {
+      clearTimeout(timer);
+      for (const [object,event] of events) object.removeEventListener(event, stop, true);
+      if (endContact === stop) endContact = null;
+      for (const material of targets) if (material.map === contact) {
+        material.map = base; material.needsUpdate = true;
+      }
+      api.retireTexture(contact);
+      api.invalidate();
+    };
+    for (const material of targets) { material.map = contact; material.needsUpdate = true; }
+    endContact = stop;
+    const timer = setTimeout(stop,140);
+    for (const [object,event] of events) object.addEventListener(event, stop, true);
+    api.invalidate();
+  }
   const live = edit => edit === state && edit?.project === api.project() && panel?.root.isConnected;
   function reset(focus=false) {
+    settle();
     const old = state;
     state = null;
     if (!old) return;
@@ -119,6 +159,7 @@ export function createArtwork(api) {
     api.invalidate();
   }
   function sync(edit) {
+    settle();
     edit.review = null;
     panel.back.hidden = true;
     panel.remove.hidden = !edit.data.saved;
@@ -218,6 +259,7 @@ export function createArtwork(api) {
   async function submit(remove=false) {
     const edit = state;
     if (!live(edit) || edit.busy || !edit.data) return;
+    settle();
     edit.busy = true;
     edit.saving = !!edit.review;
     lock(true);
@@ -225,7 +267,8 @@ export function createArtwork(api) {
     try {
       const result = await request(edit,edit.saving ? 'apply' : 'preview',{
         surface:edit.data.surface,mask:edit.data.mask,artwork:edit.png,placement:edit.placement,
-        remove:edit.review?.remove ?? remove,review:edit.review?.id
+        remove:edit.review?.remove ?? remove,review:edit.review?.id,
+        contact:!edit.saving && !remove && reviewMotionAllowed(3) && !!api.canContact?.()
       });
       if (!live(edit)) return;
       if (edit.saving) {
@@ -238,6 +281,14 @@ export function createArtwork(api) {
       if (!live(edit)) return;
       edit.review = {id:result.review,remove};
       showMap(edit,exact);
+      if (!remove && result.changed > 0 && result.contact && reviewMotionAllowed(3)) {
+        // Decoration never delays the exact review, or applies to a later review.
+        const review = edit.review, deadline = performance.now() + 100;
+        void image(result.contact).then(mask => {
+          if (performance.now() < deadline && edit.review === review && !edit.saving && !edit.busy)
+            confirmPlacement(edit,exact,mask);
+        }).catch(() => {});
+      }
       panel.fields.inert = true;
       panel.back.hidden = false;
       panel.remove.hidden = true;
@@ -321,5 +372,5 @@ export function createArtwork(api) {
     ui.remove.onclick = () => submit(true);
     return root;
   }
-  return {section,pick,active:()=>!!state,focus,cancel,unmount(){ reset(); panel=null; }};
+  return {section,pick,settle,active:()=>!!state,focus,cancel,unmount(){ reset(); panel=null; }};
 }

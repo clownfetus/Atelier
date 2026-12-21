@@ -1,6 +1,8 @@
 /* Material workflow: compact groups, explicit reference values and draft state. */
 #material-overlay .mat-modal {
-  max-width: 900px;
+  width: min(1180px, calc(100% - 36px));
+  max-width: none;
+  max-height: calc(100% - 36px);
   border-top-color: transparent;
   background-image: linear-gradient(90deg, #C66C49, #DB9870);
   background-repeat: no-repeat;
@@ -62,6 +64,13 @@
 #material-overlay .mat-parameter:hover { background: color-mix(in srgb, var(--text) 3%, transparent); }
 #material-overlay .mat-parameter.is-modified { border-left-color: var(--acc); background: color-mix(in srgb, var(--acc) 6%, transparent); }
 #material-overlay .mat-parameter.is-palette-target { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc) 55%, transparent); background: color-mix(in srgb, var(--acc) 8%, transparent); }
+#material-overlay button.dye-legend-row { width:100%; color:inherit; background:transparent; border:1px solid transparent; text-align:start; }
+#material-overlay button.dye-legend-row:hover { background:var(--bg3); }
+#material-overlay button.dye-legend-row:focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
+#material-overlay .dye-legend-row.is-static { cursor:default; background:none; }
+@media (forced-colors:active) {
+  #material-overlay button.dye-legend-row:focus-visible { outline-color:Highlight; }
+}
 #material-overlay .mat-colour-card.is-palette-target { border-color: var(--acc); box-shadow: 0 0 0 1px color-mix(in srgb, var(--acc) 45%, transparent); }
 #material-overlay .mat-immediate-tag {
   display: inline-block;
@@ -203,3 +212,177 @@
   }
 }
 @keyframes bulk-material-confirmed { 0%,100% { opacity:0; } 22%,38% { opacity:1; } }
+
+/* A still beside its exact material, with the canonical copper fallback. */
+.material-ball-panel { margin-block: 0 12px; }
+.material-ball-panel > summary { cursor:pointer; }
+.material-ball-stage { display:flex; align-items:center; gap:12px; padding-block:8px; }
+.material-ball-stage figure {
+  flex:0 0 76px; width:76px; height:76px; display:grid; place-items:center; margin:0;
+  border-radius:50%; background:var(--surface-sunk, var(--bg3));
+  box-shadow:inset 0 0 0 1px var(--line, var(--border));
+}
+.material-ball-stage img { display:block; width:100%; height:100%; object-fit:contain; }
+.material-ball-stage [hidden] { display:none; }
+.material-ball-caption { margin:0; color:var(--muted); font:var(--studio-type-detail); overflow-wrap:anywhere; }
+.card-thumb > img.material-ball-still {
+  position:absolute; inset:0; background:var(--bg3); image-rendering:auto;
+}
+.card-thumb > img.material-ball-still[hidden] { display:none; }
+.material-ball-panel > summary:focus-visible {
+  outline:2px solid var(--focus-ink, var(--acc)) !important;
+  outline-offset:2px;
+  border-radius:var(--studio-shape-small);
+}
+
+/* The sample owns the editor's large, stable stage; only controls scroll on desktop. */
+.material-editor-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(340px, 1.03fr);
+  min-height: 0;
+  overflow: hidden;
+}
+.material-editor-workspace:has(.material-editor-stage[hidden]) { grid-template-columns: minmax(0, 1fr); }
+#material-overlay .material-editor-workspace > .mat-body {
+  min-width: 0;
+  min-height: 0;
+  max-height: none;
+  overscroll-behavior: contain;
+  container: material-controls / inline-size;
+}
+.material-editor-stage:not([hidden]) {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  background: var(--md-sys-color-surface-container);
+  border-inline-end: 1px solid var(--border);
+}
+.material-ball-hero {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  justify-items: center;
+  padding: clamp(12px, 3vw, 34px) clamp(14px, 3vw, 34px);
+  gap: 8px;
+  min-width: 0;
+  min-height: min(50vh, 390px);
+  text-align: center;
+}
+.material-hero-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
+.material-hero-head [hidden] { display: none; }
+.material-hero-head h3 { margin: 0; font: var(--studio-type-label); color: var(--text); }
+.material-hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.material-hero-actions [hidden] { display: none; }
+.material-hero-peek[aria-pressed="true"] {
+  border-color: var(--acc);
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}
+.material-hero-peek[aria-disabled="true"] { opacity: .65; cursor: default; }
+.material-hero-plate {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: min(100%, 380px, 49vh);
+  aspect-ratio: 1;
+  border-radius: var(--studio-shape-medium);
+  --plate-mark: color-mix(in srgb, var(--border2) 78%, transparent);
+  background:
+    linear-gradient(var(--plate-mark), var(--plate-mark)) top left / 14px 1.5px no-repeat,
+    linear-gradient(var(--plate-mark), var(--plate-mark)) top left / 1.5px 14px no-repeat,
+    linear-gradient(var(--plate-mark), var(--plate-mark)) top right / 14px 1.5px no-repeat,
+    linear-gradient(var(--plate-mark), var(--plate-mark)) top right / 1.5px 14px no-repeat,
+    linear-gradient(var(--plate-mark), var(--plate-mark)) bottom left / 14px 1.5px no-repeat,
+    linear-gradient(var(--plate-mark), var(--plate-mark)) bottom left / 1.5px 14px no-repeat,
+    linear-gradient(var(--plate-mark), var(--plate-mark)) bottom right / 14px 1.5px no-repeat,
+    linear-gradient(var(--plate-mark), var(--plate-mark)) bottom right / 1.5px 14px no-repeat,
+    radial-gradient(closest-side, var(--md-sys-color-surface-container-highest), transparent 82%);
+}
+.material-hero-plate::before {
+  content: '';
+  position: absolute;
+  inset: auto 24% 8%;
+  height: 10%;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--atelier-charcoal, #12151B) 34%, transparent), transparent);
+}
+:root[data-theme="light"] .material-hero-plate::before {
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--atelier-charcoal, #12151B) 18%, transparent), transparent);
+}
+.material-hero-plate[data-peeking="true"] {
+  --plate-mark: var(--atelier-material);
+  outline: 1.5px dashed var(--atelier-material);
+  outline-offset: -4px;
+}
+:root[data-theme="light"] .material-hero-plate[data-peeking="true"] { outline-color: var(--text); }
+.material-hero-plate canvas {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  display: block;
+  cursor: grab;
+  touch-action: none;
+}
+.material-hero-plate[data-dragging="true"] canvas { cursor: grabbing; }
+.material-hero-plate .material-peek-wipe {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  cursor: default;
+}
+.material-peek-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 3;
+  padding: 2px 7px;
+  border-radius: var(--studio-shape-xs);
+  border: 1px solid var(--atelier-material);
+  background: var(--bg2);
+  color: var(--text);
+  font-family: var(--studio-mono);
+  font-size: var(--studio-text-micro);
+  font-weight: 600;
+  letter-spacing: var(--studio-label-tracking);
+  text-transform: uppercase;
+  pointer-events: none;
+}
+.material-hero-plate [hidden] { display: none; }
+.material-ball-hero .material-ball-caption { color: var(--text); }
+.material-hero-note { margin: 0; color: var(--muted); font: var(--studio-type-detail); }
+@media (max-width: 740px), (max-height: 550px) {
+  .material-editor-workspace {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: max-content;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  #material-overlay .material-editor-workspace > .mat-body { overflow: visible; }
+  .material-editor-stage:not([hidden]) { border-inline-end: 0; border-block-end: 1px solid var(--border); }
+  .material-ball-hero { grid-template-rows: auto auto auto auto; min-height: 0; padding: 12px 16px; }
+  .material-hero-plate { width: min(75%, max(155px, 33vh), 260px); }
+}
+@media (forced-colors: active) {
+  .material-hero-plate { background: none; border: 1px solid CanvasText; border-radius: 50%; outline: none; }
+  .material-hero-plate::before { display: none; }
+  .material-hero-plate[data-peeking="true"] { border-style: dashed; }
+  .material-peek-badge { border-color: Highlight; background: Canvas; color: CanvasText; }
+}
+
+@container material-controls (max-width: 600px) {
+  #material-overlay .mat-parameter > .mat-row { flex-wrap: wrap; }
+  #material-overlay .mat-parameter > .mat-row label { flex: 0 0 100%; }
+  #material-overlay .mat-reference { flex-wrap: wrap; }
+}
+
+/* Reserve the status line so a draft count cannot reflow the editor's palette. */
+#material-overlay .mat-workflow-toolbar .mat-dirty {
+  flex: 0 0 100%;
+  min-block-size: 1.5em;
+}

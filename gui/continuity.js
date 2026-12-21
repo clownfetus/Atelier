@@ -4,6 +4,7 @@
   const reduced = (window.AtelierMotionPolicy?.query() || matchMedia('(prefers-reduced-motion: reduce)'));
   let movement = null;
   let bannerArgs = null;
+  let bannerVisibility = null;
   const origins = new WeakMap();
   const cardFor = path => [...document.querySelectorAll('#grid-area .card')]
     .find(card => card.dataset.libraryPath === path);
@@ -15,7 +16,7 @@
     const w = image.naturalWidth, h = image.naturalHeight;
     if (!w || !h) return;
     scene.style.setProperty('--art-ratio', w / h);
-    const ctx = extension.getContext('2d');
+    const ctx = extension.getContext('2d', {willReadFrequently:true});
     if (!ctx) return;
     scene.classList.remove('has-extension');
     extension.hidden = true;
@@ -79,7 +80,7 @@
     try {
       const canvas = document.createElement('canvas');
       canvas.width = 48; canvas.height = 16;
-      const ctx = canvas.getContext('2d');
+      const ctx = canvas.getContext('2d', {willReadFrequently:true});
       ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
       const {data} = ctx.getImageData(0, 0, canvas.width, canvas.height);
       const edge = (start, end) => {
@@ -102,6 +103,8 @@
   }
 
   function banner(path, labels = {}, artwork = {}, inspect = null, textures = null) {
+    bannerVisibility?.disconnect();
+    bannerVisibility = null;
     window.AtelierCatalogueArt?.corner(path);
     const previousFocus = bannerArgs?.[0] === path ? document.activeElement?.id : null;
     const args=[path,labels,artwork,inspect,textures];bannerArgs=args;
@@ -173,12 +176,28 @@
     const showNameplate = on => { image.classList.toggle('nameplate', on); host.classList.toggle('has-nameplate', on); };
     let sourceIndex = 0;
     const nextSource = () => { showNameplate(sourceIndex < plates.length); image.src = bannerSources[sourceIndex++]; };
-    image.onload = () => { if(current()&&image.isConnected){
+    image.onload = () => {
+      if (!current() || !image.isConnected) return;
       host.classList.add('has-art');
-      setBannerEdges(bannerEdgeColours(image));
-      extendBanner(scene, image, extension);
-      if (!identityColoured) window.AtelierPolish?.artwork(image);
-    } };
+      const sample = () => {
+        if (!current() || !image.isConnected) return;
+        setBannerEdges(bannerEdgeColours(image));
+        extendBanner(scene, image, extension);
+        if (!identityColoured) window.AtelierPolish?.artwork(image);
+      };
+      // A tray refresh behind Studio can rebuild the hidden Library. Do
+      // not read banner pixels on the first frame of a replacement model.
+      if (host.getClientRects().length) sample();
+      else {
+        const visible = bannerVisibility = new IntersectionObserver(entries => {
+          if (!entries.some(entry => entry.isIntersecting)) return;
+          visible.disconnect();
+          if (bannerVisibility === visible) bannerVisibility = null;
+          sample();
+        });
+        visible.observe(host);
+      }
+    };
     image.onerror = () => {
       if(!current()||!image.isConnected)return;
       setBannerEdges();
@@ -267,19 +286,39 @@
 
   // The editor remembers its card so closing hands focus back to it.
   function openEditor(overlay, path) {
-    origins.set(overlay, {path});
+    const card = cardFor(path);
+    origins.set(overlay, {path, card, project:window.atelierProject?.()});
     overlay.classList.add('active');
-    if (overlay.id === 'material-overlay') window.AtelierNorthContinuity?.fromCard(overlay, cardFor(path));
+    if (overlay.id === 'material-overlay') window.AtelierNorthContinuity?.fromCard(overlay, card);
     return Promise.resolve();
   }
   function closeEditor(overlay) {
-    const card = cardFor(origins.get(overlay)?.path);
+    const origin = origins.get(overlay);
+    let card = null;
+    if (origin?.path && origin.project === window.atelierProject?.()) {
+      if (origin.card?.isConnected && origin.card.dataset.libraryPath === origin.path) card = origin.card;
+      else {
+        const matches = [...document.querySelectorAll('#grid-area .card')]
+          .filter(entry => entry.dataset.libraryPath === origin.path && visible(entry));
+        if (matches.length === 1) card = matches[0];
+      }
+    }
+    const wasOpen = overlay.classList.contains('active');
+    origins.delete(overlay);
     if (overlay.id === 'material-overlay') {
       window.AtelierNorthContinuity?.stop(overlay.querySelector('.mat-modal'));
       delete overlay.dataset.northOpen;
     }
     overlay.classList.remove('active');
-    if (visible(card)) card.focus({preventScroll:true});
+    if (visible(card)) {
+      card.focus({preventScroll:true});
+      const rect = card.getBoundingClientRect();
+      const grid = card.closest('#grid-area')?.getBoundingClientRect();
+      if (wasOpen && document.activeElement === card && grid &&
+          rect.bottom > Math.max(0, grid.top) && rect.top < Math.min(innerHeight, grid.bottom) &&
+          rect.right > Math.max(0, grid.left) && rect.left < Math.min(innerWidth, grid.right))
+        window.AtelierAIMotion?.pulseClass(card, 'is-editor-focus-return', 240);
+    }
   }
   // A menu unfolds out of the edge at its pointer or button: downwards, or upwards when it had to flip above.
   function menu(el, x, y) {

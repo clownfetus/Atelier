@@ -446,6 +446,8 @@ def register(app, R):
             return ""
         if request.query.get('rgba') == '1':
             return R._texture_rgba(path)
+        if request.query.get('max_dim') == '256':
+            path = R._scaled_texture_png(path, 256)
         result = static_file(os.path.basename(path), root=os.path.dirname(path), mimetype="image/png")
         result.set_header("Cache-Control", "no-store")
         return result

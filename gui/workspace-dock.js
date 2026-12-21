@@ -105,7 +105,7 @@
   function slot(item) {
     const li = document.createElement('li');
     li.className = 'workspace-slot' + (item.selected ? '' : ' workspace-slot--left-out');
-    li.dataset.token = item.token; li.dataset.gameRel = item.game_rel;
+    li.dataset.token = item.token; li.dataset.gameRel = item.game_rel; li.dataset.fileType = item.file_type;
     li.dataset.savedVersion = String(item.mtime || '');
     li.dataset.slotVersion = version(item);
     const check = document.createElement('input');
@@ -144,7 +144,8 @@
     viewport?.reloadMaterials?.();
   }
 
-  function render() {
+  function render(event) {
+    const quietPath = event?.detail?.quietTrayPath;
     const active = window.atelierProject?.() || '';
     const sameProject = rendered && active === project;
     const animate = sameProject && shown();
@@ -169,7 +170,7 @@
       const before = sameProject ? previous.get(item.token) : undefined;
       if (before?.row.dataset.slotVersion === version(item)) return before.row;
       const next = slot(item);
-      if (animate && (!before || before.row.dataset.savedVersion !== next.dataset.savedVersion)) added.push({row: next, fresh: !before});
+      if (animate && item.game_rel !== quietPath && (!before || before.row.dataset.savedVersion !== next.dataset.savedVersion)) added.push({row: next, fresh: !before});
       return next;
     });
     const kept = new Set(slots);

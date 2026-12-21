@@ -183,7 +183,15 @@ def run_export_motion_checks(page, context, url, report, checks):
             motion_page.locator('#settings-theme').select_option(theme, force=True)
             motion_page.evaluate("AtelierExportFeedback.begin(document.getElementById('install-btn'))('success')")
             assert motion_page.locator('#install-btn-motion-host').evaluate('(el)=>el.getBoundingClientRect().width') == 44
-            assert motion_page.locator('#toast-area [data-atelier-motion="glyph"]').evaluate('(el)=>[el.getBoundingClientRect().width,el.getBoundingClientRect().height]') == [59, 40]
+            # The entrance translates by fractional pixels. Measure the settled
+            # rectangle so subpixel rounding cannot change a 40px height.
+            size = motion_page.locator('#toast-area [data-atelier-motion="glyph"]').evaluate("""async el => {
+              const entrance = el.closest('.toast').getAnimations().find(a => a.animationName === 'toast-unfold');
+              if (entrance) await entrance.finished;
+              const {width, height} = el.getBoundingClientRect();
+              return [width, height];
+            }""")
+            assert size == [59, 40], (theme, size)
             motion_page.screenshot(path=str(report / f'export-motion-{theme}.png'), animations='disabled')
         motion_page.evaluate('visibleToast.remove()')
         checks.append('Export toasts dispose on explicit removal, click and timeout; light/dark feedback captured')

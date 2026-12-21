@@ -3,7 +3,223 @@ import base64
 from urllib.parse import parse_qs, urlsplit
 
 
+def run_late_thumbnail_focus(context, url, checks):
+    target = context.new_page()
+    png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6mXcAAAAASUVORK5CYII=')
+    held = []
+    path = 'Fixture/Texture B'
+    entries = [{'type':'asset', 'file_type':'texture', 'name':f'Texture {letter}',
+                'rel_path':f'Fixture/Texture {letter}', 'game_rel':f'Fixture/Texture {letter}'}
+               for letter in 'AB']
+    target.route('**/api/browse?*', lambda r: r.fulfill(json=entries))
+    target.route('**/api/prefetch_thumbs', lambda r: r.fulfill(json={'ok': True}))
+    target.route('**/api/thumb_status', lambda r: r.fulfill(json={'ok': True}))
+
+    def thumbnail(route):
+        game_rel = parse_qs(urlsplit(route.request.url).query).get('game_rel')
+        if game_rel == [path]:
+            held.append(route)
+        else:
+            route.fulfill(body=png, content_type='image/png')
+
+    target.route('**/api/thumb?*', thumbnail)
+    try:
+        with target.expect_request(lambda r: urlsplit(r.url).path == '/api/thumb' and
+                                   parse_qs(urlsplit(r.url).query).get('game_rel') == [path]):
+            target.goto(url, wait_until='domcontentloaded')
+        cards = target.locator('#grid-area .card')
+        cards.filter(has_text='Texture A').focus()
+        target.keyboard.press('ArrowRight')
+        active = cards.filter(has_text='Texture B')
+        assert active.evaluate('card => card === document.activeElement')
+        assert active.locator('.card-thumb').get_attribute('data-preview-state') == 'loading'
+        target.evaluate('window.focusedBeforeThumbnail = document.activeElement')
+        assert held, 'Expected a pending image for the focused card'
+        for route in held:
+            route.fulfill(body=png, content_type='image/png')
+        target.wait_for_function("focusedBeforeThumbnail.querySelector('.card-thumb').dataset.previewState === 'ready'")
+        assert active.evaluate('card => card === focusedBeforeThumbnail && card === document.activeElement')
+        checks.append('A late Library thumbnail updates its image without replacing its keyboard-focused card')
+    finally:
+        for route in held:
+            try:
+                route.abort()
+            except Exception:
+                pass
+        target.close()
+
+
+def run_texture_piece_handoff(context, url, report, checks):
+    tab = context.new_page()
+    png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6mXcAAAAASUVORK5CYII=')
+    paths = ['Fixture/Textures/T_A', 'Fixture/Textures/T_B']
+    assets = [dict(type='asset', file_type='texture', name=f'Texture {letter}', game_rel=path, rel_path=path)
+              for letter, path in zip('AB', paths)]
+    tab.route('**/api/browse?*', lambda route: route.fulfill(json=assets))
+    tab.route('**/api/thumb?*', lambda route: route.fulfill(body=png, content_type='image/png'))
+    tab.route('**/api/texture_png?*', lambda route: route.fulfill(body=png, content_type='image/png'))
+    tab.route('**/api/prefetch_thumbs', lambda route: route.fulfill(json={'ok': True}))
+    tab.route('**/api/thumb_status', lambda route: route.fulfill(json={'ok': True}))
+    tab.add_init_script("""(() => {
+      window.textureFlights = [];
+      const animate = Element.prototype.animate;
+      Element.prototype.animate = function (frames, options) {
+        const animation = animate.call(this, frames, options);
+        if (this.matches('[data-asset-flight][data-piece="texture"]')) {
+          const active = document.activeElement;
+          textureFlights.push({direction:this.dataset.direction, frames,
+            path:document.getElementById('library-preview-path')?.textContent,
+            focus:active.id || active.dataset.libraryPath || active.getAttribute('aria-label'),
+            topLayer:this.parentElement.matches(':popover-open'),
+          });
+          // Keep the real animation observable without introducing test-only app hooks.
+          animation.updatePlaybackRate(.04);
+        }
+        return animation;
+      };
+    })()""")
+    try:
+        tab.goto(url)
+        card = tab.locator('#grid-area button.card[data-library-kind="texture"]').first
+        opener = card.locator('..').get_by_role('button', name='Preview Texture A')
+        tab.wait_for_function("document.querySelector('#grid-area .card-thumb[data-preview-state=ready]')")
+        assert tab.evaluate('textureFlights.length') == 0, 'Thumbnail completion launched a deliberate transition'
+        card.focus()
+        with tab.expect_request('**/api/texture_png?*'):
+            card.press('p')
+        tab.wait_for_function('textureFlights.length === 1')
+        launched = tab.evaluate('textureFlights[0]')
+        assert (launched['direction'], launched['path'], launched['focus'], launched['topLayer']) == (
+            'in', paths[0], 'library-preview-close', True), launched
+        assert tab.locator('#library-preview').evaluate('dialog => dialog.open')
+        tab.screenshot(path=str(report / 'texture-piece-handoff.png'))
+        tab.keyboard.press('Alt+ArrowLeft')
+        assert card.evaluate('card => card === document.activeElement')
+        returned = tab.evaluate('textureFlights.at(-1)')
+        assert (returned['direction'], returned['focus'], returned['topLayer']) == ('back', paths[0], False), returned
+        assert tab.locator('[data-asset-flight][data-direction="back"]').count() == 1
+        tab.keyboard.press('ArrowRight')
+        assert tab.locator('[data-asset-flight]').count() == 0
+        assert tab.evaluate('document.activeElement.dataset.libraryPath') == paths[1]
+
+        # Pointer Preview remains a real top-layer entry. Pointer Back returns
+        # to the button immediately, not when the moving piece gets there.
+        card.hover()
+        opener.click()
+        assert tab.evaluate('textureFlights.at(-1).direction') == 'in'
+        cdp = context.new_cdp_session(tab)
+        try:
+            close = tab.locator('#library-preview-close')
+            rect = close.bounding_box()
+            centre = {'x':rect['x']+rect['width']/2, 'y':rect['y']+rect['height']/2}
+            for action, buttons in [('mousePressed', 8), ('mouseReleased', 0)]:
+                cdp.send('Input.dispatchMouseEvent', dict(centre, type=action, buttons=buttons, button='back', clickCount=1))
+        finally:
+            cdp.detach()
+        tab.wait_for_function("textureFlights.at(-1).direction === 'back'")
+        assert opener.evaluate('button => document.activeElement === button')
+
+        # A filter that removes the exact card cannot cue a substitute.
+        card.focus()
+        card.press('Space')
+        tab.evaluate("""() => {
+          const search = document.getElementById('search-input');
+          search.value = 'Texture B'; search.dispatchEvent(new Event('input', {bubbles:true}));
+        }""")
+        before_close = tab.evaluate('textureFlights.length')
+        tab.keyboard.press('Escape')
+        assert tab.evaluate('textureFlights.length') == before_close
+        tab.locator('#search-input').fill('')
+        count = tab.evaluate('textureFlights.length')
+        for modes in (dict(reduced_motion='reduce'), dict(reduced_motion='no-preference', forced_colors='active')):
+            tab.emulate_media(**modes)
+            tab.wait_for_function("document.documentElement.dataset.motionMode === 'off'")
+            card.focus()
+            card.press('Space')
+            assert tab.locator('#library-preview-close').evaluate('button => button === document.activeElement')
+            tab.keyboard.press('Escape')
+            assert card.evaluate('button => button === document.activeElement')
+            assert tab.evaluate('textureFlights.length') == count
+        checks.append('Blue texture hand-offs use exact visible card and inspector endpoints, return with keyboard or pointer Back, and never animate a substitute or motion-off preview')
+
+    finally:
+        tab.close()
+
+
+def run_preview_offscreen_return(context, url, checks):
+    tab = context.new_page()
+    png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6mXcAAAAASUVORK5CYII=')
+    path = 'Fixture/Textures/T_A'
+    assets = [dict(type='asset',file_type='texture',name=f'Texture {i:03}',
+                   game_rel=f'Fixture/Textures/T_{i}',rel_path=f'Fixture/Textures/T_{i}')
+              for i in range(80)]
+    assets.insert(0,dict(type='asset',file_type='texture',name='Texture A',game_rel=path,rel_path=path))
+    tab.route('**/api/browse?*', lambda route: route.fulfill(json=assets))
+    tab.route('**/api/thumb?*', lambda route: route.fulfill(body=png, content_type='image/png'))
+    tab.route('**/api/texture_png?*', lambda route: route.fulfill(body=png, content_type='image/png'))
+    tab.route('**/api/prefetch_thumbs', lambda route: route.fulfill(json={'ok': True}))
+    tab.route('**/api/thumb_status', lambda route: route.fulfill(json={'ok': True}))
+    tab.add_init_script("""(() => {
+      window.previewReturns = 0;
+      const animate = Element.prototype.animate;
+      Element.prototype.animate = function (...parts) {
+        if (this.matches('[data-asset-flight][data-direction=back]')) previewReturns++;
+        return animate.call(this,...parts);
+      };
+    })()""")
+    try:
+        tab.goto(url, wait_until='domcontentloaded')
+        tab.locator('#settings-motion').select_option('full', force=True)
+        tab.locator('#search-scope').click()
+        field = tab.locator('#search-input')
+        field.fill('Texture')
+        tab.locator('#library-type').select_option('texture')
+        card = tab.locator(f'#grid-area button.card[data-library-path="{path}"]')
+        card.focus()
+        card.press('p')
+        assert tab.locator('#library-preview-close').evaluate('button => document.activeElement === button')
+        tab.wait_for_function("!document.getElementById('library-preview-frame').hidden")
+        offset = tab.evaluate("""() => {
+          const area = document.getElementById('grid-area');
+          area.scrollTop = 750;
+          return area.scrollTop;
+        }""")
+        assert offset > 0
+        tab.wait_for_function("""p => {
+          const source = [...document.querySelectorAll('button.card')].find(card => card.dataset.libraryPath === p);
+          return !source || source.getBoundingClientRect().bottom < document.getElementById('grid-area').getBoundingClientRect().top;
+        }""", arg=path)
+        tab.evaluate("""() => {
+          const dialog = document.getElementById('library-preview');
+          const observer = new MutationObserver(() => {
+            if (dialog.open) return;
+            window.previewPixelsDuringClose = !document.getElementById('library-preview-frame').hidden;
+            observer.disconnect();
+          });
+          observer.observe(dialog, {attributes:true,attributeFilter:['open']});
+        }""")
+        tab.keyboard.press('Escape')
+        view = tab.evaluate("""() => ({
+            active: document.activeElement.id, offset: document.getElementById('grid-area').scrollTop,
+            query: document.getElementById('search-input').value, type: document.getElementById('library-type').value,
+            flights: previewReturns, local: document.querySelector('#library-preview').hasAttribute('data-preview-local'),
+        })""")
+        assert view == dict(active='search-input', offset=offset, query='Texture', type='texture',
+                            flights=0, local=True), view
+        assert tab.locator('#library-preview').evaluate("""dialog =>
+          !CSS.supports('interactivity', 'inert') ||
+          (!dialog.open && getComputedStyle(dialog).transitionProperty.includes('opacity') &&
+           window.previewPixelsDuringClose === true)"""), 'The old image must remain visible for the brief local fade.'
+        tab.wait_for_function("document.getElementById('library-preview-frame').hidden")
+        checks.append('Closing an offscreen texture Preview preserves the filtered scroll position and returns focus to search with a local fade, not a substitute hand-off')
+    finally:
+        tab.close()
+
+
 def run_library_workflow_checks(page, context, url, report, checks):
+    run_late_thumbnail_focus(context, url, checks)
+    run_texture_piece_handoff(context, url, report, checks)
+    run_preview_offscreen_return(context, url, checks)
     from library_trail_checks import (run_history, run_focus, run_hover, run_scopes,
                                       run_resume, run_retry, run_keyboard_return)
     for check in (run_history, run_focus, run_hover, run_scopes, run_resume, run_retry, run_keyboard_return):
@@ -626,8 +842,12 @@ def run_library_workflow_checks(page, context, url, report, checks):
         checks.append('Used textures opens from the costume folder, filters shared maps, and focuses the exact Library card without importing')
 
         former = 'T_1028500_Body_D'
-        target.route('**/api/moved_textures?*', lambda route: route.fulfill(json={'ok': True, 'textures': [
-            {'previous': costume + '/Textures/' + former, 'path': shared}]}))
+        def moved_textures(route):
+            requested = parse_qs(urlsplit(route.request.url).query).get('folder')
+            textures = [{'previous': costume + '/Textures/' + former, 'path': shared}] if requested == [costume + '/Textures'] else []
+            route.fulfill(json={'ok': True, 'textures': textures})
+
+        target.route('**/api/moved_textures?*', moved_textures)
         target.evaluate('path => pushNav({path})', costume + '/Textures')
         link = target.locator('#library-moved-textures').get_by_role('button', name=former, exact=True)
         link.wait_for(timeout=5000)

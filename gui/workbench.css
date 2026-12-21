@@ -52,6 +52,8 @@
 }
 .library-header #nav-btns { margin-inline-end:6px; }
 .library-header .nav-btn { height:32px; }
+/* Fit the 32px portrait in the 36px trail even while its fallbacks load. */
+.library-header .crumb:has(> .hero-chip-art) { padding-block:2px; }
 .library-header #library-category-line {
   position:static;
   order:-1;
@@ -222,6 +224,15 @@
   user-select:text;
   font:var(--studio-text-detail)/1.4 var(--studio-mono);
   color:var(--text);
+}
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  :root[data-motion-mode=full] #workspace .vp-target-details[open][data-revealing] > .vp-target-content {
+    animation:vp-material-details-reveal 150ms var(--studio-easing);
+  }
+}
+@keyframes vp-material-details-reveal {
+  from { clip-path:inset(0 0 100% 0); transform:translateY(-3px); }
+  to { clip-path:inset(0); transform:translateY(0); }
 }
 #workspace .vp-quick-colour {
   display:grid;

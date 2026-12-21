@@ -50,7 +50,7 @@ def run_viewport_loading_checks(page, context, url, report, checks):
         def spinners():
             return tab.locator('#viewport-status .vp-load-status').count()
         backlight = tab.locator('#viewport-texture-backlight')
-        effects = "(el) => { const s=getComputedStyle(el,'::before'); return [s.display,s.animationName,s.transform,s.filter]; }"
+        effects = "(el) => { const s=getComputedStyle(el.querySelector('.vp-spectrum')); return [s.display,s.animationName,s.transform,s.filter]; }"
         tab.get_by_role('button',name='Fixture costume',exact=True).click()
         tab.wait_for_function("/Loading materials|Loading textures/.test(document.getElementById('viewport-status').textContent)")
         assert len(mesh_requests) == 1, mesh_requests
@@ -78,7 +78,7 @@ def run_viewport_loading_checks(page, context, url, report, checks):
         texture_url = texture_request.value.url
         tab.wait_for_function("document.getElementById('viewport-status').textContent.includes('Loading textures')")
         tab.evaluate("document.documentElement.dataset.motionMode='full'")
-        tab.wait_for_function("getComputedStyle(document.querySelector('#viewport-texture-backlight'),'::before').opacity > .5")
+        tab.wait_for_function("getComputedStyle(document.querySelector('#viewport-texture-backlight .vp-spectrum')).opacity > .5")
         first_frame = backlight.evaluate(effects)
         assert 'vp-texture-spectrum' in first_frame[1], first_frame
         assert backlight.evaluate("el => getComputedStyle(el).pointerEvents") == 'none'
@@ -86,7 +86,11 @@ def run_viewport_loading_checks(page, context, url, report, checks):
         assert backlight.get_attribute('aria-hidden') == 'true'
         tab.wait_for_timeout(140)
         frame = backlight.evaluate(effects)
-        assert first_frame[2] != frame[2] and first_frame[3] != frame[3], (first_frame, frame)
+        assert first_frame[2] != frame[2] and first_frame[3] == frame[3] == 'none', (first_frame, frame)
+        tab.wait_for_function("document.querySelector('.vp-spectrum').getAnimations()[0]?.playState === 'finished'")
+        settled = backlight.evaluate(effects)
+        tab.wait_for_timeout(180)
+        assert settled == backlight.evaluate(effects) and settled[2] == 'matrix(1, 0, 0, 1, 0, 0)'
         for theme in ('light', 'dark'):
             tab.evaluate("(theme) => { document.documentElement.dataset.theme=theme; }", theme)
             assert 'vp-texture-spectrum' in backlight.evaluate(effects)[1]
@@ -103,7 +107,7 @@ def run_viewport_loading_checks(page, context, url, report, checks):
         tab.evaluate("document.querySelector('#viewport-stage').dataset.gameScene='fixture'")
         assert backlight.evaluate(effects)[0:2] == ['none','none']
         tab.evaluate("delete document.querySelector('#viewport-stage').dataset.gameScene")
-        checks.append('Slow textures rotate and hue-cycle a behind-canvas light; Calm, Off, reduced motion, forced colours and 3D lobby suppress it')
+        checks.append('Slow textures settle into a stationary three-ink backlight; Calm, Off, reduced motion, forced colours and 3D lobby suppress it')
         with tab.expect_event('requestfailed', predicate=lambda request: request.url == texture_url):
             tab.locator('#viewport-close').click()
             assert spinners()==0
@@ -142,8 +146,133 @@ def run_viewport_loading_checks(page, context, url, report, checks):
         assert backlight.get_attribute('hidden') is not None
         assert not errors,errors
         checks.append('A failed texture ends the backlight without hiding the warning')
+        failed = tab.locator('#viewport-status').inner_text()
+        assert 'Geometry ready' in failed and 'Body' in failed, failed
+        counts = len(mesh_requests), len(requests), len(texture_requests)
+        retry = tab.locator('#viewport-material-retry')
+        with tab.expect_request('**/api/texture_png?*'):
+            retry.click()
+        assert backlight.get_attribute('hidden') is not None
+        assert (len(mesh_requests), len(requests), len(texture_requests)) == (*counts[:2], counts[2] + 1)
+        texture_requests[-1].fulfill(body=image.getvalue(), content_type='image/png')
+        tab.wait_for_function('document.getElementById("viewport-status").textContent==="Materials ready"')
+        assert retry.is_hidden()
+        checks.append('Missing texture names its real slot; retry only reloads that texture, without reloading geometry or replaying scan')
+
     finally:
         for route in held:
+            try: route.abort()
+            except Exception: pass
+        tab.close()
+    run_scene_continuity(context, url, checks)
+    run_library_angle_sheet(context, url, report, checks)
+
+
+def run_scene_continuity(context, url, checks):
+    """Out-of-order responses must not reclaim the live viewport or its save target."""
+    from urllib.parse import parse_qs, urlsplit
+    tab = context.new_page()
+    stale, idle, saves, errors = [], [], [], []
+    tab.on('pageerror', lambda error: errors.append(str(error)))
+    a, b = '1029001', '1029002'
+
+    def mesh(skin):
+        return f'Characters/1029/{skin}/Meshes/Body'
+
+    def material(skin):
+        return f'Characters/1029/{skin}/Materials/MI_Body'
+
+    hook = r"""
+const decodedScene = loader.loadAsync;
+loader.loadAsync = async url => {
+  if (url.includes('1029001')) await new Promise(resolve => {window.releaseOlderScene=resolve;});
+  const gltf = await decodedScene(url);
+  const bone = new THREE.Bone(); bone.name = 'spine'; gltf.scene.add(bone);
+  return gltf;
+};
+window.continuityFixture = {
+  state: () => ({skin:meshSkin, selection:selectedMaterial, camera:camera.position.toArray(), target:controls.target.toArray()}),
+  noDamping: () => { controls.enableDamping=false; },
+  pendingSave: () => saving,
+};
+"""
+
+    def skins(route):
+        skin = parse_qs(urlsplit(route.request.url).query)['skin_id'][0]
+        route.fulfill(json=[{'name': 'Body', 'game_rel': mesh(skin)}])
+
+    def materials(route):
+        skin = route.request.post_data_json['skin_id']
+        route.fulfill(json={'ok': True, 'materials': {'MI_Body': {
+            'game_rel': material(skin), 'mesh_game_rel': mesh(skin),
+            'slot_index': 0, 'slot_name': 'Body', 'mapping_via': 'imports',
+            'colors': [{'name': 'Fixture tint', 'rgba': [1, 1, 1, 1]}],
+            'scalars': [], 'textures': {},
+        }}})
+
+    def save(route):
+        saves.append(route.request.post_data_json)
+        route.fulfill(json={'ok': True})
+
+    tab.route('**/static/viewport.js', lambda r: r.fulfill(content_type='text/javascript',
+              body=(ROOT/'gui/viewport.js').read_text(encoding='utf-8') + HOOK + hook))
+    tab.route('**/api/skin_meshes?*', skins)
+    tab.route('**/api/skin_materials', materials)
+    tab.route('**/api/skin_lobby_forms?*', lambda r: stale.append(r))
+    tab.route('**/api/browse_material_dirs?*', lambda r: r.fulfill(json={'dirs': []}))
+    tab.route('**/api/idle_animations?*', lambda r: r.fulfill(json={'ok': True, 'animations': [
+        {'label': 'Fixture idle', 'game_rel': 'Characters/1029/FixtureIdle', 'is_idle': True}]}))
+    tab.route('**/api/idle_animation', lambda r: idle.append(r))
+    tab.route('**/api/material_save', save)
+    try:
+        tab.goto(url)
+        tab.wait_for_function('window.continuityFixture && window.atelierProject?.()')
+        tab.evaluate("() => { window.olderScene = AtelierViewport.open('1029001','Older fixture'); }")
+        tab.wait_for_function('typeof releaseOlderScene === "function"')
+        with tab.expect_request('**/api/skin_lobby_forms?*'):
+            tab.evaluate("""mesh => {window.olderSlot = AtelierViewport.openReviewedSlot(
+                atelierProject(), '1029001', {view:'lobby', shape:'Lobby', mesh})
+                .then(result => {window.olderSlotResult = result;});}""", mesh(a))
+        with tab.expect_request('**/api/idle_animation'):
+            tab.evaluate("AtelierViewport.open('1029002','Current fixture')")
+        tab.wait_for_function("document.querySelector('#viewport-status').textContent === 'Materials ready'")
+        tab.locator('#assembly-material-browse').click()
+        tab.locator('.vp-material-select').click()
+        tab.locator('.vp-advanced > summary').click()
+        tab.locator('#viewport-material-editor input[type=color]').first.fill('#70459B')
+
+        tab.evaluate('continuityFixture.noDamping()')
+        canvas = tab.locator('#viewport-canvas').bounding_box()
+        before = tab.evaluate('continuityFixture.state()')
+        x, y = canvas['x'] + canvas['width'] / 2, canvas['y'] + canvas['height'] / 2
+        tab.mouse.move(x, y); tab.mouse.down(); tab.mouse.move(x+48, y+20, steps=4); tab.mouse.up()
+        tab.mouse.wheel(0, -160)
+        tab.wait_for_function("camera => continuityFixture.state().camera.some((value, i) => Math.abs(value-camera[i])>.001)",
+                              arg=before['camera'])
+        tab.wait_for_function("document.querySelector('#viewport-view').value === 'custom'")
+        current = tab.evaluate('continuityFixture.state()')
+        assert current['selection'] == 'MI_Body', current
+
+        # Both older opens and the current model's delayed idle may finish
+        # after the user has already worked on the current preview.
+        tab.evaluate("releaseOlderScene();olderScene")
+        stale[0].fulfill(json={'ok': True, 'forms': [{'shape': 'Lobby', 'meshes': [{'name': 'Body', 'game_rel': mesh(a)}]}]})
+        tab.wait_for_function('window.olderSlotResult === false')
+        idle[0].fulfill(json={'ok': True, 'version': 2, 'space': 'atelier-gltf-local', 'name': 'Fixture idle', 'duration':1,
+            'tracks':[{'bone':'spine', 'times':[0,1], 'positions':[0,0,0,0,1,0],
+                       'rotations':[0,0,0,1,0,0,0,1], 'scales':[1,1,1,1,1,1]}]})
+        tab.wait_for_function("document.querySelector('#viewport-play').getAttribute('aria-pressed') === 'true'")
+        observed = tab.evaluate('continuityFixture.state()')
+        assert observed['skin'] == b and observed['selection'] == current['selection'], observed
+        for field in ('camera', 'target'):
+            assert max(abs(a_v-b_v) for a_v,b_v in zip(current[field], observed[field])) < 1e-5, (field, current, observed)
+        tab.locator('#viewport-mat-save').click()
+        tab.wait_for_function("!continuityFixture.pendingSave() && document.querySelector('#viewport-status').textContent.includes('Saved recolours')")
+        assert len(saves) == 1 and saves[0]['game_rel'] == material(b), saves
+        assert not errors, errors
+        checks.append('Old Studio geometry and Lobby review cannot retake a newer model or save target; a late idle preserves its new orbit and zoom')
+    finally:
+        for route in stale + idle:
             try: route.abort()
             except Exception: pass
         tab.close()
@@ -250,3 +379,74 @@ def run_hero_artwork_checks(page, context, url, report, checks, *, reuse_page=Fa
         checks.append('Skin side arrows browse an overflowing costume list without changing the selected hero')
     finally:
         if not reuse_page: tab.close()
+
+
+def run_library_angle_sheet(context, url, report, checks):
+    from urllib.parse import parse_qs, urlsplit
+    tab = context.new_page()
+    path = 'Characters/1029/1029001/Meshes/Body'
+    errors = []
+    assets = [dict(type='asset', file_type='mesh', name='Angle specimen', rel_path=path, game_rel=path)]
+    try:
+        tab.on('pageerror', lambda e: errors.append(str(e)))
+        tab.route('**/static/viewport.js', lambda r: r.fulfill(
+            body=(ROOT/'gui/viewport.js').read_text(encoding='utf-8')+HOOK, content_type='text/javascript'))
+        tab.route('**/api/browse?*', lambda r: r.fulfill(json=assets))
+        tab.route('**/api/skin_materials', lambda r: r.fulfill(json={'ok':True,'materials':{}}))
+        tab.goto(url)
+        tab.wait_for_function('window.AtelierViewport && window.atelierProject?.()')
+        tab.evaluate("pushNav({path:'Characters/1029/1029001/Meshes'})")
+        card = tab.get_by_role('button',name='Angle specimen',exact=True)
+        card.focus()
+        assert not tab.evaluate('__inspection.decoded')
+        button = tab.get_by_role('button',name='Inspect angles',exact=True)
+        button.click()
+        sheet = tab.locator('#library-specimen-angle-sheet img')
+        sheet.wait_for(state='visible')
+        tab.wait_for_function('document.querySelector("#library-specimen-angle-sheet img").naturalWidth === 540')
+        decoded = tab.evaluate('__inspection.decoded')
+        assert len(decoded) == 1 and parse_qs(urlsplit(decoded[0]).query)['game_rel'] == [path], decoded
+        assert tab.evaluate("!document.querySelector('#viewport-overlay').classList.contains('active')")
+        assert sheet.evaluate("""img => {
+          const c=document.createElement('canvas'); c.width=540;c.height=180;
+          const p=c.getContext('2d');p.drawImage(img,0,0);
+          const shot=p.getImageData(0,0,540,180).data;
+          return [0,180,360].every(start => {
+            const samples=new Set();
+            for(let y=0;y<180;y+=2)for(let x=start;x<start+180;x+=2){
+              const i=(y*540+x)*4;samples.add(shot[i]+','+shot[i+1]+','+shot[i+2]+','+shot[i+3]);
+            }
+            return samples.size>3;
+          });
+        }"""), 'Each captured angle must contain rendered pixels, not an empty pane'
+        tab.locator('#library-specimen-angle-sheet').screenshot(path=str(report/'library-static-asset-angles.png'))
+        button.click()
+        assert tab.evaluate('__inspection.decoded.length') == 1, 'Repeated clicks must use the existing static sheet'
+        tab.evaluate("window.dispatchEvent(new CustomEvent('atelier:asset-updated',{detail:{project:atelierProject()}}))")
+        assert sheet.is_hidden()
+        button.click()
+        sheet.wait_for(state='visible')
+        assert tab.evaluate('__inspection.decoded.length') == 2, 'A saved appearance change must invalidate cached angles'
+        tab.evaluate("window.dispatchEvent(new CustomEvent('atelier:asset-updated',{detail:{project:atelierProject()}}))")
+        pending = []
+        tab.route('**/api/skin_materials', lambda route: pending.append(route), times=1)
+        with tab.expect_request('**/api/skin_materials'):
+            button.click()
+        tab.locator('#viewport-canvas').click()
+        pending[0].fulfill(json={'ok':True,'materials':{}})
+        tab.wait_for_function("angleWork === null")
+        assert tab.locator('#viewport-overlay.active').count() == 1, 'A viewer being used belongs to the user'
+        tab.locator('#viewport-close').click()
+        assert not errors, errors
+        before = tab.evaluate('__inspection.decoded.length')
+        card.evaluate('''node => {
+          const cover=new Image();cover.alt='Exact cover';cover.src=document.querySelector('#library-specimen-angle-sheet img').src;
+          node.querySelector('.card-thumb').append(cover);
+        }''')
+        tab.wait_for_function("document.querySelector('#grid-area .card-thumb img')?.naturalWidth > 0")
+        card.focus()
+        assert button.is_hidden(), 'A usable cover should suppress the angle affordance'
+        assert tab.evaluate('__inspection.decoded.length') == before
+        checks.append('An uncovered Library mesh captures three nonblank static views for the exact asset, reuses cached stills, and invalidates them after edits')
+    finally:
+        tab.close()

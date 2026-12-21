@@ -1,9 +1,9 @@
 /* Export review and read-only job receipts. No build logic or credentials live here. */
 (function () {
   'use strict';
-  let overlay, panel, banner, koStamp, body, title, count, report, actions, opener, stageHost, glyph = null;
+  let overlay, panel, banner, body, title, count, report, actions, opener, stageHost, phaseRail, glyph = null;
   let current = null, busy = false, lastResult = null, preferredFormat = 'standard', includeReleaseKit = false, bannerToken = 0;
-  let hiddenByUser = false, glyphStill = false, endNorthStar = null;
+  let hiddenByUser = false, glyphStill = false, endNorthStar = null, endLinkedTrace = null;
   let bannerOwner = null, bannerSource = '', inlineOverwrite = null;
   function restoreOverwrite() {
     if (!inlineOverwrite) return;
@@ -15,10 +15,240 @@
     else home.append(node);
     inlineOverwrite = null;
   }
-  function settleNorthStar() { endNorthStar?.(); endNorthStar = null; }
+  function settleNorthStar() { endNorthStar?.(); endNorthStar = null; endLinkedTrace?.(); endLinkedTrace = null; }
+  const playingNorthStar = () => stageHost?.dataset.northStar === 'playing';
+  const relayParts = new Set(['texture', 'mesh', 'material']);
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const relayPolicy = matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)');
+  let relayLayer, relayFlight, relayFit, relayFinal, relayPending, relaySeat;
+  const protectedFinal = () => playingNorthStar() || !!relayFinal;
+  function canRelay() {
+    return !relayPolicy.matches && !document.hidden && window.AtelierNorthStar?.mode() === 'full'
+      && overlay.classList.contains('active');
+  }
+  function clearRelay() {
+    relayFinal = relayPending = null;
+    relaySeat?.cancel(); relaySeat = null;
+    relayFit?.cancel(); relayFlight?.stop();
+    relayLayer?.remove(); relayLayer = null;
+    stageHost?.removeAttribute('data-relaying');
+  }
+  function relaySvg() {
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('viewBox', '0 0 440 310');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    return svg;
+  }
+  function makeRelayLayer() {
+    const fitPiece = window.AtelierNorthStar?.stageFitPiece;
+    if (!fitPiece) return null;
+    const svg = relaySvg();
+    svg.classList.add('export-relay-layer');
+    for (const kind of relayParts) {
+      const piece = fitPiece(kind);
+      piece.dataset.relaySocket = kind;
+      svg.append(piece);
+    }
+    stageHost.append(svg);
+    return svg;
+  }
+  function continueRelay() {
+    if (relayFlight || relayFit) return;
+    if (relayFinal) relayFinal.play();
+    else flushRelay();
+  }
+  function makeRoom(arriving) {
+    // Give the already landed pieces a small, one-shot physical response to
+    // the new piece. They all settle at the original animation's starting pose.
+    const nudge = {texture:[-12, 7], mesh:[15, -13], material:[5, 15]};
+    const moves = [];
+    for (const socket of relayLayer.querySelectorAll('[data-docked]')) {
+      if (socket === arriving) continue;
+      const [x, y] = nudge[socket.dataset.relaySocket];
+      const spring = socket.querySelector('[data-relay-spring]');
+      moves.push(spring.animate([
+        {transform:'translate(0px,0px)', easing:'cubic-bezier(.22,.68,.4,1)'},
+        {transform:'translate(' + x + 'px,' + y + 'px)', offset:.42, easing:'ease-in-out'},
+        {transform:'translate(' + -x*.12 + 'px,' + -y*.12 + 'px)', offset:.78, easing:'ease-out'},
+        {transform:'translate(0px,0px)'},
+      ], {duration:184}));
+    }
+    if (!moves.length) return;
+    stageHost.dataset.relayFitting = '';
+    const fit = {
+      speed:() => moves.forEach(move => move.updatePlaybackRate(2.4)),
+      cancel:() => {
+        relayFit = null;
+        stageHost.removeAttribute('data-relay-fitting');
+        moves.forEach(move => move.cancel());
+      },
+    };
+    relayFit = fit;
+    Promise.allSettled(moves.map(move => move.finished)).then(() => {
+      if (relayFit !== fit) return;
+      fit.cancel();
+      continueRelay();
+    });
+  }
+  function seatLanding(arriving) {
+    const spring = arriving?.querySelector('[data-relay-spring]');
+    if (!spring || typeof spring.animate !== 'function') return;
+    relaySeat?.cancel();
+    const anim = spring.animate([
+      {transform:'translate(0px,2.2px) scale(1.03)', easing:'cubic-bezier(.22,.68,.4,1)'},
+      {transform:'translate(0px,-0.6px) scale(.992)', offset:.58, easing:'ease-out'},
+      {transform:'translate(0px,0px) scale(1)'},
+    ], {duration:136});
+    relaySeat = anim;
+    anim.finished.then(() => { if (relaySeat === anim) relaySeat = null; }, () => {});
+  }
+  function flyRelay(source, kind, valid) {
+    if (relayFlight || relayFit || !canRelay() || typeof Element.prototype.animate !== 'function') return;
+    const helper = window.AtelierAssetHandoff;
+    const scroll = panel.querySelector('.export-review-scroll');
+    const point = helper?.visiblePoint(source, {clip:[panel, scroll]});
+    if (!point || !source.parentElement.contains(document.elementFromPoint(point.x, point.y))) return;
+    if (!helper?.visiblePoint(stageHost, {clip:[panel]})) return;
+    const createdLayer = !relayLayer;
+    relayLayer ||= makeRelayLayer();
+    const socket = relayLayer?.querySelector('[data-relay-socket="' + kind + '"]');
+    const box = stageHost.getBoundingClientRect(), target = socket?.getBoundingClientRect();
+    const bail = () => {
+      if (createdLayer && relayLayer) { relayLayer.remove(); relayLayer = null; }
+    };
+    if (!target?.width || socket.hasAttribute('data-docked')) { bail(); return; }
+    const x = target.left + target.width / 2, y = target.top + target.height / 2;
+    const dist = Math.hypot(point.x - x, point.y - y);
+    if (dist < 24) { bail(); return; }
+    const flight = relaySvg();
+    flight.dataset.exportRelayFlight = kind;
+    const arriving = socket.cloneNode(true);
+    arriving.removeAttribute('data-relay-socket');
+    arriving.removeAttribute('data-docked');
+    flight.append(arriving);
+    const startScale = Math.min(.55, 17 / Math.max(target.width, target.height));
+    const dx = x - point.x, dy = y - point.y;
+    const ctrlX = point.x + dx * .54;
+    const ctrlY = Math.min(point.y, y) - Math.min(34, Math.max(12, dist * .14));
+    const tilt = Math.max(-8.5, Math.min(8.5, (dx >= 0 ? -1 : 1) * Math.min(8, dist / 46)));
+    const arcFrame = t => {
+      const u = 1 - t;
+      const bx = u * u * point.x + 2 * u * t * ctrlX + t * t * x;
+      const by = u * u * point.y + 2 * u * t * ctrlY + t * t * y;
+      const s = startScale + (1 - startScale) * (1 - u * u);
+      const rot = tilt * u * u;
+      return 'translate3d(' + (bx - x).toFixed(2) + 'px,' + (by - y).toFixed(2) + 'px,0) rotate(' +
+        rot.toFixed(2) + 'deg) scale(' + s.toFixed(4) + ')';
+    };
+    const origin = arcFrame(0);
+    Object.assign(flight.style, {left:box.left+'px', top:box.top+'px', width:box.width+'px', height:box.height+'px',
+      transformOrigin:(x-box.left)+'px '+(y-box.top)+'px', transform:origin});
+    stageHost.dataset.relaying = '';
+    document.body.append(flight);
+    let animation, frame, finished = false;
+    const stillValid = () => (relayFinal ? relayFinal.valid() : valid()) && canRelay();
+    const done = (landed = false) => {
+      if (finished) return;
+      finished = true;
+      relayFlight = null;
+      cancelAnimationFrame(frame);
+      if (landed && stillValid()) {
+        socket.dataset.docked = '';
+        if (!relayFinal) {
+          seatLanding(socket);
+          makeRoom(socket);
+        }
+      }
+      flight.remove();
+      animation?.cancel();
+      continueRelay();
+    };
+    relayFlight = {stop:() => done(), speed:() => animation?.updatePlaybackRate(2.4)};
+    try {
+      animation = flight.animate([
+        {transform:origin},
+        {transform:arcFrame(.22), offset:.22},
+        {transform:arcFrame(.46), offset:.46},
+        {transform:arcFrame(.70), offset:.70},
+        {transform:arcFrame(.88), offset:.88},
+        {transform:'translate3d(0px,0px,0) rotate(0deg) scale(1)'},
+      ], {duration:290, fill:'forwards', easing:'cubic-bezier(.22,.72,.23,1)'});
+      animation.finished.then(() => done(true), () => done());
+      const verify = () => {
+        if (!stillValid()) return done();
+        frame = requestAnimationFrame(verify);
+      };
+      frame = requestAnimationFrame(verify);
+    } catch (_) { done(); }
+  }
+  function flushRelay() {
+    if (relayFlight || relayFit || !relayPending) return;
+    const {owner, jobId, item, sequence, marker} = relayPending;
+    relayPending = null;
+    if (!canRelay() || owner !== current || owner.relayActive !== sequence) return;
+    const row = [...owner.slip.querySelectorAll('[data-relay-path]')].find(node =>
+      node.dataset.relayPath === item.game_rel && node.dataset.relayKind === item.file_type);
+    const view = panel.querySelector('.export-review-scroll');
+    const point = window.AtelierAssetHandoff?.visiblePoint(row, {clip:[panel, view]});
+    const visible = point && row.parentElement.contains(document.elementFromPoint(point.x, point.y));
+    flyRelay(visible ? row : marker, item.file_type, () =>
+      current === owner && owner.jobId === jobId && owner.snapshot.project === window.atelierProject() && busy);
+  }
+  function updateRelay(job) {
+    if (current.format !== 'standard' || current.snapshot.batch || !current.slip ||
+        !Number.isFinite(job.updated) || job.updated < (current.relayUpdated ?? -Infinity)) return;
+    current.relayUpdated = job.updated;
+    const event = job.state === 'running' ? job.export_asset : null;
+    const stage = document.getElementById('export-job-stage');
+    if (!stage) return;
+    if (!event || !relayParts.has(event.kind) || !Number.isSafeInteger(event.sequence) || event.sequence < 1) {
+      // Packing/publication has no asset identity. Let the last observed
+      // departure finish rather than claiming a new item or tearing it down.
+      relayPending = null;
+      if (stage.textContent !== job.stage) stage.textContent = job.stage;
+      return;
+    }
+    if (event.sequence <= (current.relaySeen ?? 0)) {
+      // Detail-level progress keeps the same departure and disambiguating path.
+      const label = stage.querySelector('.export-relay-label');
+      if (event.sequence === current.relayActive && label?.title === event.game_rel) {
+        const text = job.stage + (label.dataset.suffix || '');
+        if (label.textContent !== text) label.textContent = text;
+      }
+      return;
+    }
+    current.relaySeen = event.sequence;
+    const matches = current.snapshot.included.filter(item =>
+      item.file_type === event.kind && item.game_rel === event.game_rel && !item.reason);
+    const item = matches.length === 1 ? matches[0] : null;
+    current.relayActive = item ? event.sequence : null;
+    relayPending = null;
+    if (!item) {
+      stage.textContent = job.stage;
+      return;
+    }
+    const marker = window.AtelierMotion?.microPiece?.(event.kind, 16);
+    const label = el('span', job.stage, 'export-relay-label');
+    label.title = item.game_rel;
+    const sameName = current.snapshot.included.some(other => other !== item &&
+      other.file_type === item.file_type && fileName(other.game_rel) === fileName(item.game_rel));
+    if (sameName) {
+      label.dataset.suffix = ' · ' + item.game_rel;
+      label.textContent = job.stage + label.dataset.suffix;
+    }
+
+    stage.replaceChildren(...(marker ? [marker, label] : [label]));
+    if (!canRelay() || job.updated < (current.relayAfter ?? -Infinity)) return;
+    // Keep the accepted departure continuous. One pending slot holds only
+    // the latest still-current start; misses are never replayed or queued.
+    relayPending = {owner:current, jobId:job.id, item, sequence:event.sequence, marker};
+    flushRelay();
+  }
   const receiptButtons = [];
   const recent = new Map();
   const keyOf = job => JSON.stringify([job.project, job.id]);
+  const working = new Set(['queued', 'running', 'cancelling']);
   let returnToActivity, context;
 
   function el(tag, text, className) {
@@ -26,6 +256,81 @@
     if (text !== undefined) node.textContent = text;
     if (className) node.className = className;
     return node;
+  }
+  function phaseIcon(state) {
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('class', 'export-phase-icon');
+    svg.setAttribute('viewBox', '0 0 12 12');
+    svg.setAttribute('width', '12');
+    svg.setAttribute('height', '12');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    if (state === 'running') {
+      const dot = document.createElementNS(svgNS, 'circle');
+      dot.setAttribute('cx', '6');
+      dot.setAttribute('cy', '6');
+      dot.setAttribute('r', '2.75');
+      dot.setAttribute('fill', 'currentColor');
+      svg.append(dot);
+    } else {
+      const path = document.createElementNS(svgNS, 'path');
+      path.setAttribute('d', state === 'ended' ? 'M2.4 6.2 4.9 8.7 9.6 3.3'
+        : state === 'failed' ? 'M3.1 3.1 8.9 8.9M8.9 3.1 3.1 8.9'
+        : 'M2.8 6h6.4');
+      path.setAttribute('fill', 'none');
+      path.setAttribute('stroke', 'currentColor');
+      path.setAttribute('stroke-width', '1.65');
+      path.setAttribute('stroke-linecap', 'round');
+      path.setAttribute('stroke-linejoin', 'round');
+      svg.append(path);
+    }
+    return svg;
+  }
+  // This rail is a record, not a progress estimate: no step appears until the
+  // worker reports it. The North Star stage and live asset text remain separate.
+  function renderPhases(phases = [], terminal = false, animate = false) {
+    phaseRail.hidden = !phases.length;
+    const existing = new Map([...phaseRail.children].map(node => [node.dataset.phaseKey, node]));
+    for (const phase of phases) {
+      let stop = existing.get(phase.phase);
+      existing.delete(phase.phase);
+      const state = terminal && phase.state === 'running' ? 'last-seen' : phase.state;
+      const outcome = state === 'last-seen' ? 'Last seen here' : phase.outcome;
+      if (!stop) {
+        stop = el('li', undefined, 'export-phase-stop');
+        stop.dataset.phaseKey = phase.phase;
+        const marker = el('span', undefined, 'export-phase-mark');
+        marker.setAttribute('aria-hidden','true');
+        stop.append(marker, el('span', phase.short, 'export-phase-name'), el('span', '', 'export-phase-outcome'));
+        if (animate) {
+          stop.setAttribute('data-seating', '');
+          const clearSeat = event => {
+            if (event.animationName === 'export-phase-seat') stop.removeAttribute('data-seating');
+          };
+          stop.addEventListener('animationend', clearSeat);
+          stop.addEventListener('animationcancel', clearSeat);
+        }
+        phaseRail.append(stop);
+      }
+      const prevState = stop.dataset.phaseState;
+      if (prevState === state) continue;
+      stop.dataset.phaseState = state;
+      if (state === 'running') stop.setAttribute('aria-current','step');
+      else stop.removeAttribute('aria-current');
+      if (animate && state === 'ended' && prevState === 'running') {
+        stop.setAttribute('data-connector-seating', '');
+        const clearConn = event => {
+          if (event.animationName === 'export-phase-connector-draw') stop.removeAttribute('data-connector-seating');
+        };
+        stop.addEventListener('animationend', clearConn);
+        stop.addEventListener('animationcancel', clearConn);
+      } else if (state !== 'ended') {
+        stop.removeAttribute('data-connector-seating');
+      }
+      stop.firstElementChild.replaceChildren(phaseIcon(state));
+      stop.lastElementChild.textContent = outcome;
+    }
+    for (const stop of existing.values()) stop.remove();
   }
   function button(label, action, primary = false, purpose = 'utility') {
     const node = el('button', label, 'btn' + (primary ? ' primary' : ''));
@@ -42,16 +347,20 @@
     panel.setAttribute('aria-labelledby', 'export-review-title'); panel.tabIndex = -1;
     banner = el('div', undefined, 'export-review-banner');
     banner.setAttribute('aria-hidden', 'true'); banner.hidden = true;
-    koStamp = el('span', undefined, 'export-review-ko');
-    koStamp.setAttribute('aria-hidden', 'true'); koStamp.hidden = true;
-    banner.append(koStamp);
     const header = el('div', undefined, 'export-review-header');
     const clearWorklight = event => {
       if (event.animationName === 'export-worklight') panel.removeAttribute('data-worklight');
     };
     header.addEventListener('animationend', clearWorklight);
     header.addEventListener('animationcancel', clearWorklight);
+    relayPolicy.addEventListener('change', clearRelay);
+    document.addEventListener('visibilitychange', () => {
+      if (busy && current) current.relayAfter = Date.now() / 1000;
+      if (document.hidden) clearRelay();
+    });
+    window.addEventListener('resize', clearRelay);
     window.addEventListener('atelier:preferences', () => {
+      if (!canRelay()) clearRelay();
       panel.removeAttribute('data-worklight');
       // A density/theme refresh is not a motion cut. Let the exact-row
       // acknowledgement keep playing unless Full has actually been disabled.
@@ -71,8 +380,14 @@
     actions.setAttribute('role', 'group');
     actions.setAttribute('aria-label', 'Export actions');
     stageHost = el('div', undefined, 'export-review-stage');
-    content.append(stageHost, body, report);
-    panel.append(banner, header, context, content, actions); overlay.append(panel); document.body.append(overlay);
+    const scroll = el('div', undefined, 'export-review-scroll');
+    phaseRail = el('ol', undefined, 'export-phase-rail');
+    phaseRail.setAttribute('role','list');
+    phaseRail.setAttribute('aria-label','Recorded export stages');
+    phaseRail.hidden = true;
+    scroll.append(banner, phaseRail, body, report);
+    content.append(stageHost, scroll);
+    panel.append(header, context, content, actions); overlay.append(panel); document.body.append(overlay);
     addReceiptButton('install-btn', 'export-last-result', 'btn export-last-result');
     addReceiptButton('workspace-review', 'workspace-export-result', 'at-btn at-btn--quiet');
     overlay.addEventListener('keydown', event => {
@@ -89,15 +404,16 @@
       else if (event.shiftKey && document.activeElement === panel) {
         event.preventDefault(); last.focus();
       } else if (event.shiftKey && document.activeElement === first || !event.shiftKey && document.activeElement === last) {
+        if (protectedFinal()) return;
         event.preventDefault();
         if (panel.getAttribute('aria-modal') === 'true') (event.shiftKey ? last : first).focus();
         else hide();
       }
     });
     // Ordinary review is a supporting pane. A deliberate click in the editor
-    // returns to that exact tool; a genuine install decision keeps its scrim.
+    // returns to that exact tool; only an explicit close cuts the final click.
     document.addEventListener('pointerdown', event => {
-      if (!overlay.classList.contains('active') || panel.contains(event.target) ||
+      if (!overlay.classList.contains('active') || protectedFinal() || panel.contains(event.target) ||
           panel.getAttribute('aria-modal') === 'true' || event.target.closest('.overlay.active')) return;
       if (busy) hiddenByUser = true;
       returnToActivity = null;
@@ -120,6 +436,7 @@
         show();
         resume?.();
       } else if (lastResult?.snapshot.project === window.atelierProject()) {
+        if (current === lastResult && overlay.classList.contains('active')) { panel.focus(); return; }
         current = lastResult; renderResult(); show();
       }
     });
@@ -144,7 +461,10 @@
   }
   function show() {
     const opening = !overlay.classList.contains('active');
-    if (opening) opener = document.activeElement;
+    if (opening) {
+      opener = document.activeElement;
+      if (busy && current?.relayAfter) current.relayAfter = Date.now() / 1000;
+    }
     hiddenByUser = false;
     overlay.classList.add('active'); panel.focus();
     if (opening) announce();
@@ -159,7 +479,8 @@
   function closeDialog(restoreFocus = true) {
     if (!overlay.classList.contains('active')) return;
     window.AtelierConflictCompare?.close();
-    settleNorthStar();
+    settleNorthStar(); clearRelay();
+    if (busy && current) current.relayAfter = Date.now() / 1000;
     overlay.classList.remove('active');
     panel.removeAttribute('data-worklight');
     announce();
@@ -168,7 +489,7 @@
     else (receiptButtons.find(receipt => receipt.getClientRects().length) ||
       document.getElementById('install-btn'))?.focus();
   }
-  function updateBanner(snapshot, state) {
+  function updateBanner(snapshot) {
     const token = ++bannerToken;
     if (snapshot !== bannerOwner) {
       bannerOwner = snapshot;
@@ -176,7 +497,6 @@
       banner.hidden = true;
       banner.style.removeProperty('--export-banner');
     }
-    koStamp.hidden = true; koStamp.style.removeProperty('--export-ko');
     const items = snapshot?.included || [];
     const heroes = new Set(), skins = new Set();
     for (const item of items) {
@@ -213,17 +533,6 @@
     };
     probe.onerror = next;
     if (!bannerSource) next();
-    if (singleHero && (state === 'success' || state === 'warning')) {
-      const koUrl = '/api/catalogue/hero/' + hero + '/kill';
-      const koProbe = new Image(); koProbe.decoding = 'async';
-      koProbe.onload = () => {
-        if (token !== bannerToken) return;
-        koStamp.style.setProperty('--export-ko', `url("${koUrl}")`);
-        koStamp.hidden = false;
-        banner.hidden = false;
-      };
-      koProbe.src = koUrl;
-    }
   }
   function updateContext() {
     const {project, modName, included} = current.snapshot;
@@ -242,8 +551,13 @@
   }
   function reset(heading, state, {stageState = state, result = false, complete = false} = {}) {
     settleNorthStar();
+    const preserveRelay = complete && current?.fresh && canRelay() && relayLayer &&
+      (relayFlight || relayLayer.querySelector('[data-docked]'));
+    if (preserveRelay) { relayPending = null; relayLayer.remove(); } // glyph remounts in the same box
+    else clearRelay();
     restoreOverwrite();
     title.textContent = heading; body.replaceChildren(); actions.replaceChildren();
+    renderPhases(current.phases, result);
     count.hidden = true; report.hidden = true; report.replaceChildren();
     panel.classList.toggle('export-review-result', result);
     const decision = !!(result && !current.history && current.result?.install_token);
@@ -251,30 +565,57 @@
     overlay.toggleAttribute('data-decision',decision);
     updateContext();
     panel.removeAttribute('aria-describedby');
-    panel.querySelector('.export-review-content').scrollTop = 0;
-    panel.dataset.state = state; panel.setAttribute('aria-busy', String(state === 'busy'));
+    panel.querySelector('.export-review-scroll').scrollTop = 0;
+    // The job phase is a live status inside this pane: an aria-busy ancestor
+    // would defer those announcements until after the live status was removed.
+    panel.dataset.state = state;
     panel.toggleAttribute('data-history', !!current?.history);
     panel.toggleAttribute('data-still', !!result && !current?.fresh);
     panel.dataset.jobId = current?.jobId || '';
-    if (current.bannerState !== state) updateBanner(current.snapshot, state);
+    // Costume art belongs to review; it must not load in or compete on the click stage.
+    if (state === 'review' && current.bannerState !== state) updateBanner(current.snapshot);
     current.bannerState = state;
     panel.removeAttribute('data-worklight');
     const mode = complete && current?.fresh && overlay.classList.contains('active') &&
-      !document.hidden && !matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches
+      !document.hidden && !relayPolicy.matches
         ? window.AtelierMotionPolicy?.mode() : 'off';
     const freshWorking = mode === 'full' && glyph?.state === 'busy';
     showStage(stageState, result);
-    if (freshWorking) endNorthStar = window.AtelierNorthStar?.playStage(stageHost);
-    if (complete && current?.fresh && mode === 'full' && !endNorthStar) panel.dataset.worklight = mode;
+    const eligible = freshWorking && window.AtelierNorthStar?.stageEligible(stageHost);
+    if (!eligible) clearRelay();
+    if (eligible && preserveRelay && relayLayer) {
+      stageHost.append(relayLayer);
+      const owner = current;
+      const valid = () => current === owner && owner.snapshot.project === window.atelierProject();
+      const play = () => {
+        const contacts = relayLayer
+          ? [...relayLayer.querySelectorAll('[data-docked]')].map(node => node.dataset.relaySocket)
+          : [];
+        clearRelay();
+        if (valid() && canRelay()) {
+          endNorthStar = contacts.length
+            ? window.AtelierNorthStar?.playStage(stageHost, {contacts})
+            : window.AtelierNorthStar?.playStage(stageHost);
+        }
+      };
+      if (relayFlight || relayFit) {
+        relayFinal = {valid, play};
+        // Expose the receipt immediately. Finish the movement already on screen,
+        // then continue through the original fitting and contact from that pose.
+        relayFlight?.speed();
+        relayFit?.speed();
+      } else play();
+    } else if (eligible) endNorthStar = window.AtelierNorthStar?.playStage(stageHost);
     if (mode === 'calm') panel.dataset.worklight = mode;
   }
-  // The build runs in the glyph, which then forms its result. Decorative only; the progress bar and
-  // status text stay the accessible record of the build.
+  // The glyph is decorative; status text stays the accessible record of the build.
   function showStage(state, terminal = false) {
     if (!/^(busy|success|warning|error|info)$/.test(state) || !window.AtelierMotion?.glyph) {
       glyph?.destroy(); glyph = null;
+      panel.removeAttribute('data-stage');
       return;
     }
+    panel.setAttribute('data-stage', '');
     // Full motion carries the working glyph into a fresh, clean success.
     // Calm uses the header cue; warnings and saved receipts use settled glyphs.
     const still = state !== 'busy' && (terminal || !current?.fresh);
@@ -284,7 +625,7 @@
       glyph = window.AtelierMotion.glyph.mount(stageHost, {state, size: state === 'busy' ? 216 : 156, still});
       glyphStill = still;
     } catch (_) {
-      glyph = null; stageHost.replaceChildren();
+      glyph = null; stageHost.replaceChildren(); panel.removeAttribute('data-stage');
     }
   }
   const exportLabel = copyToMods => copyToMods ? 'Export and install' : 'Export mod';
@@ -445,6 +786,14 @@
       mark.setAttribute('aria-hidden', 'true');
       label.prepend(mark);
     }
+    if (!item.reason && relayParts.has(item.file_type)) {
+      const marker = window.AtelierMotion?.microPiece?.(item.file_type, 16);
+      if (marker) {
+        marker.dataset.relayPath = item.game_rel;
+        marker.dataset.relayKind = item.file_type;
+        heading.append(marker);
+      }
+    }
     if (item.reason && item.selected) label.classList.add('export-review-asset-blocked');
     heading.append(el('strong', assetName(item)), label);
     row.append(heading);
@@ -466,6 +815,20 @@
     const heading = el('strong', 'Linked textures needed');
     heading.id = 'export-review-links-heading';
     warning.append(heading);
+    if (links.some(link => link.available)) {
+      const find = el('button', 'Find the fix', 'btn');
+      find.type = 'button';
+      const review = current;
+      find.addEventListener('click', () => {
+        const target = actions.querySelector('#export-review-include-links');
+        if (current !== review || review.snapshot.project !== window.atelierProject?.() || panel.dataset.state !== 'review' ||
+            !target || target.disabled || target.hidden) return;
+        target.focus();
+        if (document.activeElement === target)
+          window.AtelierAIMotion?.pulseClass(target, 'is-export-fix-target', 250);
+      });
+      warning.append(find);
+    }
     for (const link of links) {
       const line = el('p');
       line.append(el('code', link.material), ' needs ', el('code', link.target),
@@ -715,6 +1078,11 @@
     message.setAttribute('role', 'status');
     return message;
   }
+  function recoveryMessage(text) {
+    const reason = resultMessage(text);
+    if (text) reason.id = 'export-review-recovery';
+    return reason;
+  }
   function warningMessage(snapshot, skipped, copyError, kitFailed) {
     const note = el('div', undefined, 'export-review-warning');
     let heading, message, nextStep, texture;
@@ -749,10 +1117,11 @@
       message = selected ? assetName(selected) + ' · ' + selected.reason : '';
       nextStep = 'Review the build report before testing this mod.';
     }
-    note.append(el('strong', heading), resultMessage(message), el('p', nextStep));
+    note.append(el('strong', heading), recoveryMessage(message), el('p', nextStep));
     const resolve = current.callbacks.locateTexture;
     if (texture?.game_rel && resolve?.(texture)) {
       const jump = el('button', 'Go to texture', 'btn primary export-warning-jump'); jump.type = 'button';
+      jump.setAttribute('aria-describedby', 'export-review-recovery');
       jump.addEventListener('click', () => {
         const open = resolve(texture);
         if (!open) {
@@ -886,7 +1255,7 @@
         body.append(resultMessage('Your project edits are preserved.'));
         if (result.error && !/^Export cancelled\.?$/i.test(result.error)) body.append(el('p', result.error));
       } else {
-        body.append(resultMessage(result.error || (result.need_mods_folder ? 'Set the mods folder in Settings before installing.' :
+        body.append(recoveryMessage(result.error || (result.need_mods_folder ? 'Set the mods folder in Settings before installing.' :
           'The build could not finish.')));
         body.append(el('p', 'Your project edits are preserved. Fix the problem, then retry. Atelier checks for existing files first.'));
       }
@@ -1018,6 +1387,7 @@
     if (next && !body.querySelector('.export-warning-jump')) {
       next.classList.add('primary');
       next.dataset.purpose = 'commit';
+      if (body.querySelector('#export-review-recovery')) next.setAttribute('aria-describedby','export-review-recovery');
       actions.append(next);
     }
   }
@@ -1053,8 +1423,9 @@
     row.id = 'export-review-linked-row';
     panel.setAttribute('aria-describedby', row.id);
     row.scrollIntoView({block: 'nearest', inline: 'nearest', behavior: 'instant'});
-    if (document.hidden || window.AtelierMotionPolicy?.mode() !== 'full' ||
-        matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches) return;
+    if (document.hidden || window.AtelierNorthStar?.mode() !== 'full') return;
+    endLinkedTrace?.();
+    endLinkedTrace = window.AtelierAIMotion?.trace(row, 'inclusion', panel.querySelector('.export-review-scroll'));
     const halves = new Set(['::before', '::after']);
     const finish = () => {
       clearTimeout(deadline);
@@ -1107,6 +1478,7 @@
         },
       };
       current = {snapshot, result, callbacks, history:true, jobId:job.id, format:saved?.format,
+        phases: window.AtelierJobs?.exportTrace(job),
         awaitedDecision:saved ? saved.awaitedDecision : !!install_token, fresh:false};
       returnToActivity = back;
       renderResult();
@@ -1114,6 +1486,7 @@
     },
     projectChanged(project) {
       if (!overlay) return;
+      if (current?.snapshot.project !== project) clearRelay();
       updateReceipt(busy && current?.snapshot.project === project ? 'View export progress'
         : lastResult?.snapshot.project === project ? resultLabel(lastResult.result) : '');
     },
@@ -1190,25 +1563,56 @@
       if (current?.snapshot !== snapshot) return;
       busy = true;
       current.jobId = null;
+      current.progressUpdated = -Infinity;
+      current.phases = [];
+      current.relaySeen = 0; current.relayUpdated = -Infinity; current.relayActive = null;
       reset(snapshot.batch ? 'Building profile variants…' : 'Building mod…', 'busy');
+      const stage = el('p', 'Starting…'); stage.id = 'export-job-stage'; stage.setAttribute('role','status');
+      const progress = el('p', undefined, 'export-review-progress');
+      progress.id = 'export-job-count'; progress.hidden = true;
+      const cancelIssue = el('p', undefined, 'export-review-notice');
+      cancelIssue.id = 'export-job-cancel-issue'; cancelIssue.setAttribute('role', 'alert'); cancelIssue.hidden = true;
+      body.append(stage, progress, cancelIssue);
       metadata(snapshot);
       const message = snapshot.batch ? 'Building each saved selection profile in the export folder.'
         : snapshot.copyToMods ? 'Building the selected saved edits, then checking for conflicts in your mods folder.'
         : 'Building the selected saved edits in the export folder.';
       body.append(el('p', message));
-      body.append(el('p', 'This operation has no percentage estimate. You can hide this window; the build will continue.'));
-      const stage = el('p', 'Starting…'); stage.id = 'export-job-stage'; stage.setAttribute('role','status'); body.append(stage);
+      body.append(el('p', 'You can hide this pane; the build will continue.'));
       reviewedSelection();
+      const owner = current;
+      let cancelPending = false;
       const cancel = button('Cancel export', async () => {
+        const jobId = owner.jobId;
+        const sameJob = () => busy && current === owner && owner.jobId === jobId &&
+          window.atelierProject() === snapshot.project && cancel.isConnected;
+        if (cancelPending || cancel.disabled || !jobId || !sameJob()) return;
+        cancelPending = true;
+        cancel.setAttribute('aria-disabled', 'true');
+        cancel.removeAttribute('aria-describedby');
+        cancelIssue.hidden = true;
+        const reportIssue = message => {
+          if (!sameJob()) return;
+          cancelIssue.hidden = false;
+          cancelIssue.textContent = message;
+          cancel.setAttribute('aria-describedby', cancelIssue.id);
+        };
         try {
-          const result = await window.AtelierJobs?.cancelCurrent('export', snapshot.project, current.jobId || null);
-          if (!result?.ok) window.AtelierExportReview.notice(result?.error || 'Job controls are unavailable.');
-        } catch (error) { window.AtelierExportReview.notice(error.message); }
+          const result = await window.AtelierJobs?.cancelCurrent('export', snapshot.project, jobId);
+          if (!result?.ok) reportIssue(result?.error || 'Job controls are unavailable.');
+        } catch (error) { reportIssue(error.message); }
+        finally {
+          cancelPending = false;
+          if (sameJob()) cancel.removeAttribute('aria-disabled');
+        }
       });
       cancel.id = 'export-job-cancel'; cancel.disabled = true;
       button('Hide', hide);
       updateReceipt('View export progress');
-      if (!hiddenByUser) show();
+      if (!hiddenByUser) {
+        show();
+        window.AtelierNorthStar?.prepareStage?.(stageHost);
+      }
     },
     attachJob(snapshot, job) {
       if (!busy || current?.snapshot !== snapshot || snapshot?.project !== job.project ||
@@ -1219,17 +1623,39 @@
         window.AtelierJobs?.bindHandoff?.(job);
       }
       this.jobProgress(job);
+      if (working.has(job.state)) updateRelay(job);
     },
     jobProgress(job) {
-      if (!busy || current?.snapshot?.project !== job.project || current.jobId !== job.id) return;
+      if (!busy || current?.snapshot?.project !== job.project || current.jobId !== job.id ||
+          window.atelierProject() !== job.project) return;
+      if (Number.isFinite(job.updated)) {
+        if (job.updated < (current.progressUpdated ?? -Infinity)) return;
+        current.progressUpdated = job.updated;
+      }
       const stage = document.getElementById('export-job-stage');
-      if (stage) stage.textContent = job.stage;
+      const active = working.has(job.state);
+      current.phases = window.AtelierJobs?.exportTrace(job) || [];
+      renderPhases(current.phases, !active, active && overlay.classList.contains('active'));
+      // The terminal receipt supplies the result; do not announce a second result
+      // here just before replacing the status. Unchanged phases stay silent.
+      if (active && stage && typeof job.stage === 'string' && job.stage &&
+          !stage.querySelector('.export-relay-label') && stage.textContent !== job.stage) stage.textContent = job.stage;
+      const progress = document.getElementById('export-job-count');
+      if (progress) {
+        const {current:processed, total} = job;
+        const measured = current.snapshot.batch && job.state === 'running' && job.can_cancel &&
+          Number.isSafeInteger(total) && total > 0 && Number.isSafeInteger(processed) && processed >= 0 && processed <= total;
+        const line = measured ? `${processed} of ${total} profile variants processed` : '';
+        if (progress.textContent !== line) progress.textContent = line;
+        progress.hidden = !measured;
+      }
       const cancel = document.getElementById('export-job-cancel');
       if (cancel) cancel.disabled = !job.can_cancel || job.state === 'cancelling';
     },
     finish(snapshot, result) {
-      if (current?.snapshot !== snapshot) return;
+      if (current?.snapshot !== snapshot || (!busy && current.result)) return;
       const visible = overlay.classList.contains('active');
+      const focusInPane = panel.contains(document.activeElement);
       busy = false; current.resume = null; current.result = result; current.fresh = visible; lastResult = current;
       if (current.jobId) {
         const {install_token, ...record} = result;
@@ -1249,9 +1675,11 @@
       updateReceipt(snapshot.project === window.atelierProject() ? resultLabel(result) : '');
       renderResult();
       current.fresh = false;
-      if (visible) {
-        show();
-        window.AtelierNorthContinuity?.acknowledge(body);
+      if (visible && !panel.contains(document.activeElement) &&
+          (focusInPane || panel.getAttribute('aria-modal') === 'true')) {
+        // A replaced control needs a readable focus anchor. Ordinary receipts
+        // should not pull someone back from work in the Library.
+        panel.focus({preventScroll:true});
       }
     },
     isBusy: () => busy,

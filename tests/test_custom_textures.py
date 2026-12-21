@@ -426,7 +426,7 @@ class CustomTextureTests(unittest.TestCase):
 
     # ── API ──────────────────────────────────────────────────────────────────────
 
-    def call(self, method, path, query=None, body=None, files=None, form=None):
+    def call(self, method, path, query=None, body=None, files=None, form=None, *, project='A'):
         env = {}
         setup_testing_defaults(env)
         payload, ctype = b"", ""
@@ -444,7 +444,7 @@ class CustomTextureTests(unittest.TestCase):
             payload, ctype = json.dumps(body).encode(), "application/json"
         env.update(REQUEST_METHOD=method, PATH_INFO=path, QUERY_STRING=urlencode(query or {}),
                    CONTENT_TYPE=ctype, CONTENT_LENGTH=str(len(payload)),
-                   HTTP_X_ATELIER_PROJECT=quote("A", safe=""), **{"wsgi.input": io.BytesIO(payload)})
+                   HTTP_X_ATELIER_PROJECT=quote(project, safe=""), **{"wsgi.input": io.BytesIO(payload)})
         statuses, headers = [], []
         result = R.app(env, lambda status, h, exc_info=None: (statuses.append(status), headers.extend(h)))
         data = b"".join(result)
@@ -481,6 +481,58 @@ class CustomTextureTests(unittest.TestCase):
             with Image.open(io.BytesIO(data)) as image:
                 self.assertEqual(image.convert("RGB").getpixel((60, 45)), (255, 0, 0))
                 self.assertEqual(image.convert("RGB").getpixel((60, image.height - 3)), (0, 255, 128))
+
+    def test_material_ball_resolves_only_exact_indexed_project_maps(self):
+        from atelier import index
+        from atelier.texture_history import MOUNT
+        master = 'Characters/Common/Materials/M_Standard_PBR'
+        supported = {'BaseColorMap_b': BASE_TEX, 'NormalMap_b': NORMAL_TEX}
+        entries = {f'{name}.uasset'.casefold(): (f'{name}.uasset', 'stock.utoc', MOUNT)
+                   for name in (MI, master, *supported.values())}
+        (self.projects / 'B').mkdir()
+        effects = {}
+
+        def params(asset, cache_only=False):
+            self.assertEqual(asset, MI)
+            self.assertTrue(cache_only, 'A sphere must not import a material for editing')
+            is_b = Path(C.get_import_root()).name == 'B'
+            return {'surface': {'parent': 'M_Standard_PBR', 'parent_path': master, 'blend_mode': 'BLEND_Opaque'},
+                    'textures': {**supported, **effects},
+                    'texture_classes': {slot: 'Texture2D' for slot in (*supported, *effects)},
+                    'colors': [{'name': 'BaseTint', 'rgba': [1, .5 if is_b else 1, .75, 1]}], 'scalars': []}
+
+        def get(asset=MI, project='A'):
+            status, data, headers = self.call('GET', '/api/material_ball', {'game_rel': asset}, project=project)
+            self.assertEqual(status, 200)
+            self.assertEqual(headers['Cache-Control'], 'no-store')
+            return json.loads(data)
+
+        with (patch.object(index, 'index_lookup', return_value=entries),
+              patch.object(index, '_utoc_key', return_value='stock-test-revision'),
+              patch.object(R, 'read_material', side_effect=params) as read,
+              patch.object(R.import_server, 'available', return_value=False)):
+            first = get()
+            second = get(project='B')
+            self.assertEqual(first['game_rel'], MI)
+            self.assertTrue(first['ok'], first)
+            self.assertEqual(first['maps'], {
+                'basecolour': '/api/texture_png?game_rel=' + quote(BASE_TEX, safe='') + '&v=0&max_dim=256',
+                'normal': '/api/texture_png?game_rel=' + quote(NORMAL_TEX, safe='') + '&v=0&max_dim=256',
+            })
+            self.assertEqual(second['options']['tint'], [1, .5, .75])
+            self.assertNotEqual(first['revision'], second['revision'])
+            self.assertEqual(read.call_count, 2)
+            self.assertFalse(get(MI.lower())['ok'])
+            self.assertFalse(get('Characters/1015/Other/Materials/MI_Body')['ok'])
+            self.assertEqual(read.call_count, 2, 'Do not fall back to basename or differently cased paths')
+            effects['CombinedMask_b'] = 'Textures/T_Unknown_MRO'
+            self.assertFalse(get()['ok'], 'An unknown packing must not be guessed from an MRO filename')
+            del effects['CombinedMask_b']
+            effects['DyeingTexture'] = 'Textures/T_ColourId'
+            dye = get()
+            self.assertFalse(dye['ok'])
+            self.assertTrue(dye['hasColourId'])
+            self.assertNotIn('maps', dye)
 
     def test_colour_id_link_only_adds_material_on_first_edit(self):
         mask = NORMAL_TEX + "_ColorID"

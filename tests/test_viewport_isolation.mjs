@@ -1,0 +1,99 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from '../gui/vendor/three/three.module.min.js';
+import {modelSections} from '../gui/assembly-data.js';
+
+async function fixture(t) {
+  const isolationModule = await import('../gui/viewport-isolation.js').catch(error => {
+    assert.fail('Model Studio has no render-only surface isolation: ' + error.code);
+  });
+  const scene = new THREE.Group(), root = new THREE.Group();
+  scene.add(root);
+  const shared = new THREE.MeshBasicMaterial();
+  shared.name = 'Two verified groups sharing one material';
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute([
+    -2,0,0, -1,0,0, -1,1,0,
+     0,0,0,  1,0,0,  1,1,0,
+     1,0,0,  2,0,0,  2,1,0,
+  ], 3));
+  geometry.addGroup(0, 3, 0); geometry.addGroup(3, 3, 0); geometry.addGroup(6, 3, 0);
+  const target = new THREE.Mesh(geometry, [shared]);
+  const neighbour = new THREE.Mesh(geometry, [shared]); neighbour.layers.enable(3);
+  const hidden = new THREE.Mesh(geometry, shared); hidden.visible = false;
+  root.add(target, neighbour, hidden);
+  const owner = {root, loaded:true};
+  const scope = {enabled:true, project:'Fixture', generation:4, form:'gameplay', meshes:[owner],
+    metadata:[{game_rel:'Characters/Fixture/SK_Model'}]};
+  const sections = modelSections(scope.meshes, scope.metadata);
+  const current = sections.find(s => s.object === target && s.groupIndex === 1);
+  assert.ok(current);
+  let revisions = 0;
+  const isolation = isolationModule.createViewportIsolation({
+    root:() => scene, scope:() => scope, changed:() => { revisions++; },
+  });
+  t.after(() => isolation.clear());
+  return {isolation, scene, root, scope, current, target, neighbour, geometry, hidden, shared, revisions:() => revisions};
+}
+
+test('isolates one exact group only while rendering or picking, even when primitives share material and geometry', async t => {
+  const {isolation, current, target, neighbour, geometry, hidden, shared, revisions} = await fixture(t);
+  const groups = geometry.groups, material = target.material, mask = neighbour.layers.mask;
+  const draft = {Tint:[.2,.3,.4,1]};
+  assert.equal(isolation.set(current), true);
+  assert.strictEqual(isolation.active(), current);
+  assert.strictEqual(geometry.groups, groups);
+  assert.equal(neighbour.layers.mask, mask);
+  const result = isolation.run(() => {
+    assert.deepEqual(geometry.groups, [groups[1]]);
+    assert.equal(neighbour.layers.mask, 0);
+    assert.equal(target.layers.mask, 1);
+    assert.equal(hidden.visible, false);
+    assert.strictEqual(target.material, material);
+    assert.strictEqual(target.material[0], shared);
+    assert.equal(shared.visible, true);
+    return draft;
+  });
+  assert.strictEqual(result, draft);
+  assert.strictEqual(geometry.groups, groups);
+  assert.equal(neighbour.layers.mask, mask);
+  assert.equal(hidden.visible, false);
+  assert.throws(() => isolation.run(() => {throw Error('fixture renderer error');}), /fixture renderer error/);
+  assert.strictEqual(geometry.groups, groups);
+  assert.equal(neighbour.layers.mask, mask);
+  assert.equal(revisions(), 1);
+  assert.equal(isolation.clear(), true);
+  assert.equal(isolation.clear(), false);
+  assert.equal(revisions(), 2);
+});
+
+test('rejects stale, hidden, ambiguous and unregistered previews without applying a mask', async t => {
+  const {isolation, current, scope, root, target, geometry, neighbour, shared} = await fixture(t);
+  const groups = geometry.groups, mask = neighbour.layers.mask;
+  assert.equal(isolation.set({...current, mesh_game_rel:'Characters/Other/SK_Model'}), false);
+  assert.equal(isolation.set({...current, start:0}), false);
+  shared.visible = false;
+  assert.equal(isolation.set(current), false);
+  shared.visible = true;
+  target.visible = false;
+  assert.equal(isolation.set(current), false);
+  target.visible = true;
+  geometry.addGroup(3, 3, 0);
+  assert.equal(isolation.set(current), false);
+  geometry.groups.pop();
+  for (const key of ['project', 'generation', 'form', 'enabled']) {
+    assert.equal(isolation.set(current), true);
+    const saved = scope[key];
+    scope[key] = key === 'enabled' ? false : key === 'generation' ? saved + 1 : saved + '-other';
+    isolation.run(() => {
+      assert.strictEqual(geometry.groups, groups);
+      assert.equal(neighbour.layers.mask, mask);
+    });
+    assert.equal(isolation.active(), null);
+    scope[key] = saved;
+  }
+  assert.equal(isolation.set(current), true);
+  root.remove(target);
+  assert.equal(isolation.active(), null);
+  assert.strictEqual(geometry.groups, groups);
+});

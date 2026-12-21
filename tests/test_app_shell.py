@@ -102,6 +102,48 @@ class AppShellBrowserTest(unittest.TestCase):
         self.assertEqual(search.evaluate('input => [input.selectionStart, input.selectionEnd]'), [0, 4])
         self.assertEqual(errors, [])
 
+    def test_explicit_focus_search_marks_only_its_destination(self):
+        self.page.set_content('''
+            <style>.overlay:not(.active) { display: none } :root { --acc: #444 }</style>
+            <input type="search" id="search-input"><button id="other">Other</button>
+        ''')
+        self.script('preferences.js')
+        self.page.evaluate("window.AtelierNorthStar = {mode: AtelierMotionPolicy.mode}")
+        self.script('north-continuity.js')
+        self.script('command-palette.js')
+        self.page.evaluate("""() => {
+            const original = AtelierNorthContinuity.destination;
+            window.destinationRuns = [];
+            window.AtelierNorthContinuity = {...AtelierNorthContinuity, destination(node) {
+                original(node);
+                const animation = node.getAnimations().find(a => a.id === 'atelier-destination');
+                if (animation) {
+                    destinationRuns.push({id:node.id, focused:document.activeElement === node});
+                    animation.pause();
+                }
+            }};
+        }""")
+        search = self.page.locator('#search-input')
+        def focus_search():
+            self.page.keyboard.press('Control+k')
+            self.page.locator('#cmd-input').fill('Focus search')
+            self.page.keyboard.press('Enter')
+            expect(search).to_be_focused()
+        self.page.emulate_media(reduced_motion='no-preference')
+        focus_search()
+        self.assertEqual(self.page.evaluate('destinationRuns'),
+                         [{'id': 'search-input', 'focused': True}])
+        search.press('Tab')
+        self.page.wait_for_function("!document.querySelector('#search-input').getAnimations().some(a => a.id === 'atelier-destination')")
+        self.page.emulate_media(reduced_motion='reduce')
+        focus_search()
+        self.page.emulate_media(reduced_motion='no-preference', forced_colors='active')
+        focus_search()
+        self.assertEqual(self.page.evaluate('destinationRuns.length'), 1)
+        self.page.emulate_media(forced_colors='none')
+        search.focus()
+        self.assertEqual(self.page.evaluate('destinationRuns.length'), 1)
+
     def test_modal_tab_wrap_skips_negative_tabindex(self):
         self.page.set_content('''
             <button id="background-start">Open</button>

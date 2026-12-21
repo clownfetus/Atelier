@@ -3,6 +3,8 @@
   'use strict';
   let scope='everywhere', generation=0, timer, notice, controller, callbacks={}, active=-1;
   const $=id=>document.getElementById(id);
+  const resultGroups = [['heroes','Heroes'],['skins','Costumes'],['folders','Folders'],['assets','Assets']];
+  let resultId = 0;
   // Stops a lookup in flight. Typing does only this, so the open panel refreshes in place instead of closing.
   function cancel() {
     generation++;
@@ -54,14 +56,17 @@
     const panel = $('search-results');
     return open(panel) && !panel.hasAttribute('aria-busy') ? [...panel.querySelectorAll('[role=option]')] : [];
   }
-  function select(index) {
+  function select(index, {scroll = true} = {}) {
     const items=rows();active=(index+items.length)%items.length;
     items.forEach((row,i)=>{
       const selected=i===active;
       row.classList.toggle('search-active',selected);
       row.setAttribute('aria-selected',String(selected));
     });
-    if(items[active]){$('search-input').setAttribute('aria-activedescendant',items[active].id);items[active].scrollIntoView({block:'nearest'});}
+    if(items[active]) {
+      $('search-input').setAttribute('aria-activedescendant',items[active].id);
+      if (scroll) items[active].scrollIntoView({block:'nearest'});
+    }
   }
   function fallbackEmblemClass(group, item) {
     const type = String(item.file_type || item.type || '').toLowerCase();
@@ -148,6 +153,127 @@
     else start();
   }
 
+  function placeChildren(host, children) {
+    let cursor = host.firstElementChild;
+    for (const child of children) {
+      if (cursor !== child) host.insertBefore(child, cursor);
+      cursor = child.nextElementSibling;
+    }
+    while (cursor) {
+      const next = cursor.nextElementSibling;
+      cursor.remove();
+      cursor = next;
+    }
+    for (const node of [...host.childNodes]) if (node.nodeType !== Node.ELEMENT_NODE) node.remove();
+  }
+  function renderResults(panel, data, current, refresh) {
+    const input = $('search-input');
+    const focused = $(input.getAttribute('aria-activedescendant'));
+    const offset = panel.scrollTop;
+    const focusedTop = focused && focused.getBoundingClientRect().top;
+    const sections = [];
+    active = -1;
+    input.removeAttribute('aria-activedescendant');
+    for (const [group,label] of resultGroups) {
+      if (!data[group]?.length) continue;
+      let section = panel.querySelector(`[data-search-group="${group}"]`);
+      if (!section) {
+        section = document.createElement('div');
+        section.dataset.searchGroup = group;
+        section.setAttribute('role','group');
+        section.setAttribute('aria-label',label);
+      }
+      const heading = section.querySelector('.search-group') || document.createElement('p');
+      heading.className = 'search-group';
+      const total = label + ' · ' + data.totals[group];
+      if (heading.textContent !== total) heading.textContent = total;
+      const known = new Map();
+      for (const row of section.querySelectorAll('[role=option]')) {
+        // The tooltip controller can remove the native title. Identity is
+        // the mounted path, never a mutable tooltip or display label.
+        if (!known.has(row._searchPath)) known.set(row._searchPath, []);
+        known.get(row._searchPath).push(row);
+      }
+      const edited = group === 'assets' ? callbacks.editedPaths?.() : null;
+      const children = [heading];
+      let needsIcons = false;
+      for (const item of data[group]) {
+        const raw = item.game_rel || item.path || '';
+        const friendly = window.AtelierCatalogueArt?.pathLabel(raw) || raw;
+        const row = (raw && known.get(raw)?.shift()) || document.createElement('button');
+        if (!row.id) {
+          row.type = 'button';
+          row.className = 'search-result';
+          row.setAttribute('role','option');
+          row.tabIndex = -1;
+          row.id = 'search-result-' + (++resultId);
+          row.title = raw;
+          row._searchPath = raw;
+          row.setAttribute('aria-selected','false');
+          row.append(makeSearchThumb(group,item));
+        }
+        // Label enrichment can add a name or a badge without recreating the
+        // actual option or its already loaded image.
+        const imported = !!(item.imported || edited?.has(raw));
+        const signature = JSON.stringify([item.name,item.display_name,friendly,item.identity_label,
+          item.asset_kind_label,item.file_type,item.type,imported]);
+        if (row._searchLabel !== signature) {
+          const copy=document.createElement('div');copy.className='search-copy';
+          const name=document.createElement('strong'), fullName=item.display_name || item.name;
+          const isFilename=group==='assets' && fullName===item.name;
+          if(isFilename && window.AtelierFileLabel) window.AtelierFileLabel(name, fullName);
+          else name.textContent=fullName;
+          const path=document.createElement('span');path.className='search-path';
+          const detail=friendly===raw&&item.identity_label ? item.identity_label+' · '+raw : friendly;
+          path.textContent=[item.asset_kind_label, detail].filter(Boolean).join(' · ');
+          copy.append(name);
+          if (group === 'assets' && callbacks.caption) {
+            const {meta, description} = callbacks.caption(item.file_type || item.type, imported);
+            copy.classList.add('search-asset-copy');
+            copy.append(meta);
+            row.setAttribute('aria-description', description);
+          }
+          copy.append(path);
+          // Catalogue labels can mask which mounted path an option will open. Reveal
+          // the exact identity in the existing active row; if a label wasn't
+          // substituted the secondary line already shows the unmodified path.
+          if(group==='assets'&&raw&&friendly!==raw) {
+            const exact=document.createElement('code');exact.className='search-exact-path';exact.textContent=raw;
+            copy.append(exact);
+          }
+          if(group==='assets') row.setAttribute('aria-label',[fullName, path.textContent, copy.querySelector('.search-exact-path')?.textContent].filter(Boolean).join(' '));
+
+          row.querySelector('.search-copy')?.remove();
+          row.append(copy);
+          row._searchLabel = signature;
+          needsIcons ||= group === 'assets';
+        }
+        row.onclick = () => {
+          if (!current() || !open(panel) || panel.hasAttribute('aria-busy') || !panel.contains(row)) return;
+          reset(); input.blur(); callbacks.open?.(group,item);
+        };
+        children.push(row);
+      }
+      placeChildren(section, children);
+      sections.push(section);
+      if (needsIcons) window.lucide?.createIcons({nodes:[section]});
+    }
+    placeChildren(panel, sections);
+    panel.style.removeProperty('height');
+    panel.removeAttribute('aria-busy');
+    reveal(panel);
+    const options = rows();
+    const selected = options.indexOf(focused);
+    panel.scrollTop = refresh ? offset : 0;
+    if (selected >= 0) {
+      // Keep the exact active asset at the same place as labels arrive. A
+      // vanished result is cleared, never replaced with a similarly named row.
+      select(selected, {scroll:false});
+      panel.scrollTop += focused.getBoundingClientRect().top - focusedTop;
+    }
+    return options.length;
+  }
+
   async function requestResults(intent, refresh = false) {
     const {gen, q, project, current} = intent;
     if (!current()) return;
@@ -170,60 +296,10 @@
         timer=setTimeout(()=>requestResults(intent, true),1200);
         if(refresh) return;
       }
-      panel.replaceChildren();active=-1;$('search-input').removeAttribute('aria-activedescendant');
-      for(const [group,label] of [['heroes','Heroes'],['skins','Costumes'],['folders','Folders'],['assets','Assets']]) {
-        if(!data[group]?.length)continue;
-        const section=document.createElement('div');section.setAttribute('role','group');section.setAttribute('aria-label',label);
-        const heading=document.createElement('p');heading.className='search-group';heading.textContent=label+' · '+data.totals[group];section.append(heading);
-        const edited = group === 'assets' ? callbacks.editedPaths?.() : null;
-        for(const item of data[group]) {
-          const row=document.createElement('button');row.type='button';row.className='search-result';row.setAttribute('role','option');row.tabIndex=-1;row.id='search-result-'+gen+'-'+group+'-'+section.children.length;
-          row.setAttribute('aria-selected','false');
-          const thumb=makeSearchThumb(group,item);
-          const copy=document.createElement('div');copy.className='search-copy';
-          const name=document.createElement('strong'), fullName=item.display_name || item.name;
-          const isFilename=group==='assets' && fullName===item.name;
-          if(isFilename && window.AtelierFileLabel) window.AtelierFileLabel(name, fullName);
-          else name.textContent=fullName;
-          const raw=item.game_rel||item.path;row.title=raw;
-          const friendly=window.AtelierCatalogueArt?.pathLabel(raw)||raw;
-          const path=document.createElement('span');path.className='search-path';
-          const detail=friendly===raw&&item.identity_label ? item.identity_label+' · '+raw : friendly;
-          path.textContent=[item.asset_kind_label, detail].filter(Boolean).join(' · ');
-          copy.append(name);
-          if (group === 'assets' && callbacks.caption) {
-            const imported = item.imported || edited?.has(raw);
-            const {meta, description} = callbacks.caption(item.file_type || item.type, imported);
-            copy.classList.add('search-asset-copy');
-            copy.append(meta);
-            row.setAttribute('aria-description', description);
-          }
-          copy.append(path);
-          // Catalogue labels can mask which mounted path an option will open. Reveal
-          // the exact identity in the existing active row; if a label wasn't
-          // substituted the secondary line already shows the unmodified path.
-          if(group==='assets'&&raw&&friendly!==raw) {
-            const exact=document.createElement('code');exact.className='search-exact-path';exact.textContent=raw;
-            copy.append(exact);
-          }
-          if(group==='assets') row.setAttribute('aria-label',[fullName, path.textContent, copy.querySelector('.search-exact-path')?.textContent].filter(Boolean).join(' '));
-          row.append(thumb,copy);
-          row.addEventListener('click',()=>{
-            if(!current() || !open(panel) || panel.hasAttribute('aria-busy') || !panel.contains(row))return;
-            reset(); $('search-input').blur(); callbacks.open?.(group,item);
-          });
-          section.append(row);
-        }
-        panel.append(section);
-        if (group === 'assets') window.lucide?.createIcons({nodes:[section]});
-      }
+      const count = renderResults(panel, data, current, refresh);
       if(!panel.childNodes.length&&data.labels_building)panel.textContent='Looking up asset names…';
       if(!panel.childNodes.length){const text=document.createElement('p');text.textContent='No results';panel.append(text);const bubbles=document.createElement('span');bubbles.className='search-no-results';bubbles.setAttribute('aria-hidden','true');bubbles.textContent='● ● ●';panel.append(bubbles);}
-      panel.style.removeProperty('height');
-      panel.removeAttribute('aria-busy');
-      panel.scrollTop = 0;
-      reveal(panel);
-      const count = rows().length;
+      if (!count) fitResults(panel);
       announce(count ? `${count} ${count === 1 ? 'result' : 'results'} shown for ${q}.`
         : data.labels_building ? 'Looking up asset names.' : `No results for ${q}.`);
     } catch(error) {
@@ -291,15 +367,28 @@
     const header=bar.parentElement, location=header.querySelector('.library-location');
     const topbar=$('topbar'), actions=topbar.querySelector('.launch-split');
     const compact=matchMedia('(max-width: 760px)');
-    const placeSearch=()=>{
-      const focused=bar.contains(document.activeElement)?document.activeElement:null;
-      if(compact.matches)topbar.insertBefore(bar,actions);
-      else header.insertBefore(bar,location);
-      focused?.focus({preventScroll:true});
+    let repositioning = false;
+    const placeSearch = () => {
+      const target = compact.matches ? topbar : header, before = compact.matches ? actions : location;
+      if (bar.parentElement === target) return;
+      const focused = bar.contains(document.activeElement) ? document.activeElement : null;
+      const selection = focused === input ? [input.selectionStart,input.selectionEnd,input.selectionDirection] : null;
+      repositioning = true;
+      try {
+        // A DOM move can blur a focused child. This is the same search, not
+        // dismissal or a new lookup, so retain its draft and result nodes.
+        target.insertBefore(bar,before);
+        focused?.focus({preventScroll:true});
+        if (selection) input.setSelectionRange(...selection);
+      } finally {
+        repositioning = false;
+      }
+      const panel = $('search-results');
+      if (open(panel)) fitResults(panel);
     };
     compact.addEventListener('change',placeSearch);
     placeSearch();
-    bar.addEventListener('focusout',event=>{if(!bar.contains(event.relatedTarget))reset();});
+    bar.addEventListener('focusout',event=>{if(!repositioning&&!bar.contains(event.relatedTarget))reset();});
     document.addEventListener('pointerdown',event=>{if(!event.target.closest('#searchbar'))reset();});
     window.addEventListener('resize', () => { const panel = $('search-results'); if (open(panel)) fitResults(panel); });
     window.addEventListener('pagehide',reset);

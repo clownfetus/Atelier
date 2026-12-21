@@ -65,13 +65,12 @@ def register(app, R):
         return {'ok':True}
 
 
-    @app.get('/api/hair_swap/choices')
+    @app.post('/api/hair_swap/choices')
     def api_hair_choices():
         from atelier.handlers.hair_swap import choices
-        try:
-            return choices(request.query.get('game_rel', ''))
-        except (ValueError, RuntimeError, OSError) as error:
-            return {'ok': False, 'error': str(error)}
+        body = request.json or {}
+        return R._submit_job('hair-choices', 'Check compatible hairstyles', lambda job: choices(
+            body.get('game_rel', ''), preferred=body.get('preferred'), selected=body.get('parts')))
 
 
     @app.post('/api/hair_swap/preview')

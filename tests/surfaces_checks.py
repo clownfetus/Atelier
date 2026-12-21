@@ -31,10 +31,33 @@ def run_surfaces_checks(page,context,url,report,checks):
             assert caption=={'surface':True,'text':True,'rule':True,'comic':False},(theme,caption)
             tab.screenshot(path=str(report/f'surfaces-caption-{theme}.png'),animations='disabled')
         checks.append('Local Latin display lettering loads; panels use 12px roles; captions use the theme\'s Card surface and text with a status-coloured left rule, and repeats always read as a number such as ×3')
+        imported = [
+            {'token':'decoy-token','game_rel':'Other/T_Fixture','name':'T_Fixture','file_type':'texture','selected':True},
+            {'token':'fixture-token','game_rel':'Fixture/T_Fixture','name':'T_Fixture','file_type':'texture','selected':True},
+        ]
+        tab.route('**/api/imported', lambda route: route.fulfill(json=imported))
+        # The handoff samples the visible texture. The synthetic card has no
+        # game package from which the thumbnail worker could decode pixels.
+        tab.route('**/api/thumb?game_rel=Fixture%2FT_Fixture&*',
+                  lambda route: route.fulfill(content_type='image/png', body=png))
+        tab.evaluate('loadSidebar()')
+        tab.evaluate("""() => {
+          window.replacementReceipts = [];
+          const animate = Element.prototype.animate;
+          Element.prototype.animate = function (frames, options) {
+            if (this.matches('[data-asset-flight][data-piece=texture]')) {
+              const from = document.querySelector('#grid-area .card.imported .card-thumb').getBoundingClientRect();
+              const to = document.querySelector('#sidebar-list [data-token=fixture-token] .sb-thumb').getBoundingClientRect();
+              replacementReceipts.push({path:this.dataset.destination, frames, from:from.toJSON(), to:to.toJSON()});
+            }
+            return animate.call(this, frames, options);
+          };
+        }""")
         tab.evaluate("document.getElementById('toast-area').replaceChildren();window.replaced=[];window.oldRefresh=refreshEditedTexture;refreshEditedTexture=(...args)=>replaced.push(args);nav={path:'Texture fixture'};buildGrid([_makeCard({type:'asset',name:'T_Fixture',file_type:'texture',game_rel:'Fixture/T_Fixture',imported:true}),_makeCard({type:'asset',name:'T_Plain',file_type:'texture',game_rel:'Fixture/T_Plain'})]);")
+        tab.locator('#grid-area .card.imported .card-thumb img').evaluate('img => img.decode()')
         def replace(route):
             uploads.append((route.request.headers.get('x-atelier-project'),route.request.post_data_buffer))
-            route.fulfill(json={'ok':True,'token':'fixture-token'})
+            route.fulfill(json={'ok':True,'token':'fixture-token','game_rel':'Fixture/T_Fixture'})
         tab.route('**/api/replace_texture',replace)
         def drop(name,mime,bytes_,label='T_Fixture'):
             tab.evaluate("""([name,mime,bytes,label])=>{
@@ -61,11 +84,40 @@ def run_surfaces_checks(page,context,url,report,checks):
             assert tab.evaluate('poolLook')[0] and tab.evaluate('poolLook')[1] in ('none','normal'),tab.evaluate('poolLook')
         assert len(uploads)==3 and all(header=='Smoke%20A' and png in body for header,body in uploads)
         assert tab.evaluate('replaced.length')==3
+        receipts = tab.evaluate('replacementReceipts')
+        assert len(receipts) == 1 and receipts[0]['path'] == 'Fixture/T_Fixture', receipts
+        import re
+        for frame, rect in zip((receipts[0]['frames'][0], receipts[0]['frames'][-1]), (receipts[0]['from'], receipts[0]['to'])):
+            x, y = [float(v) for v in re.findall(r'(-?[\d.]+)px', frame['transform'])[:2]]
+            assert abs(x - (rect['left'] + rect['width']/2 - 8)) < 1 and abs(y - (rect['top'] + rect['height']/2 - 8)) < 1, receipts
         drop('unsafe.txt','text/plain',b'not an image');tab.wait_for_timeout(80)
         assert len(uploads)==3 and not tab.locator('#atelier-confirm').count()
+        assert not tab.evaluate('hadPool') and tab.evaluate('overEffect') == 'none'
         assert 'image file' in tab.locator('.toast.warning').last.inner_text()
+        assert tab.evaluate("""() => {
+          const grid = document.getElementById('grid-area'), edited = grid.querySelector('.card.imported');
+          const plain = grid.querySelector('.card:not(.imported)'), transfer = new DataTransfer();
+          transfer.items.add(new File(['image'], 'replacement.png', {type:'image/png'}));
+          const over = card => card.dispatchEvent(new DragEvent('dragover', {bubbles:true,cancelable:true,dataTransfer:transfer}));
+          over(edited);
+          if (!edited.classList.contains('texture-drop-target')) return false;
+          over(plain);
+          if (grid.querySelector('.texture-drop-target')) return false;
+          over(edited);
+          window.dispatchEvent(new DragEvent('dragend'));
+          return !grid.querySelector('.texture-drop-target');
+        }"""), 'Leaving or cancelling must retire the exact candidate cue'
+        card = tab.locator('#grid-area .card.imported')
+        card.press('Shift+F10')
+        action = tab.get_by_role('button', name='Replace with Image')
+        with tab.expect_file_chooser() as chooser:
+            action.press('Enter')
+        chooser.value.set_files({'name':'keyboard.png','mimeType':'image/png','buffer':png})
+        assert 'Fixture/T_Fixture' in tab.locator('#atelier-confirm-body').inner_text()
+        tab.locator('#atelier-confirm-cancel').press('Enter')
+        assert len(uploads) == 3
         tab.evaluate('refreshEditedTexture=oldRefresh')
-        checks.append('Unedited textures refuse image drops; an edited texture asks before replacing, Cancel keeps it, and confirmed drops in Full/Calm/Off upload File bytes with the originating project header and the existing refresh; non-images send no request')
+        checks.append('Only an exact compatible texture advertises the drop; leaving or Cancel clears it. Confirmed Full replacement reaches its exact tray row; Calm/Off and keyboard preserve the same file review and protected write')
         tab.evaluate("_renderProjectPicker([],false);document.getElementById('project-overlay').classList.add('active')")
         for value in ['full','calm','off']:
             mode(value);tab.locator('#proj-new-btn').click();tab.wait_for_selector('#proj-name-overlay.active')

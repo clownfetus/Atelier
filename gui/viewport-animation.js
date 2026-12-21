@@ -3,6 +3,35 @@ const $ = id => document.getElementById(id);
 
 const CATEGORY_ORDER = ['idle', 'lobby', 'emote', 'combat', 'other'];
 const TITLE_POLL_DELAY = 1000;
+const POSE_BLEND_SECONDS = .18;
+
+function boneBindings(root, clip) {
+  if (clip.blendMode !== THREE.NormalAnimationBlendMode || !(clip.duration > 0)) return null;
+  const bindings = new Set(), channels = new Set();
+  for (const track of clip.tracks) {
+    let parsed;
+    try { parsed = THREE.PropertyBinding.parseTrackName(track.name); }
+    catch { return null; }
+    if (parsed.objectName || parsed.objectIndex !== undefined || parsed.propertyIndex !== undefined) return null;
+    const bone = THREE.PropertyBinding.findNode(root, parsed.nodeName);
+    const quaternion = parsed.propertyName === 'quaternion';
+    if (!bone?.isBone || (!quaternion && !['position','scale'].includes(parsed.propertyName)) ||
+        track.ValueTypeName !== (quaternion ? 'quaternion' : 'vector') ||
+        track.getValueSize() !== (quaternion ? 4 : 3)) return null;
+    const key = bone.uuid + '.' + parsed.propertyName;
+    if (channels.has(key)) return null;
+    channels.add(key);
+    // Three caches PropertyMixers by exact track name, not just resolved bone.
+    bindings.add(key + ':' + track.name);
+  }
+  return bindings.size ? bindings : null;
+}
+
+function canBlendPose() {
+  return typeof document !== 'undefined' && !document.hidden &&
+    !globalThis.matchMedia?.('(prefers-reduced-motion: reduce), (forced-colors: active)')?.matches &&
+    (globalThis.window?.AtelierMotionPolicy?.mode?.() || document.documentElement?.dataset.motionMode) === 'full';
+}
 const CATEGORY_LABELS = {
   idle: 'Standing idles',
   lobby: 'Lobby & MVP',
@@ -62,10 +91,11 @@ export function authoredMeshClip(data, root, mesh, clip) {
 }
 
 export function createViewportAnimation(api) {
-  let generation = 0, meshRel = '', selected = '', loaded = '', loading = false, discovering = false, playing = false;
+  let generation = 0, meshRel = '', loaded = '', loading = false, discovering = false, playing = false;
   let mixers = [], embedded = [], entries = [], standingAdjustments = [];
   let clipDuration = 0, currentTime = 0;
-  let titlePoll = null;
+  let titlePoll = null, request = null, blend = null;
+  let active = [];
   const poses = new Map();
   const verifiedIdles = new Map();
   const automaticIdles = new Map();
@@ -95,15 +125,34 @@ export function createViewportAnimation(api) {
     button.setAttribute('aria-pressed', String(playing));
     button.title = loading ? 'Decoding the selected pose or animation' : entries.length ? 'Choose a pose or animation, then play, pause or scrub frames' : 'No compatible animations were found for this mesh';
     const select = $('viewport-animation');
-    select.disabled = loading || discovering || !entries.length;
+    // Keep the previous working pose available while another selection decodes.
+    select.disabled = discovering || !entries.length || (loading && (!loaded || request?.applying));
     select.title = select.selectedOptions[0]?.title || '';
     syncScrub();
     api.changed?.();
   }
 
+  function finishBlend() {
+    if (!blend) return;
+    const {actions} = blend;
+    blend = null;
+    for (const {mixer,oldAction,nextAction} of actions) {
+      nextAction.setEffectiveWeight(1);
+      oldAction.stop();
+      mixer.uncacheAction(oldAction.getClip(), mixer.getRoot());
+      mixer.update(0);
+    }
+  }
+  function cancelRequest() {
+    const pending = request;
+    request = null; loading = false;
+    pending?.controller.abort();
+  }
   function restore() {
+    finishBlend();
     for (const mixer of mixers) { mixer.stopAllAction(); mixer.uncacheRoot(mixer.getRoot()); }
     mixers = [];
+    active = [];
     standingAdjustments = [];
     clipDuration = 0;
     currentTime = 0;
@@ -113,7 +162,7 @@ export function createViewportAnimation(api) {
 
   function reset() {
     cancelTitlePoll();
-    generation++; restore(); embedded = []; entries = []; meshRel = selected = loaded = ''; loading = discovering = false;
+    generation++; cancelRequest(); restore(); embedded = []; entries = []; meshRel = loaded = ''; loading = discovering = false;
     $('viewport-animation').replaceChildren(new Option('Rest pose','')); sync();
   }
 
@@ -126,6 +175,7 @@ export function createViewportAnimation(api) {
   }
 
   function seek(time) {
+    finishBlend();
     if (!mixers.length || clipDuration <= 0) return;
     const clamped = Math.min(clipDuration, Math.max(0, Number(time) || 0));
     playing = false;
@@ -135,41 +185,73 @@ export function createViewportAnimation(api) {
     sync();
   }
 
-  function bindAuthoredClip(data, object, mesh, clip) {
+  function startAction(mixer, clip) {
+    return mixer.clipAction(clip).reset().setLoop(THREE.LoopRepeat,Infinity).play();
+  }
+
+  function prepareAuthored(data, object, mesh, clip) {
     const {root} = object;
     const authored = authoredMeshClip(data,root,mesh,clip);
-    if (!authored) return 0;
+    return authored && {root, clip:authored, adjust:api.prepareStandingAdjustment?.(object, clip)};
+  }
+
+  function mount(record) {
+    const {root,clip,adjust} = record;
     remember(root);
     const mixer = new THREE.AnimationMixer(root);
-    mixer.clipAction(authored).setLoop(THREE.LoopRepeat,Infinity).play();
+    const action = startAction(mixer,clip);
     mixer.update(0); mixers.push(mixer);
-    const adjust = api.prepareStandingAdjustment?.(object, clip);
-    if (adjust) {
-      adjust();
-      standingAdjustments.push(adjust);
-    }
-    return authored.tracks.length;
+    active.push({...record,mixer,action,bindings:boneBindings(root,clip)});
+    if (adjust) { adjust(); standingAdjustments.push(adjust); }
   }
 
-  function apply(data, companions) {
-    restore();
-    let count = 0;
-    for (const object of api.objects()) {
-      if (!companions.some(companion => companion.object === object)) count += bindAuthoredClip(data, object, meshRel, selected);
+  function matchesActive(prepared) {
+    if (prepared.length !== active.length || standingAdjustments.length || prepared.some(item=>item.adjust)) return null;
+    if (new Set(prepared.map(item=>item.root)).size !== prepared.length) return null;
+    const matched = [];
+    for (const item of prepared) {
+      const previous = active.find(old=>old.root===item.root);
+      if (!previous) return null;
+      const before = previous.bindings, after = boneBindings(item.root,item.clip);
+      if (!before || !after || before.size!==after.size || ![...before].every(key=>after.has(key))) return null;
+      matched.push([item,previous,after]);
     }
-    if (!count) throw Error('This animation has no matching bones on the loaded model');
-    clipDuration = Number(data.duration) || 0;
+    return matched;
+  }
+
+  function apply(prepared, duration, allowBlend) {
+    // Validate the entire replacement before mutating a still-good old pose.
+    if (!prepared.length) throw Error('This animation has no matching bones on the loaded model');
+    const matched = allowBlend && matchesActive(prepared);
+    if (matched && canBlendPose()) {
+      finishBlend();
+      const actions = [];
+      active = matched.map(([item,previous,bindings]) => {
+        const {mixer, action:oldAction} = previous;
+        const nextAction = startAction(mixer,item.clip).setEffectiveWeight(0);
+        oldAction.paused = !playing;
+        actions.push({mixer,oldAction,nextAction});
+        mixer.update(0);
+        return {...item,mixer,action:nextAction,bindings};
+      });
+      blend = {actions,elapsed:0};
+    } else {
+      restore();
+      for (const item of prepared) mount(item);
+    }
+    clipDuration = Number(duration) || 0;
     currentTime = 0;
     playing = true;
+    return !!matched;
   }
 
-  async function loadCompanionAnimation(companion, stamp) {
+  async function loadCompanionAnimation(companion, current) {
     const {object, mesh, paired} = companion;
-    const pose = paired && selected.split('/').at(-1).toLowerCase().replace(/_lobby$/, '');
+    const pose = paired && current.clip.split('/').at(-1).toLowerCase().replace(/_lobby$/, '');
     const all = Boolean(pose && pose !== 'lobby_stand_idle');
     try {
-      const response = await api.fetch(`/api/idle_animations?game_rel=${encodeURIComponent(mesh)}${all ? '&all=1' : ''}`).then(result => result.json());
-      if (!response.ok || stamp !== generation) return;
+      const response = await api.fetch(`/api/idle_animations?game_rel=${encodeURIComponent(mesh)}${all ? '&all=1' : ''}`,{signal:current.controller.signal}).then(result => result.json());
+      if (!response.ok || !isCurrent(current)) return;
       const verified = verifiedIdles.get(mesh);
       const matchesPose = entry => Boolean(pose && entry.paired_pose === pose);
       const clips = response.animations.filter(entry => !all || entry.is_idle || matchesPose(entry))
@@ -177,9 +259,12 @@ export function createViewportAnimation(api) {
           Number(b.game_rel === verified) - Number(a.game_rel === verified));
       for (const {game_rel:clip, is_idle:idle} of clips) {
         const result = await api.fetch('/api/idle_animation', {method:'POST',headers:{'Content-Type':'application/json'},
+          signal:current.controller.signal,
           body:JSON.stringify({game_rel:mesh,animation_rel:clip,...(idle === false ? {all:true} : {})})}).then(value => value.json());
-        if (stamp !== generation) return;
-        if (result.ok && bindAuthoredClip(result, object, mesh, clip)) {
+        if (!isCurrent(current)) return;
+        const prepared = result.ok && prepareAuthored(result,object,mesh,clip);
+        if (prepared) {
+          mount(prepared);
           if (idle !== false) verifiedIdles.set(mesh, clip);
           mixers.at(-1).setTime(currentTime);
           return;
@@ -189,40 +274,71 @@ export function createViewportAnimation(api) {
     } catch (_) { /* The companion's rest pose remains available. */ }
   }
 
-  async function play({quiet = false} = {}) {
-    selected = $('viewport-animation').value || entries[0]?.game_rel;
-    if (!selected || loading) return;
-    $('viewport-animation').value = selected;
-    if (selected === loaded && mixers.length) { playing = !playing; sync(); return; }
-    const stamp = generation, companions = api.companions?.() || []; loading = true; sync();
+  const isCurrent = cue => request === cue && cue.generation === generation && cue.mesh === meshRel;
+  function exactStill() {
+    if (blend && !canBlendPose()) {
+      finishBlend();
+      api.changed?.();
+    }
+  }
+  globalThis.window?.addEventListener?.('atelier:preferences', exactStill);
+  document.addEventListener?.('visibilitychange', exactStill);
+  globalThis.matchMedia?.('(prefers-reduced-motion: reduce), (forced-colors: active)')?.addEventListener?.('change',exactStill);
+
+  async function play({quiet = false, manual = false} = {}) {
+    const next = $('viewport-animation').value || entries[0]?.game_rel;
+    if (!next || (loading && (!manual || request?.applying))) return;
+    const replacedPending = loading;
+    cancelRequest();
+    $('viewport-animation').value = next;
+    if (next === loaded && mixers.length) {
+      // Choosing the still-visible pose cancels a pending replacement, not playback.
+      if (!replacedPending) { finishBlend(); playing = !playing; }
+      sync();
+      return;
+    }
+    const cue = {generation, mesh:meshRel, clip:next, controller:new AbortController(), applying:false};
+    request = cue;
+    const companions = api.companions?.() || [];
+    loading = true; sync();
+    let switched = false;
     try {
-      if (selected.startsWith('embedded:')) {
-        restore(); const item = embedded[Number(selected.split(':')[1])]; remember(item.root);
-        const mixer = new THREE.AnimationMixer(item.root); mixer.clipAction(item.clip).setLoop(THREE.LoopRepeat,Infinity).play(); mixer.update(0);
-        mixers = [mixer]; clipDuration = Number(item.clip.duration) || 0; currentTime = 0; playing = true;
+      let prepared, duration;
+      if (next.startsWith('embedded:')) {
+        const item = embedded[Number(next.split(':')[1])];
+        if (!item) throw Error('Animation unavailable');
+        prepared = [item]; duration = item.clip.duration;
       } else {
-        const chosen = entries.find(e => e.game_rel === selected);
+        const chosen = entries.find(e => e.game_rel === next);
         const useAll = chosen && chosen.is_idle === false;
         const response = await api.fetch('/api/idle_animation',{method:'POST',headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({game_rel:meshRel,animation_rel:selected,...(useAll ? {all:true} : {})})}).then(r=>r.json());
-        if (stamp !== generation) return;
+          signal:cue.controller.signal,
+          body:JSON.stringify({game_rel:cue.mesh,animation_rel:next,...(useAll ? {all:true} : {})})}).then(r=>r.json());
+        if (!isCurrent(cue)) return;
         if (!response.ok) throw Error(response.error || 'Animation unavailable');
-        apply(response, companions);
+        prepared = api.objects().filter(object=>!companions.some(companion=>companion.object===object))
+          .map(object=>prepareAuthored(response,object,cue.mesh,next)).filter(Boolean);
+        duration = response.duration;
       }
+      if (!isCurrent(cue)) return;
+      const stillSameRig = apply(prepared,duration,manual && !companions.length);
+      switched = true;
+      cue.applying = true;
+      if (companions.length) sync();
       for (const companion of companions) {
-        await loadCompanionAnimation(companion, stamp);
-        if (stamp !== generation) return;
+        await loadCompanionAnimation(companion,cue);
+        if (!isCurrent(cue)) return;
       }
-      if (stamp !== generation) return;
-      loaded = selected;
-      api.frame();
+      if (!isCurrent(cue)) return;
+      loaded = next;
+      if (!stillSameRig) api.frame();
     } catch (error) {
-      if (stamp === generation) {
-        restore(); loaded = '';
+      if (isCurrent(cue)) {
+        if (switched || !loaded) { restore(); loaded = ''; }
         if (!quiet) api.notify(`Animation unavailable: ${error.message}`, 'warning');
+        return error;
       }
-      return error;
-    } finally { if (stamp === generation) { loading = false; sync(); } }
+    } finally { if (isCurrent(cue)) { request = null; loading = false; sync(); } }
   }
 
   function populateSelect(select) {
@@ -345,10 +461,10 @@ export function createViewportAnimation(api) {
     if (failure) api.notify(`Standing idle unavailable: ${failure.message}`, 'warning');
   }
 
-  $('viewport-play').addEventListener('click',play);
+  $('viewport-play').addEventListener('click',() => play({manual:true}));
   $('viewport-animation').addEventListener('change',() => {
-    if (!$('viewport-animation').value) { restore(); loaded = ''; api.frame(); sync(); }
-    else play();
+    if (!$('viewport-animation').value) { cancelRequest(); restore(); loaded = ''; api.frame(); sync(); }
+    else play({manual:true});
   });
   $('viewport-scrub')?.addEventListener('input', event => {
     seek(event.target.value);
@@ -360,12 +476,12 @@ export function createViewportAnimation(api) {
     discover,
     seek,
     snapshot: () => ({clip:loaded || '', time:currentTime || 0,
-      label:loaded ? $('viewport-animation').selectedOptions[0]?.text || loaded.split('/').at(-1) : 'Rest pose'}),
+      label:loaded ? Array.from($('viewport-animation').options || []).find(option=>option.value===loaded)?.text || loaded.split('/').at(-1) : 'Rest pose'}),
     async restorePose({clip, time}) {
       if (loading || discovering) return false;
       const select = $('viewport-animation');
       if (!clip) {
-        restore(); loaded = selected = select.value = ''; sync();
+        restore(); loaded = select.value = ''; sync();
         return true;
       }
       if (!Array.from(select.options).some(option => option.value === clip)) return false;
@@ -382,6 +498,17 @@ export function createViewportAnimation(api) {
     playing: () => playing && mixers.length > 0,
     update: delta => {
       if (!playing || !mixers.length) return;
+      if (blend) {
+        if (!canBlendPose() || (blend.elapsed += delta) >= POSE_BLEND_SECONDS) finishBlend();
+        else {
+          const t = blend.elapsed / POSE_BLEND_SECONDS;
+          const weight = t*t*(3-2*t);
+          for (const {oldAction,nextAction} of blend.actions) {
+            oldAction.setEffectiveWeight(1-weight);
+            nextAction.setEffectiveWeight(weight);
+          }
+        }
+      }
       for (const mixer of mixers) mixer.update(delta);
       for (const adjust of standingAdjustments) adjust();
       if (clipDuration > 0) {
@@ -392,7 +519,7 @@ export function createViewportAnimation(api) {
         if (readout) readout.textContent = formatTime(currentTime, clipDuration);
       }
     },
-    pause: () => { const value = playing; playing = false; sync(); return value; },
+    pause: () => { const value = playing; finishBlend(); playing = false; sync(); return value; },
     resume: value => { playing = !!value && !!mixers.length; sync(); },
   };
 }

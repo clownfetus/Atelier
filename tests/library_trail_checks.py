@@ -324,7 +324,7 @@ def run_resume(context, url, report, checks):
             tab.evaluate("""() => {
                 window.sessions = [];
                 AtelierViewport.open = async (...args) => {
-                  sessions.push(args.slice(0,4)); document.getElementById('viewport-overlay').classList.add('active');
+                  sessions.push(args.slice(0,4)); document.getElementById('viewport-overlay').classList.add('active'); return 1;
                 };
                 AtelierViewport.close = async () => {document.getElementById('viewport-overlay').classList.remove('active');return true;};
                 AtelierViewport.restoreSelection = async snapshot => {sessions.push(snapshot);return true;};
@@ -438,6 +438,11 @@ def run_keyboard_return(context, url, report, checks):
         tab.set_viewport_size({'width':1024, 'height':768})
         # 119/120/121 straddle the original limit. The responsive budget can
         # now window all three, so also exercise a definitively small folder.
+        pending_art = []
+        portrait = '**/api/catalogue/hero/1001/lord'
+        tab.route(re.compile(r'/api/catalogue/(?:hero/1001/avatar|thumbnail/1001)$'),
+                  lambda route: route.fulfill(status=404, body=''))
+        tab.route(portrait, lambda route: pending_art.append(route))
         for count in (8, 119, 120, 121):
             key = folder + ('/SK_005' if count == 8 else '/SK_077')
             records[folder] = [dict(name=f'SK_{n:03}',type='asset',file_type='mesh',
@@ -447,6 +452,21 @@ def run_keyboard_return(context, url, report, checks):
             tab.evaluate("key=>focusLibraryAsset(key)", key)
             tab.keyboard.press('ArrowRight')
             tab.keyboard.press('ArrowLeft')
+            if count == 8:
+                # A late missing portrait must not shrink the trail and clamp the
+                # scroll position of a keyboard user on the last row.
+                chip = tab.locator('#breadcrumbs .hero-chip-art').first
+                expect(chip).to_be_visible()
+                area = tab.locator('#grid-area')
+                area.evaluate('grid => grid.scrollTop = grid.scrollHeight')
+                before = _picture(tab)
+                _assert_picture(before, key)
+                tab.unroute(portrait)
+                for route in pending_art:
+                    route.fulfill(status=404, body='')
+                expect(chip).to_have_count(0)
+                after = _picture(tab)
+                assert after['offset'] == before['offset'], (before, after)
             start = _picture(tab)
             _assert_picture(start, key)
             tab.keyboard.press('p')

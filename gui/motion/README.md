@@ -64,7 +64,12 @@ exposes `mode()`, `tier()` and `allows(n)` (Full is 3, Calm 1, Off 0) and sets
 Calm keeps the shape and the colour of each result without the flourish; Off shows stills.
 
 Settings also has Preview motion (`motion-preview.js`): real glyphs at 16, 48 and 128 px, the five
-states, the three loaders and the logo's entrance. `AtelierFoley.click()` (`foley.js`) is the
+states, the three loaders and the logo's entrance. **Inspect logo assembly** uses
+`AtelierNorthStar.drawPreview` for explicit playback and still frames. The camera is
+local to Settings. The header uses `mount` and a fresh clean export uses `playStage`
+while its live `data-glyph-tier` is `stage`. See the [North Star](../../docs/north-star/README.md).
+
+`AtelierFoley.click()` (`foley.js`) is the
 optional success click, off by default. It plays at Stage and Inline in Full motion only, and
 glyphs finishing together click once.
 
@@ -74,6 +79,7 @@ glyphs finishing together click once.
 | --- | --- |
 | `export-feedback-ui.js` / `.css` | The Build button and operation toasts. A result holds 1.8 s, then the button's icon comes back |
 | `material-save-ui.js` / `.css` | The glyph beside a Save button while it runs, and its result in a toast |
+| `asset-handoff.js` | An asset-only hand-off leaves the active editor and Library geometry in place. A normally retired editor reforms as one continuous contour around the actual sampled preview, then hands off at the same centre and size to its exact canonical SVG piece before one flight to the matching visible Mod tray row. No verified source means no substitute flight; an overdue tray refresh cannot resurrect a retired window. |
 | `toast-glyph.js` | A plain toast's icon becomes the small glyph, with the icon kept as the fallback |
 | `spinner-glyph.js` / `.css` | Every `.spinner` is the Micro glyph, working; the plain ring in `style.css` shows only if it can't mount |
 | `empty-glyph.js` / `.css` | The still glyph in empty places: the three pieces at rest, or the X when a place couldn't load |
@@ -113,7 +119,12 @@ edited corner, a plain triangle in the charge colour on edited rows, cards and p
 hide and reduced motion release active effects. View Transition names are transient and cleaned up
 after completion or cancellation. The request or close a transition belongs to never waits for it.
 
-`AtelierPolish.seat()` also seats saved edits in the Workspace's Your mod dock, including Undo;
+`AtelierAIMotion.trace()` in `../ai-motion.js` owns the clipped bracket in Linked colours,
+the Mod tray line or update edge and the return line in Review mod. Each is a single
+decorative layer in Full. The tray compares paths within a project before choosing
+a row or one summary cue. The review waits for explicit inclusion and revalidation.
+
+`AtelierPolish.seat()` seats saved edits in the Workspace's Your mod dock, including Undo;
 an existing edit only reseats when its saved version changes. `foldAway()` is the tray's inert
 departing copy, reused by Restore and unpinning. Newly pinned folders get the short settle;
 filters, label refreshes and initial hydration do not replay it. Quick Preview reuses the
@@ -131,10 +142,12 @@ Each flag runs one part of `tests/browser_smoke.py --report-dir <folder>`:
 
 | Flag | Covers |
 | --- | --- |
+| `--north-star-only` | Brand controls, close-up, receipt tier changes, interrupted playback and the original identity sheet checksum |
 | `--glyph-only` | Planner and clearance baselines, the glyph's promises and Preview motion, on the bare page in `tests/glyph_fixture.py` |
 | `--assembly-only` | Glyph states, tiers and mounting rules in the app |
 | `--glyph-surfaces-only` | Spinners, toasts, empty grids, Activity and the counted ring |
 | `--working-panels-only` | Export, material save and the viewport loader, with their real hooks |
+| `--asset-package-only` | Source pixels, package silhouette, exact tray routing, quiet fallback and retiring versus persistent editors |
 | `--surfaces-only` | Startup, the index failure notice, the update button and folder icons |
 | `--inks-dial-only` | Charge fitting on every preset and the Motion dial |
 | `--logo-only`, `--empty-assets-only` | The logo entrance and the Mod tray's empty state |

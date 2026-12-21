@@ -5,6 +5,12 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+- **Swap hair** now shows which styles fit the model you’ve opened. Tick **Preview Lobby after saving Gameplay** to try the same hair on both. If you cancel the second preview, you keep the first swap.
+- You can see your changes on the little sphere as you edit a material. Click **Peek at saved** to compare.
+- Hover over a spot in **UV X-Ray** and it lights up on the model.
+- You can follow each step as Atelier exports your mod.
+- Fixed some models loading older files after a game update.
+
 ## 1.2.25 — 2026-12-17
 
 ### Model Studio
@@ -937,7 +943,7 @@ AppImage once. Your projects and settings carry over.
   `tests/fixtures/installer/release-<version>-inputs.json`.
 
 Custom textures in game and Wine-dependent Linux asset workflows still need the
-checks described in [the release notes](docs/release-0.4.1.md).
+checks described in [the release notes](docs/releases/0.4.1/release-notes.md).
 
 [Verification workflow](https://github.com/clownfetus/Atelier/actions/runs/38955861759)
 
@@ -1004,7 +1010,7 @@ checks described in [the release notes](docs/release-0.4.1.md).
 
 Wine-dependent Linux asset workflows and animation quality on substantially
 changed faces still need the setup and manual checks described in
-[the release notes](docs/release-0.4.0.md).
+[the release notes](docs/releases/0.4.0/release-notes.md).
 
 [Verification workflow](https://github.com/clownfetus/Atelier/actions/runs/38870854575)
 · [Earlier releases](https://github.com/clownfetus/Atelier/releases)

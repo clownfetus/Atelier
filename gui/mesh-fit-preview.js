@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { authoredMeshClip } from './viewport-animation.js';
+import { fitRigAnchors, mountFitEvidence } from './mesh-fit-evidence.js';
 
-export async function showMeshFit({ host, scrub, readout, motion, rest, project, path, token, signal, preserved, materials = [], focusHair = false }) {
+export async function showMeshFit({ host, scrub, readout, motion, rest, project, path, token, signal, preserved, materials = [], focusHair = false, rigProof }) {
   const loader = new GLTFLoader();
   loader.setRequestHeader({'X-Atelier-Project':encodeURIComponent(project)});
   const renderer = new THREE.WebGLRenderer({antialias:true});
@@ -23,7 +24,8 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
   for (const row of materials) {
     donorSurfaces.set(row.slot,new THREE.MeshStandardMaterial({color:0x98adeb,roughness:.85,side:THREE.DoubleSide}));
   }
-  let disposed = false, roots = [], scenes = [], mixers = [], observer, duration = 0;
+  let disposed = false, roots = [], scenes = [], mixers = [], observer, duration = 0, proofPose = null, clips = [], evidence;
+  const previews = [];
   const suffix = '?original=1&game_rel='+encodeURIComponent(path);
   let lastWidth=0,lastHeight=0;
   const draw = () => {
@@ -38,6 +40,7 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
       renderer.setViewport(i*half,0,half,height);renderer.setScissor(i*half,0,half,height);
       renderer.render(scenes[i],camera);
     }
+    evidence?.draw(width,height);
   };
   function free(root){
     const seen=new Set();
@@ -53,7 +56,7 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
   }
   function dispose(){
     if(disposed)return;
-    disposed=true;observer?.disconnect();controls.dispose();renderer.dispose();renderer.forceContextLoss();
+    disposed=true;observer?.disconnect();evidence?.dispose();controls.dispose();renderer.dispose();renderer.forceContextLoss();
     for(const mixer of mixers){mixer.stopAllAction();mixer.uncacheRoot(mixer.getRoot());}
     roots.forEach(free);clay.dispose();retained.dispose();
     for(const surface of donorSurfaces.values()){ surface.map?.dispose();surface.dispose(); }
@@ -63,11 +66,22 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
   signal.addEventListener('abort',dispose,{once:true});
   function setTime(value){
     if(disposed || !duration)return;
-    rest.disabled=false;
+    value=Math.max(0,Math.min(duration,Number(value)||0));
+    if(proofPose===null)mixers.forEach((m,i)=>m.clipAction(clips[i]).reset().play());
+    proofPose=value;rest.disabled=false;
     for(const mixer of mixers)mixer.setTime(value);
     scrub.value=String(value);
     readout.textContent=value.toFixed(2)+'s / '+duration.toFixed(2)+'s';
-    draw();
+    evidence?.poseChanged();draw();
+  }
+  function setRest(restoreFocus=false){
+    if(disposed || !duration)return;
+    for(const mixer of mixers)mixer.stopAllAction();
+    proofPose=null;
+    scrub.value='0';
+    if(focusHair){rest.disabled=true;if(restoreFocus)scrub.focus();}
+    readout.textContent='Rest pose';
+    evidence?.poseChanged();draw();
   }
   try{
     for(const row of materials){
@@ -83,7 +97,7 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
     await Promise.all(['/api/model_gltf'+suffix,'/api/mesh_fit_preview/'+encodeURIComponent(token)].map(async(url,index)=>{
       const result=await loader.loadAsync(url);
       if(disposed){free(result.scene);return;}
-      roots[index]=result.scene;
+      roots[index]=result.scene;previews[index]=result;
     }));
     if(disposed)return;
     const bounds=new THREE.Box3();
@@ -123,6 +137,8 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
     camera.near=Math.max(.0001,size/1000);camera.far=Math.max(10,size*100);
     camera.position.copy(controls.target).addScaledVector(new THREE.Vector3(.13,.055,1),size*1.4);
     controls.update();controls.addEventListener('change',draw);
+    evidence=mountFitEvidence({host,anchors:fitRigAnchors(previews,rigProof),camera,controls,
+      getTime:()=>proofPose,setTime,setRest,draw});
     observer=new ResizeObserver(draw);observer.observe(host);draw();
     motion.textContent='Motion: looking for the lobby idle…';
     const fetchJson=(url,options={})=>atelierFetch(url,{...options,project,signal}).then(r=>r.json());
@@ -134,8 +150,9 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
           const data=await fetchJson('/api/idle_animation',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({game_rel:path,animation_rel:entry.game_rel})});
           if(disposed)return false;
           if(!data.ok || !(data.duration>0))continue;
-          const clips=roots.map(root=>authoredMeshClip(data,root,path,entry.game_rel));
-          if(clips.some(clip=>!clip))continue;
+          const compatible=roots.map(root=>authoredMeshClip(data,root,path,entry.game_rel));
+          if(compatible.some(clip=>!clip))continue;
+          clips=compatible;
           duration=data.duration;
           mixers=roots.map((root,index)=>{
             const mixer=new THREE.AnimationMixer(root);
@@ -144,16 +161,8 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
           });
           scrub.max=String(duration);scrub.disabled=false;scrub.oninput=()=>setTime(Number(scrub.value));
           rest.hidden=false;rest.disabled=focusHair;
-          rest.onclick=()=>{
-            for(const mixer of mixers)mixer.stopAllAction();
-            if(focusHair){ scrub.value='0'; rest.disabled=true; scrub.focus(); }
-            readout.textContent='Rest pose';draw();
-            scrub.oninput=()=>{
-              mixers.forEach((m,i)=>m.clipAction(clips[i]).reset().play());
-              scrub.oninput=()=>setTime(Number(scrub.value));
-              setTime(Number(scrub.value));
-            };
-          };
+          rest.onclick=()=>setRest(true);
+          evidence.available(true);
           if (!focusHair) setTime(Math.min(1.6,duration*.5));
           else scrub.value='0';
           motion.textContent='Motion: '+(entry.label || 'game idle')+' loaded. Scrub to check for stretching or detached parts.';
@@ -161,8 +170,22 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
         }
         return false;
       }).catch(error=>{if(disposed)return false;return false;});
-    if(!bound && !disposed)motion.textContent='Motion: no compatible idle found. Only the rest pose is available.';
-    return {dispose, motionAvailable:bound};
+    if(!bound && !disposed){
+      evidence.available(false);
+      motion.textContent='Motion: no compatible idle found. Only the rest pose is available.';
+    }
+    // WebGL's drawing buffer is not preserved. Take the verified right-hand
+    // view immediately after one normal draw, before the editor retires it.
+    const snapshot = () => {
+      const source = renderer.domElement, handoff = window.AtelierAssetHandoff;
+      if (disposed || scenes.length !== 2 || !handoff?.enabled()) return null;
+      const r = source.getBoundingClientRect(), half = Math.floor(source.width/2);
+      if (!half || !r.height) return null;
+      draw();
+      return handoff.samplePixels(source,{rect:{left:r.left+r.width/2,top:r.top,width:r.width/2,height:r.height},
+        crop:[half,0,half,source.height]});
+    };
+    return {dispose, motionAvailable:bound, snapshot};
   }catch(error){
     dispose();
     if(signal.aborted)return;

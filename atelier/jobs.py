@@ -23,10 +23,22 @@ from atelier import operations
 from atelier.storage import atomic_json
 
 ACTIVE = {"queued", "running", "cancelling"}
+_EXPORT_PHASES = {"prepare", "build", "pack", "publish", "kit", "install-check"}
+_trace_time = time.monotonic
 _current = ContextVar("atelier_job", default=None)
 _cancellation = ContextVar("atelier_request_cancellation", default=None)
 _instance = None
 _instance_lock = threading.Lock()
+
+
+def _bump_updated(record):
+    """Ensure ``record['updated']`` advances monotonically even across coarse ticks or clock adjustments."""
+    prev = record.get("updated")
+    now = time.time()
+    if isinstance(prev, (int, float)) and now <= prev:
+        now = prev + 1e-6
+    record["updated"] = now
+    return now
 
 
 class Cancelled(BaseException):
@@ -98,10 +110,17 @@ def cancellable_lock(lock):
         lock.release()
 
 
-def progress(stage, current_count=None, total=None):
+def progress(stage, current_count=None, total=None, *, folder_check=None, export_asset=None, continuing_asset=None):
     job = current()
     if job:
-        job.update(stage, current_count, total)
+        job.update(stage, current_count, total, folder_check=folder_check,
+                   export_asset=export_asset, continuing_asset=continuing_asset)
+
+
+def export_phase(phase):
+    job = current()
+    if job:
+        job.export_phase(phase)
 
 
 def begin_publication(stage="Publishing exported files…"):
@@ -124,25 +143,72 @@ class Job:
         self.cancelled = threading.Event()
         self.thread = None
         self.skip_event = None
+        self.export_sequence = 0
+        self.export_asset = None
+        self._trace_start = self._phase_start = None
+
+    def export_phase(self, phase):
+        """Record only a real export worker milestone, independently of asset cues."""
+        if self.record["kind"] != "export" or phase not in _EXPORT_PHASES:
+            return
+        with self.manager.lock:
+            self.checkpoint()
+            trace = self.record.setdefault("export_trace", [])
+            if any(row["phase"] == phase for row in trace):
+                return
+            now = _trace_time()
+            self.export_asset = None
+            if self._trace_start is None:
+                self._trace_start = now
+            self.close_export_phase("ended", now)
+            trace.append({"phase": phase, "offset_ms": round((now - self._trace_start) * 1000),
+                          "state": "running"})
+            self._phase_start = now
+            # Live Activity sees a fresh revision now; a subsequent ordinary
+            # progress or terminal save persists the trace. Diagnostics must
+            # not add a disk write that can make a published export fail.
+            _bump_updated(self.record)
+
+    def close_export_phase(self, state, now=None):
+        # Caller holds the manager lock. A restart cannot supply a monotonic duration.
+        if self._phase_start is not None:
+            end = _trace_time() if now is None else now
+            self.record["export_trace"][-1].update(
+                duration_ms=round((end - self._phase_start) * 1000), state=state)
+            self._phase_start = None
 
     def checkpoint(self):
         if self.cancelled.is_set():
             raise Cancelled()
 
-    def update(self, stage, current_count=None, total=None):
+    def update(self, stage, current_count=None, total=None, *, folder_check=None,
+               export_asset=None, continuing_asset=None):
         self.checkpoint()
         with self.manager.lock:
             if not (self.record.get("skip_mod") or {}).get("pending"):
                 self.record["stage"] = stage
+            # A detail level can replace the start label before the first poll.
+            # Keep only the exact current asset, without publishing another start.
+            active = self.export_asset
+            if active and continuing_asset != (active["kind"], active["game_rel"]):
+                self.export_asset = None
+            if self.record["kind"] == "export" and export_asset is not None:
+                kind, game_rel = export_asset
+                if kind in ("texture", "mesh", "material") and isinstance(game_rel, str) and game_rel:
+                    self.export_sequence += 1
+                    self.export_asset = {"kind": kind, "game_rel": game_rel, "sequence": self.export_sequence}
             if current_count is not None:
                 self.record["current"] = current_count
             if total is not None:
                 self.record["total"] = total
+            if folder_check is not None:
+                self.record["folder_check"] = folder_check
             self.manager.save(self.record)
 
     def begin_publication(self, stage):
         with self.manager.lock:
             self.checkpoint()
+            self.export_asset = None
             self.record.update(can_cancel=False, stage=stage)
             self.manager.save(self.record)
 
@@ -164,6 +230,9 @@ class JobManager:
                     record.update(state="interrupted", can_cancel=False,
                                   error="Atelier closed before this job finished. Review the output before retrying.",
                                   stage="Interrupted by a previous shutdown")
+                    for phase in record.get("export_trace", []):
+                        if phase["state"] == "running":
+                            phase["state"] = "interrupted"
                     self.save(record)
                 self.records[record["id"]] = record
                 self.cleanup(record["id"])
@@ -171,7 +240,7 @@ class JobManager:
                 continue  # Retain unreadable status for diagnosis, never execute its contents.
 
     def save(self, record):
-        record["updated"] = time.time()
+        _bump_updated(record)
         path = str(self.directory / (record["id"] + ".json"))
         # A brief Windows file lock can block an atomic replacement.
         for attempt in range(5):
@@ -242,15 +311,18 @@ class JobManager:
                 # A completed publication is never relabelled as cancelled.
                 with self.lock:
                     job.checkpoint()
+                    job.close_export_phase("ended" if result.get("ok") else "failed")
                     job.record.update(state="succeeded" if result.get("ok") else "failed",
                                       result=result, error=result.get("error"), stage="Finished", can_cancel=False)
         except Cancelled:
             with self.lock:
+                job.close_export_phase("cancelled")
                 job.record.update(state="cancelled", stage="Cancelled", error="Cancelled by request.",
                                   result={"ok": False, "cancelled": True, "error": "Operation cancelled."},
                                   can_cancel=False)
         except Exception as exc:
             with self.lock:
+                job.close_export_phase("failed")
                 job.record.update(state="failed", stage="Failed", error=str(exc),
                                   result={"ok": False, "error": str(exc)}, can_cancel=False)
         finally:
@@ -276,7 +348,13 @@ class JobManager:
             record = self.records.get(job_id)
             if not record or record.get("project") != project:
                 raise ValueError("Job not found in this project")
-            return copy.deepcopy(record)
+            snapshot = copy.deepcopy(record)
+            job = self.live.get(job_id)
+            # The current asset is a momentary foreground cue, not a history,
+            # a completion receipt, or another persisted copy of the asset path.
+            if record["state"] == "running" and job and job.export_asset:
+                snapshot["export_asset"] = dict(job.export_asset)
+            return snapshot
 
     def list(self, project):
         return self.history(project)["jobs"]

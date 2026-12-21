@@ -4,6 +4,8 @@
  *   2. Client-side WebM turntable video capture (Discord / Nexus ready)
  */
 import {createComparisonTextures, createCompressedTextureLoader} from './showcase-texture.js';
+import {presentationClock} from './viewport-preparation.js';
+import {bindComparisonPose} from './viewport-comparison-pose.js';
 
 export function computeDuoOffsets(boxWidth, minGap = 0.28) {
   const safeWidth = Number.isFinite(boxWidth) && boxWidth > 0 ? boxWidth : 1.0;
@@ -41,6 +43,7 @@ export function createShowcaseDuo({
   renderer,
   fetchTexture,
   frame,
+  invalidate = () => {},
   notify,
   onChanged,
 }) {
@@ -49,8 +52,80 @@ export function createShowcaseDuo({
   let active = false;
   let loading = false;
   let duoGroup = null;
-  let comparisonTextures = null;
+  let comparisonTextures = null, separation = null, intent = null;
+  let originalPose = [], editedSockets = [];
   const savedPositions = new Map();
+  const systemStill = globalThis.matchMedia?.('(prefers-reduced-motion: reduce), (forced-colors: active)');
+  const mayMove = () => !!systemStill && !!globalThis.document && !document.hidden && !systemStill.matches && globalThis.window?.AtelierMotionPolicy?.mode?.() === 'full';
+
+  function settle() {
+    intent?.abort();
+    intent = null;
+    if (!separation) return false;
+    const move = separation;
+    separation = null;
+    // Restore the final transforms, not a sampled point from the transition.
+    move.group.position.x = move.originalX;
+    for (const [root,x] of move.edited) root.position.x = x;
+    for (const align of editedSockets) align();
+    invalidate();
+    return true;
+  }
+
+  function arm() {
+    if (!mayMove()) return;
+    const guard = intent = new AbortController(), {signal} = guard;
+    const interrupt = () => { if (intent === guard) settle(); };
+    for (const type of ['pointerdown','wheel','keydown'])
+      renderer?.domElement?.addEventListener(type, interrupt, {capture:true, passive:true, signal});
+    for (const type of ['resize','atelier:preferences','pagehide'])
+      window.addEventListener(type, interrupt, {signal});
+    document.addEventListener('visibilitychange', interrupt, {signal});
+    systemStill.addEventListener('change', interrupt, {signal});
+  }
+
+  function shift(move, offset) {
+    move.group.position.x = move.originalX + offset;
+    for (const [root,x] of move.edited) root.position.x = x - offset;
+    // A socket can move while the pair separates. Its saved X is already stale.
+    for (const align of editedSockets) align();
+  }
+
+  function syncPose() {
+    for (const apply of originalPose) apply();
+  }
+
+  function separate(group, edited, width, originalX, rel) {
+    if (!intent || !mayMove()) { settle(); return; }
+    // Use proven free space at the authored final placement. Never make the
+    // two meshes touch, even when a replacement or its held item is asymmetric.
+    const originalBox = new THREE.Box3().setFromObject(group);
+    const editedBox = new THREE.Box3();
+    for (const root of edited.keys()) editedBox.expandByObject(root);
+    const gap = editedBox.min.x - originalBox.max.x;
+    const nudge = Math.min(width * .105, gap * .32);
+    if (originalBox.isEmpty() || editedBox.isEmpty() || !Number.isFinite(nudge) || nudge <= .008) {
+      settle(); return;
+    }
+    separation = {group,edited,originalX,rel,nudge,progress:presentationClock(225)};
+    shift(separation,nudge);
+    invalidate();
+  }
+
+  // Called only by the viewer's existing demand-driven presentation frame.
+  function tick() {
+    const move = separation;
+    if (!move) return false;
+    if (!mayMove() || primaryMeshRel?.() !== move.rel || move.group.parent !== modelRoot) {
+      settle(); return false;
+    }
+    // Shader and map preparation can span several frames. Spend the
+    // separation on the first drawable pair, never on load time.
+    const progress = move.progress();
+    if (progress >= 1) { settle(); return false; }
+    shift(move, move.nudge * (1-progress) ** 3);
+    return true;
+  }
 
   function restoreEditedPositions() {
     for (const [root, x] of savedPositions) {
@@ -87,9 +162,13 @@ export function createShowcaseDuo({
   }
 
   function clear() {
+    settle();
     active = false;
     loading = false;
     restoreEditedPositions();
+    for (const align of editedSockets) align();
+    originalPose = [];
+    editedSockets = [];
     if (duoGroup) {
       duoGroup.removeFromParent();
       disposeScene(duoGroup);
@@ -109,6 +188,7 @@ export function createShowcaseDuo({
     clear();
     active = true;
     loading = true;
+    arm();
     const textures = createComparisonTextures(
       path => loadTexture(`/api/texture_png?game_rel=${encodeURIComponent(path)}&original=1`),
       loadCompressed,
@@ -117,6 +197,7 @@ export function createShowcaseDuo({
     onChanged?.();
 
     const visibleObjects = (objects() || []).filter(o => o?.root?.visible);
+    const edited = visibleObjects.find(o => o.kind !== 'weapon' && (!meshPath || meshPath(o) === rel));
     const box = new THREE.Box3();
     for (const o of visibleObjects) {
       o.root.updateMatrixWorld(true);
@@ -136,7 +217,7 @@ export function createShowcaseDuo({
     const loadMesh = path => loader.loadAsync(`/api/model_gltf?game_rel=${encodeURIComponent(path)}&original=1`);
     const group = new THREE.Group();
     try {
-      const texTasks = [];
+      const texTasks = [], pose = [], sockets = [];
       let body;
       for (const {path, weapon} of parts) {
         const surfaceRead = originalSurfaces?.(path).catch(() => null);
@@ -233,6 +314,7 @@ export function createShowcaseDuo({
           node.raycast = () => {};
         });
 
+        if (!weapon) pose.push(bindComparisonPose(edited, gltf.scene));
         const cosmicWarlock = /^Characters\/1046\/1046302\//i.test(path);
         const torch = /^Characters\/1017\/1017\d{3}\/Meshes\//i.test(path);
         if (weapon || parts.length > 1 || cosmicWarlock || torch) {
@@ -242,9 +324,10 @@ export function createShowcaseDuo({
             const original = {name: weapon.name, root: gltf.scene, rig};
             const binding = bindWeapon(original, body, weapon.hand || 'auto');
             if (!binding) throw Error('The original staff has no compatible hand socket.');
-            updateWeapon(original, binding);
+            pose.push(() => updateWeapon(original, binding));
+            if (weapon.binding) sockets.push(() => updateWeapon(weapon, weapon.binding));
           } else {
-            body = {root: gltf.scene, rig};
+            body = {name: path.split('/').at(-1), root: gltf.scene, rig};
             const originalTexture = texture => loadTexture(`/api/texture_png?game_rel=${encodeURIComponent(texture)}&original=1`);
             const disposeEffect = root => disposeScene(root, {disposeMaps: true});
             if (cosmicWarlock) {
@@ -263,10 +346,14 @@ export function createShowcaseDuo({
         }
       }
 
+      await Promise.allSettled(texTasks);
       if (comparisonTextures !== textures) {
         disposeScene(group);
         return false;
       }
+      originalPose = pose;
+      editedSockets = sockets;
+      syncPose();
       for (const o of visibleObjects) {
         if (!savedPositions.has(o.root)) savedPositions.set(o.root, o.root.position.x);
         o.root.position.x = savedPositions.get(o.root) + editedX;
@@ -276,10 +363,11 @@ export function createShowcaseDuo({
       duoGroup.name = '__atelier_showcase_duo__';
       duoGroup.position.x = originalX;
       modelRoot.add(duoGroup);
-      await Promise.allSettled(texTasks);
-      if (comparisonTextures !== textures) return false;
       loading = false;
-      frame?.(true, true);
+      // Frame and snap the ground once using the exact finished arrangement.
+      // Full mode then adds a presentation-only separation inside those bounds.
+      frame?.(true, false);
+      separate(group, new Map(visibleObjects.map(({root})=>[root,root.position.x])), width, originalX, rel);
       onChanged?.();
       notify?.('Side-by-side comparison ready (Original left · Edited right)', 'success');
       return true;
@@ -294,8 +382,8 @@ export function createShowcaseDuo({
 
   return {
     toggle: async () => (active ? (clear(), frame?.(true, true), false) : enable()),
-    clear,
-    state: () => ({ active, loading }),
+    clear, settle, tick, syncPose,
+    state: () => ({ active, loading, separating: !!separation }),
   };
 }
 

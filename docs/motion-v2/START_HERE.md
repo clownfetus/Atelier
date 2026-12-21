@@ -1,5 +1,7 @@
 # Kickoff prompt
 
+**Historical prompt, not a current task.** The migration is complete; for new work see [current motion guidance](README.md#start-here-for-current-work). The original prompt is preserved below.
+
 Paste this into Claude Code from the root of your Atelier checkout, once the
 pack's files are in place.
 

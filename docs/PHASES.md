@@ -1,6 +1,6 @@
 # Atelier — phased plan
 
-Derived from the historical engineering backlog in [TRIAGE.md](TRIAGE.md), ordered so the
+Derived from the historical engineering backlog in [TRIAGE.md](archive/planning/TRIAGE.md), ordered so the
 **first three phases need no in-game testing**. You can reach real confidence on a dev machine, with the game closed, before you
 spend a single round-trip checking whether a mod shows up or whether materials checkerboard.
 

@@ -123,8 +123,41 @@ def run_motionboard_checks(page, context, url, report, checks):
                 }""")
                 assert linked['row'] == linked['head'] and linked['row'][1] == '2px', linked
                 assert linked['rest'][0] == 'none', linked
+            tab.emulate_media(forced_colors='active', reduced_motion='reduce')
+            try:
+                track = tab.locator('.mb-track[data-track-key="3"] .mb-track-select')
+                track.press('Enter')
+                expect(track).to_be_focused()
+                expect(track).to_have_attribute('aria-current', 'true')
+                edges = tab.evaluate("""() => {
+                    const row = document.querySelector('.mb-selected .mb-track-heading');
+                    const head = document.querySelector('.mb-inspector-heading');
+                    const style = el => getComputedStyle(el, '::before');
+                    return [style(row).borderColor, style(head).borderColor, style(row).borderInlineStartWidth,
+                            row.getAnimations().length, head.getAnimations().length];
+                }""")
+                assert edges[0] == edges[1] and edges[2] == '2px' and edges[3:] == [0, 0], edges
+            finally:
+                tab.emulate_media(forced_colors='none', reduced_motion='no-preference')
             assert tab.evaluate('_vfxSnapshot(vfxEditor)') == before
-            checks.append('Keyboard selection moves one matching static edge from the timeline label to its inspector, without editing the asset')
+            checks.append('Keyboard selection uses the same still edge on the VFX track and inspector in standard and reduced-motion forced colours')
+            sample = tab.evaluate("""() => {
+              const now = performance.now; performance.now = () => 5000;
+              try {
+                const row = document.querySelector('.mb-track[data-track-key="3"]');
+                row.querySelector('.mb-track-select').click();
+                const range = document.getElementById('mb-scrub');
+                const value = row.querySelector('.mb-track-value');
+                return [0, .5, 1].map(position => {
+                  range.value = position;
+                  range.dispatchEvent(new Event('input', {bubbles:true}));
+                  return [Number(value.textContent), document.getElementById('mb-clock').textContent];
+                });
+              } finally { performance.now = now; }
+            }""")
+            assert [point[0] for point in sample] == [1,.5,0], sample
+            assert [point[1].split()[0] for point in sample] == ['0.000','0.500','1.000'], sample
+            checks.append('The selected track value and clock follow successive scrub inputs before any frame or release')
             check_plot_scrubbing(tab, report, checks)
             from studio_drag_probe import drag_probe
             playhead = tab.locator('#mb-scrub')

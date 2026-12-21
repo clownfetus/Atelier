@@ -104,9 +104,48 @@ def run_skin_vfx_checks(context, url, report, checks):
         panel.get_by_role('button', name='Body star').click()
         assert searches == ['ns_ star'], searches
         assert panel.get_by_role('button', name='Emitter fixture').count() == 0
-        panel.get_by_label('Target bone').fill('clavicle_l')
+        tab.bring_to_front()
+        tab.evaluate(r'''() => {
+          const control=document.getElementById('settings-motion');
+          window.__vfxMode=mode=>{control.value=mode;control.dispatchEvent(new Event('change'));};
+          __vfxMode('full');
+          window.__jointCues=[];
+          const animate=Element.prototype.animate;
+          Element.prototype.animate=function(...args) {
+            const a=animate.apply(this,args);
+            if (this.matches('.skin-vfx-joint-cue')) {
+              const bone=this.closest('.skin-vfx-guide-bone');
+              __jointCues.push({x:bone.style.left,y:bone.style.top});
+              a.updatePlaybackRate(.15);
+            }
+            return a;
+          };
+        }''')
+        panel.get_by_label('Target bone').fill('unknown_fixture_socket')
         guide = tab.locator('#skin-vfx-guide')
+        guide.wait_for(state='hidden')
+        assert tab.evaluate('__jointCues.length') == 0
+        panel.get_by_label('Target bone').fill('clavicle_l')
         guide.wait_for()
+        tab.wait_for_function('__jointCues.length===1')
+        point = guide.locator('.skin-vfx-guide-bone')
+        exact = point.evaluate('el=>({x:el.style.left,y:el.style.top})')
+        assert tab.evaluate('__jointCues[0]') == exact
+        tab.screenshot(path=str(report/'skin-vfx-final-socket-acknowledgment.png'))
+        tab.evaluate("document.querySelector('#viewport-canvas').dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,deltaY:0}))")
+        assert not guide.locator('.skin-vfx-joint-cue').count()
+        assert point.evaluate('el=>({x:el.style.left,y:el.style.top})') == exact
+        tab.evaluate("__vfxMode('calm')")
+        panel.get_by_label('Target bone').fill('clavicle_r')
+        tab.wait_for_function(r"parseFloat(document.querySelector('.skin-vfx-guide-bone').style.left)!=="+exact['x'].removesuffix('px'))
+        assert tab.evaluate('__jointCues.length') == 1
+        tab.emulate_media(reduced_motion='reduce')
+        tab.evaluate("__vfxMode('full')")
+        panel.get_by_label('Target bone').fill('clavicle_l')
+        tab.wait_for_function(r"parseFloat(document.querySelector('.skin-vfx-guide-bone').style.left)==="+exact['x'].removesuffix('px'))
+        assert tab.evaluate('__jointCues.length') == 1
+        tab.emulate_media(reduced_motion='no-preference')
+        checks.append('Only a newly resolved visible VFX socket gets the guide cue; pointer interruption and still modes retain exact placement')
         assert panel.get_by_role('button', name='Export setup').is_enabled()
         system = panel.get_by_label('Niagara system', exact=True)
         system.fill(f'/Game/Marvel/ProjectGalacta/VFX/1031/{SKIN}/OtherSetup/NS_Stars')

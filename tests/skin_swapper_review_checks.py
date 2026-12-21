@@ -79,7 +79,7 @@ def run_skin_swapper_review_checks(page, context, url, report, checks):
         assert title_box['y'] >= 0 and actions_box['y'] + actions_box['height'] <= 540
         warning = tab.get_by_text('Author is required.', exact=True)
         warning.scroll_into_view_if_needed()
-        assert tab.locator('.export-review-body').evaluate('body => body.scrollTop') > 0, 'Export review body did not scroll'
+        assert tab.locator('.export-review-scroll').evaluate('panel => panel.scrollTop') > 0, 'Export review panel did not scroll'
         warning_box = warning.bounding_box()
         assert title_box['y'] + title_box['height'] < warning_box['y']
         assert warning_box['y'] + warning_box['height'] < actions_box['y']

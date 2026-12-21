@@ -52,10 +52,10 @@ def _png(source, *, artwork=False):
     return result
 
 
-def _encode(image, limit=None):
+def _encode(image, limit=None, resample=Image.Resampling.LANCZOS):
     if limit and max(image.size) > limit:
         image = image.copy()
-        image.thumbnail((limit, limit), Image.Resampling.LANCZOS)
+        image.thumbnail((limit, limit), resample)
     buf = BytesIO()
     image.save(buf, 'PNG', compress_level=3)
     return base64.b64encode(buf.getvalue()).decode('ascii')
@@ -189,7 +189,7 @@ def open_surface(body):
                 placement=record['placement'] if current else None)
 
 
-def _place(source, mask, art, spec):
+def _place(source, mask, art, spec, *, contact=False):
     for key, low, high in [('x',0,1), ('y',0,1), ('width',.005,1), ('angle',-180,180), ('opacity',.01,1)]:
         value = spec.get(key)
         if type(value) not in (float,int) or not low <= value <= high:
@@ -214,7 +214,7 @@ def _place(source, mask, art, spec):
     count = width * height - delta.histogram()[0]
     if not count:
         raise ValueError('No visible pixels changed. Move the artwork inside the selected area.')
-    return result, count
+    return (result, count, delta.point(lambda p: 255 if p else 0)) if contact else (result, count)
 
 
 def review(body, *, apply=False):
@@ -230,6 +230,7 @@ def review(body, *, apply=False):
         raise ValueError(_RETRY)
     footprint = hashlib.sha256(mask.tobytes()).hexdigest()
     remove = body.get('remove') is True
+    contact = not apply and not remove and body.get('contact') is True
     if remove:
         if not current:
             raise ValueError(_RETRY)
@@ -240,10 +241,15 @@ def review(body, *, apply=False):
             raise ValueError('Choose the artwork position and size.')
         image = _png(BytesIO(_decode(art, 8 * 1024**2)), artwork=True)
         jobs.progress('Checking placement and untouched pixels…')
-        result, count = _place(source, mask, image, spec)
+        result, count, *changed_area = _place(source, mask, image, spec, contact=contact)
     review_id = _sign(revision, footprint, remove, art, spec, hashlib.sha256(result.tobytes()).hexdigest())
     if not apply:
-        return dict(ok=True, review=review_id, changed=count, image=_encode(result, 896))
+        reply = dict(ok=True, review=review_id, changed=count, image=_encode(result, 896))
+        if contact:
+            # Downsample without growing the visible footprint. The temporary preview
+            # mask is not signed, stored, or used in the editable layer or export.
+            reply['contact'] = _encode(changed_area[0], 896, Image.Resampling.NEAREST)
+        return reply
     if body.get('review') != review_id:
         raise ValueError(_RETRY)
     if not remove:

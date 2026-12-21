@@ -195,6 +195,10 @@
   border: 0; padding: 0; background: transparent; overflow-wrap: anywhere;
 }
 #repatch-overlay .repatch-reviewed { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
+#repatch-overlay .repatch-previous-check {
+  margin-block-start: 8px; padding-block-start: 4px; border-block-start: 1px solid var(--border);
+}
+#repatch-overlay .repatch-previous-check > p { margin-block: 2px 4px; color: var(--muted); }
 #repatch-overlay .repatch-mod-list {
   max-height: min(38dvh, 345px); min-height: 48px; flex: 1 1 auto;
   scrollbar-gutter: stable; scroll-padding: 6px; padding-inline: 4px;
@@ -265,3 +269,60 @@
     flex: none; min-height: max-content; overflow: visible;
   }
 }
+
+/* Compact worker status stays on the original Activity control. Nothing floats
+   over the viewer or competes with the export assembly. */
+.activity-caption { display: grid; text-align: start; min-width: 0; }
+.activity-summary {
+  display: flex; inline-size: 21ch; white-space: nowrap;
+  color: var(--muted); font: var(--studio-type-detail);
+}
+.activity-phase { overflow: hidden; text-overflow: ellipsis; }
+.activity-count { flex-shrink: 0; white-space: pre; font-variant-numeric: tabular-nums; }
+@media (max-width: 1100px) {
+  .activity-summary { inline-size: 20ch; font-size: var(--studio-text-micro); }
+}
+@media (max-width: 360px) {
+  .activity-summary { inline-size: 15ch; }
+}
+.job-trace { margin-top: 10px; }
+.job-trace summary { width: fit-content; padding-block: 4px; cursor: pointer; }
+.job-trace-list { list-style: none; margin: 4px 0 0; padding-inline-start: 10px; border-inline-start: 1px solid var(--border); }
+.job-trace-stage { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding-block: 3px; }
+.job-trace-scale, .job-trace-duration { color: var(--muted); font-variant-numeric: tabular-nums; }
+.job-trace-stage[data-phase-state="running"] { font-weight: 600; }
+.job-trace-stage[data-phase-state="failed"] .job-trace-duration { color: var(--status-error-text, var(--text)); }
+.job-trace-track { position: relative; grid-column: 1 / -1; block-size: 4px; background: var(--border); border-radius: var(--studio-shape-full); }
+.job-trace-bar {
+  position: absolute; inset-inline-start: var(--trace-offset); inline-size: var(--trace-duration);
+  inset-block: 0; background: color-mix(in srgb, var(--text) 56%, var(--bg));
+  box-shadow: inset -1.5px 0 0 var(--text);
+  border-radius: var(--studio-shape-full);
+}
+.job-trace-stage[data-phase-state="failed"] .job-trace-bar {
+  background: var(--status-error-text, var(--text));
+  box-shadow: none;
+}
+@media (forced-colors: active) {
+  .job-trace-track, .job-trace-bar { forced-color-adjust: none; }
+  .job-trace-track { background: Canvas; outline: 1px solid CanvasText; }
+  .job-trace-bar { background: CanvasText; box-shadow: none; }
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root:not([data-motion-mode="off"]) .job-trace[open] > .job-trace-list {
+    animation: job-trace-in var(--studio-motion-fast) var(--studio-easing-unfold, var(--studio-easing)) both;
+  }
+}
+@keyframes job-trace-in {
+  from { clip-path: inset(0 0 100% 0); translate: 0 -2px; }
+  to { clip-path: inset(0); translate: 0 0; }
+}
+
+.job-trace-branch { margin-block-start: 6px; color: var(--muted); }
+.job-trace-after {
+  list-style: none;
+  margin: 3px 0 0;
+  padding-inline-start: 10px;
+  border-inline-start: 1px solid var(--border2);
+}
+.job-trace-stage > :first-child { color: var(--text); overflow-wrap: anywhere; }

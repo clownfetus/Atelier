@@ -1,6 +1,6 @@
 # Contributing to Atelier
 
-Contributions to Atelier are welcome. Start with [the development guide](docs/DEVELOPMENT.md) and [the existing contribution notes](docs/CONTRIBUTION_NOTES.md). Keep changes focused and reviewable.
+Contributions to Atelier are welcome. Start with the [documentation index](docs/README.md), [development guide](docs/DEVELOPMENT.md#run-from-source) and [workflow checklist](docs/ATELIER_AGENT_WORKFLOW.md#patch-checklist). Keep changes focused and reviewable.
 
 ## Development workflow
 

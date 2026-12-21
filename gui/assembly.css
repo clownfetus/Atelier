@@ -74,6 +74,20 @@
 .assembly-empty { color:var(--muted); font:var(--studio-type-body); }
 .assembly-footnote { color:var(--muted); font:var(--studio-type-detail); margin:var(--studio-space-6) var(--studio-space-1) 0; }
 .is-assembly #viewport-stage { grid-column:2; grid-row:1; min-height:0; overflow:hidden; }
+.is-assembly #viewport-stage[data-surface-isolated]::before {
+  content:'';
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+  z-index:2;
+  box-shadow:inset 0 0 0 2px var(--atelier-mesh);
+}
+@media (forced-colors:active) {
+  .is-assembly #viewport-stage[data-surface-isolated]::before {
+    box-shadow:none;
+    border:2px solid Highlight;
+  }
+}
 .is-assembly #viewport-stage:has(.vp-menu[open]) { z-index:7; overflow:visible; }
 .is-assembly #viewport-canvas { inset:58px 0 0; height:calc(100% - 58px); }
 .is-assembly #viewport-inspect-tools { top:12px; left:16px; max-width:none; flex-wrap:nowrap; gap:4px; }
@@ -91,6 +105,9 @@
 .assembly-selection-route { display:flex; align-items:center; gap:inherit; flex:1; min-width:0; overflow:hidden; }
 .assembly-selection-route > * { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #viewport-box #assembly-surface-toggle { pointer-events:auto; flex:none; padding-inline:var(--studio-space-2); white-space:nowrap; }
+.assembly-isolation-status { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); }
+#viewport-box #assembly-isolation-restore { pointer-events:auto; flex:none; padding-inline:var(--studio-space-2); white-space:nowrap; }
+
 .assembly-surface-marker { position:absolute; width:1px; height:1px; pointer-events:none; z-index:2; color:var(--text); }
 .assembly-surface-marker::before { content:''; display:block; position:absolute; left:-4px; top:-4px; width:8px; height:8px; border:2px solid var(--text); border-radius:50%; background:var(--bg2); }
 .assembly-surface-route { display:grid; gap:var(--studio-space-1); position:absolute; margin:0;
@@ -103,7 +120,8 @@
 .assembly-stage-selection strong { color:var(--text); font-weight:600; flex-shrink:0; max-width:40%; padding:3px 7px; border-radius:var(--studio-shape-xs); background:var(--vp-selected); }
 .assembly-piece[data-piece] { display:inline-flex; align-items:center; gap:6px; min-width:0; }
 .assembly-piece[data-piece]::before { content:''; width:10px; height:10px; flex:none; }
-.assembly-piece[data-piece="mesh"]::before {
+.assembly-piece[data-piece="mesh"]::before,
+.workspace-slot[data-file-type="mesh"] .workspace-slot-art:empty::before {
   background:var(--studio-emblem-mesh);
   clip-path:polygon(24% 6%,54% 6%,92% 94%,60% 94%,50% 72%,56% 52%,44% 40%);
 }

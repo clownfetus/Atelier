@@ -70,7 +70,8 @@ class UVGeometry(unittest.TestCase):
             script.write_text(r'''
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-const {uvChannels,uvSection,uvPoint,buildUVLayout,drawUVLayout,mappingIssue,textureSources,hairUVSource} = await import(process.argv[2]);
+const {createSurfaceAnchorProbe,createViewportPicking} = await import(new URL('./viewport-picking.js',process.argv[2]));
+const {uvChannels,uvSection,uvPoint,buildUVLayout,drawUVLayout,mappingIssue,textureSources,hairUVSource,projectUVPoint} = await import(process.argv[2]);
 const hair = {slot:'ShadowColor (UV1)', game_rel:'Fixture/Hair/Colour', texture_class:'Texture2D'};
 const shine = {slot:'AnisotropyBrightness', game_rel:'Fixture/Hair/Shine', texture_class:'Texture2D'};
 const bound = {game_rel:'Fixture/MI_Hair', mapping_via:'imports', texture_sources:[hair,shine]};
@@ -93,6 +94,26 @@ assert.deepEqual(uvSection(hit),{start:0,end:3,section:0});
 assert.ok(Math.abs(uvPoint(hit,0).u-.2)<1e-6);assert.ok(Math.abs(uvPoint(hit,0).v-1/3)<1e-6);
 assert.ok(Math.abs(uvPoint(hit,1).u-1/3)<1e-6);assert.ok(Math.abs(uvPoint(hit,1).v-.5)<1e-6);
 const layout = buildUVLayout(hit,0), commands = [];
+const projected = new THREE.Vector3();
+// The actual vertex accessor may apply morph and skin transforms. A raw
+// position lookup would incorrectly leave this reticle at bind-pose origin.
+mesh.getVertexPosition = (vertex,target) => target.set(vertex,2,3);
+mesh.position.x = 4; mesh.updateMatrixWorld();
+const anchor = {material};
+assert.equal(projectUVPoint(mesh,layout,.2,1/3,projected,anchor),true);
+assert.equal(anchor.object,mesh);
+assert.equal(anchor.geometry,geometry);
+assert.equal(anchor.material,material);
+assert.equal(anchor.faceIndex,0);
+assert.deepEqual(anchor.vertices,[0,1,2]);
+assert.ok(anchor.weights.every(weight => Math.abs(weight - 1/3) < 1e-6));
+assert.ok(projected.distanceTo(new THREE.Vector3(5,2,3))<1e-6);
+assert.equal(projectUVPoint(mesh,layout,.9,.9,projected),false);
+mesh.material = material;
+for(let i=0;i<3;i++) geometry.getAttribute('uv').setXY(i+3,original[i*2],original[i*2+1]);
+assert.equal(projectUVPoint(mesh,buildUVLayout(hit,0),.2,1/3,projected),false,'Overlapping islands at disjoint mesh points cannot pick an arbitrary point');
+for(let i=0;i<3;i++) geometry.getAttribute('uv').setXY(i+3,original[(i+3)*2],original[(i+3)*2+1]);
+mesh.material = [material];
 const context = {beginPath(){},stroke(){},moveTo(x,y){commands.push([x,y])},lineTo(x,y){commands.push([x,y])}};
 drawUVLayout(context,layout,100,50);
 assert.equal(commands.length,4,'Only the clicked section is exported, even when both groups share the same material');
@@ -101,7 +122,10 @@ commands.length=0;drawUVLayout(context,buildUVLayout(hit,0,true),100,50);
 assert.ok(Math.abs(commands[0][1]-45)<1e-5,'flipY=true uses the opposite image orientation');
 const other = {...hit,faceIndex:1,face:{a:3,b:4,c:5,materialIndex:0}};
 assert.deepEqual(uvSection(other),{start:3,end:6,section:1});
-assert.equal(buildUVLayout(other,1).triangles,1);
+const otherLayout = buildUVLayout(other,1);
+assert.equal(otherLayout.triangles,1);
+assert.ok(projectUVPoint(mesh,otherLayout,.8,.4,projected,anchor));
+assert.equal(anchor.faceIndex,1,'Keep the exact face index even when sections share a material');
 geometry.setAttribute('uv2',new THREE.Uint16BufferAttribute([0,0,65535,0,0,65535,0,0,65535,0,0,65535],2,true));
 assert.deepEqual(uvChannels(geometry),[0,1,2]);assert.ok(Math.abs(uvPoint(hit,2).u-1/3)<1e-6);geometry.deleteAttribute('uv2');
 mesh.material=material;assert.equal(buildUVLayout(hit,0).triangles,2,'A single material follows Three and ignores groups');mesh.material=[material];
@@ -112,6 +136,33 @@ geometry.getAttribute('uv').setX(0,1.2);assert.throws(()=>buildUVLayout(hit,0),/
 geometry.getAttribute('uv').setX(0,NaN);assert.throws(()=>buildUVLayout(hit,0),/invalid coordinates/);
 geometry.getAttribute('uv').setX(0,original[0]);geometry.index.setX(0,99);assert.throws(()=>buildUVLayout(hit,0),/incomplete/);geometry.index.setX(0,0);
 assert.deepEqual(Array.from(geometry.getAttribute('uv').array),original);assert.deepEqual(Array.from(geometry.index.array),indices);
+// Renderer-equivalent projection and exact picking share the same raycaster.
+const pickGeometry = new THREE.BufferGeometry();
+pickGeometry.setAttribute('position',new THREE.Float32BufferAttribute([0,0,0,1,0,0,0,1,0],3));
+pickGeometry.setAttribute('uv',new THREE.Float32BufferAttribute([0,0,1,0,0,1],2));
+const posedMaterial = new THREE.MeshBasicMaterial(), posed = new THREE.Mesh(pickGeometry,posedMaterial);
+const root = new THREE.Group();
+root.add(posed);
+const eye = new THREE.PerspectiveCamera(40,1,0.1,20);
+eye.position.set(.25,.25,3);
+eye.lookAt(.25,.25,0);
+const ray = new THREE.Raycaster();
+const resolve = createSurfaceAnchorProbe(eye,ray,root,createViewportPicking(ray,root));
+const posedAnchor = {material:posedMaterial};
+assert.ok(projectUVPoint(posed,buildUVLayout({object:posed},0),.2,.3,projected,posedAnchor));
+assert.ok(resolve(posedAnchor,projected));
+assert.ok(projected.distanceTo(new THREE.Vector3(.2,.3,0)) < 1e-6);
+posed.position.y = .2;
+assert.ok(resolve(posedAnchor,projected));
+assert.ok(projected.distanceTo(new THREE.Vector3(.2,.5,0)) < 1e-6);
+const occluder = new THREE.Mesh(pickGeometry,new THREE.MeshBasicMaterial());
+occluder.position.z = .35;
+root.add(occluder);
+assert.equal(resolve(posedAnchor,projected),false);
+occluder.visible = false;
+assert.ok(resolve(posedAnchor,projected));
+posed.material = occluder.material;
+assert.equal(resolve(posedAnchor,projected),false,'A replacement material invalidates the selected surface');
 const tex = new THREE.Texture(), source = {texture_class:'Texture2D'};
 assert.equal(mappingIssue(source,{},tex),'');tex.repeat.x=2;assert.match(mappingIssue(source,{},tex),/Transformed/);tex.repeat.x=1;
 assert.match(mappingIssue({texture_class:'TextureCube'},{},tex),/TextureCube/);
@@ -201,6 +252,7 @@ loader.loadAsync = async () => {
 };
 window.__uvTest = {
   ready:()=>!modelLoading && !materialTask && !!window.__uvMesh?.material[0].map,
+  camera:()=>[...camera.position.toArray(), ...controls.target.toArray()],
   point(section=0){
     const mesh=window.__uvMesh,position=mesh.geometry.getAttribute('position'),p=new THREE.Vector3();
     for(let i=section*3;i<section*3+3;i++)p.add(new THREE.Vector3().fromBufferAttribute(position,i));
@@ -209,6 +261,7 @@ window.__uvTest = {
   },
   snapshot:()=>JSON.stringify({uv:Array.from(__uvMesh.geometry.getAttribute('uv').array),index:Array.from(__uvMesh.geometry.index.array),edited}),
   gpu:()=>renderer.info.memory.textures,
+  reticle:()=>scene.getObjectByName('UV surface reticle').visible,
   transformed:value=>{__uvMesh.material[0].map.repeat.x=value?2:1;},
   holdExport(){
     const native=HTMLCanvasElement.prototype.toBlob;
@@ -230,7 +283,8 @@ window.__uvTest = {
             page.on('pageerror',lambda error:errors.append(str(error)))
             page.on('request',lambda request:modules.append(request.url) if '/static/viewport-uv.js' in request.url else None)
             page.route('**/static/viewport.js',lambda route:route.fulfill(body=(ROOT/'gui/viewport.js').read_text(encoding='utf-8')+hook,content_type='text/javascript'))
-            page.goto(url); page.wait_for_function('window.__uvTest && window.atelierProject?.()')
+            page.goto(url, wait_until='domcontentloaded', timeout=60000)
+            page.wait_for_function('window.__uvTest && window.atelierProject?.()', timeout=60000)
             page.evaluate("AtelierViewport.open('1029001','UV X-Ray — synthetic geometry')")
             page.wait_for_function('__uvTest.ready()')
             page.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
@@ -250,6 +304,23 @@ window.__uvTest = {
             self.assertIn('Fixture/T_Color',page.inner_text('#viewport-uv-source-path'))
             self.assertEqual(len(requests),loaded,'The already loaded source image is reused without a second decode')
             self.assertEqual(page.evaluate('__uvTest.gpu()'),gpu,'UV inspection must not allocate GPU textures')
+            camera_before = page.evaluate('() => __uvTest.camera()')
+            point = page.evaluate('__uvTest.point(0)'); page.mouse.move(point['x'] + 1,point['y'])
+            page.wait_for_selector('#viewport-uv-hover:not([hidden])',timeout=4000)
+            point = page.evaluate('__uvTest.point(1)'); page.mouse.move(point['x'],point['y'])
+            page.locator('#viewport-uv-hover').wait_for(state='hidden', timeout=4000)
+            self.assertIn('Click to inspect UVs', page.inner_text('#viewport-hover'))
+            self.assertIn('Geometry section 0', page.inner_text('#viewport-uv-mesh'))
+            self.assertEqual(page.evaluate('() => __uvTest.camera()'),camera_before)
+            canvas = page.locator('#viewport-uv-wire')
+            page.locator('#viewport-uv-zoom').select_option('4')
+            # Wait for the new backing dimensions rather than clicking the old fit layout.
+            page.wait_for_function("document.getElementById('viewport-uv-wire').width > 96")
+            box = canvas.bounding_box()
+            canvas.click(position={'x':.2*box['width'],'y':box['height']/3},force=True)
+            page.wait_for_function('__uvTest.reticle()',timeout=6000)
+            self.assertIn('Loupe UV0',page.locator('#viewport-uv-hover').text_content())
+            page.locator('#viewport-uv-zoom').select_option('1')
             from studio_drag_probe import drag_probe
             page.locator('#viewport-uv-edited').press('c', timeout=3000)
             split = page.locator('#viewport-uv-split')
@@ -317,6 +388,32 @@ window.__uvTest = {
                 with page.expect_download() as uv1:
                     page.click('#viewport-uv-export')
                 self.assertEqual(uv1.value.suggested_filename, f'{path}_UV1_96x48.png')
+            # A deliberate channel choice acknowledges the exact source label, never
+            # the canvas. Switching to reduced motion retains the verified slot.
+            page.emulate_media(reduced_motion='no-preference')
+            page.evaluate("""() => {
+                window.__uvCues = [];
+                const original = Element.prototype.animate;
+                Element.prototype.animate = function(frames, options) {
+                    if (options?.id === 'atelier-choice-uv-source') window.__uvCues.push(this.id);
+                    return original.call(this, frames, options);
+                };
+            }""")
+            channel = page.locator('#viewport-uv-channel')
+            channel.focus()
+            channel.select_option('0')
+            self.assertFalse(page.locator('#viewport-uv-source-path[data-current-slot]').count())
+            self.assertEqual(page.evaluate('window.__uvCues'), [])
+            channel.select_option('1')
+            self.assertEqual(page.evaluate('window.__uvCues'), ['viewport-uv-source-path'])
+            self.assertTrue(page.locator('#viewport-uv-source-path[data-current-slot]').count())
+            self.assertTrue(channel.evaluate('el => el === document.activeElement'))
+            page.emulate_media(reduced_motion='reduce')
+            channel.focus()
+            channel.select_option('0')
+            channel.select_option('1')
+            self.assertEqual(page.evaluate('window.__uvCues'), ['viewport-uv-source-path'])
+            self.assertTrue(page.locator('#viewport-uv-source-path[data-current-slot]').count())
             page.evaluate("window.__fixtureUv1=__uvMesh.geometry.getAttribute('uv1'); __uvMesh.geometry.deleteAttribute('uv1')")
             page.select_option('#viewport-uv-source','3')
             page.get_by_text('This hair section has no usable second UV (UV1). No layout is substituted.').wait_for()

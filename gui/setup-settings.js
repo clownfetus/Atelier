@@ -222,8 +222,16 @@ async function openPaths({field, onSave, opener = document.activeElement} = {}) 
   _setSetupLoading(false, outcome, revision);
   if (revision !== _setupLoadingRevision || !_setupOverlay.classList.contains('active')) return;
   _lockPathInputs(!!failure);
-  window.AtelierSettingsTabs?.revealField(field);
-  if (field && document.activeElement === _setupDialog) document.getElementById(field)?.focus();
+  if (!field || document.activeElement === _setupDialog) {
+    // A late status response cannot pull the reader away from a control they
+    // reached while Settings was loading. An explicit deep link gets one cue.
+    window.AtelierSettingsTabs?.revealField(field);
+    const target = field && document.getElementById(field);
+    if (target) {
+      target.focus({preventScroll: true});
+      if (!failure) window.AtelierNorthContinuity?.destination(target);
+    }
+  }
   loadContentMounts();      // fire-and-forget: informational, never blocks the panel
   loadToolStatus(true);     // likewise: a slow or offline channel must not hold the panel up
   if (failure) {

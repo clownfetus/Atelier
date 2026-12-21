@@ -107,6 +107,51 @@ class Cases(unittest.TestCase):
             time.sleep(.01)
         self.fail("Job did not finish")
 
+    def test_export_trace_records_only_observed_phases_and_durations(self):
+        with patch.object(J, "_trace_time", create=True, side_effect=[10, 10.25, 11]):
+            def work(job):
+                J.export_phase("prepare")
+                job.update("Reading inputs")
+                J.export_phase("pack")
+                J.export_phase("pack")
+                return {"ok": False, "error": "Packer failed"}
+            job = self.wait(self.submit(work))
+        expected = [
+            {"phase": "prepare", "offset_ms": 0, "duration_ms": 250, "state": "ended"},
+            {"phase": "pack", "offset_ms": 250, "duration_ms": 750, "state": "failed"},
+        ]
+        self.assertEqual(job["export_trace"], expected)
+        self.assertEqual(self.manager.history("A")["jobs"][0]["export_trace"], expected)
+        self.assertFalse(self.manager.history("B")["jobs"])
+
+    def test_optional_timing_milestone_adds_no_write_after_publication(self):
+        save = self.manager.save
+
+        def reject_extra_running_write(record):
+            trace = record.get("export_trace") or []
+            if record["state"] == "running" and trace and trace[-1]["phase"] == "install-check":
+                raise OSError("Extra trace-only write could not be saved")
+            return save(record)
+
+        def work(job):
+            J.begin_publication()
+            J.export_phase("install-check")
+            return {"ok": True, "pak_path": "exported.pak"}
+
+        with patch.object(self.manager, "save", side_effect=reject_extra_running_write):
+            job = self.wait(self.submit(work))
+        self.assertEqual(job["state"], "succeeded", job.get("error"))
+        self.assertEqual(job["result"]["pak_path"], "exported.pak")
+        self.assertEqual(job["export_trace"][-1]["state"], "ended")
+
+    def test_interrupted_export_never_invents_duration(self):
+        record = dict(id=str(uuid.uuid4()), kind="export", label="Export", project="A",
+                      state="running", export_trace=[{"phase": "build", "offset_ms": 0, "state": "running"}])
+        self.manager.save(record)
+        reopened = J.JobManager(self.manager.directory)
+        trace = reopened.snapshot(record["id"], "A")["export_trace"]
+        self.assertEqual(trace, [{"phase": "build", "offset_ms": 0, "state": "interrupted"}])
+
     def submit(self, work, kind="export"):
         return self.manager.submit(kind, "Test job", str(self.project), "A", work)
 
@@ -412,6 +457,108 @@ class Cases(unittest.TestCase):
         self.assertEqual(pv["Value"],.625);self.assertFalse(pv["IsZero"])
         self.assertIsNone(entry["OriginalStructHeader"])
         self.assertEqual(info["OriginalStructHeader"],{"keep":True})
+
+    def test_mesh_relay_is_still_current_when_first_polled_during_lod_work(self):
+        from atelier.handlers import meshedit
+        blend = self.root / 'Body.blend'
+        blend.touch()
+        snapshots = []
+
+        def work(job):
+            J.export_phase("build")
+            path = "A/Meshes/Body"
+            J.progress("Building mesh Body", export_asset=("mesh", path))
+            # Stop at the first native boundary, after the real detail-level
+            # report has superseded the initial label but before the first poll.
+            with patch.object(meshedit._mesh, "Mesh") as mesh, \
+                 patch.object(meshedit, "_run_blender", side_effect=RuntimeError("stop here")):
+                mesh.return_value.materials = []
+                mesh.return_value.lods = [{"sections": [{"mat": 0, "num_tris": 1}]}]
+                with self.assertRaisesRegex(RuntimeError, "stop here"):
+                    meshedit.stage_mesh(path, str(self.root), blend_path=str(blend),
+                                        base_path=str(self.root / "Body"), preserve_parts=[], material_donors={})
+            snapshots.append(self.manager.snapshot(job.id, "A"))
+            J.export_phase("pack")
+            snapshots.append(self.manager.snapshot(job.id, "A"))
+            return {"ok": True}
+
+        result = self.wait(self.submit(work))
+        self.assertEqual(result["state"], "succeeded", result.get("error"))
+        detail, packing = snapshots
+        self.assertIn("detail level 1", detail["stage"])
+        self.assertEqual(detail.get("export_asset"), {"kind":"mesh", "game_rel":"A/Meshes/Body", "sequence":1})
+        self.assertNotIn("export_asset", packing)
+
+    def test_export_relay_is_exact_monotonic_and_not_recorded_in_activity(self):
+        reached = threading.Event()
+        advance = threading.Event()
+        stages = [
+            ("mesh", "Characters/A/Meshes/Same"),
+            ("material", "Characters/B/Materials/Same"),
+            ("texture", "Characters/C/Textures/Same"),
+        ]
+
+        def work(job):
+            for kind, path in stages:
+                J.progress("Working on Same", export_asset=(kind, path))
+                reached.set()
+                if not advance.wait(4):
+                    return {"ok": False}
+                advance.clear()
+            J.begin_publication()
+            reached.set()
+            if not advance.wait(4):
+                return {"ok": False}
+            return {"ok": True}
+
+        record = self.submit(work)
+        for n, (kind, path) in enumerate(stages, 1):
+            self.assertTrue(reached.wait(4))
+            reached.clear()
+            snapshot = self.manager.snapshot(record["id"], "A")
+            self.assertEqual(snapshot["export_asset"], {"kind":kind, "game_rel":path, "sequence":n})
+            self.assertNotIn("export_asset", self.manager.history("A")["jobs"][0])
+            persisted = self.manager.directory / (record["id"] + ".json")
+            self.assertNotIn("export_asset", json.loads(persisted.read_text(encoding="utf-8")))
+            with self.assertRaises(ValueError):
+                self.manager.snapshot(record["id"], "B")
+            advance.set()
+        self.assertTrue(reached.wait(4))
+        self.assertNotIn("export_asset", self.manager.snapshot(record["id"], "A"))
+        advance.set()
+        result = self.wait(record)
+        self.assertEqual(result["state"], "succeeded")
+        self.assertNotIn("export_asset", result)
+
+    def test_regular_export_worker_records_exact_milestones_in_activity(self):
+        project_root, output = str(self.project.parent), str(self.root / "exported")
+
+        def encode(stage, game_rel, _options):
+            (Path(stage) / "Fixture.uasset").write_bytes(b"package")
+            return game_rel
+
+        def pack(args):
+            self.assertEqual(args[0], "create_mod_iostore")
+            for ext in (".pak", ".ucas", ".utoc"):
+                Path(args[1] + ext).write_bytes(ext.encode())
+            return subprocess.CompletedProcess(args, 0)
+
+        with patch.multiple(C, PROJECTS_ROOT=project_root), \
+             patch.multiple(R, PROJECTS_ROOT=project_root, ASSETS_MODS=output), \
+             patch.object(J, "_instance", self.manager), \
+             patch.object(T, "_CACHE", str(self.root / "cache")), \
+             patch.object(T, 'stage_inject', side_effect=encode), patch.object(T, 'uat', side_effect=pack):
+            code, payload = call('/api/install_mod', {
+                "background": True, "mod_name": "Example", "items": ["UI/T_Test"],
+            })
+            self.assertEqual(code, 200)
+            job = self.wait(payload["job"])
+
+        self.assertEqual(job["state"], "succeeded", job.get("error"))
+        trace = job["export_trace"]
+        self.assertEqual([row["phase"] for row in trace], ["prepare", "build", "pack", "publish"])
+        self.assertTrue(all(row["state"] == "ended" and row["duration_ms"] >= 0 for row in trace))
+        self.assertTrue((Path(output) / "Example_9999999_P.utoc").is_file())
 
     def test_background_http_export_keeps_legacy_result_and_owner(self):
         project_root = str(self.project.parent)

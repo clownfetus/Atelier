@@ -1,4 +1,28 @@
-# Review screenshots
+# Atelier review and evidence
+
+[Documentation index](../README.md) · [North Star acceptance criteria](../north-star/README.md)
+
+## Candidate and feature checks
+
+- [Combined motion preflight](combined-motion-preflight-2026-12-19.md) records the earlier combined #191/#192 candidate and its verification limits. Rerun the relevant checks against a later head; this report is not a release verdict.
+- [Editor motion studies](editor-motion-studies-2026-12-19.md) describe the implemented candidate behaviours, baseline failures and the checks that were run.
+- [Asset handoffs](asset-handoffs.md) explains when the texture tile, mesh block and material disc can move, and when selection, static feedback or a confirmed result take precedence.
+- [Dependency compatibility review](modding-compatibility-2026-12-18.md) records the exact tool versions and the scope of the checks.
+
+## Diagnostics and experiments
+
+- [Library runtime benchmark](../library-runtime-benchmark.md) explains the repeatable source-UI timing setup and its limits.
+- [Mesh-fit experiment](experiments/MESH_FIT_EXPERIMENT.md) and [UV-area recolour proof](experiments/uv-area-recolour-proof.md) are experiments, not the default mesh-editing or recolour workflow.
+
+## Historical reviews
+
+- [Archived verification and design studies](../archive/README.md) indexes older checks with their original receipts and context.
+
+- [Material-ball study](material-ball-study/README.md) was a synthetic browser experiment. It is not the live editor or evidence of in-game material parity.
+- [Krackle review](motion-design-review.md) records an earlier motion system on its original review branch. It is not the current design guide.
+- [North Star audit adoption plan](../superpowers/plans/2026-12-19-north-star-audit-adoption.md) distinguishes the approved first fixes from planned work, prototype-only ideas and deferred evidence.
+
+## Review screenshots
 
 The [connected ink review](connected-ink/README.md) covers the fluid loading/save
 system, configuration discovery, and native light/dark installer appearance.

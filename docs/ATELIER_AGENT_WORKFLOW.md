@@ -2,6 +2,8 @@
 
 Start at the requested source revision. Confirm `git remote -v`, `git rev-parse HEAD` and `git status --short --branch`. Name the project, exact asset or release candidate, result and evidence before choosing a runner. For new patches start a topic branch from upstream `main`. For a review follow-up, continue the requested candidate branch.
 
+[Documentation index](README.md) · [Review and evidence index](review/README.md)
+
 ## Use these skills in any agent
 
 The three `SKILL.md` files and their linked references are plain Markdown. Read them from the repository at the requested revision, unpack the checked reference pack, or provide the relevant files as context if a client has no Skills feature. Preserve the links or include their targets. `agents/openai.yaml` is optional presentation metadata, not part of the instructions or a runtime requirement.

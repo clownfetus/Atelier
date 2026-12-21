@@ -1,0 +1,74 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Sun, 20 Dec 2026 16:56:48 +0000
+Subject: [PATCH] Keep the highest read order package when indexing package IDs
+ (#510)
+
+Backport upstream CUE4Parse commit b7205b2e7473005b29201283846b8f921a98870d (awagoner2019), with the upstream mount-order regression test. Retains the Atelier CUE4Parse pin and its separate glTF patch.
+---
+ .../Tests/FixturePatchPrecedenceTests.cs       |  2 +-
+ .../FileProvider/Vfs/FileProviderDictionary.cs | 18 +++++++++++++++---
+ 2 files changed, 16 insertions(+), 4 deletions(-)
+
+diff --git a/CUE4Parse.Tests/Fixtures/Tests/FixturePatchPrecedenceTests.cs b/CUE4Parse.Tests/Fixtures/Tests/FixturePatchPrecedenceTests.cs
+index 0930b63..6371b98 100644
+--- a/CUE4Parse.Tests/Fixtures/Tests/FixturePatchPrecedenceTests.cs
++++ b/CUE4Parse.Tests/Fixtures/Tests/FixturePatchPrecedenceTests.cs
+@@ -62,7 +62,7 @@ public void IoStorePatchOverridesDirectHardAndSoftAssetLoads()
+         AssertSelectedArchive(packageEntry, "CUE4ParseFixtures-PatchBase_0_P.utoc");
+     }
+ 
+-    [Fact(Skip = "CUE-PARSER-004: FilesById currently overwrites package IDs in mount order instead of read priority.")]
++    [Fact]
+     public void IoStorePatchPackageIdPrecedenceIsIndependentOfMountOrder()
+     {
+         using var provider = CreatePatchProvider(PatchContainerType.IoStore);
+diff --git a/CUE4Parse/FileProvider/Vfs/FileProviderDictionary.cs b/CUE4Parse/FileProvider/Vfs/FileProviderDictionary.cs
+index 311c887..6f70647 100644
+--- a/CUE4Parse/FileProvider/Vfs/FileProviderDictionary.cs
++++ b/CUE4Parse/FileProvider/Vfs/FileProviderDictionary.cs
+@@ -139,7 +139,7 @@ public void AddFiles(IReadOnlyDictionary<string, GameFile> newFiles, long readOr
+                     // only load the normal package in this dict for later use by IoPackage.ImportedPackages
+                     if (file is FIoStoreEntry { IsPackageData: true, IsOptionalPackage: false } ioEntry)
+                     {
+-                        (packageIndex ??= GetPackageIndex())[ioEntry.ChunkId.AsPackageId()] = file;
++                        AddPackage(packageIndex ??= GetPackageIndex(), ioEntry.ChunkId.AsPackageId(), file, readOrder);
+                     }
+                 }
+             }
+@@ -147,7 +147,7 @@ public void AddFiles(IReadOnlyDictionary<string, GameFile> newFiles, long readOr
+             {
+                 var packageIndex = GetPackageIndex();
+                 foreach (var (packageId, file) in packageFiles)
+-                    packageIndex[packageId] = file;
++                    AddPackage(packageIndex, packageId, file, readOrder);
+             }
+ 
+             _indicesBag.Add(new KeyValuePair<long, IReadOnlyDictionary<string, GameFile>>(readOrder, newFiles));
+@@ -157,10 +157,22 @@ public void AddFiles(IReadOnlyDictionary<string, GameFile> newFiles, long readOr
+             {
+                 var optionalSegmentIndex = GetOptionalSegmentPackageIndex();
+                 foreach (var (packageId, file) in optionalSegmentPackageFiles)
+-                    optionalSegmentIndex[packageId] = file;
++                    AddPackage(optionalSegmentIndex, packageId, file, readOrder);
+             }
+         }
+ 
++        /// <summary>
++        /// Indexes a package by id, keeping the one from the archive with the highest read order,
++        /// the same archive a lookup by path picks, whatever order the archives are mounted in.
++        /// </summary>
++        private static void AddPackage(ConcurrentDictionary<FPackageId, GameFile> packageIndex, FPackageId packageId, GameFile file, long readOrder)
++        {
++            packageIndex.AddOrUpdate(packageId,
++                static (_, arg) => arg.File,
++                static (_, existing, arg) => existing is VfsEntry { Vfs.ReadOrder: var existingReadOrder } && existingReadOrder > arg.ReadOrder ? existing : arg.File,
++                (File: file, ReadOrder: readOrder));
++        }
++
+         /// <summary>
+         /// Number of files that are actually listed. Files cooked as part of another file (see
+         /// <see cref="GameFile.IsHidden"/>) stay resolvable by path but are not enumerated.
+-- 
+2.56.1
+

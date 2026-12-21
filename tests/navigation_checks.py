@@ -347,12 +347,23 @@ def run_settings_navigation_checks(context, url, report, checks):
         settings.wait_for(state='hidden')
         assert menu.evaluate('el=>el===document.activeElement')
 
+        page.emulate_media(reduced_motion='no-preference')
+        page.evaluate("""() => {
+            const original = AtelierNorthContinuity.destination;
+            window.settingsDestinationRuns = [];
+            window.AtelierNorthContinuity = {...AtelierNorthContinuity, destination(node, focus) {
+                original(node, focus);
+                if (node.getAnimations().some(a => a.id === 'atelier-destination'))
+                    settingsDestinationRuns.push([node.id, document.activeElement === node]);
+            }};
+        }""")
         page.keyboard.press('Control+k')
         command = page.get_by_role('combobox', name='Search commands')
         command.fill('MCP')
         expect(page.get_by_role('option', name='Set up agent connection (MCP)')).to_be_visible()
         command.press('Enter')
         expect(setup_agent).to_be_focused()
+        assert page.evaluate('settingsDestinationRuns') == [['agent-setup-open', True]]
         assert setup_agent.evaluate("""el=>{
             const link=el.getBoundingClientRect(), body=el.closest('.setup-body').getBoundingClientRect();
             return link.top >= body.top && link.bottom <= body.bottom;
@@ -458,6 +469,25 @@ def run_settings_navigation_checks(context, url, report, checks):
         page.keyboard.press('Escape')
         assert review_button.evaluate('el=>el===document.activeElement')
         checks.append('Settings traps keyboard focus and returns it to the opener; Export Review opens the Mods folder field and resumes with its saved destination')
+
+        held = []
+        page.route('**/api/setup_status', lambda route: held.append(route))
+        previous_arrivals = page.evaluate('settingsDestinationRuns.length')
+        page.keyboard.press('Control+k')
+        command.fill('MCP')
+        with page.expect_request('**/api/setup_status'):
+            command.press('Enter')
+        page.wait_for_function("document.querySelector('#setup-loading').classList.contains('active')")
+        settings.locator('#setup-close').focus()
+        start_scroll = settings.locator('.setup-body').evaluate('el => el.scrollTop')
+        held.pop().fulfill(json=setup)
+        page.wait_for_function("!document.querySelector('#setup-loading').classList.contains('active')")
+        expect(settings.locator('#setup-close')).to_be_focused()
+        assert settings.locator('.setup-body').evaluate('el => el.scrollTop') == start_scroll
+        assert page.evaluate('settingsDestinationRuns.length') == previous_arrivals
+        page.keyboard.press('Escape')
+        settings.wait_for(state='hidden')
+        checks.append('An explicit Settings deep link marks the focused field once; a late settings response cannot redirect focus or scroll')
     finally:
         page.close()
 

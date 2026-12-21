@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-GB">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -207,7 +207,11 @@
       <code id="library-specimen-path"></code>
       <div class="library-specimen-actions">
         <button class="btn" id="library-specimen-animated" type="button" hidden>Find animated texture</button>
+        <button class="btn" id="library-specimen-angles" type="button" hidden>Inspect angles</button>
         <button class="btn" id="library-specimen-copy" type="button">Copy path</button>
+      </div>
+      <div id="library-specimen-angle-sheet" hidden>
+        <p role="status"></p><img hidden alt="Front, side and back views, left to right">
       </div>
       <p id="library-specimen-nameplate-note" hidden>This is the static fallback. It does not replace the animation.</p>
     </section>
@@ -365,10 +369,13 @@
           <i data-lucide="link-2" size="14" aria-hidden="true"></i> Also save to Lobby
         </label>
       </div>
-      <button class="sb-clear" id="mat-close" aria-label="Close material editor" title="Close material editor"><i data-lucide="x" size="16"></i></button>
+      <button class="sb-clear" id="mat-close" aria-label="Close material editor"><i data-lucide="x" size="16"></i></button>
     </div>
     <div id="mat-shared-banner" class="shared-banner" role="status" hidden></div>
-    <div id="mat-body" class="mat-body"></div>
+    <div class="material-editor-workspace">
+      <div id="mat-stage" class="material-editor-stage" hidden></div>
+      <div id="mat-body" class="mat-body"></div>
+    </div>
     <div class="mat-foot" role="group" aria-label="Edit actions">
       <span id="mat-status" class="mat-status" role="status"></span>
       <button class="btn" id="mat-undo" type="button" aria-keyshortcuts="Control+Z Meta+Z" disabled title="Undo (Ctrl+Z)">Undo</button>
@@ -397,6 +404,7 @@
         <h3>Capture this view</h3>
         <button id="viewport-saved-looks" type="button">Save or compare looks…</button>
         <label>Image name<input id="viewport-capture-name" maxlength="100" placeholder="Edited skin"></label>
+        <button id="viewport-crop-preview" type="button">Preview capture framing</button>
         <button id="viewport-poster">Save poster PNG</button><button id="viewport-share-card" type="button" title="Use a static halftone trim in the footer only">Save share card PNG</button><button id="viewport-spec-sheet">Save spec sheet PNG</button><button id="viewport-turnaround">Save turnaround sheet PNG</button><button id="viewport-turntable">Save turntable WebP</button><button id="viewport-turntable-webm">Save turntable WebM</button>
         <button id="viewport-galacta-portrait" type="button" title="Download a 684 × 684 PNG without labels or swatches">Save Galacta portrait PNG</button>
         <button id="capture-last-output" type="button" hidden>View last output</button>
@@ -499,7 +507,9 @@
       <details class="vp-shortcuts"><summary>Navigation &amp; shortcuts</summary><p>Drag to orbit · Right-drag to pan · Scroll to zoom<br>Arrow keys pan · Shift + arrows orbit (focus the model)<br>F — fit · W — wireframe · G — grid<br>1 — front · 3 — right · 7 — top<br>Double-click a part to frame it.</p><span id="viewport-stats" role="status">No model loaded</span></details>
       </div></details>
         </div>
-        <div id="viewport-texture-backlight" aria-hidden="true" hidden></div>
+        <div id="viewport-texture-backlight" aria-hidden="true" hidden>
+          <div class="vp-spectrum"><i></i></div>
+        </div>
         <canvas id="viewport-canvas" tabindex="0" aria-label="3D model. Drag to orbit, right-drag to pan, scroll to zoom. Arrow keys pan; Shift plus arrows orbits. F fits the model; 1, 3 and 7 select front, right and top views; W toggles wireframe; G toggles grid." aria-describedby="viewport-navigation"></canvas>
         <div id="skin-vfx-guide" aria-hidden="true" hidden><span class="skin-vfx-guide-link"></span><span class="skin-vfx-guide-bone"></span><span class="skin-vfx-guide-point"></span></div>
         <div id="viewport-appearance" hidden><span class="viewport-appearance-glyph" aria-hidden="true"></span><span>Loading model appearance…</span></div>
@@ -618,6 +628,7 @@
       <span id="viewport-navigation">Drag to orbit <span aria-hidden="true">·</span> Pan <span aria-hidden="true">·</span> Zoom</span>
       <div class="vp-status-line">
         <span id="viewport-status" role="status" aria-live="polite">Ready</span>
+        <button type="button" id="viewport-material-retry" class="btn btn-sm" hidden>Retry textures</button>
         <i class="vp-status-icon" data-outcome="success" data-lucide="check" size="18" aria-hidden="true"></i>
         <i class="vp-status-icon" data-outcome="warning" data-lucide="alert-triangle" size="18" aria-hidden="true"></i>
         <i class="vp-status-icon" data-outcome="error" data-lucide="x" size="18" aria-hidden="true"></i>
@@ -1006,6 +1017,24 @@
           <span class="motion-preview-logo"></span>
         </div>
         <p class="setup-note">Each button plays on the real glyph, with your Motion setting. Choose a setting above to compare them.</p>
+        <details id="assembly-preview">
+          <summary>Inspect logo assembly</summary>
+          <canvas width="990" height="567" role="img" aria-label="Tile, mesh and disc assembling into the Atelier mark"></canvas>
+          <div class="motion-preview-buttons">
+            <button type="button" class="btn" data-play>Replay</button>
+            <button type="button" class="btn" data-contact aria-pressed="false">Contact close-up</button>
+            <select class="setup-input" aria-label="Playback speed">
+              <option value="1">1×</option><option value="0.5">0.5×</option><option value="0.25">0.25×</option>
+            </select>
+          </div>
+          <div class="motion-preview-buttons">
+            <input type="range" min="0" aria-label="Assembly time in milliseconds">
+            <span class="assembly-time" aria-hidden="true"></span>
+            <button type="button" class="btn" data-time="570">Impact</button>
+            <button type="button" class="btn" data-time="710">Halftone</button>
+          </div>
+          <p class="setup-note"></p>
+        </details>
       </div>
       <p class="setup-note" data-settings-group="behaviour">Hero and skin colours decorate artwork. Controls, selections and text follow your chosen theme.</p>
       <div class="setup-field" data-settings-group="behaviour">
@@ -1153,7 +1182,7 @@
     </div>
     <div class="modal-row">
       <button class="btn" id="reset-cancel">Cancel</button>
-      <button class="btn primary" id="reset-ok">
+      <button class="btn primary danger" id="reset-ok">
         <i data-lucide="trash-2" size="14"></i>
         Reset everything
       </button>
@@ -1346,6 +1375,7 @@
 <script src="/static/motion/logo-entrance-ui.js"></script>
 <script src="/static/motion/north-star.js"></script>
 <script src="/static/north-continuity.js"></script>
+<script src="/static/motion/asset-handoff.js"></script>
 <script src="/static/motion/config-discovery.js"></script>
 <script src="/static/folder-icons.js"></script>
 <script src="/static/folder-emblems.js"></script>
@@ -1404,6 +1434,8 @@
 <script src="/static/vfx-motionboard-data.js"></script>
 <script src="/static/vfx-motionboard.js"></script>
 <script src="/static/reference-diagrams.js"></script>
+<script src="/static/material-ball.js"></script>
+<script src="/static/material-ball-ui.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/curve-vfx-editors.js"></script>
 <script src="/static/setup-settings.js"></script>

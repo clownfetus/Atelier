@@ -25,6 +25,7 @@
      3. MATH, COLOUR & PRECOMPUTED 26-DEGREE HALFTONE GRID
      ======================================================================== */
   const IMPACT = 570;
+  const SCREEN = IMPACT + 140;
   const T = 1800;
   const SEAM_X = 202;
   const SEAM_Y = 146;
@@ -44,7 +45,7 @@
 
   // At header size a 7.5u cell would be 0.93 CSS pixels. Resample the
   // original screen and proportional radii in local space for the click only.
-  function buildHalftone(step) {
+  function* buildHalftone(step) {
     const pieceDots = [[], [], []];
     const hCtx = document.createElement('canvas').getContext('2d');
     const angle = 26 * Math.PI / 180;
@@ -106,15 +107,36 @@
           pieceDots[2].push({ x, y, baseR, dist, diag, col: mixRgb([255, 208, 20], [255, 194, 226], blushMix) });
         }
       }
+      yield; // A complete grid column is a safe point to return to the browser.
     }
     hCtx.restore();
     return pieceDots;
   }
   const screens = new Map();
-  function screenFor(compact) {
+  function screenFor(compact, pause) {
     const step = compact ? 25 : 7.5;
-    if (!screens.has(step)) screens.set(step, buildHalftone(step));
-    return screens.get(step);
+    if (!screens.has(step)) screens.set(step, {columns:buildHalftone(step)});
+    const screen = screens.get(step);
+    while (!screen.dots && !pause?.()) {
+      const next = screen.columns.next();
+      if (next.done) screen.dots = next.value;
+    }
+    return screen.dots;
+  }
+
+  // Calculate the screen during a visible build, without painting a result.
+  // An immediate finish (or a host without idle callbacks) uses the same
+  // iterator synchronously. No timer or worker milestone gates the receipt.
+  function prepareStage(host) {
+    if (!window.requestIdleCallback || screens.get(7.5)?.dots) return;
+    function prepare(deadline) {
+      if (document.hidden || mode() !== 'full' || host.dataset.glyphState !== 'busy' || !stageEligible(host)) return;
+      const until = performance.now() + 3;
+      if (!screenFor(false, () => deadline.timeRemaining() < 1 || performance.now() >= until)) {
+        window.requestIdleCallback(prepare);
+      }
+    }
+    window.requestIdleCallback(prepare);
   }
 
   /* ========================================================================
@@ -191,6 +213,24 @@
     return g;
   }
 
+  const gradientCache = new WeakMap();
+  function contextGradients(c) {
+    let entry = gradientCache.get(c);
+    if (!entry) {
+      entry = { light: [null, null, null], dark: [null, null, null], rim: [null, null, null] };
+      gradientCache.set(c, entry);
+    }
+    return entry;
+  }
+  function getPieceGradient(c, i, light) {
+    const bucket = light ? contextGradients(c).light : contextGradients(c).dark;
+    return bucket[i] || (bucket[i] = createPieceGradient(c, i, light));
+  }
+  function getRimGradient(c, i) {
+    const bucket = contextGradients(c).rim;
+    return bucket[i] || (bucket[i] = createRimGradient(c, i));
+  }
+
   function drawAuras(c, gain, light, waveTime, age) {
     if (gain <= 0.004) return;
     const breathe = 1 + 0.05 * Math.sin(waveTime * 2.1);
@@ -241,7 +281,7 @@
 
   function draw(c, {w = 680, h = 410, t = T, liveSec = 0, scale = 0.94,
                     bgColor = null, light = false, compact = false, gain = 1,
-                    useHalftone = true, showAuras = true, DPR = c.canvas.width / w} = {}) {
+                    useHalftone = true, showAuras = true, focus = 0, DPR = c.canvas.width / w} = {}) {
     const pieceDots = screenFor(compact);
     const dotGain = compact ? 25 / 7.5 : 1;
     const rimGain = compact ? 2.2 : 1;
@@ -262,7 +302,9 @@
 
     // Preserve the mesh tip in a 56px bar during the first lift.
     const inset = compact ? 21 * scale * (1 - smooth(t / 380)) : 0;
-    c.translate(w / 2, h / 2 + inset);
+    // Only the opt-in Settings close-up moves the camera towards the disc.
+    scale *= Math.pow(2.65, focus);
+    c.translate(w / 2 - focus * scale * 4.385, h / 2 + inset - focus * scale * 16);
     c.scale(scale * (1 + punch), scale * (1 + punch));
     c.translate(-197.615, -130);
 
@@ -275,6 +317,7 @@
     for (let i = 0; i < 3; i++) {
       const tf = pos[i];
       c.save();
+      c.globalAlpha = 1;
       c.translate(tf.x, tf.y);
       if (tf.rot !== 0) {
         c.translate(tf.px, tf.py);
@@ -297,7 +340,7 @@
         c.clip(P[i]);
 
         c.globalAlpha = aiGain;
-        c.fillStyle = createPieceGradient(c, i, light);
+        c.fillStyle = getPieceGradient(c, i, light);
         c.fill(P[i]);
 
         // Masked 26-degree halftone dots
@@ -335,7 +378,7 @@
 
         // Double-stroke specular rim
         c.save();
-        c.strokeStyle = createRimGradient(c, i);
+        c.strokeStyle = getRimGradient(c, i);
         c.lineJoin = 'round';
         c.globalAlpha = (light ? 0.18 : 0.26) * aiGain;
         c.lineWidth = rimGain * 6.5;
@@ -485,8 +528,10 @@
       }
     }, options);
     document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); }, options);
+    // Remove the replay action in the same turn as the dial, including native Settings.
+    window.addEventListener('atelier:preferences', syncMotion, options);
     const policy = new MutationObserver(syncMotion);
-    policy.observe(root, {attributes:true, attributeFilter:['data-motion-mode','data-palette']});
+    policy.observe(root, {attributes:true, attributeFilter:['data-palette']});
     still.addEventListener('change', syncMotion, options);
     window.addEventListener('pagehide', destroy, {once:true, signal:signal.signal});
     syncMotion();
@@ -496,12 +541,56 @@
     return api;
   }
 
+  const stageKinds = ['texture', 'mesh', 'material'];
+  // The original pieces are aligned here but the mesh is still raised and
+  // the disc is out of its seat. Both SVG and Canvas share this exact pose.
+  const STAGE_FIT = 380;
+  function stageFitPiece(kind) {
+    const id = stageKinds.indexOf(kind);
+    if (id < 0) return null;
+    const ns = 'http://www.w3.org/2000/svg', tf = pose(STAGE_FIT)[id];
+    const group = document.createElementNS(ns, 'g');
+    group.setAttribute('transform', 'translate(220 155) scale(.78) translate(-197.615 -130)');
+    const spring = document.createElementNS(ns, 'g');
+    spring.setAttribute('data-relay-spring', '');
+    const shape = document.createElementNS(ns, id < 2 ? 'path' : 'circle');
+    shape.setAttribute('fill', rgbCss(BASE_RGB[id]));
+    shape.setAttribute('transform', 'translate(' + tf.x + ' ' + tf.y + ') rotate(' +
+      (tf.rot * 180 / Math.PI) + ' ' + tf.px + ' ' + tf.py + ')');
+    if (id < 2) {
+      shape.setAttribute('d', SVG_PATHS[id]);
+    } else {
+      shape.setAttribute('r', '50');
+      shape.setAttribute('cx', SEAM_X);
+      shape.setAttribute('cy', SEAM_Y);
+    }
+    spring.append(shape);
+    group.append(spring);
+    return group;
+  }
+
+  // One playhead drives the pose, screen, light and camera, including manual seeks.
+  function drawPreview(context, t, closeUp) {
+    const focus = closeUp ? smooth((t - 140) / 410) * (1 - smooth((t - 960) / 620)) : 0;
+    draw(context, {w:660, h:378, t, focus, scale:.78 + .1 * smooth(t / 380),
+      gain:1 - smooth((t - 1280) / (T - 1280)),
+      light:(root.dataset.glyphSurface || root.dataset.theme) === 'light'});
+  }
+
   // Paint on the same stage as the settled SVG. The receipt's controls and live
   // text are not coupled to the renderer and stay available from the first frame.
-  function playStage(host) {
-    if (!host?.isConnected || host.getBoundingClientRect().width < 96 || mode() !== 'full' || document.hidden) return null;
+  function stageEligible(host) {
+    if (!host?.isConnected || host.dataset.glyphTier !== 'stage') return false;
+    const {width,height} = host.getBoundingClientRect();
+    return width >= 96 && height >= 96;
+  }
+  function playStage(host, {contacts = []} = {}) {
+    if (!stageEligible(host) || mode() !== 'full' || document.hidden) return null;
     const canvas = document.createElement('canvas');
-    const context = canvas.getContext('2d');
+    // Only the small, one-shot receipt surface needs a software backing
+    // hint. On a cold WebView2 the first gradients and clipped dots otherwise
+    // stall presentation at contact. Keep the reference drawing unchanged.
+    const context = canvas.getContext('2d', {willReadFrequently:true});
     if (!context) return null;
     canvas.className = 'north-star-stage';
     canvas.setAttribute('aria-hidden', 'true');
@@ -510,6 +599,10 @@
     canvas.height = 310 * dpr;
     host.append(canvas);
     host.dataset.northStar = 'playing';
+    // Once success is confirmed, fit the full opaque mark even when only
+    // one kind travelled. Missing kinds never make a catch-up flight.
+    const offset = contacts.some(kind => stageKinds.includes(kind)) ? STAGE_FIT : 0;
+    host.dataset.northStarBeat = offset ? 'fitting' : 'assembly';
     const control = new AbortController();
     const options = {signal: control.signal};
     let frame = 0;
@@ -518,6 +611,7 @@
       control.abort();
       canvas.remove();
       delete host.dataset.northStar;
+      delete host.dataset.northStarBeat;
     };
     const policy = () => { if (mode() !== 'full' || document.hidden) stop(); };
     still.addEventListener('change', policy, options);
@@ -525,9 +619,16 @@
     window.addEventListener('atelier:preferences', policy, options);
     window.addEventListener('pagehide', stop, options);
     const start = performance.now();
+    let previous = offset;
     function tick(now) {
-      const t = Math.max(0, now - start);
-      if (t >= T || !host.isConnected || !host.getClientRects().length || mode() !== 'full' || document.hidden) return stop();
+      const elapsed = offset + Math.max(0, now - start);
+      if (elapsed >= T || !stageEligible(host) || mode() !== 'full' || document.hidden) return stop();
+      // Sample contact and the full screen in order, even across a missed
+      // frame. The next frame rejoins the same clock and never extends T.
+      const t = previous < IMPACT && elapsed >= IMPACT ? IMPACT
+        : previous < SCREEN && elapsed >= SCREEN ? SCREEN : elapsed;
+      previous = t;
+      if (offset && t === IMPACT) host.dataset.northStarBeat = 'contact';
       draw(context, {w:440, h:310, DPR:dpr, scale:.78, t,
         gain:1-smooth((t-1280)/(T-1280)),
         light:(root.dataset.glyphSurface || root.dataset.theme) === 'light'});
@@ -536,6 +637,6 @@
     try { tick(start); } catch (_) { stop(); return null; }
     return stop;
   }
-  window.AtelierNorthStar = Object.freeze({mount, playStage, mode});
+  window.AtelierNorthStar = Object.freeze({mount, prepareStage, playStage, stageFitPiece, stageEligible, mode, drawPreview, duration:T});
   window.AtelierNorthStar.mount(document.querySelector('#topbar .studio-brand'));
 })();

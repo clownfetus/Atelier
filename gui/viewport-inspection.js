@@ -1,12 +1,15 @@
 import * as THREE from 'three';
+import { createViewportPreparation } from './viewport-preparation.js';
 import { createCaptureHandoff } from './viewport-capture-handoff.js';
-import { createViewportPicking } from './viewport-picking.js';
+import { createSurfaceAnchorProbe, createViewportPicking } from './viewport-picking.js';
 import { createViewportEffects } from './viewport-effects.js';
 import { createGalleryStage } from './viewport-gallery-stage.js';
 import { drawShareCardTrim } from './viewport-share-card.js';
 import { verifiedBinding } from './assembly-data.js';
 import { materialProofRows, materialProofSnapshot } from './viewport-proof.js';
 import { createSavedLooks } from './viewport-saved-looks.js';
+import { createCaptureProof } from './viewport-capture-preview.js';
+import { createReviewTween, reviewMotionAllowed } from './viewport-review-motion.js';
 import { isHairSlot, hasShadowUV, characterSurfaceDetails, applyPreviewOrm, eyeShadowLayer, previewOpacityMap, previewEffects, translucentTextureSlot, loadYggrootRuneAtlas, hairShadowSources, preparePreviewTexture, repairCollapsedPreviewNormals, addLunaEyeAtlasUV } from './viewport-materials.js';
 
 const $ = id => document.getElementById(id);
@@ -16,6 +19,8 @@ const directions = {perspective:[.32,.10,1], front:[0,0,1], back:[0,0,-1], left:
 export function createViewportInspection(api) {
   const {renderer, scene, camera, controls, grid, modelRoot, lights, invalidate} = api;
   const handoffs = createCaptureHandoff(api);
+  const preparation = createViewportPreparation(renderer, scene, camera);
+  renderer.domElement.addEventListener('webglcontextrestored', preparation.reset);
   let view = 'perspective', fitOnResize = true, wireframe = false, showGrid = true;
   let gameGrid = false;
   const gameStage = createGalleryStage($('viewport-stage'), refresh, () => reducedMotion.matches, api.beginGalleryLoad);
@@ -81,92 +86,138 @@ export function createViewportInspection(api) {
     syncProofDisclosure();
   });
   const raycaster = new THREE.Raycaster(), pointer = new THREE.Vector2();
-  const surfaceAtRay = createViewportPicking(raycaster, modelRoot);
+  const pickSurfaceAtRay = createViewportPicking(raycaster, modelRoot);
+  const surfaceAtRay = () => api.withSurfaceIsolation ? api.withSurfaceIsolation(pickSurfaceAtRay) : pickSurfaceAtRay();
   let hoverFrame = 0, hoverTimer = 0, pendingHover = null, lastHover = -Infinity;
   let down = null, opener = null, assetsLoading = false;
   let related = null;
   // The inspector module, CPU wireframe and source image are requested only on opening UV X-Ray.
   let uvInspector = null, uvSurface = null, uvOpen = false, uvRequest = 0;
+  let uvOpener = null;
+  const uvPanel = $('viewport-uv-panel'), uvToggle = $('viewport-uv-toggle'), matSection = $('viewport-mat-section');
+  function uvMessage(text, kind = 'info') {
+    const status = document.createElement('p');
+    status.className = 'vp-uv-module-status';
+    status.dataset.kind = kind;
+    status.setAttribute('role', 'status');
+    uvPanel.replaceChildren(status);
+    status.textContent = text;
+  }
+  function returnUVFocus() {
+    const target = uvOpener?.isConnected && uvOpener.getClientRects().length && !uvOpener.matches(':disabled')
+      ? uvOpener : uvToggle;
+    target.focus({preventScroll:true});
+  }
   // Lightweight 3D surface reticle for live 2D UV → 3D mesh registration loupe.
   const uvMarker = new THREE.Mesh(
     new THREE.RingGeometry(0.65, 1.0, 24),
-    new THREE.MeshBasicMaterial({ color: 0xeb9a72, side: THREE.DoubleSide, depthTest: false, toneMapped: false }),
+    new THREE.MeshBasicMaterial({ color: 0xeb9a72, side: THREE.DoubleSide, depthTest: true, depthWrite: false, transparent: true, toneMapped: false }),
   );
+  uvMarker.name = 'UV surface reticle';
   uvMarker.visible = false;
   uvMarker.renderOrder = 999;
   scene.add(uvMarker);
-  const _uvA = new THREE.Vector3(), _uvB = new THREE.Vector3(), _uvC = new THREE.Vector3();
-  function showUvMarker(payload) {
-    invalidate();
-    if (!payload || !uvOpen || showcaseMode) { uvMarker.visible = false; return; }
-    const { u, v, layout, surface } = payload;
-    const geom = surface?.object?.geometry;
-    const pos = geom?.getAttribute('position');
-    if (!pos || !layout?.attribute) { uvMarker.visible = false; return; }
-    const { attribute, index, start, end } = layout;
-    for (let i = start; i < end; i += 3) {
-      const i0 = index ? index.getX(i) : i;
-      const i1 = index ? index.getX(i + 1) : i + 1;
-      const i2 = index ? index.getX(i + 2) : i + 2;
-      const u0 = attribute.getX(i0), v0 = attribute.getY(i0);
-      const u1 = attribute.getX(i1), v1 = attribute.getY(i1);
-      const u2 = attribute.getX(i2), v2 = attribute.getY(i2);
-      const minU = Math.min(u0, u1, u2), maxU = Math.max(u0, u1, u2);
-      const minV = Math.min(v0, v1, v2), maxV = Math.max(v0, v1, v2);
-      if (u < minU - 1e-4 || u > maxU + 1e-4 || v < minV - 1e-4 || v > maxV + 1e-4) continue;
-      const d00 = (u1 - u0) * (u1 - u0) + (v1 - v0) * (v1 - v0);
-      const d01 = (u1 - u0) * (u2 - u0) + (v1 - v0) * (v2 - v0);
-      const d11 = (u2 - u0) * (u2 - u0) + (v2 - v0) * (v2 - v0);
-      const d20 = (u - u0) * (u1 - u0) + (v - v0) * (v1 - v0);
-      const d21 = (u - u0) * (u2 - u0) + (v - v0) * (v2 - v0);
-      const denom = d00 * d11 - d01 * d01;
-      if (Math.abs(denom) < 1e-10) continue;
-      const bw = (d11 * d20 - d01 * d21) / denom;
-      const cw = (d00 * d21 - d01 * d20) / denom;
-      const aw = 1 - bw - cw;
-      if (aw >= -0.02 && bw >= -0.02 && cw >= -0.02) {
-        _uvA.fromBufferAttribute(pos, i0);
-        _uvB.fromBufferAttribute(pos, i1);
-        _uvC.fromBufferAttribute(pos, i2);
-        const world = _uvA.multiplyScalar(aw).addScaledVector(_uvB, bw).addScaledVector(_uvC, cw).applyMatrix4(surface.object.matrixWorld);
-        uvMarker.position.copy(world);
-        const dist = camera.position.distanceTo(world);
-        uvMarker.scale.setScalar(Math.max(0.004, dist * 0.012));
-        uvMarker.quaternion.copy(camera.quaternion);
-        uvMarker.visible = true;
-        return;
-      }
-    }
-    uvMarker.visible = false;
+  const uvMotion = createReviewTween();
+  let uvTracked = false, uvEcho = false, uvScale = 1, uvAnchor = null, uvTouched = 0;
+  const uvWorld = new THREE.Vector3();
+  const probeUvAnchor = createSurfaceAnchorProbe(camera,raycaster,modelRoot,surfaceAtRay);
+  function clearUvMarker() {
+    uvAnchor = null;
+    uvMotion.cancel(); uvTracked = uvEcho = false;
+    if (uvMarker.visible) { uvMarker.visible = false; invalidate(); }
   }
-  async function openUV() {
+  function resolveUvAnchor(anchor) {
+    if (!anchor || showcaseMode || capture || regions || wireframe || comparison !== 'edited' ||
+        cameraMove || weightedMotion) return false;
+    return probeUvAnchor(anchor, uvWorld);
+  }
+  function positionUvMarker() {
+    const dist = camera.position.distanceTo(uvWorld);
+    uvScale = Math.max(0.004, dist * 0.012);
+    uvMarker.position.copy(uvWorld).lerp(camera.position,0.0002);
+    uvMarker.quaternion.copy(camera.quaternion);
+  }
+  function showUvMarker(anchor, confirm = false) {
+    if (!uvOpen || !resolveUvAnchor(anchor)) { clearUvMarker(); return false; }
+    uvAnchor = anchor; uvTouched = performance.now();
+    const point = uvWorld;
+    const entering = !uvTracked;
+    if (uvEcho && uvMarker.position.distanceToSquared(point) > uvScale * uvScale) {
+      uvMotion.cancel(); uvEcho = false; uvMarker.material.opacity = 1;
+    }
+    uvTracked = uvMarker.visible = true;
+    positionUvMarker();
+    if (confirm && reviewMotionAllowed(3)) {
+      uvEcho = true;
+      uvMotion.run(260, t => {
+        const kick = Math.sin(Math.PI*t) * (1-t);
+        uvMarker.scale.setScalar(uvScale * (1 + .62*kick));
+        uvMarker.material.opacity = 1;
+        if (t === 1) uvEcho = false;
+        invalidate();
+      }, 3);
+      return true;
+    }
+    if (uvEcho) { invalidate(); return true; }
+    uvMarker.scale.setScalar(uvScale);
+    if (entering) uvMotion.run(110, t => { uvMarker.material.opacity = t; invalidate(); });
+    else invalidate();
+    return true;
+  }
+  async function openUV({restoreFocus = false} = {}) {
     invalidate();
     if (showcaseMode && !uvOpen) return;
     const request = ++uvRequest;
+    if (!uvOpen) {
+      const focused = document.activeElement;
+      uvOpener = matSection.contains(focused) || focused?.closest('.assembly-geometry-actions') ? focused : uvToggle;
+    }
     uvOpen = !uvOpen;
     if (uvOpen) api.cancelPickColour?.();
-    $('viewport-uv-toggle').setAttribute('aria-expanded', String(uvOpen));
-    $('viewport-uv-panel').hidden = !uvOpen; $('viewport-mat-section').hidden = uvOpen;
-    if (!uvOpen) { uvMarker.visible = false; uvInspector?.clear(); return; }
+    uvToggle.setAttribute('aria-expanded', String(uvOpen));
+    uvPanel.hidden = !uvOpen; matSection.hidden = uvOpen;
+    if (!uvOpen) {
+      clearUvMarker();
+      uvInspector?.clear();
+      if (restoreFocus) returnUVFocus();
+      uvOpener = null;
+      return;
+    }
+    if (uvOpener !== uvToggle && document.activeElement !== uvToggle) uvToggle.focus({preventScroll:true});
     try {
       if (!uvInspector) {
+        uvMessage('Loading UV X-Ray…');
         const {createUVInspector} = await import('./viewport-uv.js');
         if (request !== uvRequest || !uvOpen) return;
-        uvInspector = createUVInspector({host:$('viewport-uv-panel'), fetch:api.fetch, materials:api.materials, label:api.label, onUvHover:showUvMarker});
+        uvInspector = createUVInspector({host:uvPanel, fetch:api.fetch, materials:api.materials, label:api.label, onUvHover:showUvMarker,
+          onUvConfirm:point=>showUvMarker(point,true), onUvReset:clearUvMarker});
       }
       uvInspector.select(uvSurface);
-    } catch (error) {
-      if (request === uvRequest) $('viewport-uv-panel').textContent = `UV X-Ray unavailable: ${error.message}`;
+    } catch {
+      if (request !== uvRequest) return;
+      const text = 'UV X-Ray could not load. Close UV X-Ray to return to the material controls.';
+      const status = $('viewport-uv-status');
+      if (uvInspector && status && !status.closest('[hidden]')) {
+        status.textContent = text; status.dataset.kind = 'warning';
+      } else if (!uvInspector) uvMessage(text, 'warning');
     }
   }
-  function clearUV() { clearHover(); uvSurface = null; uvMarker.visible = false; uvInspector?.clear(); }
-  $('viewport-uv-toggle').addEventListener('click', openUV);
+  function clearUV() { clearHover(); uvSurface = null; clearUvMarker(); uvInspector?.clear(); }
+  uvToggle.addEventListener('click', () => openUV());
+  function dismissUV(event) {
+    if (!uvOpen || event.defaultPrevented || event.key !== 'Escape' ||
+        !(uvPanel.contains(event.target) || event.target === uvToggle || event.target === renderer.domElement)) return;
+    event.preventDefault(); event.stopPropagation();
+    void openUV({restoreFocus:true});
+  }
+  $('viewport-box').addEventListener('keydown', dismissUV);
   window.addEventListener('pagehide', () => { clearUV(); uvMarker.geometry.dispose(); uvMarker.material.dispose(); }, {once:true});
   const reducedMotion = (window.AtelierMotionPolicy?.query() || matchMedia('(prefers-reduced-motion: reduce)'));
   const effects = createViewportEffects({renderer,scene,camera,modelRoot,grid,reduced:reducedMotion});
-  let cameraMove = null, weightedMotion = null;
+  let cameraMove = null, weightedMotion = null, lightingMove = null;
   // Showcase keeps its own floor toggle so its default look stays floorless.
   let showcaseMode=false,showcaseBackdrop=null,showcaseGrid=false;
+  let showcasePresented = false;
   // Inspection overlays would leak into Showcase captures, so Showcase disables them with a reason.
   const editingControls=new Map(['viewport-wireframe','viewport-regions','viewport-edited','viewport-original','viewport-wipe','viewport-qa-ghost','viewport-qa-backfaces','viewport-qa-stress'].map(id=>[id,$(id)?.title || '']));
   let meshQa = null, meshQaPromise = null;
@@ -181,8 +232,9 @@ export function createViewportInspection(api) {
           modelRoot,
           objects: () => api.objects(),
           primaryMeshRel: () => api.primaryMeshRel?.() || '',
+          meshPath: api.meshPath,
           notify: (msg, kind) => api.notify?.(msg, kind),
-          onChanged: syncMeshQaUI,
+          onChanged: syncMeshQaUI, invalidate,
         });
         return meshQa;
       });
@@ -285,6 +337,7 @@ export function createViewportInspection(api) {
           renderer,
           fetchTexture: api.fetch,
           frame: (instant, preserve) => frame(instant, preserve),
+          invalidate,
           notify: (msg, kind) => api.notify?.(msg, kind),
           onChanged: syncShowcaseDuoUI,
         });
@@ -369,11 +422,16 @@ export function createViewportInspection(api) {
   function drawShowcase(){
     if(!showcaseArt()){showcaseBackdrop?.remove();showcaseBackdrop=null;return;}
     if(!showcaseBackdrop){showcaseBackdrop=document.createElement('canvas');showcaseBackdrop.className='vp-showcase-backdrop';showcaseBackdrop.setAttribute('aria-hidden','true');$('viewport-stage').prepend(showcaseBackdrop);}
+    // A cold toon pass may still be linking. Keep the old floor and its
+    // background together until the model can change in the same paint.
+    showcaseBackdrop.hidden = !showcasePresented && modelRoot.children.length > 0;
     const width=Math.max(1,$('viewport-stage').clientWidth),height=Math.max(1,$('viewport-stage').clientHeight-58);
     showcaseBackdrop.width=width;showcaseBackdrop.height=height;
     const context=showcaseBackdrop.getContext('2d');if(context)window.AtelierShowcaseArt.draw(context,width,height,showcaseDrawOptions());
   }
   function setShowcase(value){
+    finishLighting();
+    if (!value) showcasePresented = false;
     showcaseMode=!!value;$('viewport-showcase').setAttribute('aria-pressed',String(showcaseMode));
     $('viewport-stage').classList.toggle('vp-showcase',showcaseMode);showcaseBackdrop?.remove();showcaseBackdrop=null;
     const select=$('viewport-backdrop');
@@ -402,11 +460,22 @@ export function createViewportInspection(api) {
   }
   // The loaded appearance simply replaces the old one; Showcase rebuilds its toon variants from it.
   function materialize() { if(showcaseMode)setShowcase(true); }
-  reducedMotion.addEventListener('change', () => { if (reducedMotion.matches) finishCamera(); invalidate(); });
+  const settleDirectMotion = () => {
+    if (reviewMotionAllowed(3)) return;
+    if (cameraMove?.arc) finishCamera();
+    finishLighting();
+    invalidate();
+  };
+  reducedMotion.addEventListener('change', () => { if (reducedMotion.matches) finishCamera(); settleDirectMotion(); invalidate(); });
+  window.addEventListener('atelier:preferences', settleDirectMotion);
+  document.addEventListener('visibilitychange', settleDirectMotion);
+  matchMedia('(forced-colors: active)').addEventListener('change', settleDirectMotion);
   window.addEventListener('pagehide', () => {toonGradient.dispose();replacedCopy.dispose();}, {once:true});
 
   function worldBoxes() {
     const boxes = [];
+    meshQa?.syncPose();
+    showcaseDuo?.syncPose();
     modelRoot.updateMatrixWorld(true);
     modelRoot.traverseVisible(mesh => {
       if (!mesh.isMesh) return;
@@ -441,7 +510,58 @@ export function createViewportInspection(api) {
     return {point, canvas, bounds:parts};
   }
 
+  const handoffPoints = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  const handoffCentre = new THREE.Vector3();
+
+  // Find a point on this exact triangle group in the current still pose.
+  // Project only a bounded sample and raycast once to reject occluded groups.
+  function sectionHandoffPoint(section) {
+    if (!section?.material?.visible || !section.mesh_game_rel || !section.triangles ||
+        wireframe || comparison === 'wipe' || regions || cameraMove || weightedMotion || capture || showcaseMode) return null;
+    const mesh = section.object, geometry = mesh.geometry, canvas = renderer.domElement;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height || !geometry.attributes.position) return null;
+    mesh.updateWorldMatrix(true, false);
+    camera.updateMatrixWorld();
+    const candidates = [];
+    const count = Math.min(section.triangles, 18);
+    for (let i = 0; i < count; i++) {
+      const face = section.start + 3 * Math.floor((i + .5) * section.triangles / count);
+      if (face + 2 >= section.end) continue;
+      for (let j = 0; j < 3; j++) {
+        const index = geometry.index ? geometry.index.getX(face + j) : face + j;
+        mesh.getVertexPosition(index, handoffPoints[j]).applyMatrix4(mesh.matrixWorld);
+      }
+      handoffCentre.copy(handoffPoints[0]).add(handoffPoints[1]).add(handoffPoints[2]).divideScalar(3).project(camera);
+      if (!Number.isFinite(handoffCentre.x + handoffCentre.y + handoffCentre.z) ||
+          Math.max(Math.abs(handoffCentre.x), Math.abs(handoffCentre.y)) >= .97 || Math.abs(handoffCentre.z) >= 1) continue;
+      for (const vertex of handoffPoints) vertex.project(camera);
+      const [a,b,c] = handoffPoints;
+      const signedArea = (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+      if ((section.material.side === THREE.FrontSide && signedArea <= 0) ||
+          (section.material.side === THREE.BackSide && signedArea >= 0)) continue;
+      const area = Math.abs(signedArea);
+      const x = rect.left + (handoffCentre.x + 1) * rect.width / 2;
+      const y = rect.top + (1 - handoffCentre.y) * rect.height / 2;
+      candidates.push({x, y, area});
+    }
+    if (!candidates.length) return null;
+    candidates.sort((first, second) => second.area - first.area);
+    let best = null;
+    for (const candidate of candidates) {
+      if (document.elementFromPoint(candidate.x, candidate.y) === canvas) { best = candidate; break; }
+    }
+    if (!best) return null;
+    const hit = pick({clientX:best.x, clientY:best.y});
+    const start = (hit?.faceIndex ?? -1) * 3;
+    return hit?.object === mesh && hit.material === section.material && start >= section.start && start < section.end
+      ? {x:best.x, y:best.y} : null;
+  }
+
   function frame(keepDirection = false, smooth = false, focusBox = null) {
+    // Fit/ground always use the authored arrangement, including a manual
+    // request while the optional separation is partway through.
+    if (showcaseDuo?.state().separating) showcaseDuo.settle();
     const parts = focusBox ? [focusBox] : worldBoxes();
     const box = parts.reduce((box,part)=>box.union(part),new THREE.Box3());
     if (box.isEmpty()) return;
@@ -504,7 +624,22 @@ export function createViewportInspection(api) {
   const _yAxis = new THREE.Vector3(0, 1, 0), _weightedOff = new THREE.Vector3();
   const _axisInv = new THREE.Quaternion(), _axisVec = new THREE.Vector3(), _axisLastQ = new THREE.Quaternion(NaN, NaN, NaN, NaN);
   const _axisSpecs = [['x', 1, 0, 0], ['y', 0, 1, 0], ['z', 0, 0, 1]];
+  const _arcOrientation = new THREE.Quaternion();
+  const _arcOffset = new THREE.Vector3();
+  const _arcBack = new THREE.Vector3(0,0,1);
   function updateCamera() {
+    if (cameraMove?.arc) {
+      const arc = cameraMove.arc;
+      if (capture || !reviewMotionAllowed(3)) { finishCamera(); return; }
+      const t = Math.min(1, (performance.now() - cameraMove.start) / 220);
+      if (t >= 1) { finishCamera(); return; }
+      _arcOrientation.slerpQuaternions(arc.from, arc.to, t*t*(3-2*t));
+      // Orbit around the current subject target, never chord through it.
+      camera.position.copy(cameraMove.target).add(_arcOffset.copy(_arcBack)
+        .applyQuaternion(_arcOrientation).multiplyScalar(arc.distance));
+      camera.quaternion.copy(_arcOrientation);
+      return;
+    }
     if (cameraMove) {
       const t = Math.min(1,(performance.now()-cameraMove.start)/260), eased = 1-(1-t)**3;
       camera.position.lerpVectors(cameraMove.from,cameraMove.to,eased);
@@ -655,6 +790,7 @@ export function createViewportInspection(api) {
     comparison = mode;
     for (const value of ['edited','original','wipe']) $('viewport-' + value).setAttribute('aria-pressed', String(value === mode));
     syncComparisonChrome();
+    if (mode !== 'wipe') clearComparisonPin();
     if (entered && !$('viewport-comparison').hidden) {
       window.AtelierMotion?.choiceDetent?.mark($('viewport-comparison'), $('viewport-wipe-line'));
     }
@@ -859,7 +995,7 @@ export function createViewportInspection(api) {
   }
 
   // Showcase honours View settings; the canonical mod-card poster ignores them.
-  function renderPass(original = false, showcase = false, comic=false,canonical=false) {
+  function renderPass(original = false, showcase = false, comic=false,canonical=false, interactive=false) {
     const restore = [];
     const gridVisible=grid.visible,toon=comic&&lighting!=='hero-gallery'&&(canonical||!['flat','emissive'].includes(lighting));
     const {showAbilityWeapons} = api.materials();
@@ -871,7 +1007,11 @@ export function createViewportInspection(api) {
       const shown = m => m.userData?.heldDuplicate || (m.userData?.previewAbilityWeapon && !showAbilityWeapons)
         ? replacedCopy : !m.visible ? m : displayMaterial(m, original, showcase, toon, mesh);
       mesh.material = Array.isArray(mesh.material) ? mesh.material.map(shown) : shown(mesh.material);
+      if (interactive) preparation.observe(mesh);
     });
+      if (interactive && !preparation.ready()) return false;
+      if (interactive && comic) showcaseDuo?.tick();
+      if (interactive && !showcase) api.advanceTextureScan?.();
       const previousClear = renderer.autoClear;
       try {
         if (!canonical && gameBackdrop() && gameStage.render(renderer)) renderer.autoClear = false;
@@ -880,20 +1020,43 @@ export function createViewportInspection(api) {
         } else renderer.render(scene, camera);
       } finally { renderer.autoClear = previousClear; }
       if (!canonical && lighting !== 'flat' && !(regions && !showcase)) effects.drawBloom();
+      if (interactive && comic && showcaseMode && !showcasePresented) {
+        showcasePresented = true;
+        if (showcaseBackdrop) showcaseBackdrop.hidden = false;
+      }
     }
-    finally { for (const [mesh, material] of restore) mesh.material = material;grid.visible=gridVisible; }
+    finally {
+      if (interactive) preparation.finish();
+      for (const [mesh, material] of restore) mesh.material = material;
+      grid.visible = gridVisible;
+    }
   }
 
   function render(showcase = false,comic=showcaseMode,canonical=false) {
     const captured=showcase;
-    const moving = () => !!cameraMove || !!weightedMotion || effects.moving() || (gameBackdrop() && gameStage.moving());
+    if (captured || canonical) showcaseDuo?.settle();
+    if (captured || canonical || capture || comic || comparison === 'wipe') api.stopTextureScan?.();
+    const separating = !captured && !canonical && showcaseDuo?.state().separating;
+    meshQa?.syncPose();
+    showcaseDuo?.syncPose();
+    const moving = () => separating || !!cameraMove || !!weightedMotion || !!lightingMove || effects.moving() || (gameBackdrop() && gameStage.moving());
+    if (captured || capture) finishLighting(); else updateLighting();
+    if (captured || canonical || capture || showcaseMode) api.settleArtwork?.();
     effects.beginFrame();
     showcase ||= comic;
     if (!captured) { updateCamera(); updateAxes(); }
+    if (uvAnchor && !captured) {
+      if ((api.deforming?.() && performance.now() - uvTouched > 250) ||
+          !resolveUvAnchor(uvAnchor)) clearUvMarker();
+      else positionUvMarker();
+    }
+    // Alternate render passes (capture/wipe) must not contain inspection ink.
+    uvMarker.visible = !!uvAnchor && !showcase && !capture;
     const originalFor = material => originals.get(material);
     if (comparison !== 'wipe' || showcase) {
-      renderPass(!showcase && comparison === 'original', showcase,comic,canonical);
-      if (!showcase) effects.drawOutline(related || hovered, comparison === 'original' ? originalFor : null);
+      if (renderPass(!showcase && comparison === 'original', showcase, comic, canonical, !captured && !capture && !canonical) === false) return true;
+      if (!showcase && effects.drawOutline(related || hovered, comparison === 'original' ? originalFor : null,
+        false, capture ? null : preparation)) return true;
       return moving();
     }
     const size = renderer.getSize(new THREE.Vector2());
@@ -984,9 +1147,38 @@ export function createViewportInspection(api) {
     frame(true,true,new THREE.Box3().setFromObject(hit.object));
     event.preventDefault();
   });
-  controls.addEventListener('start', () => { finishCamera(false); fitOnResize = false; view = 'custom'; $('viewport-view').value = view; clearHover(); });
+  controls.addEventListener('start', () => { clearPoseGuide(); finishCamera(false); fitOnResize = false; view = 'custom'; $('viewport-view').value = view; clearHover(); });
 
-  function chooseView(value) { view = value; $('viewport-view').value = value; frame(); }
+  const orbitViews = new Set(['front','right','back','left']);
+  function chooseView(value) {
+    const select = $('viewport-view');
+    if (capture || !Object.hasOwn(directions, value)) { select.value = view; return; }
+    view = value; select.value = value;
+    if (!orbitViews.has(value) || bounds().isEmpty()) { frame(); return; }
+
+    finishCamera(false);
+    const target = controls.target.clone();
+    const start = camera.position.clone(), fromQ = camera.quaternion.clone();
+    const distance = start.distanceTo(target);
+    if (distance < 1e-6) { frame(); return; }
+    const up = new THREE.Vector3(0,1,0);
+    const to = target.clone().addScaledVector(_arcOffset.fromArray(directions[value]), distance);
+    const damping = controls.enableDamping;
+    controls.enableDamping = false; controls.update();
+    // Named view steps change direction, not the user's pan target or zoom.
+    // Prevent late automatic framing from silently replacing that decision.
+    fitOnResize = false;
+    const toQ = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(to, target, up));
+    controls.target.copy(target);
+    if (reviewMotionAllowed(3) && fromQ.angleTo(toQ) > 1e-4) {
+      camera.position.copy(start); camera.quaternion.copy(fromQ);
+      cameraMove = {start:performance.now(),to,target,up,damping,
+        arc:{from:fromQ,to:toQ,distance}};
+    } else {
+      camera.position.copy(to); camera.up.copy(up); controls.update(); controls.enableDamping = damping;
+    }
+    invalidate();
+  }
   $('viewport-view').addEventListener('change', event => chooseView(event.target.value));
   $('viewport-fit').addEventListener('click', () => frame(true,true));
   $('viewport-wireframe').addEventListener('click', () => { wireframe = !wireframe; $('viewport-wireframe').setAttribute('aria-pressed', String(wireframe)); invalidate(); });
@@ -1017,12 +1209,7 @@ export function createViewportInspection(api) {
     wakanda: { hemi: [0xfff6e5, 0x614934, .64], key: [0xfff1d2, 1.95, 1.1, 2.6, 1.4], fill: [0xffc98b, .68, -1.5, .8, -1.0], env: .62 },
     yggsgard: { hemi: [0xe0eeff, 0x4f3d22, .54], key: [0xffe19c, 1.78, 1.4, 2.2, 1.5], fill: [0x8cc8ff, .85, -1.6, 1.0, -1.2], env: .54 },
   };
-  function applyLighting(mode) {
-    const backdrops = $('viewport-backdrop');
-    if (mode === 'hero-gallery' && backdrops.value === 'gradient') backdrops.value = 'game';
-    else if (lighting === 'hero-gallery' && mode !== 'hero-gallery' && backdrops.value === 'game') backdrops.value = 'gradient';
-    lighting = mode;
-    const preset = LIGHT_PRESETS[mode] || LIGHT_PRESETS.studio;
+  function writeLightPreset(preset) {
     const [hemi, key, fill, rim] = lights;
     if (hemi) { hemi.color.setHex(preset.hemi[0]); hemi.groundColor?.setHex(preset.hemi[1]); hemi.intensity = preset.hemi[2]; }
     if (key) { key.color.setHex(preset.key[0]); key.intensity = preset.key[1]; key.position.set(preset.key[2], preset.key[3], preset.key[4]); }
@@ -1034,9 +1221,65 @@ export function createViewportInspection(api) {
     }
     scene.environmentIntensity = preset.env;
     renderer.toneMappingExposure = preset.exposure ?? 1;
+  }
+
+  function readLighting() {
+    return {
+      rig:lights.map(light => light && ({
+        colour:light.color.clone(), ground:light.groundColor?.clone(), position:light.position.clone(),
+        intensity:light.intensity, visible:light.visible,
+      })),
+      env:scene.environmentIntensity, exposure:renderer.toneMappingExposure,
+    };
+  }
+  const lerpLight = THREE.MathUtils.lerp;
+  function drawLighting(from, to, t) {
+    lights.forEach((light, index) => {
+      if (!light) return;
+      const a = from.rig[index], b = to.rig[index];
+      light.color.lerpColors(a.colour, b.colour, t);
+      if (a.ground && b.ground) light.groundColor.lerpColors(a.ground, b.ground, t);
+      light.position.lerpVectors(a.position, b.position, t);
+      light.intensity = lerpLight(a.intensity, b.intensity, t);
+      // At the endpoints, honour the authored visibility bit (including an
+      // invisible rim); only let it illuminate while its fade is nonzero.
+      light.visible = t === 1 ? b.visible : a.visible || b.visible;
+    });
+    scene.environmentIntensity = lerpLight(from.env, to.env, t);
+    renderer.toneMappingExposure = lerpLight(from.exposure, to.exposure, t);
+  }
+  function finishLighting() {
+    if (!lightingMove) return;
+    const {to} = lightingMove;
+    lightingMove = null;
+    drawLighting(to, to, 1);
+  }
+  function updateLighting() {
+    if (!lightingMove) return;
+    if (!reviewMotionAllowed(3)) { finishLighting(); return; }
+    const {start,from,to} = lightingMove;
+    const t = Math.min(1, (performance.now() - start) / 210);
+    if (t === 1) { finishLighting(); return; }
+    drawLighting(from, to, t*t*(3-2*t));
+  }
+  function applyLighting(mode, direct = false) {
+    const backdrops = $('viewport-backdrop');
+    const compatible = direct && mode !== lighting && !capture && !regions && !wireframe && api.ready() && reviewMotionAllowed(3) &&
+      backdrops.value !== 'game' && ![mode, lighting].includes('hero-gallery') &&
+      Object.hasOwn(LIGHT_PRESETS, mode) && Object.hasOwn(LIGHT_PRESETS, lighting);
+    const from = compatible ? readLighting() : null;
+    finishLighting();
+    if (mode === 'hero-gallery' && backdrops.value === 'gradient') backdrops.value = 'game';
+    else if (lighting === 'hero-gallery' && mode !== 'hero-gallery' && backdrops.value === 'game') backdrops.value = 'gradient';
+    lighting = mode;
+    writeLightPreset(LIGHT_PRESETS[mode] || LIGHT_PRESETS.studio);
+    if (from) {
+      lightingMove = {from,to:readLighting(),start:performance.now()};
+      drawLighting(from, from, 1);
+    }
     backdrop();
   }
-  $('viewport-lighting').addEventListener('change', event => applyLighting(event.target.value));
+  $('viewport-lighting').addEventListener('change', event => applyLighting(event.target.value, true));
   $('viewport-bloom').addEventListener('click', event => {
     const enabled = event.currentTarget.getAttribute('aria-pressed') !== 'true';
     invalidate();
@@ -1051,7 +1294,7 @@ export function createViewportInspection(api) {
     drawShowcase();
     refresh();
   }
-  $('viewport-backdrop').addEventListener('change',backdrop);
+  $('viewport-backdrop').addEventListener('change', () => { finishLighting(); backdrop(); });
   $('viewport-backdrop-color').addEventListener('input',backdrop); applyLighting($('viewport-lighting').value);
   for (const mode of ['edited','original','wipe']) $('viewport-' + mode).addEventListener('click', () => chooseComparison(mode));
   $('viewport-regions').addEventListener('click', toggleRegions);
@@ -1072,7 +1315,18 @@ export function createViewportInspection(api) {
   };
   wipeLine.addEventListener('pointerdown',event=>{clearComparisonPin();wipeLine.setPointerCapture(event.pointerId);moveWipe(event);event.preventDefault();});
   wipeLine.addEventListener('pointermove',event=>{if(wipeLine.hasPointerCapture(event.pointerId)) moveWipe(event);});
-  wipeLine.addEventListener('pointerup',event=>{if(wipeLine.hasPointerCapture(event.pointerId)) wipeLine.releasePointerCapture(event.pointerId);});
+  function settleWipe() {
+    if (comparison === 'wipe' && !$('viewport-comparison').hidden) {
+      window.AtelierMotion?.choiceDetent?.mark($('viewport-comparison'), wipeLine, 'viewport-wipe-release');
+    }
+  }
+  $('viewport-wipe-range').addEventListener('change', settleWipe);
+  wipeLine.addEventListener('pointerup', event => {
+    if (!wipeLine.hasPointerCapture(event.pointerId)) return;
+    wipeLine.releasePointerCapture(event.pointerId);
+    settleWipe();
+  });
+  wipeLine.addEventListener('pointercancel', clearComparisonPin);
   $('viewport-expand').addEventListener('click', () => {
     const expanded = $('viewport-box').classList.toggle('expanded');
     $('viewport-expand').setAttribute('aria-pressed', String(expanded));
@@ -1113,15 +1367,93 @@ export function createViewportInspection(api) {
     return output;
   }
 
+  function withPreviewRenderer(width, height, draw) {
+    const dimensions=renderer.getSize(new THREE.Vector2()), ratio=renderer.getPixelRatio();
+    const saved={position:camera.position.clone(), quaternion:camera.quaternion.clone(),
+      up:camera.up.clone(), target:controls.target.clone(), zoom:camera.zoom,
+      aspect:camera.aspect, near:camera.near, far:camera.far, fitOnResize,
+      gridPosition:grid.position.clone(), gridScale:grid.scale.clone(),
+      min:controls.minDistance, max:controls.maxDistance};
+    try {
+      renderer.setPixelRatio(1); renderer.setSize(width,height,false);
+      camera.aspect=width/height; camera.updateProjectionMatrix();
+      return draw();
+    } finally {
+      camera.position.copy(saved.position); camera.quaternion.copy(saved.quaternion);
+      camera.up.copy(saved.up); controls.target.copy(saved.target);
+      camera.aspect=saved.aspect; camera.zoom=saved.zoom; camera.near=saved.near; camera.far=saved.far;
+      controls.minDistance=saved.min; controls.maxDistance=saved.max; fitOnResize=saved.fitOnResize;
+      grid.position.copy(saved.gridPosition); grid.scale.copy(saved.gridScale);
+      camera.updateProjectionMatrix(); camera.updateMatrixWorld(true);
+      renderer.setPixelRatio(ratio); renderer.setSize(dimensions.x,dimensions.y,false);
+      invalidate();
+    }
+  }
+  function framePoster(mode) { if (mode !== 'use') frame(true); }
+  const captureProof = createCaptureProof({
+    identity:() => api.references?.identity?.().generation ?? revision,
+    async paint(mode) {
+      if (capture || cameraMove || weightedMotion || !api.ready() || bounds().isEmpty())
+        throw Error('Wait for the model or camera to settle, then open the framing preview again.');
+      const owner=api.references?.identity?.().generation ?? revision;
+      const backdropMode=viewport-backdrop.value;
+      if (showcaseMode && STUDIO_SHOWCASE_MODES.includes(backdropMode)) {
+        if (!await studioBackdrop(backdropMode).loaded)
+          throw Error('The selected backdrop could not load. Choose another backdrop and try again.');
+      }
+      if ((api.references?.identity?.().generation ?? revision)!==owner || capture || cameraMove || weightedMotion)
+        throw Error('The model or camera changed. Open the framing preview again.');
+      const width=420;
+      return withPreviewRenderer(width,width,()=>{
+        framePoster(mode); camera.lookAt(controls.target); render(true);
+        // 420/1400 of the real poster's image and 120px footer.
+        return posterCanvas(width,36);
+      });
+    },
+  });
+  function paintAngleBeat(canvas, saved) {
+    if (capture || !api.ready() || comparison !== 'edited' || regions || showcaseMode || uvOpen)
+      throw Error('Return to the ready Edited view to preview saved angles.');
+    const size=420, width=Math.max(1,Math.round(Math.min(size,size*saved.aspect)));
+    const height=Math.max(1,Math.round(Math.min(size,size/saved.aspect)));
+    withPreviewRenderer(width,height,()=>{
+      camera.position.fromArray(saved.position); camera.up.fromArray(saved.up);
+      camera.aspect=saved.aspect; camera.zoom=saved.zoom;
+      camera.updateProjectionMatrix();
+      camera.lookAt(new THREE.Vector3().fromArray(saved.target)); render(true);
+      if (canvas.width!==width || canvas.height!==height) { canvas.width=width; canvas.height=height; }
+      const ctx=canvas.getContext('2d');
+      ctx.clearRect(0,0,width,height); drawCaptureBackdrop(ctx,width,height);
+      ctx.drawImage(renderer.domElement,0,0,width,height);
+    });
+  }
+  let poseGuide = null;
+  const poseMotion = createReviewTween();
+  function clearPoseGuide() { poseMotion.cancel(); poseGuide?.remove(); poseGuide = null; }
+  function showPoseGuide() {
+    clearPoseGuide();
+    if (!reviewMotionAllowed(3) || !$('viewport-overlay').classList.contains('active')) return;
+    poseGuide = document.createElement('div');
+    poseGuide.className = 'vp-pose-match-guide';
+    poseGuide.setAttribute('aria-hidden', 'true');
+    poseGuide.dataset.poseMatchGuide = '';
+    poseGuide.innerHTML = '<svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" fill="none" aria-hidden="true"><path d="M1 9V1h8m82 0h8v8m0 82v8h-8m-82 0H1v-8" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>';
+    $('viewport-stage').append(poseGuide);
+    poseMotion.run(320, t => {
+      if (t === 1) { clearPoseGuide(); return; }
+      poseGuide.style.opacity = String(Math.sin(Math.PI*t)*.75);
+    }, 3);
+  }
+
   const savedLooks = api.references && createSavedLooks({
     ...api.references, objects:api.objects, meshPath:api.meshPath, materials:api.materials,
-    notify:api.notify,
+    notify:api.notify, acknowledgePose:showPoseGuide, paintAngleBeat,
     capture() {
       if (capture || !api.ready() || bounds().isEmpty()) throw Error('Wait for the model to finish loading.');
       if (comparison !== 'edited' || regions || showcaseMode || uvOpen) {
         throw Error('Open the Edited view and close Regions, UV X-Ray or Showcase to compare looks.');
       }
-      finishCamera();
+      finishCamera(); finishLighting();
       renderPass();
       const source = renderer.domElement, scale = Math.min(1, 1280/Math.max(source.width,source.height));
       const canvas = document.createElement('canvas');
@@ -1214,6 +1546,7 @@ export function createViewportInspection(api) {
   }
 
   async function captureTurnaroundSheet() {
+    showcaseDuo?.settle();
     if (capture || bounds().isEmpty() || !api.ready()) return;
     finishCamera();
     const controller = new AbortController(); capture = controller;
@@ -1377,6 +1710,7 @@ export function createViewportInspection(api) {
   }
 
   async function captureShowcase(turntable, shareCard = false) {
+    showcaseDuo?.settle();
     if (capture || bounds().isEmpty() || !api.ready()) return;
     finishCamera();
     const controller = new AbortController(); capture = controller;
@@ -1406,7 +1740,8 @@ export function createViewportInspection(api) {
         if (!image) throw new Error('The selected backdrop could not load. Choose another backdrop and try again.');
       }
       const width = turntable ? 720 : 1400;
-      renderer.setPixelRatio(1); renderer.setSize(width,width,false); camera.aspect = 1; camera.updateProjectionMatrix(); frame(true);
+      renderer.setPixelRatio(1); renderer.setSize(width,width,false); camera.aspect = 1; camera.updateProjectionMatrix();
+      framePoster(turntable ? 'fit' : captureProof.mode());
       const offset = camera.position.clone().sub(controls.target);
       if (turntable) {
         const radius = bounds().getBoundingSphere(new THREE.Sphere()).radius;
@@ -1456,6 +1791,7 @@ export function createViewportInspection(api) {
     }
   }
   async function captureTurntableWebm() {
+    showcaseDuo?.settle();
     if (capture || bounds().isEmpty() || !api.ready()) return;
     finishCamera();
     const controller = new AbortController(); capture = controller;
@@ -1523,6 +1859,7 @@ export function createViewportInspection(api) {
   }
 
   async function captureSpecSheet() {
+    showcaseDuo?.settle();
     if (capture || bounds().isEmpty() || !api.ready() || !window.AtelierMotion?.composeSpecSheet) return;
     finishCamera();
     const controller = new AbortController(); capture = controller;
@@ -1577,9 +1914,11 @@ export function createViewportInspection(api) {
   $('viewport-capture-cancel').addEventListener('click', () => capture?.abort());
 
   function clearMaterials() {
+    preparation.reset();
+    clearPoseGuide();
     clearUV();
     showcaseDuo?.clear();
-    effects.clear(); finishCamera(false);
+    effects.clear(); finishCamera(false); finishLighting();
     revision++; requestedMode++;
     for (const pair of variants.values()) { pair.standard.dispose(); pair.flat.dispose();pair.toon.dispose(); }
     for (const material of originals.values()) material.dispose();
@@ -1589,6 +1928,8 @@ export function createViewportInspection(api) {
     originalPromise = regionPromise = null; regions = false; updateRegions(); setComparison('edited'); clearHover();
   }
   function reset() {
+    captureProof.clear();
+    clearPoseGuide();
     savedLooks?.close();
     related = null;
     meshQa?.clearAll();
@@ -1611,7 +1952,7 @@ export function createViewportInspection(api) {
     $('viewport-overlay').classList.add('active');
     requestAnimationFrame(() => { if ($('viewport-overlay').classList.contains('active')) renderer.domElement.focus({preventScroll:true}); });
   }
-  function closed() { savedLooks?.close(); pinnedProof = null; syncComparisonChrome(); gameStage.use(''); clearUV(); meshQa?.clearAll(); showcaseDuo?.clear(); capture?.abort(); handoffs.reset(); finishCamera(false); if (opener?.isConnected) opener.focus({preventScroll:true}); }
+  function closed() { captureProof.clear(); clearPoseGuide(); savedLooks?.close(); pinnedProof = null; syncComparisonChrome(); gameStage.use(''); if (uvOpen) void openUV(); clearUV(); meshQa?.clearAll(); showcaseDuo?.clear(); capture?.abort(); handoffs.reset(); finishCamera(false); finishLighting(); if (opener?.isConnected) opener.focus({preventScroll:true}); }
   function keydown(event) {
     if (event.defaultPrevented || document.querySelector('#material-overlay.active')) return;
     if (event.key === 'Tab') {
@@ -1642,10 +1983,10 @@ export function createViewportInspection(api) {
     if(!appearanceGlyph&&host)try{appearanceGlyph=window.AtelierMotion?.glyph?.mount(host,{state:'busy',asset:'texture'})||null;}catch(_){appearanceGlyph=null;host.replaceChildren();}
   }
   return {frame, refresh, render, reset, clearMaterials, show, closed, keydown, materialize, setLoading,cardPoster,setShowcase,weightedSettle,
-    refreshProof:syncComparisonChrome, worklightGeometry,
+    refreshProof:syncComparisonChrome, worklightGeometry, sectionHandoffPoint,
     preserveFraming:()=>{fitOnResize=false;}, frameIfFit:()=>{if(fitOnResize)frame(true);}, setRelated:value=>{if(related!==value)invalidate();related=value;},
     selectSurface:surface=>{uvSurface=surface;if(uvOpen)uvInspector?.select(surface);},
     inspectSurface:surface=>{uvSurface=surface;if(!uvOpen)openUV();else uvInspector?.select(surface);},
     retireTexture:effects.retireTexture, presentationState:()=>({...effects.state(),moving:!!cameraMove,assetsLoading,showcase:showcaseMode,grid:grid.visible,floorMode:grid.userData.getMode?.()||'grid'}),
-    resized:() => { if (fitOnResize && !capture && !cameraMove) frame(true);drawShowcase();gameStage.redraw(); }, capturing:() => !!capture};
+    resized:() => { if (fitOnResize && !capture && !cameraMove) frame(true);drawShowcase();gameStage.redraw(); }, capturing:() => !!capture, isShowcase:() => showcaseMode};
 }

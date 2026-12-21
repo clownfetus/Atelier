@@ -80,6 +80,17 @@ and Linux build recipe (`.github/workflows/cmake-lx.yml` and `cmake/dependencies
 The Linux sources also include the Ubuntu Jammy glibc and Opus packages used by the tagged build.
 [Upstream Linux build log](https://github.com/vgmstream/vgmstream/actions/runs/40216535575/job/121238773139)
 
+## Patches to CUE4Parse
+
+`0001` preserves Atelier's glTF material-slot metadata and rig contract.
+
+`0002` backports [CUE4Parse #510](https://github.com/FabianFG/CUE4Parse/pull/510)
+without moving the source pin. When two IoStore archives contain the same
+package ID, the normal and optional package indexes prefer the higher read
+order, regardless of mount order. The patch also re-enables the upstream
+fixture in `FixturePatchPrecedenceTests` so this behaviour can be verified with
+synthetic base and patch archives.
+
 ## Patches to UAssetToolRivals
 
 `0001` — generate mips with the engine's linear-light 2×2 box filter (the previous sRGB-space

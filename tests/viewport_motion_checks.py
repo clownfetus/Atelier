@@ -101,6 +101,8 @@ def run_viewport_motion_checks(page, context, url, report, checks):
             assert motion_page.locator('#viewport-loading-motion-host svg').count() == 0
 
         start_mesh('Slow materials')
+        # Cold Studio initialises the room before it requests the first mesh.
+        motion_page.wait_for_function('__viewportMotion.state().modelRequests === 1')
         loader = motion_page.locator('#viewport-loading-motion-host')
         assert loader.get_attribute('data-glyph-state') == 'busy' and loader.get_attribute('data-glyph-asset') == 'mesh'
         assert loader.get_attribute('data-glyph-tier') == 'stage'

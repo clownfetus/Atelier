@@ -4,7 +4,7 @@ from playwright.sync_api import expect
 
 
 @contextmanager
-def tray_fixture(context, url, *, excluded=()):
+def tray_fixture(context, url, *, excluded=(), defer_viewport=False):
     tab = context.new_page()
     errors, writes = [], []
     tab.on('pageerror', lambda e: errors.append(str(e)))
@@ -29,7 +29,17 @@ def tray_fixture(context, url, *, excluded=()):
     tab.emulate_media(reduced_motion='no-preference')
     saved = None
     try:
-        tab.goto(url)
+        if defer_viewport:
+            # A cold module can delay DOMContentLoaded past the initial tray render.
+            pending = []
+            tab.route('**/static/viewport.js', lambda route: pending.append(route), times=1)
+            tab.goto(url, wait_until='commit')
+            tab.wait_for_function("""document.readyState === 'interactive' &&
+                document.querySelectorAll('#sidebar-list .sb-item').length === 3""")
+            pending[0].continue_()
+            tab.wait_for_load_state()
+        else:
+            tab.goto(url)
         saved = tab.evaluate("""() => Object.fromEntries(['motion', 'density', 'theme', 'appearance']
             .map(key => ['atelier.' + key, localStorage.getItem('atelier.' + key)]))""")
         tab.wait_for_function("document.querySelectorAll('#sidebar-list .sb-item').length===3 && !document.querySelector('.overlay.active')")
@@ -195,6 +205,42 @@ def run_arrival_checks(context, url, report, checks):
         checks.append('Only newly arrived project assets, not reattaching, filtering or project hydration, give one tray cue per batch')
 
 
+def run_row_interruptions(context, url, checks):
+    with tray_fixture(context, url) as (tab, items, writes):
+        items.extend([{**items[0], 'token': f'row{i}', 'game_rel': f'Fixture/{i}'} for i in range(15)])
+        tab.evaluate('loadSidebar()')
+        # Pause only the test animation so a natural finish cannot mask missing cancellation.
+        def mark():
+            tab.evaluate("""async () => {
+              await loadSidebar({savedPath:'Characters/1029/1029001/MI_Body'});
+              document.querySelector('#sidebar-list .north-trace span')?.getAnimations()[0]?.pause();
+            }""")
+            expect(tab.locator('#sidebar-list [data-trace=update]')).to_have_count(1)
+
+        mark()
+        tab.locator('#sidebar-list').evaluate('list => list.scrollTop = 100')
+        expect(tab.locator('.north-trace')).to_have_count(0)
+        tab.locator('#sidebar-list').evaluate('list => list.scrollTop = 0')
+        mark()
+        tab.locator('#tray-search').fill('Trim')
+        expect(tab.locator('.north-trace')).to_have_count(0)
+        tab.locator('#tray-search').fill('')
+        expect(tab.locator('.north-trace')).to_have_count(0)
+        mark()
+        tab.emulate_media(forced_colors='active')
+        expect(tab.locator('.north-trace')).to_have_count(0)
+        tab.emulate_media(forced_colors='none')
+        tab.locator('[data-theme-preset=contrast]').first.evaluate('button => button.click()')
+        assert tab.evaluate('AtelierNorthStar.mode()') == 'off'
+        items.append({**items[0], 'token': 'contrast', 'game_rel': 'Fixture/Contrast'})
+        assert not tab.evaluate("""async () => {
+          await loadSidebar();
+          return !!document.querySelector('.north-trace, .is-tray-impact, .mod-comp-seg.is-ripple');
+        }"""), 'High contrast must not fall back to another animated cue'
+        assert not writes
+        checks.append('Scroll, filtering and forced colours retire the row cue, with no animated fallback in high contrast')
+
+
 def run_single_toggle_checks(context, url, report, checks):
     with tray_fixture(context, url) as (tab, items, writes):
         tab.route('**/api/material_changes?*', lambda route: route.fulfill(json={'ok': True, 'changes': []}))
@@ -246,8 +292,75 @@ def run_single_toggle_checks(context, url, report, checks):
         checks.append('Toggling one of 394 edits keeps every tray row and focus, syncs the dock once and saves the exact excluded paths')
 
 
+def run_reflow_checks(context, url, report, checks):
+    with tray_fixture(context, url) as (tab, _, _):
+        result = tab.evaluate("""async () => {
+          const list = document.getElementById('sidebar-list');
+          list.style.maxHeight = '196px';
+          const row = token => list.querySelector('[data-token="' + token + '"]');
+          const asset = token => ({token, game_rel:'Fixture/Tray/' + token, name:token, file_type:'texture', selected:true});
+          const refresh = async () => { renderSidebar(); await Promise.resolve(); };
+          const moves = () => list.getAnimations({subtree:true}).filter(a =>
+            a.constructor === Animation && a.effect?.target.matches('.sb-item'));
+          const ghosts = () => document.querySelectorAll('.polish-ghost.sb-item').length;
+          const still = () => !moves().length && !ghosts();
+          const settle = async () => {
+            await Promise.allSettled(moves().map(a => a.finished));
+            await new Promise(resolve => setTimeout(resolve, 24));
+          };
+          const generated = Object.fromEntries(Array.from({length: 50}, (_, i) => ['edit'+i, asset('edit'+i)]));
+          sidebarData = {...sidebarData, ...generated};
+          await refresh(); await settle(); list.scrollTop = 0;
+          const focus = row('b').querySelector('.sb-check'); focus.focus({preventScroll:true});
+          sidebarData = {arrived:asset('arrived'), ...sidebarData};
+          await refresh();
+          const addition = {focused:document.activeElement === focus, moves:moves().length,
+            transforms:moves().every(a => a.effect.getKeyframes().every(k => 'transform' in k)),
+            duration:moves()[0]?.effect.getTiming().duration};
+          await settle();
+
+          const anchor = row('edit15'), check = anchor.querySelector('.sb-check');
+          anchor.scrollIntoView({block:'start', behavior:'instant'});
+          check.focus({preventScroll:true});
+          const inTray = () => anchor.getBoundingClientRect().top - list.getBoundingClientRect().top;
+          const before = inTray(), oldScroll = list.scrollTop;
+          sidebarData = {earlier:asset('earlier'), ...sidebarData};
+          await refresh(); await new Promise(requestAnimationFrame); await settle();
+          const anchored = {focus:document.activeElement === check, sameRow:row('edit15') === anchor,
+            delta:Math.abs(inTray() - before), scrolled:list.scrollTop > oldScroll,
+            visible:anchor.getBoundingClientRect().bottom > list.getBoundingClientRect().top,
+            calm:still()};
+
+          list.scrollTop = 0;
+          delete sidebarData.arrived; delete sidebarData.earlier;
+          await refresh();
+          const bulk = {moves:moves().length, ghosts:ghosts(), duration:moves()[0]?.effect.getTiming().duration};
+          await settle();
+          await refresh();
+          return {addition, anchored, bulk, repeated:still()};
+        }""")
+        addition, anchored, bulk = result['addition'], result['anchored'], result['bulk']
+        assert addition['focused'] and addition['transforms'] and 1 <= addition['moves'] <= 8, result
+        assert addition['duration'] <= 200, result
+        # The existing virtualized rows can exchange a 36px intrinsic placeholder for measured text.
+        # The same focusable asset must stay visible and within a few px, not jump a row.
+        assert all(anchored[k] for k in ('focus', 'sameRow', 'scrolled', 'visible', 'calm')) and anchored['delta'] <= 5, result
+        assert bulk['ghosts'] == 0 and 1 <= bulk['moves'] <= 8 and bulk['duration'] <= 200 and result['repeated'], result
+        for mode in ('calm', 'off', 'reduced', 'forced'):
+            tab.locator('#settings-motion').select_option(mode if mode in ('calm', 'off') else 'full', force=True)
+            tab.emulate_media(reduced_motion='reduce' if mode == 'reduced' else 'no-preference',
+                              forced_colors='active' if mode == 'forced' else 'none')
+            assert tab.evaluate("""async mode => {
+              sidebarData = {[mode]:{token:mode, game_rel:'Fixture/'+mode, name:mode, file_type:'texture'}, ...sidebarData};
+              renderSidebar(); await Promise.resolve();
+              return !document.getElementById('sidebar-list').getAnimations({subtree:true})
+                .some(a => a.constructor === Animation && a.effect?.target.matches('.sb-item'));
+            }""", mode), mode
+        checks.append('Real tray edits settle visible survivors once; an above-fold edit preserves the visible asset and keyboard focus; bulk, still modes and rerenders do not replay')
+
+
 def run_included_reveal_checks(context, url, report, checks):
-    with tray_fixture(context, url, excluded=('b',)) as (tab, items, writes):
+    with tray_fixture(context, url, excluded=('b',), defer_viewport=True) as (tab, items, writes):
         tab.locator('#search-scope').click()
         tab.locator('#search-input').fill('Absent')
         status = tab.locator('#tray-hidden-included')
@@ -287,4 +400,6 @@ def run_tray_motion_checks(context, url, report, checks):
     run_included_reveal_checks(context, url, report, checks)
     run_composition_checks(context, url, report, checks)
     run_arrival_checks(context, url, report, checks)
+    run_row_interruptions(context, url, checks)
     run_single_toggle_checks(context, url, report, checks)
+    run_reflow_checks(context, url, report, checks)

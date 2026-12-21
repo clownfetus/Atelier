@@ -355,7 +355,30 @@ def run_audio_studio_checks(context, url, checks):
         with wave.open(test_wav, 'wb') as wav:
             wav.setparams((1, 2, 48000, 48000, 'NONE', 'not compressed'))
             wav.writeframes(bytes(96000))
-        tab.route('**/api/audio/wav?*', lambda route: route.fulfill(body=test_wav.getvalue(), content_type='audio/wav'))
+        preview_url = '**/api/audio/wav?*'
+
+        def unavailable(route):
+            route.fulfill(status=503, body='Preview unavailable')
+
+        tab.route(preview_url, unavailable)
+        studio.locator('#as-ver-orig').click()
+        tab.emulate_media(reduced_motion='reduce')
+        wave_notice = studio.locator('.as-wave-notice')
+        play = studio.get_by_role('button', name='Play', exact=True)
+        play.press('Enter')
+        expect(wave_notice).to_have_text('This preview could not play. Select Play to retry or switch recording.')
+        expect(wave_notice).to_have_attribute('role', 'status')
+        expect(wave_notice).to_be_in_viewport()
+        assert studio.locator('.as-wave-card').evaluate("el => getComputedStyle(el).transitionDuration") == '0s'
+        expect(play).to_be_focused()
+        tab.unroute(preview_url, unavailable)
+        tab.route(preview_url, lambda route: route.fulfill(body=test_wav.getvalue(), content_type='audio/wav'))
+        play.press('Enter')
+        expect(studio.get_by_role('button', name='Pause', exact=True)).to_be_visible()
+        expect(wave_notice).to_be_empty()
+        studio.get_by_role('button', name='Pause', exact=True).press('Enter')
+        tab.emulate_media(reduced_motion='no-preference')
+        checks.append('A failed waveform preview reports locally without motion; Play retries the same source and keeps keyboard focus')
         tab.route('**/api/audio/mix', lambda route: route.fulfill(
             body=test_wav.getvalue(), content_type='audio/wav',
             headers={'X-Atelier-Wave': '{"peaks":[0.1,0.2],"duration":1,"lufs":-20}'}))
@@ -388,6 +411,28 @@ def run_audio_studio_checks(context, url, checks):
         expect(seek).to_be_focused()
         expect(seek).to_be_in_viewport()
         expect(seek).to_have_attribute('aria-valuenow', '50')
+        burst = seek.evaluate("""async control => {
+          // Synchronously send a burst through the existing keyboard seek
+          // handler. Observe the real canvas so a throttled label alone
+          // cannot pass this check.
+          await new Promise(resolve=>requestAnimationFrame(resolve));
+          const proto = CanvasRenderingContext2D.prototype;
+          const draw = proto.fillRect;
+          let waveformDraws = 0;
+          proto.fillRect = function(...args) {
+            if (this.canvas.id === 'as-wave-canvas' && args[0] === 0 && args[1] === 0) waveformDraws++;
+            return draw.apply(this, args);
+          };
+          try {
+            for (let i=0; i<16; i++) control.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight', bubbles:true}));
+            const immediate = {value: control.getAttribute('aria-valuenow'), draws:waveformDraws,
+              text:document.getElementById('as-time').textContent};
+            await new Promise(resolve=>requestAnimationFrame(resolve));
+            return {...immediate, nextDraws:waveformDraws};
+          } finally { proto.fillRect = draw; }
+        }""")
+        assert burst == {'value':'66','text':'0:00.66 / 0:01.00','draws':0,'nextDraws':1}, burst
+        checks.append('A burst of audio seeks updates the actual playhead and numeric readout immediately and paints one waveform frame')
         x, y = bounds['x'] + 10, bounds['y'] + bounds['height'] / 2
         tab.mouse.move(x, y)
         tab.mouse.down()
@@ -427,6 +472,18 @@ def run_audio_studio_checks(context, url, checks):
             const a = selected.getBoundingClientRect(), b = plate.getBoundingClientRect();
             return !plate.hidden && Math.abs(a.x - b.x) < 1 && Math.abs(a.width - b.width) < 1;
         }""", timeout=3000)
+        # The same controls and readout survive an accessibility change
+        # without adding a second cue over the waveform.
+        tab.emulate_media(reduced_motion='reduce')
+        for version in ('orig', 'edit'):
+            selector = studio.locator('#as-ver-' + version)
+            selector.press('Enter')
+            expect(selector).to_be_focused()
+            expect(selector).to_have_attribute('aria-pressed', 'true')
+            expect(studio.locator('#as-time')).to_have_text(scrubbed)
+            assert waveform.evaluate("el => el === document.getElementById('as-wave-canvas')")
+            assert studio.locator('.as-ab-segment .at-detent-plate').count() <= 1
+        tab.emulate_media(reduced_motion='no-preference')
         checks.append('Switching preview sources keeps focus, waveform and playback position with a single selection indicator')
         studio.get_by_text('Fine-tune gain, trim & fades').click()
         gain = studio.locator('#as-gain')
@@ -642,7 +699,11 @@ def _check_subtitle_search(tab, studio, english_row, checks):
         tab.evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
         assert 'Result for new' in hits.inner_text(), hits.inner_text()
         assert 'Obsolete result' not in hits.inner_text()
-        checks.append('Audio subtitle search keeps the current query when an older request finishes later')
+        searchbox.press('Escape')
+        expect(searchbox).to_have_count(0)
+        expect(studio.locator('#as-find-sub-btn')).to_be_focused()
+        expect(studio).to_be_visible()
+        checks.append('Audio subtitle search ignores late results; Escape dismisses it in place and restores focus')
     finally:
         tab.unroute('**/api/audio/subtitles/search?*', search)
 

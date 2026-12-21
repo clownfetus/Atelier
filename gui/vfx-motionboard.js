@@ -175,21 +175,27 @@
     function seek(value, continuous = false) {
       if (state.playing) setPlaying(false);
       state.time = D.clamp(value);
-      // Keep the cursor under the pointer. Only the per-track numbers are throttled.
+      // Keep the selected value under the pointer, not just the cursor. Only
+      // the secondary tracks wait for the throttled refresh.
       updateTime(!continuous);
       schedule();
+    }
+    function updateTrackValue(key, row = rows.get(key)) {
+      if (!row || row.element.hidden) return;
+      const group = byKey.get(key).g;
+      const mode = state.compare === 'original' ? 'original' : 'edited';
+      const value = D.sample(sourceStops(group, mode), state.time).map(fmt).join(' / ');
+      if (row.readout.textContent !== value) row.readout.textContent = value;
     }
     function updateTime(force = false) {
       root.style.setProperty('--mb-playhead', (state.time * 100) + '%');
       get('mb-scrub').value = String(state.time);
       get('mb-clock').textContent = state.time.toFixed(3) + ' · ' + Math.round(state.time * state.duration * 60) + 'f / ' + Math.round(state.duration * 60) + 'f';
+      updateTrackValue(state.selected);
       const now = performance.now();
       if (!force && now - lastReadout < 70) return;
       lastReadout = now;
-      for (const [key, row] of rows) if (!row.element.hidden) {
-        const group = byKey.get(key).g;
-        row.readout.textContent = D.sample(sourceStops(group, state.compare === 'original' ? 'original' : 'edited'), state.time).map(fmt).join(' / ');
-      }
+      for (const [key, row] of rows) if (key !== state.selected) updateTrackValue(key, row);
     }
     function refreshInspector(rebuild = false, forceValue = false) {
       const entry = activeGroup(); if (!entry) return;
@@ -261,7 +267,7 @@
     function choose(key, point = 0, channel = state.channel) {
       if (!byKey.has(key)) return;
       const old = state.selected; state.selected = key; state.point = point; state.channel = channel;
-      refreshInspector(true); if (rows.has(old)) plot(old); plot(key); schedule();
+      refreshInspector(true); if (rows.has(old)) plot(old); plot(key); updateTrackValue(key); schedule();
     }
     function setValue(value) {
       if (!Number.isFinite(value) || Math.abs(value) > 3.4028234663852886e38) {

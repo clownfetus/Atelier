@@ -269,12 +269,15 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         assert stage.get_attribute('data-atelier-motion') == 'glyph'
         assert stage.get_attribute('data-glyph-state') == 'busy' and stage.get_attribute('data-glyph-tier') == 'stage'
         assert stage.get_attribute('data-glyph-asset') is None, 'A build handles several asset types, so it shows Working'
-        assert stage.bounding_box()['height'] == 216
+        desktop_stage = stage.bounding_box()
+        assert abs(desktop_stage['height'] - desktop_stage['width'] * 310 / 440) < 1
         review.wait_for_timeout(900)
         review.screenshot(path=str(report / 'working-export-busy.png'))
         review.set_viewport_size({'width': 1024, 'height': 640})
-        assert stage.bounding_box()['height'] == 164
-        assert stage.locator('svg').bounding_box()['height'] == 164
+        compact_stage = stage.bounding_box()
+        assert 96 <= compact_stage['width'] < desktop_stage['width']
+        assert abs(compact_stage['height'] - compact_stage['width'] * 310 / 440) < 1
+        assert abs(stage.locator('svg').bounding_box()['height'] - compact_stage['height']) < 1
         action_box = overlay.locator('.export-review-actions').bounding_box()
         assert action_box['y'] >= 0 and action_box['y'] + action_box['height'] <= 640
         review.screenshot(path=str(report / 'working-export-compact.png'))
@@ -312,7 +315,8 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         assert 'mat MI_Body' not in overlay.inner_text()
         warning_box = warning.bounding_box()
         glyph_box = overlay.locator('.export-review-stage').bounding_box()
-        assert glyph_box['height'] == 156 and glyph_box['x'] > warning_box['x'] + warning_box['width']
+        assert abs(glyph_box['height'] - desktop_stage['height']) < 1
+        assert glyph_box['x'] > warning_box['x'] + warning_box['width']
         assert 'D:/Fixture/exported/Review.pak' in overlay.inner_text()
         review.evaluate("""Object.defineProperty(navigator, 'clipboard', {configurable:true, value:{
           writeText: async text => { window.copiedDiagnostics = text; }
@@ -625,6 +629,7 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
                 pass
         review.close()
     run_linked_texture_feedback_checks(context, url, report, checks)
+    run_export_in_place_checks(context, url, report, checks)
     run_export_review_glyph_checks(context, url, report, checks)
     run_import_dialog_glyph_checks(context, url, report, checks)
 
@@ -655,6 +660,15 @@ def run_linked_texture_feedback_checks(context, url, report, checks):
             renderSidebar(); return doInstallMod();
           };
           window.joins = [];
+          window.inclusions = [];
+          new MutationObserver(records => {
+            for (const record of records) for (const node of record.addedNodes) {
+              if (node.dataset?.trace === 'inclusion') inclusions.push([
+                node.closest('li').querySelector('code').textContent,
+                node.firstChild.getAnimations()[0]?.effect.getTiming().duration,
+              ]);
+            }
+          }).observe(document.body, {childList:true, subtree:true});
           // Preferences can refresh while the row appears (e.g. density changes).
           // An unchanged effective Full policy must not consume the new cue.
           new MutationObserver(records => {
@@ -689,8 +703,13 @@ def run_linked_texture_feedback_checks(context, url, report, checks):
             tab.emulate_media(reduced_motion='reduce' if reduced else 'no-preference',
                               forced_colors='active' if forced else 'none')
             tab.locator('#settings-motion').select_option(mode, force=True)
-            tab.evaluate('joins.length = 0; ends.length = 0; firstEndKeptCue = null; recheckLinks()')
+            tab.evaluate('inclusions.length = 0; joins.length = 0; ends.length = 0; firstEndKeptCue = null; recheckLinks()')
             expect(include).to_have_accessible_description('2 linked textures needed for export.')
+            panel.get_by_role('button', name='Find the fix', exact=True).click()
+            expect(include).to_be_focused()
+            assert include.evaluate("el => el.classList.contains('is-export-fix-target')") == (
+                mode == 'full' and not reduced and not forced), (mode, reduced, forced)
+            expect(labels).to_have_count(0)
             include.click()
             expect(labels).to_have_count(2)
             expect(labels.first).to_be_in_viewport()
@@ -702,6 +721,8 @@ def run_linked_texture_feedback_checks(context, url, report, checks):
             expected = [['Fixture/T', side] for side in ('::after', '::before')]
             actual, ended, early = tab.evaluate('[joins, ends, firstEndKeptCue]')
             assert sorted(actual) == (expected if animated else []), (mode, reduced, forced, actual)
+            assert tab.evaluate('inclusions') == ([['Fixture/T', 320]] if animated else [])
+            expect(panel.locator('.north-trace')).to_have_count(0)
             assert early is (True if animated else None), (mode, reduced, forced, early)
             assert sorted(ended) == ([['::after', 180], ['::before', 180]] if animated else []), ended
             panel.screenshot(path=str(report / ('linked-row-' + ('forced' if forced else 'reduced' if reduced else mode) + '.png')))
@@ -725,7 +746,7 @@ def run_linked_texture_feedback_checks(context, url, report, checks):
         expect(panel.locator('button.primary:visible')).to_have_text('Back to Mod tray')
         expect(panel.locator('#export-review-confirm')).to_be_disabled()
         expect(panel.locator('[data-joining]')).to_have_count(0)
-        assert not tab.evaluate('joins')
+        assert not tab.evaluate('joins.length || inclusions.length')
         # Real refresh, held at its asynchronous skin availability check. No receipt or
         # export action until it returns; a changed selection cannot earn a cue.
         def release_status():
@@ -817,6 +838,98 @@ def run_import_dialog_glyph_checks(context, url, report, checks):
 SNAPSHOT = """{project:'Smoke A', modName:'Glyph fixture', copyToMods:false, modsPath:'', skipped:0, excluded:[],
   included:[{name:'Body', game_rel:'Characters/1015/1015101/Materials/MI_1015101_Body', file_type:'material'},
             {name:'T_1015101_Cape_D', game_rel:'Characters/1015/1015101/Textures/T_1015101_Cape_D', file_type:'texture'}]}"""
+
+
+def run_export_in_place_checks(context, url, report, checks):
+    """Real progress and local recovery in the same compact Review pane."""
+    tab = context.new_page()
+    tab.set_viewport_size({'width': 900, 'height': 600})
+    errors = []
+    tab.on('pageerror', lambda error: errors.append(str(error)))
+    try:
+        tab.goto(url)
+        tab.wait_for_function('window.AtelierExportReview && window.atelierProject?.()')
+        tab.evaluate(f"""() => {{
+          document.querySelectorAll('#project-overlay,#setup-overlay,#update-overlay').forEach(e=>e.classList.remove('active'));
+          window.paneBatch = {{...{SNAPSHOT}, batch: true}};
+          window.paneSingle = {{...{SNAPSHOT}}};
+          window.paneCallbacks = {{confirm() {{}}, refresh() {{}}, reveal() {{}}, settings() {{}}}};
+          window.paneJob = {{id:'batch-progress-fixture', project:'Smoke A', kind:'export',
+            state:'running', stage:'Encoding texture…', can_cancel:true, current:1, total:3, updated:5}};
+          window.openPane = snapshot => AtelierExportReview.open(snapshot, paneCallbacks);
+          openPane(paneBatch);
+          document.querySelector('.export-review-banner').hidden = false;
+          window.paneTitleY = document.querySelector('#export-review-title').getBoundingClientRect().top;
+          AtelierExportReview.checking(paneBatch);
+        }}""")
+        panel = tab.locator('.export-review-modal')
+        title = panel.get_by_role('heading', name='Checking export destinations…')
+        expect(title).to_be_visible()
+        assert abs(title.bounding_box()['y'] - tab.evaluate('paneTitleY')) < 1, 'Review art must not move the heading'
+        tab.evaluate('AtelierExportReview.start(paneBatch); AtelierExportReview.attachJob(paneBatch,paneJob)')
+        status = panel.locator('#export-job-stage')
+        progress = panel.locator('#export-job-count')
+        expect(status).to_have_text('Encoding texture…')
+        expect(progress).to_have_text('1 of 3 profile variants processed')
+        assert status.evaluate("(node) => !node.closest('[aria-busy=true]')"), 'Do not mute the live phase'
+        tab.evaluate("""() => {
+          window.initialPhaseText = document.querySelector('#export-job-stage').firstChild;
+          AtelierExportReview.jobProgress({...paneJob, updated:6, current:2});
+          AtelierExportReview.jobProgress({...paneJob, updated:4, stage:'Stale phase…', current:0});
+        }""")
+        expect(progress).to_have_text('2 of 3 profile variants processed')
+        expect(status).to_have_text('Encoding texture…')
+        assert status.evaluate('(node) => node.firstChild === initialPhaseText'), 'Do not re-announce the same phase'
+        panel.screenshot(path=str(report / 'export-measured-progress.png'), animations='disabled')
+        tab.evaluate("AtelierExportReview.jobProgress({...paneJob, updated:7, current:2, total:0, stage:'Verifying…'})")
+        expect(status).to_have_text('Verifying…')
+        expect(progress).to_be_hidden()
+        tab.evaluate("document.getElementById('menu-btn').focus(); AtelierExportReview.finish(paneBatch, {ok:false,error:'Fixture output could not be written.'})")
+        expect(tab.locator('#menu-btn')).to_be_focused()
+        retry = panel.get_by_role('button', name='Retry export')
+        expect(retry).to_be_visible()
+        expect(retry).to_have_accessible_description('Fixture output could not be written.')
+        assert not panel.locator('.export-review-body').evaluate("""(node) => node.getAnimations().some(
+          a => a.effect.getKeyframes().some(k => k.translate || k.transform))"""), 'Failure must not move the body'
+        assert not panel.locator('canvas.north-star-stage').count()
+        tab.set_viewport_size({'width': 429, 'height': 390})
+        tab.emulate_media(reduced_motion='reduce', forced_colors='active')
+        retry.scroll_into_view_if_needed()
+        expect(retry).to_be_in_viewport()
+        expect(retry).to_have_accessible_description('Fixture output could not be written.')
+        tab.screenshot(path=str(report / 'export-local-recovery.png'), animations='disabled')
+        panel.get_by_role('button', name='Close').click()
+        tab.set_viewport_size({'width': 900, 'height': 600})
+        tab.emulate_media(reduced_motion='no-preference', forced_colors='none')
+
+        tab.evaluate("""() => {
+          window.cancelRequests = [];
+          AtelierJobs.cancelCurrent = () => new Promise(resolve => cancelRequests.push(resolve));
+          openPane(paneSingle);
+          AtelierExportReview.start(paneSingle);
+          AtelierExportReview.attachJob(paneSingle, {...paneJob, id:'single-fixture'});
+          const cancel = document.getElementById('export-job-cancel');
+          cancel.focus(); cancel.click(); cancel.click();
+        }""")
+        expect(progress).to_be_hidden()
+        cancel = panel.get_by_role('button', name='Cancel export')
+        assert tab.evaluate('cancelRequests.length') == 1, 'One click while cancelling must not send another request'
+        tab.evaluate("cancelRequests[0]({ok:false,error:'Cancel refused by the worker.'})")
+        expect(cancel).to_be_focused()
+        expect(cancel).to_have_accessible_description('Cancel refused by the worker.')
+        expect(panel.get_by_role('alert')).to_have_text('Cancel refused by the worker.')
+        tab.evaluate("""() => {
+          document.getElementById('export-job-cancel').click();
+          AtelierExportReview.finish(paneSingle, {ok:false,error:'Export ended while cancelling.'});
+          cancelRequests[1]({ok:false,error:'Old cancellation result'});
+        }""")
+        expect(panel.get_by_role('heading',name='Export failed')).to_be_visible()
+        expect(panel.get_by_role('button',name='Retry export')).to_have_accessible_description('Export ended while cancelling.')
+        expect(panel.get_by_text('Old cancellation result')).to_have_count(0)
+        assert not errors, errors
+        checks.append('Review: stable heading, measured batch count, quiet updates, focus-safe still failure and same-job cancellation recovery')
+    finally:
+        tab.close()
 
 
 def run_export_review_glyph_checks(context, url, report, checks):

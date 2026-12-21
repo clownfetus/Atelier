@@ -1,6 +1,6 @@
 # Atelier user guide
 
-[Project overview](../README.md) · [Download Atelier](https://github.com/clownfetus/Atelier/releases/latest)
+[Project overview](../README.md) · [Documentation index](README.md) · [Download Atelier](https://github.com/clownfetus/Atelier/releases/latest)
 
 - [First-run setup](#first-run-setup) and [updates](#updates)
 - [Recolour your first costume](tutorials/first-recolour.md) and [build your first mod](#build-your-first-mod)
@@ -77,7 +77,11 @@ In short windows, Audio & Voice Studio switches between **Browse sounds** and
 **Clip editor** with playback and **Save edit** at the bottom. VFX Motionboard
 lets you switch between **Timeline**, **Track properties** and **Preview** while
 keeping **Save** visible.
-Motion is available in Full, Calm and Off, with optional sounds.
+Choose **Full**, **Calm** or **Off** under **Settings → Behaviour & motion**.
+With Full motion, open **Preview motion → Inspect logo assembly** to replay the
+Atelier mark. Choose **Contact close-up** to follow the disc. Drag the slider
+or select **Impact** or **Halftone** to hold a frame. Press Escape to return
+to the finished mark. Motion sounds are optional.
 
 ## Open a cooked mod
 
@@ -216,8 +220,11 @@ out. **Select all** toggles the whole list. When you search by filename or filte
 by result, **Select all shown** affects only visible mods. The count includes
 any selected mods hidden by the filter. Check the count before saving.
 
-The check does not apply repairs. **Check again** starts a fresh scan. When
-eligible repairs are selected, **Save copies** is the suggested next step.
+The check does not apply repairs. While it runs, Atelier shows the current mod
+and how many it has processed. **Check again** starts a fresh scan. The previous
+report stays readable, but saving copies and replacing mods are unavailable
+until the new check finishes. When eligible repairs are selected, **Save copies**
+is the suggested next step.
 Review flagged rows and choose how to save the selected repairs.
 
 - **Save copies** is the default. It leaves the originals unchanged. Click
@@ -373,6 +380,11 @@ reopen a live comparison.
 Open **Activity** to see progress, results and warnings, or cancel work before
 files are written to their final destination. Interrupted jobs are recorded
 when you reopen the app. Entries marked **This session** are temporary.
+The Activity button shows the current stage even when closed, with a count
+only when the job reports one. On a standard export, open **Stage timings**
+to see the stages the worker reached and their recorded durations. An
+interrupted stage without a recorded end has no duration. These are diagnostic
+timings, not an estimate of when the export will finish.
 
 For an earlier export, choose **View this result** on its Activity row.
 It shows the recorded outcome, not your current selection. It does not
@@ -474,6 +486,11 @@ when available, switch between **Original** and **Edited**, or drag the
 **Assembly View**’s panels (toggleable via **Hide panels**) to inspect the
 selected surface’s material and texture slots.
 
+Select an exact surface in **Assembly → Geometry** and choose **Isolate
+surface in preview** to inspect it without reframing the camera. Choose **Restore
+view** or press **Escape** to return to the previous view. Isolation
+does not change saved visibility, material edits or mod exports.
+
 Open a recolour from its own costume tile. When the game assigns it a shared
 body, Studio loads that body with the selected costume’s materials. Costumes
 can use their own diffuse textures, colours applied through a ColorID mask, or both.
@@ -516,13 +533,21 @@ request doesn't confirm where your browser saved the file. Turning off
   the project when opening in Blender**.
 
 To [swap a hairstyle](tutorials/hair-textures.md#swap-hair-from-another-costume),
-click the hair in the viewer and choose **Swap hair**. Pick a costume or choose
-**Find a fit for me**. If the style has separate layers, tick the parts you
+click the hair in the viewer and choose **Swap hair**. Atelier checks each
+style for the current form. **Main hair only** means the cut fits without
+the extra detail layers. If those layers are joined to the donor’s face or
+costume, they stay off the list of parts. A costume can supply a cut even
+when it cannot receive one. Pick a costume or choose **Find a fit for me** when
+there are several matches. If the style has separate layers, tick the parts you
 want and choose **Update preview**. Untick **Main hair** to keep the original
 cut. Check the original and proposed style side by side. **Use hair
-swap** saves only the selected body and form to the mod tray. Check the other
-form separately. Check the fine strands near the eyebrows and any accessories
-that move with the hair. The preview cannot confirm in-game physics or clipping.
+swap** saves only the selected body and form to the mod tray. When the chosen
+parts also fit in Lobby, tick **Preview Lobby after saving Gameplay** to
+review it next. Save each form and select both models for export.
+Some Lobby models share a material between the cut and facial features.
+Atelier checks that it can separate them before offering the swap. Inspect
+the eyebrows, hairline and accessories in each preview. Check the movement
+and clipping in the game before sharing.
 
 Use the section eye controls to save which parts are hidden in the exported
 mesh. In **Replace model**, choose the body or a separate weapon, then drop in
@@ -640,6 +665,10 @@ is needed by a material in the Mod tray.
 3. **Save changes** copies just the changed values that match in Lobby.
    Check both paths in the Mod tray and tick both to export them together.
 
+When the sphere has a verified saved preview, focus **Peek at saved** and
+hold **P**, or click the button to toggle. Release **P** or press **Escape**
+to return to the draft. Peeking changes only the sphere preview.
+
 Editing the Lobby file directly leaves Gameplay alone. Restoring game defaults,
 replacing a material, assigning a texture and changing the dye switch apply
 only to the material you have open.
@@ -721,7 +750,7 @@ a Radiance `.hdr` file instead.
 
 For `.hdr` and DDS, faces are limited to 2048 pixels and inputs to 32 megapixels
 and 512 MB. This workflow supports complete inline UE5 cubemaps, not HDR
-Texture2D, virtual textures or cube arrays. The [verification details](identity-hdr-blender-verification-2026-10-22.md)
+Texture2D, virtual textures or cube arrays. The [verification details](archive/verification/2026-10-22/identity-hdr-blender-verification-2026-10-22.md)
 cover native packing and readback for the existing formats. In-game rendering
 still needs confirmation.
 
@@ -765,6 +794,11 @@ recordings and **Edited** to revisit saved changes.
 Use **↑** and **↓** to move through the list and **Space** to play or pause.
 Turn on **Autoplay** to hear each recording as you select it. **Extract
 original** downloads the selected source as a WAV or WEM.
+
+While playback is paused, choose **Skim** and move over the waveform, or use
+the separate **Skim position** slider with the keyboard. It plays a short
+preview without moving the playback position or changing the loop.
+Press **Escape** or toggle **Skim** off to leave it.
 
 **Verified game subtitle** means a named playback event leads to that recording
 alone, and the game’s voice table and translation agree on a single line for
@@ -924,6 +958,6 @@ name and choose **Build** with the game closed. Scan your mods and choose
 wheel to toggle each effect. If you use a custom Niagara system, install its
 cooked asset package and ship it alongside the generated VFX mod.
 
-![Skin VFX editor with a Niagara system and its attachment point selected on Magik’s costume](../images/readme-skin-vfx.png)
+![Skin VFX editor with a Niagara system and its attachment point selected on Magik’s costume](../images/readme/skin-vfx.png)
 
 [Project Galacta Skin VFX guide](https://projectgalacta.dev/docs/skin-vfx/)

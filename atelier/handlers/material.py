@@ -9,6 +9,7 @@ from atelier.config import (WORK_IMPORT_ROOT, PAKS, USMAP, _CACHE, CACHE_3DVIEW,
 from atelier.tools import uat
 from atelier import jobs
 from atelier.paths import pak_game_path
+from atelier.unreal_refs import link_replacement_import
 
 _original_lock = threading.Lock()
 _SOURCE_KEY = "_atelier_material_source"
@@ -636,27 +637,10 @@ def _set_material_parent(d, target, parent, kind):
     imports.append(obj)
     mark_changed(ex, prop)
     prop["Value"] = -len(imports)
-    _link_replacement_import(d, ex, index, prop["Value"])
+    link_replacement_import(d, ex, index, prop["Value"])
     add_names(d, package, os.path.basename(parent), kind)
     d[_PARENT_KEY] = parent
     return True
-
-
-def _link_replacement_import(d, export, old_index, new_index):
-    """Give a new import the old import's load order without removing its links."""
-    linked = False
-    for field in ("SerializationBeforeSerializationDependencies", "CreateBeforeSerializationDependencies",
-                  "SerializationBeforeCreateDependencies", "CreateBeforeCreateDependencies"):
-        dependencies = export.get(field)
-        if isinstance(dependencies, list) and old_index in dependencies:
-            dependencies.append(new_index)
-            linked = True
-    if not linked:
-        export.setdefault("CreateBeforeSerializationDependencies", []).append(new_index)
-    export_index = next(i for i, entry in enumerate(d["Exports"]) if entry is export)
-    depends = d.get("DependsMap", [])
-    if export_index < len(depends) and isinstance(depends[export_index], list) and old_index in depends[export_index]:
-        depends[export_index].append(new_index)
 
 
 def _check_project_parents(documents):
@@ -726,7 +710,7 @@ def repoint_texture(d, slot, reference):
     new_index = _add_import(d, name, package, slot["import"])
     mark_changed(slot["entry"], slot["value"])
     slot["value"]["Value"] = new_index
-    _link_replacement_import(d, d["Exports"][0], old_index, new_index)
+    link_replacement_import(d, d["Exports"][0], old_index, new_index)
 
 
 def _replacement_document(target, original, source, donor):

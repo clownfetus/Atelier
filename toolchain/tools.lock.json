@@ -10,7 +10,7 @@
         "CUE4Parse-Natives/ACL/external/acl"
       ],
       "license": "Apache-2.0",
-      "note": "Upstream release 1.2.2.202612. The local patch retains Unreal material slot metadata and the existing Atelier glTF rig contract."
+      "note": "Upstream release 1.2.2.202612. Local patches retain the Atelier glTF material/rig contract and backport CUE4Parse #510 (IoStore package-ID and optional-segment read priority)."
     },
     "uassettool": {
       "repo": "https://github.com/X-zant/UAssetToolRivals",
