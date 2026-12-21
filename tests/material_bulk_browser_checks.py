@@ -163,6 +163,10 @@ def run_material_bulk_checks(page, context, url, report, checks):
             tab.locator("#bulk-edit-open").click()
             assert not tab.locator("#bulk-overlay").evaluate("node => node.classList.contains('active')")
             assert tab.evaluate("materialDirtyCount()") > 0
+            # Hovering the warning pauses its timer and can cover the button on retry.
+            warning = tab.locator("#toast-area .toast.warning").filter(has_text="Save or discard unsaved changes before bulk editing.")
+            warning.click()
+            warning.wait_for(state="detached")
             tab.locator("#msn0").fill(original_value)
             tab.locator("#bulk-edit-open").click()
             tab.locator(".bulk-modal").focus()
