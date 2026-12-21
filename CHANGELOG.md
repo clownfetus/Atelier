@@ -5,24 +5,11 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
-### Editing and previews
-
-- **Review hair swaps for Gameplay and Lobby.** Atelier lists compatible styles for the current form. When the same cut fits the other form, you can preview it after saving the first. Each form needs its own confirmation. Cancelling the second preview keeps your first save.
-- Hair swaps keep donor material links and the original mesh’s UV channels. Where fine strands or accessories are joined to the face or costume, you can still use a compatible main cut.
-- **See where a texture edit lands.** UV X-Ray connects the point on the sheet to the same point on the model without moving the camera. Quick Preview keeps its crop when you change channels or drag the comparison.
-- **See your material as you work.** The editor puts the live sphere beside its controls. Undo updates it in place, and a confirmed save can send a copy to the exact matching Mod tray item.
-- Assembly marks the exact shared references you are inspecting. Model Studio keeps comparisons and camera feedback attached to the current model, even if an earlier request finishes late.
-- Model imports prefer the higher-priority game archive when a base game file and a patch contain the same asset.
-
-### Export and motion
-
-- **Follow your edit through export.** Review stays open from build to receipt and shows the real export stages. The texture, mesh and material pieces can join the assembly as their work starts. The final click plays on a full-size stage; compact receipts stay still and keep their actions available.
-- In **Settings → Behaviour & motion → Preview motion**, open **Inspect logo assembly** to pause, scrub and see the contact and halftone up close.
-- It is easier to return to the edit you just closed, restore an exact tray item, or find the linked textures needed for export. The controls still work with motion off.
-
-### Repair
-
-- **Check a folder again without losing your place.** Atelier labels the previous report while the new scan runs, shows the archive and count where available, and only enables repairs for the new result.
+- **Swap hair** now shows which styles fit the model you’ve opened. Tick **Preview Lobby after saving Gameplay** to try the same hair on both. If you cancel the second preview, you keep the first swap.
+- You can see your changes on the little sphere as you edit a material. Click **Peek at saved** to compare.
+- Hover over a spot in **UV X-Ray** and it lights up on the model.
+- You can follow each step as Atelier exports your mod.
+- Fixed some models loading older files after a game update.
 
 ## 1.2.25 — 2026-12-17
 
