@@ -52,6 +52,8 @@
 }
 .library-header #nav-btns { margin-inline-end:6px; }
 .library-header .nav-btn { height:32px; }
+/* Fit the 32px portrait in the 36px trail even while its fallbacks load. */
+.library-header .crumb:has(> .hero-chip-art) { padding-block:2px; }
 .library-header #library-category-line {
   position:static;
   order:-1;
