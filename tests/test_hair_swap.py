@@ -605,6 +605,30 @@ class Hair(unittest.TestCase):
         part['seams'] = struct.pack('<4I', 2, 6, 0, 9)+np.asarray(table,'<u4').tobytes()
         np.testing.assert_array_equal(hair_strands.scalp_mask(part, bones), [True]*3+[False]*3+[True]*3)
 
+    def test_saved_shared_cut_only_binds_the_appended_hair_slot(self):
+        base, donor = shared_body(), body()
+        material = 'Characters/1015/1015800/Materials/MI_1015800_Hair_01'
+        donor.roles[1] = (0, material)
+        _, _, slots, _, _, extras = hair._fit_plan(base, donor, None, [])
+        names = hair.mesh.material_fnames([*base.model.materials, *extras])
+        cut = names[len(base.model.materials)]
+        record = dict(game_rel=TARGET, donor=DONOR, cut_slot=cut,
+                      bindings={names[i]: path for i, path in slots.items()})
+        record['bindings']['Unrelated'] = material
+        face = dict(mesh_game_rel=TARGET, slot_name=names[0], slot_index=0, game_rel='original')
+        hair_slot = dict(mesh_game_rel=TARGET, slot_name=cut, mapping_error='Unknown slot')
+        unknown = dict(hair_slot, slot_name='Unrelated')
+        with patch.object(hair, 'saved', return_value=record), patch.object(hair, 'preview'):
+            hair.preview_bindings([face, hair_slot, unknown])
+        self.assertEqual(face['game_rel'], 'original')
+        self.assertEqual(hair_slot.get('game_rel'), material)
+        self.assertTrue(hair_slot['hair_swap'])
+        self.assertNotIn('mapping_error', hair_slot)
+        self.assertNotIn('slot_index', hair_slot)
+        self.assertNotIn('hair_strands', hair_slot)
+        self.assertNotIn('game_rel', unknown)
+        self.assertIn('mapping_error', unknown)
+
     def test_shared_cut_keeps_the_face_slot_and_never_borrows_its_weights(self):
         base, donor = shared_body(), body(strands=True)
         options, roles, slots, touched, layers, extras = hair._fit_plan(base, donor, None, [])

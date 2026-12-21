@@ -684,6 +684,8 @@ def rebuild(target, donor, stage, expected=None, *, selected=None):
     identity = {'game_rel':target, 'donor':donor, 'target_files':base.stamp,
                 'donor_files':other.stamp, 'bindings':bindings, 'strand_slot':added.get('strands'),
                 'rim_slot':added.get('outline'), 'strand_fit':2}
+    if base.scalp_masks and roles and (not expected or 'cut_slot' in expected):
+        identity['cut_slot'] = preview_names[len(model.materials)]
     if not expected or 'parts' in expected:
         identity['parts'] = chosen
     if expected and any(expected.get(key) != value for key, value in identity.items()):
@@ -838,7 +840,8 @@ def preview_bindings(bindings):
         if donor and record.get('game_rel') == path:
             strands = binding.get('slot_name') == record.get('strand_slot')
             outline = binding.get('slot_name') == record.get('rim_slot') and bool(record.get('rim_slot'))
-            if binding.get('mapping_error') and not (strands or outline):
+            cut = bool(record.get('cut_slot')) and binding.get('slot_name') == record['cut_slot']
+            if binding.get('mapping_error') and not (strands or outline or cut):
                 continue
             config.validate_game_rel(donor)
             _pair(path, record['donor'])
@@ -848,4 +851,8 @@ def preview_bindings(bindings):
             if strands or outline:
                 binding.pop('mapping_error', None)
                 binding.update(hair_strands=True, visibility_warning='Loose strands follow the saved hair swap.')
+            elif cut:
+                # This added slot has no independently hideable section on the stock mesh.
+                binding.pop('mapping_error', None)
+                binding.update(visibility_warning='The main hair follows the saved hair swap.')
             binding.update(game_rel=donor, mapping_via='imports', hair_swap=True)

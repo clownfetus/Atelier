@@ -59,7 +59,10 @@
       acceptFit.disabled=true;
       if(active.ready){
         stage(active.dirty?'select':'ready');
-        showStatus(active.dirty?'The selection changed. Update the preview to check the new fit.':'Preview only. No changes saved.',info.warnings);
+        const saved=returnContext.savedForm;
+        const message=active.dirty?'The selection changed. Update the preview to check the new fit.':
+          saved?'Review this form separately.':'Preview only. No changes saved.';
+        showStatus((saved?saved+' saved to the mod tray. ':'')+message,info.warnings);
       }
     }
     inputs.forEach(input=>input.addEventListener('change',changed));

@@ -97,6 +97,10 @@ def check_hair_forms(tab, report, checks):
         assert not confirm.is_checked() and use.is_disabled()
         assert not dialog.get_by_role('checkbox',name='Preview Gameplay after saving Lobby').count()
         if action == 'cancel':
+            strands = dialog.get_by_role('checkbox', name='Fine strands')
+            strands.uncheck()
+            strands.check()
+            assert 'Gameplay saved to the mod tray' in dialog.locator('#mesh-edit-status').inner_text()
             tab.keyboard.press('Escape')
             dialog.wait_for(state='hidden')
             assert accepted == ['trial-1']

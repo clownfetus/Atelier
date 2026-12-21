@@ -78,6 +78,20 @@ def main():
             assert cooked.bones == original.model.bones
             assert len(cooked.lods) == len(original.model.lods)
             verify_repoints(str(uasset), fit['validation']['material_donors'])
+            if original.scalp_masks and 'hair-1' in selected:
+                names = mesh.material_fnames(cooked.materials)
+                face = names[original.roles[1][0]]
+                cut = names[len(original.model.materials)]
+                assert record['cut_slot'] == cut and face != cut
+                bindings = hair.meshstudio.preview_bindings(args.mesh, [
+                    dict(key=name, name=name) for name in (face, cut)])
+                face_material = bindings[0]['game_rel']
+                assert face_material and 'mapping_error' in bindings[1]
+                hair.preview_bindings(bindings)
+                assert bindings[0]['game_rel'] == face_material and not bindings[0].get('hair_swap')
+                assert bindings[1]['game_rel'] == donor.roles[1][1] and bindings[1]['hair_swap']
+                assert 'mapping_error' not in bindings[1] and 'slot_index' not in bindings[1]
+                passed('Studio keeps the original face material and binds the separate cut to its donor')
             for i, lod in enumerate(cooked.lods):
                 assert lod['hi_prec_tangent'] == original.model.lods[i]['hi_prec_tangent']
                 assert lod['num_tex_coords'] == original.model.lods[i]['num_tex_coords']
