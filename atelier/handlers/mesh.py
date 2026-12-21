@@ -557,6 +557,8 @@ class Mesh:
         ntc, nv, full_uv, hi_tan = struct.unpack_from("<IIII", blob, o); o += 16
         lod["num_tex_coords"], lod["full_prec_uv"], lod["hi_prec_tangent"] = ntc, full_uv, hi_tan
         tan_esz, tan_cnt = struct.unpack_from("<II", blob, o); o += 8
+        if hi_tan not in (0, 1) or tan_esz != (16 if hi_tan else 8) or tan_cnt != lod['num_verts']:
+            raise ValueError('Invalid tangent buffer precision or vertex count')
         lod["tan_off"] = o; o += tan_esz * tan_cnt
         uv_esz, uv_cnt = struct.unpack_from("<II", blob, o); o += 8
         lod["uv_off"] = o; o += uv_esz * uv_cnt
@@ -683,6 +685,7 @@ class Mesh:
 
     def normals_tangents(self, lod):
         """Decode packed tangent basis -> (normal[N,3], tangent[N,3], tangent_w[N]).
+        High precision uses signed 16-bit components scaled by 32767.
         FPackedNormal: each byte (b^0x80)/127.5-1 (the XOR is UE5's IncreaseNormalPrecision
         flag; confirmed required here -- without it the sign byte decodes to ~0 instead of
         the expected +-1). Stored as TangentX (tangent) then TangentZ (normal), 4 bytes each.
@@ -704,6 +707,11 @@ class Mesh:
         which is worth far more as a regression invariant than the distinction costs.
         Consumers that need a true +-1 (glTF's TANGENT.w) take np.sign at that boundary."""
         n = lod["num_verts"]
+        if lod.get('hi_prec_tangent'):
+            # High-precision Lobby meshes store two signed short4 vectors.
+            raw = np.frombuffer(self._blob(lod), '<i2', n * 8, lod["tan_off"]).reshape(n, 8)
+            v = raw.astype(np.float32) / 32767.0
+            return v[:, 4:7], v[:, :3], v[:, 7]
         raw = np.frombuffer(self._blob(lod), np.uint8, n * 8, lod["tan_off"]).reshape(n, 8)
         v = (raw.astype(np.int16) ^ 0x80).astype(np.float32) / 127.5 - 1.0
         tangent, normal_w = v[:, 0:4], v[:, 4:8]
@@ -868,7 +876,7 @@ class Mesh:
                 if original['targets']:morph.patch_metadata(self,lod,[],sum(len(section['positions']) for section in sections_in))
         new_blob, new_secs, total_nv, idx_stride, n_idx = rebuild_lod_buffers(
             sections_in, lod["tail_prefix"], lod["tail_suffix"], morph_tail=morph_tail,
-            bone_index_16=bone_index_16, skin=skin)
+            bone_index_16=bone_index_16, skin=skin, high_precision=lod.get('hi_prec_tangent', 0))
 
         blob_start = lod["idx_off"] - 11      # index buffer's own strip+dts+bulk header
         old_nv, old_n_idx = lod["num_verts"], lod["n_indices"]
@@ -954,7 +962,7 @@ class Mesh:
         struct.pack_into('<I',self.uexp,size_offset,new_size)
         weights = skin.metadata if skin else (0, 8, new_nv*8, new_nv, int(bone_index_16), 0, 0)
         struct.pack_into('<B16I',self.uexp,size_offset+8,2 if new_nv<=65536 else 4,new_n_idx,
-            lod['num_tex_coords'],new_nv,1,0,12,new_nv,4,new_nv if lod['col_off'] is not None else 0,
+            lod['num_tex_coords'],new_nv,1,lod.get('hi_prec_tangent', 0),12,new_nv,4,new_nv if lod['col_off'] is not None else 0,
             *weights)
 
     def _reindex_after_resize(self):
@@ -1090,9 +1098,10 @@ def set_material_triangles(mesh, sec_index, fraction):
 # Inverses of Mesh.normals_tangents / Mesh.skin_weights, needed to turn edited/generated
 # geometry back into the game's packed formats.
 
-def encode_packed_normal(xyz):
-    """Inverse of the FPackedNormal decode: byte = round((v+1)*127.5) ^ 0x80. `xyz` is
-    [...,3] in [-1,1]; returns uint8 bytes of the same leading shape + (3,)."""
+def encode_packed_normal(xyz, *, high_precision=False):
+    """Encode tangent components as signed 16-bit words or packed normal bytes."""
+    if high_precision:
+        return np.clip(np.rint(np.asarray(xyz, 'f8') * 32767), -32768, 32767).astype('<i2')
     v = np.clip(np.round((np.asarray(xyz, "f8") + 1.0) * 127.5), 0, 255).astype(np.uint8)
     return v ^ 0x80
 
@@ -1182,7 +1191,7 @@ def map_to_fixed_bonemap(global_idx, weight, bonemap, section_label=""):
 
 
 def rebuild_lod_buffers(sections_in, tail_prefix=b"", tail_suffix=b"", idx_stride=None, *,
-                        morph_tail=None, bone_index_16=False, skin=None):
+                        morph_tail=None, bone_index_16=False, skin=None, high_precision=False):
     """Build a complete LOD blob + section metadata from PER-SECTION-LOCAL vertex data --
     each section owns its own vertex arrays (indices 0..Ni-1), not a shared cross-section
     pool. This matches how real glTF exporters (Blender included) actually emit a multi-
@@ -1225,7 +1234,7 @@ def rebuild_lod_buffers(sections_in, tail_prefix=b"", tail_suffix=b"", idx_strid
     bone_index_type = '<u2' if bone_index_16 else 'u1'
     bone_index_bytes = 16 if bone_index_16 else 8
 
-    sections, all_pos, all_tan8, all_uv, all_col, all_sw, all_idx = [], [], [], [], [], [], []
+    sections, all_pos, all_tangents, all_uv, all_col, all_sw, all_idx = [], [], [], [], [], [], []
     base_vertex = base_index = 0
     for si in sections_in:
         mat, bonemap = si["mat"], si["bonemap"]
@@ -1240,8 +1249,8 @@ def rebuild_lod_buffers(sections_in, tail_prefix=b"", tail_suffix=b"", idx_strid
         # (and +1 into TangentZ.W) discards handedness entirely, because TangentZ.W is the
         # slot the engine reads.
         tan_full = encode_packed_normal(
-            np.concatenate([tangent, np.ones((n_verts, 1), "f4")], 1))
-        nrm_full = encode_packed_normal(np.concatenate([normal, tan_w[:, None]], 1))
+            np.concatenate([tangent, np.ones((n_verts, 1), "f4")], 1), high_precision=high_precision)
+        nrm_full = encode_packed_normal(np.concatenate([normal, tan_w[:, None]], 1), high_precision=high_precision)
         if skin is None:
             gidx = np.asarray(si["global_idx"], np.uint16); w = np.asarray(si["weight"], "f4")
             local_idx = map_to_fixed_bonemap(gidx, w, bonemap, section_label=f"mat{mat}")
@@ -1251,7 +1260,7 @@ def rebuild_lod_buffers(sections_in, tail_prefix=b"", tail_suffix=b"", idx_strid
             all_sw.append(np.concatenate([index_bytes, qw], axis=1))
 
         all_pos.append(pos)
-        all_tan8.append(np.concatenate([tan_full, nrm_full], axis=1))
+        all_tangents.append(np.concatenate([tan_full, nrm_full], axis=1))
         all_uv.append(uv)
         if has_color: all_col.append(np.asarray(si["color"], "f4"))
         all_idx.append(tris + base_vertex)
@@ -1261,7 +1270,7 @@ def rebuild_lod_buffers(sections_in, tail_prefix=b"", tail_suffix=b"", idx_strid
                          "bonemap": list(bonemap), "max_infl": 8})
         base_vertex += n_verts; base_index += n_tris * 3
 
-    pos = np.concatenate(all_pos); tan8 = np.concatenate(all_tan8)
+    pos = np.concatenate(all_pos); tangents = np.concatenate(all_tangents)
     uvs = np.concatenate(all_uv)
     col = np.concatenate(all_col) if has_color else None
     idx = np.concatenate(all_idx)
@@ -1281,8 +1290,8 @@ def rebuild_lod_buffers(sections_in, tail_prefix=b"", tail_suffix=b"", idx_strid
     o += struct.pack("<II", 12, total_nv)
     o += bulk(12, pos.astype("<f4").tobytes())
     o += b"\x01\x00"
-    o += struct.pack("<IIII", ntc, total_nv, 1, 0)                    # fullPrecUV=1, hiPrecTangent=0
-    o += bulk(8, tan8.astype(np.uint8).tobytes())
+    o += struct.pack("<IIII", ntc, total_nv, 1, int(high_precision))
+    o += bulk(16 if high_precision else 8, tangents.tobytes())
     o += bulk(8, uvs.astype("<f4").tobytes())
     if skin is not None:
         if skin.metadata[3] != total_nv:

@@ -533,13 +533,21 @@ request doesn't confirm where your browser saved the file. Turning off
   the project when opening in Blender**.
 
 To [swap a hairstyle](tutorials/hair-textures.md#swap-hair-from-another-costume),
-click the hair in the viewer and choose **Swap hair**. Pick a costume or choose
-**Find a fit for me**. If the style has separate layers, tick the parts you
+click the hair in the viewer and choose **Swap hair**. Atelier checks each
+style for the current form. **Main hair only** means the cut fits without
+the extra detail layers. If those layers are joined to the donor’s face or
+costume, they stay off the list of parts. A costume can supply a cut even
+when it cannot receive one. Pick a costume or choose **Find a fit for me** when
+there are several matches. If the style has separate layers, tick the parts you
 want and choose **Update preview**. Untick **Main hair** to keep the original
 cut. Check the original and proposed style side by side. **Use hair
-swap** saves only the selected body and form to the mod tray. Check the other
-form separately. Check the fine strands near the eyebrows and any accessories
-that move with the hair. The preview cannot confirm in-game physics or clipping.
+swap** saves only the selected body and form to the mod tray. When the chosen
+parts also fit in Lobby, tick **Preview Lobby after saving Gameplay** to
+review it next. Save each form and select both models for export.
+Some Lobby models share a material between the cut and facial features.
+Atelier checks that it can separate them before offering the swap. Inspect
+the eyebrows, hairline and accessories in each preview. Check the movement
+and clipping in the game before sharing.
 
 Use the section eye controls to save which parts are hidden in the exported
 mesh. In **Replace model**, choose the body or a separate weapon, then drop in

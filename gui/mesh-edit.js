@@ -6,7 +6,8 @@
   let returnContext = {}, busyProject = '', stopWorking = null;
   let content, proofPanel, proofHost, scrub, scrubTime, motionStatus, materialStatus, fitStatus;
   let confirmFit, acceptFit, blenderFit, discardFit, rest, slotReview, fit = null, proofRequest;
-  let hair, hairStatus, donorList, previewHair, hairRequest, donorProject, hairSummary, retryParts;
+  let hair, hairStatus, donorList, previewHair, hairRequest, donorProject, hairSummary, retryParts, previewOther;
+  const hairParts=new WeakMap();
   const postJSON=(url, body, project)=>atelierFetch(url,{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),project
   }).then(response=>response.json());
@@ -14,6 +15,7 @@
     const old=fit;fit=null;proofRequest?.abort();proofRequest=null;
     proofPanel.hidden=acceptFit.hidden=blenderFit.hidden=discardFit.hidden=true;
     panel.classList.remove('mesh-hair-review');confirmFit.parentElement.hidden=true;
+    previewOther.parentElement.hidden=true;previewOther.checked=false;
     slotReview.replaceChildren();
     slotReview.classList.remove('mesh-hair-parts');
     proofPanel.append(slotReview);
@@ -71,7 +73,7 @@
     if(!active)previewHair.hidden=true;
     changed();
   }
-  async function displayProof(result,project,target,files,options){
+  async function displayProof(result,project,target,files,options,keepOther){
     clearRetryParts();
     fit={token:result.fit_token,project,target,files,options,dirty:false};const active=fit;
     const request=proofRequest=new AbortController();
@@ -80,6 +82,15 @@
     content.hidden=true;choose.hidden=preview.hidden=true;
     const info=result.validation || {},bundle=info.material_bundle;
     active.hair=!!info.hair_swap;
+    if(active.hair && result.other_form && !returnContext.savedForm){
+      active.other=result.other_form;
+      active.parts=info.cut_only || info.parts?.some(part=>!part.selected)
+        ? info.parts.filter(part=>part.selected).map(part=>part.id) : null;
+      const current=target.game_rel.endsWith('_Lobby')?'Lobby':'Gameplay';
+      previewOther.nextElementSibling.textContent='Preview '+active.other.form+' after saving '+current;
+      previewOther.checked=keepOther;
+      previewOther.parentElement.hidden=false;
+    }
     panel.classList.toggle('mesh-hair-review',active.hair);
     confirmFit.parentElement.hidden=false;
     blenderFit.hidden=active.hair;
@@ -140,7 +151,10 @@
   async function publishFit(){
     if(busy||!fit||fit.dirty||!confirmFit.checked||confirmFit.disabled||fit.project!==atelierProject())return;
     const active=fit,{target,project}=active, context=returnContext;
-    const retires=!!context.preserveViewport, motion=window.AtelierAssetHandoff;
+    const other=previewOther.checked && active.other;
+    previewOther.disabled=true;
+    // A second form needs this dialog for its own review and confirmation.
+    const retires=context.preserveViewport && !other, motion=window.AtelierAssetHandoff;
     let receipt;
     busy=true;slotReview.inert=true;acceptFit.disabled=discardFit.disabled=blenderFit.disabled=true;cancel.hidden=false;
     choose.disabled=preview.disabled=true;confirmFit.disabled=true;busyProject=project;
@@ -155,7 +169,7 @@
       const current = project===atelierProject() && returnContext===context && fit===active && overlay.classList.contains('active');
       // Scrubbing remains possible during publication. Borrow the actual last
       // reviewed frame, and only after the matching replacement has succeeded.
-      if (current && result.game_rel===target.game_rel && motion?.enabled()) {
+      if (current && !other && result.game_rel===target.game_rel && motion?.enabled()) {
         try {
           const bounds = retires && motion.foldBounds(panel);
           const sample = (!retires || bounds) && active.snapshot?.();
@@ -185,15 +199,20 @@
       if (!held) {
         stage('done');showStatus('Model saved to the mod tray. Nothing was installed in the game.');
       }
+      if(context.preserveViewport && !current){
+        busy=false;hide();
+        return;
+      }
       if(retires){
         busy=false;hide(held);
         toast(active.hair?'Hair swap added to the mod tray.':'Replacement added to the mod tray.','success');
-      } else if(overlay.classList.contains('active'))preview.focus();
+      } else if(!other && current)preview.focus();
       if (fly) Promise.resolve(trayUpdate).then(ok => {
         if (ok) receipt();
         else receipt.dispose();
       }).catch(receipt.dispose);
       else receipt?.dispose();
+      if(!other || !current)return;
     }catch(error){
       receipt?.dispose();
       stage('failed');showStatus(error.message);
@@ -201,8 +220,19 @@
         confirmFit.disabled=false;acceptFit.disabled=!confirmFit.checked;
         discardFit.disabled=blenderFit.disabled=false;
       }
+      return;
     }finally{
+      previewOther.disabled=false;
       stopMotion();busy=false;slotReview.inert=false;cancel.hidden=true;choose.disabled=preview.disabled=false;
+    }
+    if(project===atelierProject() && returnContext===context && overlay.classList.contains('active')){
+      // A separate proof binds the other form to its own original mesh and project state.
+      const savedForm=target.game_rel.endsWith('_Lobby')?'Lobby':'Gameplay';
+      selectTarget({game_rel:other.game_rel,name:other.game_rel.split('/').at(-1),kind:'body'});
+      returnContext.savedForm=savedForm;
+      hair.open=true;panel.focus();
+      showStatus(savedForm+' saved to the mod tray. Checking the matching '+other.form+' style.');
+      await loadHair(other.donor,active.parts);
     }
   }
   const skinOf=path=>/^Characters\/\d{4}\/(\d{7})(?:\/|$)/i.exec(path||'')?.[1];
@@ -257,31 +287,75 @@
     donorList.disabled=busy || !donorList.options.length || donorProject!==atelierProject();
     previewHair.textContent=donorList.value==='auto'?'Find a fit':'Preview hair';
   }
-  async function loadHair(){
+  async function loadHair(preferred=null,parts=null){
     if(hair.hidden || !hair.open || !overlay.classList.contains('active') || busy)return;
     const project=atelierProject(),target=item.game_rel;
     hairRequest?.abort();
     const request=hairRequest=new AbortController();
     donorList.replaceChildren();donorProject=null;refreshHairButton();
-    hairStatus.textContent='Looking for other costumes in this form…';
+    hairStatus.textContent='Checking hairstyles for this form…';
+    let jobId;
+    const cancelCheck=()=>{
+      if(jobId)void AtelierJobs.cancelCurrent('hair-choices',project,jobId).catch(()=>{});
+    };
+    request.signal.addEventListener('abort',cancelCheck,{once:true});
     try{
-      const response=await atelierFetch('/api/hair_swap/choices?game_rel='+encodeURIComponent(target),{project,signal:request.signal});
-      const result=await response.json();
+      const result=await AtelierJobs.run('/api/hair_swap/choices',{
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({game_rel:target,preferred,parts}),project,
+        onUpdate(job){
+          if(!jobId){
+            jobId=job.id;
+            if(request.signal.aborted)cancelCheck();
+          }
+          if(!request.signal.aborted && job.state==='running')hairStatus.textContent=job.stage;
+        }
+      });
       if(request.signal.aborted || item.game_rel!==target || project!==atelierProject())return;
       if(!result.ok)throw Error(result.error||'Could not load hairstyles.');
-      if(!result.candidates.length)throw Error('No other installed costumes were found for this body and form.');
-      donorProject=project;
-      donorList.append(...result.candidates.map(row=>new Option(row.label,row.game_rel)),new Option('Find a fit for me (up to 3 styles)','auto'));
-      hairStatus.textContent=result.form+' only. Preview checks the fit and separates loose strands from brows and lashes. Your face and body stay in place.';
       if(returnContext.hairSwap)description.textContent=result.target_label+' · '+result.form;
+      const missing=result.unreadable?' Some costumes could not be read.':'';
+      if(!result.candidates.length){
+        const message=result.checked?'No compatible hairstyles found for '+result.form+'.':
+          'No other installed costumes were found for this body and form.';
+        hairStatus.textContent=(result.reason||message)+missing;
+        if(returnContext.hairSwap || preferred){
+          stage('unsupported');
+          showStatus((preferred?returnContext.savedForm+' saved to the mod tray. ':'')+
+            'Try the other form or another costume in Model Studio.');
+        }
+        return;
+      }
+      donorProject=project;
+      for(const row of result.candidates){
+        const detail=row.game_rel===preferred && parts?' · Selected parts':' · Main hair only';
+        const option=new Option(row.label+(row.parts?detail:''),row.game_rel);
+        if(row.parts)hairParts.set(option,row.parts);
+        donorList.append(option);
+      }
+      if(result.candidates.length>1)donorList.append(new Option('Find a fit for me (up to 3 styles)','auto'));
+      if(preferred)donorList.value=preferred;
+      const count=result.candidates.length;
+      hairStatus.textContent=count+' compatible '+(count===1?'style':'styles')+' for '+result.form+
+        '. Preview to check the hairline and shoulders.'+missing;
       refreshHairButton();
       if(returnContext.hairSwap && document.activeElement===panel)donorList.focus();
+      if(preferred){
+        if(!donorList.value)throw Error('This style no longer fits this form. Choose another style.');
+        await replace([],null,null,preferred,parts);
+      }
     }catch(error){
-      if(!request.signal.aborted && project===atelierProject())hairStatus.textContent=error.message;
-    }
+      if(!request.signal.aborted && project===atelierProject()){
+        hairStatus.textContent=error.message;
+        if(preferred){
+          stage('failed');
+          showStatus(returnContext.savedForm+' saved to the mod tray. The other form is unchanged.');
+        }
+      }
+    }finally{request.signal.removeEventListener('abort',cancelCheck);}
   }
   function selectTarget(target){
     if(busy)return;
+    returnContext.savedForm=null;
     resetProof();
     item={...target};title.textContent='Replace '+(target.name||'model');description.textContent=target.game_rel;
     hairRequest?.abort();donorList.replaceChildren();donorProject=null;refreshHairButton();
@@ -407,6 +481,9 @@
     const confirmation=el('label',undefined,'mesh-fit-confirm');
     confirmFit=el('input');confirmFit.type='checkbox';confirmFit.addEventListener('change',()=>acceptFit.disabled=!confirmFit.checked||Boolean(fit?.dirty));
     confirmation.append(confirmFit,el('span','Check the preview first.'));
+    const otherForm=el('label',undefined,'mesh-fit-confirm');
+    previewOther=el('input');previewOther.type='checkbox';
+    otherForm.append(previewOther,el('span'));
     slotReview=el('div',undefined,'mesh-slot-review');
     proofPanel.append(proofTitle,labels,proofHost,timeline,fitStatus,motionStatus,materialStatus,slotReview);
     content=el('div',undefined,'mesh-edit-content');
@@ -419,18 +496,23 @@
     donorList.addEventListener('change',()=>{clearRetryParts();refreshHairButton();});
     const donorLabel=el('label','Take hair from');donorLabel.htmlFor=donorList.id;
     previewHair=el('button','Preview hair','btn primary');previewHair.id='mesh-hair-preview';
-    previewHair.addEventListener('click',()=>{if(!previewHair.disabled)replace([],null,null,donorList.value);});
+    previewHair.addEventListener('click',()=>{
+      if(!previewHair.disabled)replace([],null,null,donorList.value,hairParts.get(donorList.selectedOptions[0])||null);
+    });
     const pick=el('div',undefined,'mesh-hair-pick');pick.append(donorList,previewHair);
     retryParts=el('div',undefined,'mesh-hair-retry');
     hair.append(hairSummary,hairStatus,donorLabel,pick,retryParts);
-    hair.addEventListener('toggle',()=>{if(!returnContext.hairSwap && hair.open && !donorList.options.length)loadHair();});
+    hair.addEventListener('toggle',()=>{
+      if(!hair.open)hairRequest?.abort();
+      else if(!returnContext.hairSwap && !donorList.options.length && (!hairRequest || hairRequest.signal.aborted))loadHair();
+    });
     content.append(targets,hair,steps,help,advanced);
     panel.addEventListener('dragover',event=>{if(!busy&&!fit&&event.dataTransfer?.types.includes('Files'))event.preventDefault();});
     panel.addEventListener('drop',event=>{event.preventDefault();if(!returnContext.hairSwap&&!busy&&!fit&&event.dataTransfer?.files.length)replace([...event.dataTransfer.files]);});
 
     intake=el('strong');intake.id='mesh-intake';
     const feedback=el('div',undefined,'mesh-edit-feedback');feedback.append(intake,status);
-    const footer=el('div',undefined,'mesh-edit-footer');footer.append(feedback,confirmation,actions);
+    const footer=el('div',undefined,'mesh-edit-footer');footer.append(feedback,otherForm,confirmation,actions);
     panel.append(title,description,content,proofPanel,input,footer);resetProof(false);overlay.append(panel);document.body.append(overlay);
     AtelierJobDialogs.trap(overlay,panel,hide);
     window.addEventListener('atelier-job',event=>{const job=event.detail;if(busy&&job.kind==='mesh-replace')showStatus(job.stage);});
@@ -518,12 +600,16 @@
       if(info.hair_swap && result.donor)donorList.value=result.donor;
       if(info.repaired_weight_vertices)notes.push('Some weights were repaired to fit the game rig. Check those parts in motion.');
       notes.push(...(info.material_bundle?.notes||[]));
-      showStatus('Preview only. No changes have been added to the mod tray.', notes);
+      showStatus(donor && returnContext.savedForm
+        ? returnContext.savedForm+' saved to the mod tray. Review this form separately.'
+        : 'Preview only. No changes have been added to the mod tray.', notes);
+      const keepOther=!!previous?.hair && previewOther.checked;
       if(previous)resetProof();
-      void displayProof(result,project,target,files,options);
+      void displayProof(result,project,target,files,options,keepOther);
     }catch(error){
       stage(/not supported|unsupported/i.test(error.message)?'unsupported':'failed');
-      showStatus(error.message);
+      showStatus(donor && returnContext.savedForm
+        ? returnContext.savedForm+' saved to the mod tray. '+error.message : error.message);
     }
     finally{glbCheck=null;stopMotion();busy=false;refreshHairButton();slotReview.inert=retryParts.inert=false;discardFit.disabled=false;choose.disabled=preview.disabled=false;for(const control of [...Object.values(importControls),...targets.querySelectorAll('button')])control.disabled=false;cancel.hidden=true;input.value='';}
   }

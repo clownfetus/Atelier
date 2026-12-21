@@ -44,13 +44,16 @@ def main():
     before = game_stamps()
     try:
         with config.project_context(str(project)):
-            assert args.donor in {r['game_rel'] for r in hair.choices(args.mesh)['candidates']}
+            choices = hair.choices(args.mesh, preferred=args.donor, selected=args.parts)
+            [choice] = [r for r in choices['candidates'] if r['game_rel'] == args.donor]
             original = hair._load(args.mesh)
-            donor = hair._load(args.donor)
-            fit = hair.prepare(args.mesh, args.donor, args.parts)
+            donor = hair._load(args.donor, donor=True)
+            fit = hair.prepare(args.mesh, args.donor, choice['parts'])
             selected = {row['id'] for row in fit['validation']['parts'] if row['selected']}
             if args.parts:
                 assert selected == set(args.parts)
+            if choice['parts']:
+                assert selected == set(choice['parts'])
             assert fit['ok'] and not routes.all_imported()
             with meshfit_preview.use(fit['fit_token']) as trial:
                 assert mesh.is_current_preview(trial.preview) and trial.blend is None
@@ -76,12 +79,38 @@ def main():
             assert len(cooked.lods) == len(original.model.lods)
             verify_repoints(str(uasset), fit['validation']['material_donors'])
             for i, lod in enumerate(cooked.lods):
+                assert lod['hi_prec_tangent'] == original.model.lods[i]['hi_prec_tangent']
+                assert lod['num_tex_coords'] == original.model.lods[i]['num_tex_coords']
                 replacements = {original.levels[i].index(index): donor.levels[i].index(donor.roles[key][0])
                                 for key, (index, _) in original.roles.items() if f'hair-{key}' in selected}
                 target_parts, donor_parts = hair._sections(original.model, i), hair._sections(donor.model, i)
                 parts = hair._sections(cooked, i)
                 extra = {}
                 next_section = len(target_parts)
+                if original.scalp_masks or donor.scalp_masks:
+                    from scipy.spatial import cKDTree
+                    slot = original.roles[1][0]
+                    index = original.levels[i].index(slot)
+                    anchor = target_parts[index]
+                    if original.scalp_masks:
+                        mask = original.scalp_masks[i]
+                        anchor = hair_strands.portion(anchor, mask)
+                        assert cooked.materials[slot]['pkg_idx'] == original.model.materials[slot]['pkg_idx']
+                    if index in replacements:
+                        incoming = donor_parts[replacements[index]]
+                        if donor.scalp_masks:
+                            incoming = hair_strands.portion(incoming, donor.scalp_masks[i])
+                        if original.scalp_masks:
+                            del replacements[index]
+                            extra[index] = hair_strands.portion(target_parts[index], ~mask)
+                            index = next_section
+                            next_section += 1
+                            assert parts[index]['mat'] == len(original.model.materials)
+                        extra[index] = incoming
+                        nearest = cKDTree(anchor['positions']).query(incoming['positions'])[1]
+                        for field in ('global_idx', 'weight'):
+                            np.testing.assert_array_equal(parts[index][field], anchor[field][nearest])
+                        anchor = parts[index]
                 for key, outline, field in [('strands', False, 'strand'), ('outline', True, 'rim')]:
                     if not any(part.startswith('hair-') for part in selected) and key not in selected:
                         continue
@@ -110,6 +139,10 @@ def main():
                     if detail:
                         index = next_section if added else old_idx
                         extra[index] = detail
+                        if added and original.scalp_masks:
+                            nearest = cKDTree(anchor['positions']).query(detail['positions'])[1]
+                            for attr in ('global_idx', 'weight'):
+                                np.testing.assert_array_equal(parts[index][attr], anchor[attr][nearest])
                         count_key = 'outline_triangles' if outline else 'strand_triangles'
                         assert len(parts[index]['triangles']) == fit['validation'][count_key][i]
                         if added:
@@ -119,8 +152,21 @@ def main():
                 assert len(parts) == next_section
                 for j, part in enumerate(parts):
                     source = extra.get(j) or (donor_parts[replacements[j]] if j in replacements else target_parts[j])
-                    for field in ('positions', 'triangles', 'uv', 'normal', 'tangent', 'color'):
+                    for field in ('positions', 'triangles', 'color'):
                         np.testing.assert_array_equal(part[field], source[field])
+                    channels = source['uv'].shape[1]
+                    np.testing.assert_array_equal(part['uv'][:, :channels], source['uv'])
+                    if part['uv'].shape[1] != channels:
+                        assert (channels, part['uv'].shape[1]) == (3, 4)
+                        assert j in replacements or j >= len(target_parts)
+                        assert not part['uv'][:, 3].any()
+                    for field in ('normal', 'tangent', 'tan_w'):
+                        if ((j in replacements or j >= len(target_parts))
+                                and lod['hi_prec_tangent'] != donor.model.lods[i]['hi_prec_tangent']):
+                            tolerance = 0.5 / 32767 if lod['hi_prec_tangent'] else 1 / 255
+                            np.testing.assert_allclose(part[field], source[field], rtol=0, atol=tolerance + 1e-7)
+                        else:
+                            np.testing.assert_array_equal(part[field], source[field])
                     assert part['seams'] == source['seams']
                     if j >= len(target_parts):
                         continue

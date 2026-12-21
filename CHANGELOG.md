@@ -7,6 +7,8 @@ The app, installers and update checker identify each release by its full number,
 
 ### Editing and previews
 
+- **Review hair swaps for Gameplay and Lobby.** Atelier lists compatible styles for the current form. When the same cut fits the other form, you can preview it after saving the first. Each form needs its own confirmation. Cancelling the second preview keeps your first save.
+- Hair swaps keep donor material links and the original mesh’s UV channels. Where fine strands or accessories are joined to the face or costume, you can still use a compatible main cut.
 - **See where a texture edit lands.** UV X-Ray connects the point on the sheet to the same point on the model without moving the camera. Quick Preview keeps its crop when you change channels or drag the comparison.
 - **See your material as you work.** The editor puts the live sphere beside its controls. Undo updates it in place, and a confirmed save can send a copy to the exact matching Mod tray item.
 - Assembly marks the exact shared references you are inspecting. Model Studio keeps comparisons and camera feedback attached to the current model, even if an earlier request finishes late.
