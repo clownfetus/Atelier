@@ -5,6 +5,12 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+## 1.2.27 — 2026-12-23
+
+- Wait for the material editor to settle before checking both save animations
+- Require signed Atelier updates, authenticate local sessions and bound asset imports
+- Restore missing banners for newer skins in the Library and Model Studio
+
 ## 1.2.26 — 2026-12-21
 
 - **Swap hair** now shows which styles fit the model you’ve opened. Tick **Preview Lobby after saving Gameplay** to try the same hair on both. If you cancel the second preview, you keep the first swap.
