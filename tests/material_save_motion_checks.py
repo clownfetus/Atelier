@@ -67,6 +67,13 @@ def run_material_save_motion_checks(page, context, url, report, checks):
         # Editor transitions may commit their class change after saveMaterial resolves.
         material_page.locator('#material-overlay.active').wait_for(state='detached')
 
+    def wait_for_stationary_editor():
+        # A rendered sphere can still be moving with the opening panel. The handoff
+        # correctly cancels if its captured position shifts by more than two pixels.
+        material_page.wait_for_function(
+            "document.querySelector('#material-overlay.active .mat-modal')?.getAnimations().length === 0",
+            timeout=4000)
+
     def state_toasts(state):
         return material_page.locator(f'#toast-area [data-atelier-motion="glyph"][data-glyph-state="{state}"]')
 
@@ -577,8 +584,7 @@ def run_material_save_motion_checks(page, context, url, report, checks):
         }""")
         material_page.wait_for_function('ballDraws.at(-1)?.colors[0]?.rgba[0] === .75')
         material_page.evaluate('loadSidebar()')
-        material_page.evaluate("""async()=>{await Promise.all(document.querySelector('.mat-modal').getAnimations()
-            .map(a=>a.finished.catch(()=>{})))}""")
+        wait_for_stationary_editor()
         source = canvas.bounding_box()
         material_page.evaluate("window.savedPaint = document.querySelector('#mat-stage canvas').toDataURL()")
         controls = material_page.locator('#mat-body')
@@ -643,6 +649,7 @@ def run_material_save_motion_checks(page, context, url, report, checks):
         material_page.evaluate("matEditor.colors[0].rgba[0]=.72; _matRefreshDirty()")
         material_page.wait_for_function('ballDraws.at(-1)?.colors[0]?.rgba[0] === .72')
         material_page.evaluate('loadSidebar()')
+        wait_for_stationary_editor()
         material_page.evaluate('saveMaterial()')
         material_page.wait_for_function('sphereFlights.length === 2',timeout=4000)
         open_editor('MI_Replacement')
