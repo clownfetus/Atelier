@@ -18,7 +18,7 @@ src, dst = argv[0], argv[1]
 ratio = float(argv[2]) if len(argv) > 2 else 1.0
 detail_options=json.loads(argv[3]) if len(argv)>3 and argv[3].startswith('{') else {}
 
-bpy.ops.wm.open_mainfile(filepath=src)
+bpy.ops.wm.open_mainfile(filepath=src, load_ui=False, use_scripts=False)
 
 sys.path.insert(0, os.path.dirname(__file__))
 from import_geometry import authored_lods
@@ -88,23 +88,8 @@ for part in parts:
     if part.parent is None:part.parent=arm
 print('REBOUND armature for export')
 
-# Flush any still-modified image to disk before the mod is built, since the project PNGs these
-# point at are the exact files the builder injects.
-#
-# This CANNOT rescue an unsaved texture-paint session, and it is worth being precise about why:
-# Blender does not store edits to LINKED images inside the .blend. Painting without saving the
-# image and then saving the .blend loses the paint on the next open -- verified: the datablock
-# reports is_dirty=False and the original pixels come back. Since this script always opens the
-# file fresh, a dirty linked image can never reach it. The loop therefore only ever catches
-# PACKED or generated images, where the pixels do live in the .blend. Users must save painted
-# images themselves (Image > Save, or Alt+S); that is Blender's rule, not this pipeline's.
-for img in bpy.data.images:
-    if img.is_dirty and img.filepath and 'preview' not in argv[3:]:
-        try:
-            img.save()
-            print("SAVED_IMG " + bpy.path.abspath(img.filepath))
-        except Exception as e:
-            print(f"WARN could not save image {img.name}: {e}")
+# This is a geometry export. Image paths can come from an imported scene.
+# Texture injection reads separately saved project images.
 
 # Report surviving materials so the caller can fail loudly if decimation wiped a section
 # out entirely, rather than discovering it as a confusing "material not found" later.

@@ -1,4 +1,5 @@
-"""The in-app tool updater, offline: a file:// channel and generated archives, no network."""
+"""The in-app tool updater, offline with a signed release feed and generated archives."""
+import base64
 from contextlib import nullcontext
 import hashlib
 import io
@@ -15,7 +16,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from atelier import config, tool_updates as U  # noqa: E402
+from atelier import config, tool_updates as U, update_protocol as P, updates  # noqa: E402
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: E402
 
 # A tiny "tool": a Python script started through the interpreter would need a launcher, so the
 # probe is stubbed separately; the payload only has to be bytes with known hashes.
@@ -44,17 +46,40 @@ class ToolUpdates(unittest.TestCase):
             zf.writestr("retoc-rivals-cli.exe", NEW)
         archive = root / "retoc.zip"
         archive.write_bytes(buf.getvalue())
-        self.channel = root / "channel.json"
-        self.channel.write_text(json.dumps({"schema": 1, "tools": [{
+        self.channel = root / P.FEED
+        key = Ed25519PrivateKey.generate()
+        self.secret = base64.b64encode(key.private_bytes_raw()).decode()
+        public = base64.b64encode(key.public_key().public_bytes_raw()).decode()
+        (root / "update_keys.json").write_text(json.dumps({"fixture": public}))
+        (root / "version").write_text("1.0.0")
+        self.entry = {
             "name": "retoc", "version": "2.0",
             "assets": {U.PLATFORM: {"url": archive.as_uri(), "sha256": sha(archive.read_bytes()),
                                     "extract": {"retoc-rivals-cli.exe": {"to": "retoc/retoc-rivals-cli.exe", "sha256": sha(NEW)}}}},
-            "probe": {"args": ["--help"], "expect": ["unpack"]}}]}))
+            "probe": {"args": ["--help"], "expect": ["unpack"]}}
+        self.write_channel()
+
+        def read_json(url, **kwargs):
+            if url == updates.RELEASE_API:
+                return self.release
+            if url == self.release["assets"][0]["browser_download_url"]:
+                return json.loads(self.channel.read_bytes())
+            raise AssertionError("Unexpected metadata URL " + url)
+
         for p in (patch.object(config, "TOOLS", str(self.tools)), patch.object(config, "_CACHE", str(root / "cache")),
-                  patch.object(U, "CHANNEL_URL", self.channel.as_uri()), patch.object(U, "_probe", lambda e, s: None)):
+                  patch.object(config, "VERSION_FILE", str(root / "version")), patch.object(sys, "_MEIPASS", str(root), create=True),
+                  patch.object(updates, "read_json", side_effect=read_json), patch.object(U, "_probe", lambda e, s: None)):
             p.start()
             self.addCleanup(p.stop)
         U._channel_cache.update(at=0.0, data=None, error=None)
+        self.addCleanup(U._channel_cache.update, at=0.0, data=None, error=None)
+
+    def write_channel(self, version="2.0.0"):
+        self.release = {"tag_name": "v" + version, "assets": [{"name": P.FEED, "browser_download_url":
+            f"https://github.com/clownfetus/Atelier/releases/download/v{version}/{P.FEED}"}]}
+        feed = {"schema": 1, "version": version, "source_commit": "b" * 40,
+                "tool_channel": {"schema": 1, "tools": [self.entry]}}
+        self.channel.write_bytes(P.canonical(P.sign_feed(feed, self.secret, "fixture")))
 
     def row(self, name="retoc"):
         return next(r for r in U.status()["tools"] if r["name"] == name)
@@ -64,6 +89,73 @@ class ToolUpdates(unittest.TestCase):
         self.assertEqual(self.row()["available"], "2.0")
         self.assertIsNone(self.row("UAssetTool")["available"])
 
+    def test_unsigned_channel_rejected_before_download_or_probe(self):
+        self.channel.write_text(json.dumps({"schema": 1, "tools": [self.entry]}))
+        with patch.object(U, "_probe") as probe:
+            result = U.update_all()
+        self.assertFalse(result["ok"])
+        self.assertTrue(U.status()["channel_error"])
+        self.assertIsNone(self.row()["available"])
+        self.assertFalse((Path(self.tmp.name) / "cache").exists())
+        self.assertEqual(self.exe.read_bytes(), b"tool v1 payload")
+        probe.assert_not_called()
+
+    def test_rejected_refresh_invalidates_cached_offer_for_update_and_repair(self):
+        U.status(check=True)
+        self.assertEqual(self.row()["available"], "2.0")
+        envelope = json.loads(self.channel.read_bytes())
+        envelope["key_id"] = "unknown"
+        self.channel.write_bytes(P.canonical(envelope))
+        self.assertFalse(U.update_all()["ok"])
+        self.assertIsNone(self.row()["available"])
+        self.exe.unlink()
+        self.assertFalse(U.repair()["repaired"])
+        self.assertFalse(self.exe.exists())
+        with self.assertRaises(U.toolfiles.ToolFileError):
+            U.install("retoc")
+
+    def test_signature_binds_tool_identity_download_files_and_probe_before_install(self):
+        envelope = json.loads(self.channel.read_bytes())
+        for change in ("name", "version", "url", "sha256", "to", "executable", "args", "member", "platform"):
+            with self.subTest(change=change):
+                changed = json.loads(P.canonical(envelope))
+                tool = changed["signed"]["tool_channel"]["tools"][0]
+                asset = tool["assets"][U.PLATFORM]
+                member = asset["extract"]["retoc-rivals-cli.exe"]
+                if change in ("name", "version"):
+                    tool[change] = "changed"
+                elif change in ("url", "sha256"):
+                    asset[change] = "changed"
+                elif change == "args":
+                    tool["probe"]["args"] = ["--version"]
+                elif change == "platform":
+                    tool["assets"] = {"other": asset}
+                elif change == "member":
+                    member["sha256"] = "a" * 64
+                else:
+                    member[change] = True if change == "executable" else "retoc/different.exe"
+                self.channel.write_bytes(P.canonical(changed))
+                self.assertIn("signature", U.status(check=True)["channel_error"])
+                self.assertIsNone(self.row()["available"])
+
+    def test_release_tag_mismatch_or_older_signed_feed_is_rejected(self):
+        self.release["tag_name"] = "v2.0.1"
+        self.assertTrue(U.status(check=True)["channel_error"])
+        self.write_channel(version="0.9.0")
+        self.assertTrue(U.status(check=True)["channel_error"])
+        self.assertIsNone(self.row()["available"])
+
+    def test_invalid_signed_tool_pins_and_paths_are_rejected_before_download(self):
+        asset = self.entry["assets"][U.PLATFORM]
+        member = asset["extract"]["retoc-rivals-cli.exe"]
+        for section, change in ((asset, {"sha256": ""}), (member, {"sha256": None}),
+                                (member, {"to": "../outside.exe"}), (member, {"to": r"..\outside.exe"}),
+                                (self.entry, {"name": ".."}), (self.entry, {"probe": {"args": "--help"}})):
+            with self.subTest(change=change), patch.dict(section, change):
+                self.write_channel()
+                self.assertTrue(U.status(check=True)["channel_error"])
+                self.assertIsNone(self.row()["available"])
+
     def test_update_installs_verified_files_and_records_them(self):
         result = U.update_all()
         self.assertEqual(result, {"ok": True, "updated": ["retoc 2.0"], "problems": []})
@@ -71,9 +163,8 @@ class ToolUpdates(unittest.TestCase):
         self.assertEqual((self.row()["version"], self.row()["state"]), ("2.0", "ok"))
 
     def test_a_tampered_download_is_never_installed(self):
-        data = json.loads(self.channel.read_text())
-        data["tools"][0]["assets"][U.PLATFORM]["extract"]["retoc-rivals-cli.exe"]["sha256"] = "f" * 64
-        self.channel.write_text(json.dumps(data))
+        self.entry["assets"][U.PLATFORM]["extract"]["retoc-rivals-cli.exe"]["sha256"] = "f" * 64
+        self.write_channel()
         result = U.update_all()
         self.assertFalse(result["ok"])
         self.assertEqual(self.exe.read_bytes(), b"tool v1 payload")
@@ -96,10 +187,11 @@ class ToolUpdates(unittest.TestCase):
         with zipfile.ZipFile(archive, "w") as package:
             for name, payload in contents:
                 package.writestr(name, payload)
-        entry = {"name": "retoc", "version": "2.0", "assets": {U.PLATFORM: {
+        self.entry["assets"] = {U.PLATFORM: {
             "url": archive.as_uri(), "sha256": sha(archive.read_bytes()),
             "extract": {name: {"to": f"retoc/{name}", "sha256": sha(payload)} for name, payload in contents},
-        }}}
+        }}
+        self.write_channel()
         replace = os.replace
 
         def fail_last(source, destination):
@@ -108,7 +200,7 @@ class ToolUpdates(unittest.TestCase):
             return replace(source, destination)
 
         with patch.object(U.os, "replace", side_effect=fail_last), self.assertRaisesRegex(PermissionError, "last target"):
-            U.install("retoc", entry)
+            U.install("retoc")
 
         self.assertEqual(self.exe.read_bytes(), b"tool v1 payload")
         self.assertEqual(last.read_bytes(), b"old last")
@@ -136,8 +228,8 @@ class ToolUpdates(unittest.TestCase):
         self.assertEqual(self.exe.read_bytes(), b"tool v1 payload")
 
     def test_an_unreachable_channel_is_reported_not_raised(self):
-        with patch.object(U, "CHANNEL_URL", (Path(self.tmp.name) / "nope.json").as_uri()):
-            status = U.status(check=True)
+        self.channel.unlink()
+        status = U.status(check=True)
         self.assertTrue(status["ok"])
         self.assertTrue(status["channel_error"])
         self.assertIsNone(self.row()["available"])

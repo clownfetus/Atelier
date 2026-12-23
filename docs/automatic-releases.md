@@ -52,6 +52,16 @@ patch is available. The complete portable package covers skipped versions,
 modified application files and unusable patches. A changed Python runtime or
 packaged dependency requires Setup.
 
+Atelier verifies the release signature before offering an automatic update.
+If the feed is missing or invalid, users can open the release page. Setup
+requires a signed `windows-x64.installer` record with the installer name,
+byte count and SHA-256. The updater checks the signed record again when
+downloading, restoring a saved download and launching Setup.
+
+The signed feed also carries the [native tool channel](../toolchain/README.md#in-app-tool-updates)
+generated from the tested release lock. Tool updates and repairs require this
+channel in a stable release at least as recent as the running Atelier version.
+
 Before computing the Windows inventory, the build sorts the modules in
 `base_library.zip` and clears the optional hash and size of unshipped pip
 launchers in the frozen package records. This keeps identical runtime builds

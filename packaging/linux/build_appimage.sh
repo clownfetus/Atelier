@@ -18,11 +18,15 @@ PYTHON="${PYTHON:-$ROOT/.venv/bin/python}"
 APPIMAGETOOL_VERSION=1.9.1
 APPIMAGETOOL_SHA256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
 TOOL="$ROOT/build/appimagetool-$APPIMAGETOOL_VERSION"
-if [ ! -x "$TOOL" ]; then
+if [ ! -f "$TOOL" ]; then
     mkdir -p build
-    curl -fsSL -o "$TOOL.part" "https://github.com/AppImage/appimagetool/releases/download/$APPIMAGETOOL_VERSION/appimagetool-x86_64.AppImage"
-    echo "$APPIMAGETOOL_SHA256  $TOOL.part" | sha256sum -c - >/dev/null
-    chmod +x "$TOOL.part" && mv "$TOOL.part" "$TOOL"
+    PART="$(mktemp "$TOOL.XXXXXXXX")"
+    trap 'rm -f -- "$PART"' EXIT
+    curl -fsSL -o "$PART" "https://github.com/AppImage/appimagetool/releases/download/$APPIMAGETOOL_VERSION/appimagetool-x86_64.AppImage"
+    echo "$APPIMAGETOOL_SHA256  $PART" | sha256sum -c - >/dev/null
+    chmod +x "$PART"
+    mv -T "$PART" "$TOOL"
+    trap - EXIT
 fi
 
 APPDIR="$ROOT/build/AppDir"
@@ -77,6 +81,7 @@ sq.resize((256, 256), Image.LANCZOS).save("build/AppDir/Atelier.png")
 EOF
 
 OUT="dist/Atelier-${VERSION}-x86_64.AppImage"
+echo "$APPIMAGETOOL_SHA256  $TOOL" | sha256sum -c - >/dev/null
 ARCH=x86_64 "$TOOL" --appimage-extract-and-run --no-appstream "$APPDIR" "$OUT"
 echo
 echo "Built $OUT"

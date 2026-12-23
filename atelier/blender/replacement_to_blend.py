@@ -42,6 +42,7 @@ bvh=BVHTree.FromPolygons(world,[list(t.vertices) for t in triangles],all_triangl
 original_weights=[{original.vertex_groups[g.group].name:g.weight for g in v.groups
                    if original.vertex_groups[g.group].name in known and g.weight>0} for v in original.data.vertices]
 before=set(bpy.data.objects)
+template_images=set(bpy.data.images)
 suffix=os.path.splitext(source)[1].lower()
 scale_info=None
 source_channels={}
@@ -101,7 +102,7 @@ if not options['keep_skeleton']:
 widgets={bone.custom_shape for obj in bpy.data.objects if obj.type=='ARMATURE' and obj.pose
          for bone in obj.pose.bones if bone.custom_shape}
 sys.path.insert(0, os.path.dirname(__file__))
-from import_geometry import authored_lods, bake_geometry
+from import_geometry import authored_lods, bake_geometry, discard_source_images
 
 # Blender has already mapped glTF Z to its negative Y axis. Reflect Y back
 # for Studio files so the geometry and the original Unreal rig share a basis.
@@ -340,6 +341,7 @@ replacement.name='SkeletalMesh';replacement.parent=None
 replacement['atelier_import_options']=json.dumps(options)
 armature.hide_viewport=armature.hide_render=armature.hide_select=True
 bpy.context.view_layer.objects.active=replacement;replacement.select_set(True)
+discard_source_images(bpy.data, template_images)
 bpy.ops.wm.save_as_mainfile(filepath=destination)
 with open(report,'w',encoding='utf-8') as stream:json.dump({'vertices':len(replacement.data.vertices),'faces':len(replacement.data.polygons),
     'retained_weight_vertices':retained,'transferred_weight_vertices':transferred,'default_skeleton':options['keep_skeleton'],

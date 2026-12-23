@@ -53,11 +53,13 @@ def garbage_blob_utf16():
     return struct.pack("<i", -3) + b"\x00\xd8\x00\x00\x00\x00"
 
 
-def write(path, blob, extra_flags=0, enc_guid=b"\x00" * 16):
+def write(path, blob, extra_flags=0, enc_guid=b"\x00" * 16, *, entries=0):
     """A container holding `blob` as its directory index. An empty blob means no directory index
     at all (flags keep bit 8 clear) — the shape global.utoc really has on every install."""
     flags = (8 if blob else 0) | extra_flags        # bit 8 = Indexed
-    data = _header(len(blob), flags=flags, enc_guid=enc_guid) + blob
+    header = bytearray(_header(len(blob), flags=flags, enc_guid=enc_guid))
+    struct.pack_into("<I", header, 24, entries)
+    data = header + bytes(entries * 22) + blob + bytes(entries * 33)
     with open(path, "wb") as f:
         f.write(data)
     open(path[:-5] + ".ucas", "wb").close()   # every .utoc has a sibling .ucas
@@ -97,7 +99,7 @@ def aes_encrypt(blob, key_hex):
 def write_encrypted(path, key_hex, blob=None, enc_guid=b"\x11" * 16, **kw):
     """An encrypted container readable ONLY with key_hex. Any other key yields garbage."""
     return write(path, aes_encrypt(blob if blob is not None else dir_index_blob(**kw), key_hex),
-                 extra_flags=2, enc_guid=enc_guid)
+                 extra_flags=2, enc_guid=enc_guid, entries=1)
 
 
 def make_dir(tmp, clean=1, overflow=0, utf16=0):

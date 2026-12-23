@@ -11,7 +11,6 @@ from pathlib import Path
 import tempfile
 import threading
 from urllib.parse import urlparse, parse_qs
-from wsgiref.simple_server import make_server
 
 from PIL import Image
 from playwright.sync_api import sync_playwright, expect
@@ -41,16 +40,17 @@ def studio():
     with tempfile.TemporaryDirectory(prefix='atelier-studio-review-') as data:
         os.environ['ATELIER_DATA_DIR'] = data
         from atelier.web import routes as routes
-        from atelier.web.app import _ThreadingWSGIServer
+        from atelier.web.app import local_server
         routes._get_latest_usmap_from_github = lambda: None
         Path(routes.PROJECTS_ROOT, 'Smoke A').mkdir(parents=True)
         routes.set_active_project('Smoke A')
-        server = make_server('127.0.0.1', 0, routes.app, _ThreadingWSGIServer, Quiet)
+        server = local_server(routes.app, Quiet)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             with sync_playwright() as pw:
                 browser = pw.chromium.launch()
                 context = browser.new_context(viewport={'width': 1024, 'height': 768})
+                assert context.request.get(f'http://127.0.0.1:{server.server_port}' + server.session.launch_path).ok
                 enter_library_on_startup(context)
                 context.route('https://**', lambda r: r.abort())
                 context.route('**/api/**', fixtures)

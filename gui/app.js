@@ -1437,7 +1437,7 @@ async function meshBlendExtract(game_rel, name, force = false) {
 }
 
 async function requestBlendOpen(game_rel, project) {
-  const result = await api('/api/open_blend?game_rel=' + encodeURIComponent(game_rel), {project});
+  const result = await api('/api/open_blend?game_rel=' + encodeURIComponent(game_rel), {project, method: "POST"});
   if (!result?.ok) throw Error(result?.error || 'Could not open the .blend file.');
 }
 
@@ -4722,17 +4722,20 @@ async function performClearImported(item) {
   }
 }
 
+async function confirmedAction(action, project) {
+  const grant = await api("/api/confirm_action", {project, method: "POST", body: JSON.stringify({action})});
+  if (!grant.ok || !grant.confirmation) throw new Error(grant.error || "Please confirm this action again.");
+  return api(action, {project, method: "POST", body: JSON.stringify({confirmation: grant.confirmation})});
+}
+
 async function removeAllEdits() {
+  const project = _activeProjectName;
   const count = Object.keys(sidebarData).length;
   if (!count) return;
   if (!(await _confirmAction(`All ${count} edited asset${count !== 1 ? "s" : ""} will be moved to the project trash for 7 days. The project keeps at most 20 trash entries.`, 'Remove all edits?', 'Remove all'))) return;
-  const project = _activeProjectName;
+  if (project !== _activeProjectName) return;
   try {
-    const res = await api("/api/delete_all_imported", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({}),
-    });
+    const res = await confirmedAction("/api/delete_all_imported", project);
     if (res.ok) {
       window.AtelierMaterialBall?.invalidate(project);
       if (project !== _activeProjectName) return;
@@ -4887,7 +4890,7 @@ document.getElementById('setup-issues-dismiss').addEventListener('click', () => 
 
 // ── USMAP update check ────────────────────────────────────────────────────────
 async function checkUsmapUpdate() {
-  try { await api("/api/usmap_update_check"); } catch (_) {}
+  try { await api("/api/usmap_update_check", {method: "POST"}); } catch (_) {}
 }
 
 // ── update check ──────────────────────────────────────────────────────────────
@@ -5823,7 +5826,7 @@ document.getElementById("menu-btn").addEventListener("click", e => {
       { icon: "rotate-ccw", label: "Recently deleted…", action: () => window.AtelierTrash?.open() },
       { icon: "refresh-cw", label: "Refresh view", action: () => renderGrid().then(() => toast("Refreshed view", "success")) },
       ...(next && !next.resume ? [next] : []),
-      { icon: "folder-search", label: "Show in Explorer", action: () => { projectFetch("/api/open_projects_folder"); toast("Explorer opened", "success"); } },
+      { icon: "folder-search", label: "Show in Explorer", action: () => { projectFetch("/api/open_projects_folder", {method: "POST"}); toast("Explorer opened", "success"); } },
       { icon: "package-open", label: "Open export folder", action: async () => {
         try {
           const result = await api("/api/open_export_folder", {method:"POST", body:"{}"});
@@ -5890,7 +5893,7 @@ document.getElementById("reset-ok").addEventListener("click", async () => {
   document.getElementById("reset-overlay").classList.remove("active");
   const t = toastSpinner("Resetting…");
   try {
-    const res = await api("/api/reset_data", { method: "POST" });
+    const res = await confirmedAction("/api/reset_data", _activeProjectName);
     if (!res.ok) throw new Error(res.error || "Reset failed");
     t.resolve('Reset complete', 'success');
     window.location.reload();

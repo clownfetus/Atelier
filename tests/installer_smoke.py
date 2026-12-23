@@ -559,8 +559,7 @@ ConvertTo-Json -InputObject $items -Compress
             assert '?ui=' in repeated['url'] and repeated['tokens'] and repeated['theme'] == 'dark' and repeated['canary'] == 'preserve-me', repeated
             result['reinstall_first_launch'] = repeated
             if has_changelog:
-                with urllib.request.urlopen(f'http://127.0.0.1:{args.app_port}/api/changelog', timeout=10) as response:
-                    notes = json.load(response)
+                notes = page.context.request.get(f'http://localhost:{args.app_port}/api/changelog', timeout=10000).json()
                 assert not notes['available'] and notes['version'] == expected_version, notes
                 result['checks'].append('Reinstall retains the acknowledged changelog version without another update popup')
             journal('same-version-first-launch-verified', **repeated)

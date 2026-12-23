@@ -4,7 +4,8 @@ import json
 import os
 from pathlib import Path
 import time
-from urllib.request import Request,urlopen
+from urllib.request import Request
+from dev_session import open_api
 
 
 def main():
@@ -19,7 +20,7 @@ def main():
         headers={'Content-Type':'application/json'}
         if args.project:headers['X-Atelier-Project']=args.project
         request=Request(args.url+path,data=json.dumps(data).encode() if data is not None else None,headers=headers)
-        with urlopen(request,timeout=120) as response:return json.load(response)
+        with open_api(request,timeout=120) as response:return json.load(response)
     if not args.project:args.project=api('/api/projects')['active']
     results=[]
     for skin in args.skin:

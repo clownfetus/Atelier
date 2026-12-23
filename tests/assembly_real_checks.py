@@ -14,6 +14,7 @@ from urllib.parse import quote
 
 from PIL import Image
 from playwright.sync_api import sync_playwright
+from dev_session import browser_cookies
 
 ROOT = Path(__file__).resolve().parents[1]
 HOOK = r'''
@@ -88,6 +89,7 @@ def main():
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         context = browser.new_context(viewport={'width':1680,'height':1100},reduced_motion='reduce',accept_downloads=True)
+        context.add_cookies(browser_cookies(args.url))
         page = context.new_page()
         page.on('pageerror',lambda error:result['page_errors'].append(str(error)))
         def response_received(response):

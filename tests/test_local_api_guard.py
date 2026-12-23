@@ -133,6 +133,35 @@ class RequestRejection(unittest.TestCase):
 
 
 class LiveRoutes(unittest.TestCase):
+    def test_native_actions_are_post_only(self):
+        for path in ("/api/open_projects_folder", "/api/open_blend", "/api/open_discord_key",
+                     "/api/usmap_update_check"):
+            with self.subTest(path=path):
+                self.assertEqual(R.app.router.match({"PATH_INFO": path, "REQUEST_METHOD": "POST"})[0].method, "POST")
+                self.assertEqual(http(path)[0], 405)
+
+    def test_setup_launch_omits_saved_key(self):
+        with patch.object(C, "_load_config", return_value={"paks": "fixture", "aes_key": "12"*32}), \
+                patch.object(C, "USMAP", "verified.usmap"):
+            status, payload = http("/api/setup_status", X_ATELIER_SETUP="launch")
+            self.assertEqual(status, 200)
+            self.assertTrue(json.loads(payload)["configured"])
+            self.assertNotIn(b"aes_prefill", payload)
+
+    def test_confirmation_is_single_use_and_scoped(self):
+        path = "/api/delete_all_imported"
+        with patch.object(R, "all_imported", return_value=[]), \
+                patch.object(R, "_delete_imported", return_value={"ok": True}) as delete:
+            self.assertEqual(post_json(path, {})[0], 403)
+            code, payload = post_json("/api/confirm_action", {"action": path})
+            self.assertEqual(code, 200)
+            body = {"confirmation": json.loads(payload)["confirmation"]}
+            self.assertEqual(post_json("/api/reset_data", body)[0], 403)
+            self.assertEqual(post_json(path, body, X_ATELIER_PROJECT="guarded")[0], 403)
+            self.assertEqual(post_json(path, body)[0], 200)
+            self.assertEqual(post_json(path, body)[0], 403)
+            delete.assert_called_once()
+
     def test_agent_setup_preflight_reports_only_the_selected_runtime(self):
         endpoint = '/api/agent_setup_info'
         with tempfile.TemporaryDirectory(prefix='atelier-source-proof-') as checkout:

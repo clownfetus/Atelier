@@ -3,6 +3,7 @@ from contextlib import contextmanager
 import ctypes as C
 from ctypes.util import find_library
 import functools
+import ntpath
 import os
 import stat
 import zipfile
@@ -14,8 +15,11 @@ from atelier import jobs
 EXTENSIONS = ('.zip', '.7z', '.rar')
 MAX_ENTRIES = 8192
 MAX_EXPANDED_BYTES = 16 * 1024**3
+MAX_MEMBER_BYTES = 8 * 1024**3
+MAX_COMPRESSION_RATIO = 500
 _BLOCK = 1024 * 1024
 _MAX_ZIP_DIRECTORY = 8 * _BLOCK
+_ZIP_ERRORS = (zipfile.BadZipFile, EOFError, NotImplementedError, UnicodeError, zlib.error)
 
 
 class _BoundedZipStream:
@@ -37,10 +41,72 @@ class _BoundedZipStream:
         return self.stream.read(size)
 
 
+def member_parts(name):
+    """Normalise archive paths consistently on Windows and Linux."""
+    parts = name.replace('\\', '/').removesuffix('/').split('/')
+    if (len(parts) > 32 or any(not p or p == '..' or ':' in p or ntpath.isreserved(p) for p in parts)
+            or parts[-1] == '.'):
+        raise ValueError('The archive contains an invalid file path.')
+    return tuple(p for p in parts if p != '.')
+
+
+class ImportBudget:
+    """One operation can consume several archives. Check declarations and actual reads separately."""
+
+    def __init__(self, total, member=None):
+        self.limit = total
+        self.member = min(total, MAX_MEMBER_BYTES, member if member is not None else total)
+        self.count = self.declared = self.actual = 0
+
+    def reserve(self, size=0):
+        self.count += 1
+        self.declared += size
+        if self.count > MAX_ENTRIES or not 0 <= size <= self.member or self.declared > self.limit:
+            raise ValueError('The import exceeds the file count or size limit.')
+
+    def inspect(self, archive):
+        seen = set()
+        for entry in archive.infolist():
+            self.reserve(entry.file_size)
+            if entry.flag_bits & 0x41:
+                raise ValueError('The ZIP is password-protected. Extract it before opening the mod.')
+            if entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                raise ValueError('The ZIP uses an unsupported compression method.')
+            if entry.file_size > entry.compress_size * MAX_COMPRESSION_RATIO:
+                raise ValueError('The ZIP exceeds the compression ratio limit.')
+            directory = (entry.is_dir() and not entry.file_size
+                         and stat.S_IFMT(entry.external_attr >> 16) in (0, stat.S_IFDIR)
+                         and not entry.external_attr & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+            if not directory and not regular_zip_member(entry):
+                raise ValueError('The ZIP contains a link or special file.')
+            key = '/'.join(member_parts(entry.orig_filename)).casefold()
+            if key in seen:
+                raise ValueError('The ZIP contains conflicting file names.')
+            seen.add(key)
+
+    def blocks(self, stream, expected=None):
+        size = 0
+        while block := stream.read(_BLOCK):
+            jobs.checkpoint()
+            size += len(block)
+            self.actual += len(block)
+            if size > self.member or self.actual > self.limit or (expected is not None and size > expected):
+                raise ValueError('An imported file exceeds its size limit.')
+            yield block
+        if expected is not None and size != expected:
+            raise ValueError('An imported file ended before its declared size.')
+
+
 @contextmanager
-def open_zip(path):
-    with open(path, 'rb') as stream, zipfile.ZipFile(_BoundedZipStream(stream)) as archive:
-        yield archive
+def open_zip(path, *, budget=None):
+    if os.path.getsize(path) > MAX_EXPANDED_BYTES:
+        raise ValueError('The archive exceeds the Open Mod size limit.')
+    try:
+        with open(path, 'rb') as stream, zipfile.ZipFile(_BoundedZipStream(stream)) as archive:
+            (budget or ImportBudget(MAX_EXPANDED_BYTES)).inspect(archive)
+            yield archive
+    except _ZIP_ERRORS as error:
+        raise ValueError('Atelier could not read the ZIP. ' + str(error)) from error
 
 
 def regular_zip_member(entry):
@@ -50,17 +116,16 @@ def regular_zip_member(entry):
 
 
 def _zip_entries(path):
-    with open_zip(path) as archive:
+    budget = ImportBudget(MAX_EXPANDED_BYTES)
+    with open_zip(path, budget=budget) as archive:
         for entry in archive.infolist():
-            if entry.flag_bits & 1:
-                raise ValueError('The ZIP is password-protected. Extract it before opening the mod.')
-
             def blocks():
+                # This iterator is consumed by the caller, outside open_zip's
+                # exception handler while the archive generator is suspended.
                 try:
                     with archive.open(entry) as member:
-                        while block := member.read(_BLOCK):
-                            yield block
-                except (zipfile.BadZipFile, EOFError, NotImplementedError, zlib.error) as error:
+                        yield from budget.blocks(member, entry.file_size)
+                except _ZIP_ERRORS as error:
                     raise ValueError('Atelier could not read a container in the ZIP. ' + str(error)) from error
 
             yield entry.orig_filename, entry.file_size, regular_zip_member(entry), blocks

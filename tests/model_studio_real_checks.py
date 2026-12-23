@@ -10,6 +10,7 @@ import json
 import io
 from pathlib import Path
 from playwright.async_api import async_playwright
+from dev_session import browser_cookies
 from PIL import Image
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -58,6 +59,7 @@ async def main():
     request_failures=[]
     async with async_playwright() as p:
         context=await p.chromium.launch_persistent_context(str(report/'browser-profile'),headless=True,viewport={'width':1400,'height':960})
+        await context.add_cookies(browser_cookies(args.url))
         page=context.pages[0]
         def page_error(error):
             detail = error.stack or str(error)

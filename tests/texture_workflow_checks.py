@@ -22,6 +22,7 @@ def run_texture_workflow_checks(context, url, report, checks):
                            'materials': ['Body'], 'warnings': [], 'project_textures': extracts[-1]['project_textures']})
     tab.route('**/api/mesh_blend_extract', extract)
     def open_blend(route):
+        assert route.request.method == 'POST'
         opened.append(route.request.url)
         if 'Await' in route.request.url:
             launches.append(route)

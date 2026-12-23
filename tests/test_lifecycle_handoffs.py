@@ -23,9 +23,14 @@ class HandoffTests(unittest.TestCase):
     def test_preview_is_bounded_and_does_not_decompress_or_trust_paths(self):
         with tempfile.TemporaryDirectory() as directory:
             archive = Path(directory, 'backup.zip')
+            for unsafe in ('../other/.atelier/project.json', 'C:/other/Body.png'):
+                with zipfile.ZipFile(archive, 'w') as z:
+                    z.writestr(unsafe, 'rejected')
+                    z.writestr('Project/.atelier/project.json', 'not parsed')
+                with patch.object(zipfile.ZipFile, 'open', side_effect=AssertionError('Opened a member')):
+                    with self.assertRaisesRegex(ValueError, 'invalid file path'):
+                        mod_open._project_zip_inventory(str(archive))
             with zipfile.ZipFile(archive, 'w') as z:
-                z.writestr('../other/.atelier/project.json', 'ignored')
-                z.writestr('C:/other/Body.png', 'ignored')
                 z.writestr('Project/.atelier/project.json', 'not parsed')
                 for index in range(120):
                     z.writestr(f'Project/Body{index}.png', 'not decoded')

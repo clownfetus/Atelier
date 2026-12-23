@@ -22,7 +22,7 @@ def run_library_pins_checks(page, context, url, report, checks):
     errors, writes = [], []
     pins_page.on('pageerror', lambda error: errors.append(str(error)))
     pins_page.on('request', lambda request: writes.append(request.url) if request.method != 'GET'
-                 and urlparse(request.url).path != '/api/audio/labels/sheet' else None)
+                 and urlparse(request.url).path not in ('/api/audio/labels/sheet', '/api/usmap_update_check') else None)
 
     def browse_fixture(route):
         path = parse_qs(urlparse(route.request.url).query).get('path', [''])[0]

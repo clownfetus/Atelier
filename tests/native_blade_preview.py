@@ -9,6 +9,7 @@ from pathlib import Path
 import time
 
 from playwright.sync_api import sync_playwright
+from dev_session import browser_cookies
 
 ROOT = Path(__file__).resolve().parents[1]
 MESH = 'Characters/1044/1044001/Meshes/SK_1044_1044001_Lobby'
@@ -68,6 +69,7 @@ def main():
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)
         context = browser.new_context(viewport={'width': 1400, 'height': 960})
+        context.add_cookies(browser_cookies(args.url))
         page = context.new_page()
         page.on('pageerror', lambda error: result['page_errors'].append(str(error)))
         def response_received(response):

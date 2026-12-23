@@ -511,16 +511,16 @@ material uses it (Black Panther 1026301's gems). A failed recovery decodes far b
 declared size, so `_declared_small` tells the two apart with `texture.texture_info`.
 
 ### 3.20 Blender does not save painted pixels of LINKED images
-Painting a texture and saving the `.blend` **loses the paint**: Blender keeps edits to linked
-images in memory only. Verified — reopen and the datablock reports `is_dirty=False` with the
-original pixels back. A flush loop in a headless build step cannot rescue it either, since that
-process opens the file fresh and never sees the dirty datablock (it only ever catches *packed*
-images). Users must save images themselves (`Image ▸ Save All Images`), which is Blender's rule,
-not this pipeline's; the app says so in a toast after every extract.
+Choose **Image ▸ Save All Images** before building. Saving only the `.blend` leaves edits
+to linked images in memory. On reopening, Blender reports `is_dirty=False` and reads the
+original pixels from disk.
 
-Related ordering constraint: in `build_mod`, **mesh staging runs before texture injection**, since
-staging runs Blender and may flush images onto the very PNGs `stage_inject` reads. Injecting
-first ships the pre-flush bytes — one build behind, indistinguishable from "my edit didn't apply".
+In `build_mod`, mesh staging runs before texture injection. The replacement importer
+discards donor images. Headless geometry export never writes images to paths supplied by
+a BLEND file. Texture injection reads the saved project images.
+
+Run `blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python tests/native_blender_image_paths.py`
+from the repository root to verify this behaviour with a temporary template and donor.
 
 ### 3.21 BC5 normal maps have no blue channel — Z must be reconstructed
 MR ships normal maps as **BC5, a two-channel format**. The decoded PNG is therefore `(R, G, 0)`

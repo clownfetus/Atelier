@@ -11,14 +11,14 @@ import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
-from wsgiref.simple_server import make_server, WSGIRequestHandler
+from wsgiref.simple_server import WSGIRequestHandler
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 data = tempfile.TemporaryDirectory(prefix='atelier-cancel-tests-')
 os.environ['ATELIER_DATA_DIR'] = data.name
 from atelier import jobs, preview
 from atelier.web import routes as R
-from atelier.web.app import _ThreadingWSGIServer
+from atelier.web.app import local_server
 
 
 class Quiet(WSGIRequestHandler):
@@ -28,7 +28,7 @@ class Quiet(WSGIRequestHandler):
 class Cancellation(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.server = make_server('127.0.0.1', 0, R.app, _ThreadingWSGIServer, Quiet)
+        cls.server = local_server(R.app, Quiet)
         threading.Thread(target=cls.server.serve_forever,daemon=True).start()
         cls.url = f'http://127.0.0.1:{cls.server.server_port}'
 
@@ -41,6 +41,7 @@ class Cancellation(unittest.TestCase):
 
     def post(self, path, body, identity=None):
         headers={'Content-Type':'application/json','X-Atelier-Project':''}
+        headers['Cookie'] = f'atelier_{self.server.server_port}={self.server.session.token}'
         if identity: headers['X-Atelier-Preview']=identity
         try:
             with urlopen(Request(self.url+path,data=json.dumps(body).encode(),headers=headers),timeout=8) as reply:

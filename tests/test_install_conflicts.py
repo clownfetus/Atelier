@@ -57,7 +57,7 @@ def write_pak(path, names=(), mount='../../../'):
 def write_iostore(base, names, mount='../../../', loose=()):
     pak = write_pak(base.with_suffix('.pak'), loose)
     toc = base.with_suffix('.utoc')
-    write_toc(str(toc), serialize_dir_index(list(zip(names, range(len(names)))), mount=mount))
+    write_toc(str(toc), serialize_dir_index(list(zip(names, range(len(names)))), mount=mount), entries=len(names))
     data = base.with_suffix('.ucas')
     data.write_bytes(b'Fixture payload')
     return pak, toc, data

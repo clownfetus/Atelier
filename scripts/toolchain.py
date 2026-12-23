@@ -6,7 +6,7 @@
     python scripts/toolchain.py verify   [--platform ...] [--dest Tools] [--no-probe]
     python scripts/toolchain.py outdated                                       # newer upstream releases
     python scripts/toolchain.py bump NAME VERSION                              # re-pin an updatable tool
-    python scripts/toolchain.py channel  [--out toolchain/channel.json]        # in-app updater feed
+    python scripts/toolchain.py channel  [--out toolchain/channel.json]        # review the tool channel
 
 Nothing it produces is committed. Release-sourced files are hash-checked on download and after
 extraction; built tools come from pinned commits plus the patches in toolchain/patches.
@@ -82,7 +82,7 @@ def expected_files(entry: dict, platform: str) -> list[str]:
 # ----------------------------------------------------------------------------------- downloads
 sys.path.insert(0, str(ROOT))
 from atelier.toolfiles import (ToolFileError, asset_files, materialize, place,  # noqa: E402
-                               read_member, sha256_bytes, sha256_file)
+                               read_member, sha256_bytes, sha256_file, validate_channel)
 from atelier import toolfiles as _files  # noqa: E402
 
 
@@ -151,7 +151,9 @@ def write_notices(lock: dict, platform: str, dest: Path) -> None:
 
 
 def tool_build_version(lock: dict, entry: dict) -> str:
-    source = {"atelier-native": "cue4parse", "uassettool": "uassettool", "ooz": "ooz",
+    if entry.get("builder") == "ooz":
+        return f"ooz@{lock['sources']['ooz']['commit']}"
+    source = {"atelier-native": "cue4parse", "uassettool": "uassettool",
               "atelier-shader": "retoc-rivals", "atelier-asset-repair": "uassetapi-kawaii"}.get(entry.get("builder"))
     return f"{source}@{lock['sources'][source]['commit'][:7]}" if source else ""
 
@@ -506,12 +508,17 @@ def cmd_bump(lock: dict, name: str, version: str, path: Path = LOCK) -> None:
     print(f"{name} pinned to {version}")
 
 
-def cmd_channel(lock: dict, out: Path) -> None:
-    """The subset of the lock the in-app updater may act on: updatable tools only."""
+def update_channel(lock: dict) -> dict:
+    """Build the same updatable subset for review and the signed release feed."""
     channel = {"schema": 1, "tools": []}
     for entry in lock["tools"]:
         if entry.get("updatable"):
             channel["tools"].append({k: entry[k] for k in ("name", "version", "assets", "probe") if k in entry})
+    return validate_channel(channel)
+
+
+def cmd_channel(lock: dict, out: Path) -> None:
+    channel = update_channel(lock)
     out.write_text(json.dumps(channel, indent=2) + "\n", encoding="utf-8", newline="\n")
     print(f"wrote {out.relative_to(ROOT) if out.is_relative_to(ROOT) else out}")
 

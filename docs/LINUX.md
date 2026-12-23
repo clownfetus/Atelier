@@ -139,6 +139,13 @@ dependencies.
    verifies hashes and commands. Keys, mappings, caches and user configuration are runtime data
    and do not belong in a source archive; the app fetches mappings and the AES key on first run.
 
+   To build just the optional decoder, run `.venv/bin/python scripts/toolchain.py build --only libooz`.
+   The build uses the locked ooz commit and checks both compiler inputs against
+   the SHA-256 digests in `toolchain/ooz.sha256` in a fresh directory. Update these
+   digests when reviewing a new ooz revision. Staging compares any supplied `libooz.so`
+   with an independent local build. If the compiler changed, rebuild the decoder before
+   staging. The packaged `Tools/tools.json` lists the full source commit and library SHA-256.
+
 4. **Run it** with an isolated data directory:
 
    ```sh
@@ -147,7 +154,7 @@ dependencies.
    ATELIER_DATA_DIR="$HOME/AtelierDevData" .venv/bin/python server.py
    ```
 
-See [DEVELOPMENT.md](DEVELOPMENT.md) for the broader development workflow.
+For browser mode, open the private one-time link printed by the server. See [Development](DEVELOPMENT.md#run-from-source) for scripted clients.
 
 ## Build an AppImage
 
@@ -158,7 +165,8 @@ See [DEVELOPMENT.md](DEVELOPMENT.md) for the broader development workflow.
 `build.py` installs the toolchain, freezes with `packaging/Atelier.spec` (including the bundled
 Blender extension), stages and audits `dist/Atelier/Tools` from the lockfile, collects licences, then
 `packaging/linux/build_appimage.sh` assembles the AppImage with a pinned, hash-checked
-appimagetool. Missing required native tools or the Skin Swapper template pair stop staging. Build on
+appimagetool. The script checks the download before making it executable and checks the
+cached file again before every run. Missing required native tools or the Skin Swapper template pair stop staging. Build on
 the **oldest** distro you want to support: everything frozen in needs the build machine's glibc or
 newer. For the full verified release process see [PACKAGING.md](PACKAGING.md).
 

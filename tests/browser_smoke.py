@@ -12,7 +12,7 @@ import sys
 import tempfile
 import threading
 from urllib.parse import urlparse
-from wsgiref.simple_server import make_server, WSGIRequestHandler
+from wsgiref.simple_server import WSGIRequestHandler
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -153,12 +153,12 @@ def main():
         # Fixtures must also cover server-side metadata calls, including any
         # browser retry that reaches the real route during a page transition.
         R._get_latest_usmap_from_github = lambda: None
-        from atelier.web.app import _ThreadingWSGIServer
+        from atelier.web.app import local_server
         from playwright.sync_api import sync_playwright
         for name in ('Smoke A', 'Smoke B'):
             Path(R.PROJECTS_ROOT, name).mkdir(parents=True)
         R.set_active_project('Smoke A')
-        server = make_server('127.0.0.1', 0, R.app, _ThreadingWSGIServer, Quiet)
+        server = local_server(R.app, Quiet)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         url = f'http://127.0.0.1:{server.server_port}'
@@ -193,6 +193,10 @@ def main():
                 browser = pw.chromium.launch()
                 context = browser.new_context(viewport={'width': 1400, 'height': 900}, reduced_motion='no-preference',
                                               device_scale_factor=args.device_scale_factor)
+                assert context.request.get(url + '/api/app_info').status == 403
+                assert context.request.get(url + server.session.launch_path).ok
+                assert context.request.get(url + '/api/app_info').ok
+                checks.append('Only the launched browser session can read the local API')
                 context.route('**/api/**', fixtures)
                 context.route('https://**', lambda route: route.fulfill(json={}))
                 def north_star():
@@ -353,6 +357,8 @@ def main():
                     page.screenshot(path=str(report / f'current-{width}x{height}.png'))
                 checks.append('UI loads at three desktop sizes without uncaught JavaScript errors')
                 checks.append('Configured startup does not wait for remote key/mapping downloads')
+                from metadata_rendering_checks import check_metadata
+                check_metadata(context, url, checks)
                 from startup_update_checks import run_mod_repair_checks, run_startup_update_checks
                 run_startup_update_checks(context, url, report, checks)
                 run_mod_repair_checks(context, url, report, checks)

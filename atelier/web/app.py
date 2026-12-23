@@ -1,6 +1,11 @@
 import os
 import hashlib
 import json
+import re
+import secrets
+import stat
+import threading
+from http.cookies import SimpleCookie, CookieError
 from pathlib import Path
 from bottle import BaseRequest, Bottle, HTTPError, HTTPResponse, ServerAdapter, request, response
 from wsgiref.simple_server import WSGIServer, WSGIRequestHandler, make_server
@@ -47,15 +52,8 @@ def _api_error(error):
 
 app.default_error_handler = _api_error
 
-# The API has no login: being on 127.0.0.1 is the only credential, so every request must provably
-# come from this machine's own Atelier page. Any website the user visits can aim requests at
-# localhost (a hidden form POST reached /api/reset_data and wiped the projects folder), and a
-# DNS-rebinding page can even read the replies, so three checks run before any route:
-#  - Host must name loopback. A rebinding page sends its own domain here; the port is irrelevant.
-#  - Browser fetch metadata must not be cross-origin. Requests without these headers come from
-#    non-browser clients (the startup probe, tests), which cannot be driven by a web page.
-#  - State-changing requests must be JSON, a type no page can send cross-origin without a CORS
-#    preflight, which this server never grants. Upload routes keep their multipart/binary bodies.
+# All launchers use LaunchSession at the HTTP boundary, before Bottle reads
+# any request body. Keep the browser and content-type checks in Bottle too.
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "[::1]"})
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 _SAME_ORIGIN_FETCHES = frozenset({"same-origin", "none"})
@@ -72,20 +70,13 @@ _NON_JSON_BODIES = {
 }
 
 
-def _host_name(host):
-    host = host.strip().lower()
-    if host.startswith("["):
-        return host[:host.find("]") + 1]
-    return host.partition(":")[0]
-
-
 def request_rejection(environ):
     """Why a request must not reach a route, as (status, message); None when it may."""
     host = environ.get("HTTP_HOST")
-    if host is not None and _host_name(host) not in _LOCAL_HOSTS:
+    if host is not None and not re.fullmatch(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::[1-9]\d{0,4})?", host.lower()):
         return 403, "Atelier only answers requests addressed to this computer."
     path = environ.get("PATH_INFO", "")
-    if not path.startswith("/api/"):
+    if not path.startswith(("/api/", "/_launch/")):
         return None
     site = environ.get("HTTP_SEC_FETCH_SITE")
     origin = environ.get("HTTP_ORIGIN")
@@ -126,10 +117,90 @@ def _read_large_json():
         raise HTTPError(400, "Invalid JSON") from None
 
 
+class LaunchSession:
+    """Trade the launcher's single-use URL for an HttpOnly session cookie.
+
+    The cookie also covers same-origin images, media, downloads and EventSource,
+    which cannot carry custom fetch headers. Never put it in an asset URL.
+    """
+    def __init__(self):
+        self.launch_path = "/_launch/" + secrets.token_urlsafe(32)
+        self.token = secrets.token_hex(32)
+        self._used = False
+        self._lock = threading.Lock()
+
+    def notify_parent(self):
+        """Pass the API cookie to an explicitly attached POSIX launcher, in memory only."""
+        descriptor = os.environ.pop("ATELIER_SESSION_FD", None)
+        if descriptor is None or os.name != "posix":
+            return
+        fd = int(descriptor)
+        if fd < 3 or not stat.S_ISFIFO(os.fstat(fd).st_mode):
+            raise ValueError("The session descriptor must be an inherited pipe.")
+        with os.fdopen(fd, "wb") as pipe:
+            pipe.write(self.token.encode("ascii"))
+
+    def protect(self, handler):
+        def guarded(env, start):
+            def reject():
+                start("403 Forbidden", [("Content-Type", "application/json"), ("Cache-Control", "no-store")])
+                return [b'{"ok":false,"error":"Open Atelier from its launcher."}']
+
+            port = env["SERVER_PORT"]
+            host = env.get("HTTP_HOST", "").lower()
+            if not any(host == f"{name}:{port}" or port == "80" and host == name for name in _LOCAL_HOSTS):
+                return reject()
+            path = env.get("PATH_INFO", "")
+            if path == "/" or path.startswith("/static/"):
+                return handler(env, start)
+            if not path.startswith(("/api/", "/_launch/")):
+                return reject()
+            cookie = f"atelier_{port}"
+            if path.startswith("/_launch/"):
+                if request_rejection(env):
+                    return reject()
+                with self._lock:
+                    if (self._used or env["REQUEST_METHOD"] != "GET" or not path.isascii()
+                            or not secrets.compare_digest(path, self.launch_path)):
+                        return reject()
+                    self._used = True
+                query = env.get("QUERY_STRING", "")
+                location = "/?" + query if re.fullmatch(r"ui=[0-9a-f]{1,16}", query) else "/"
+                start("303 See Other", [
+                    ("Location", location), ("Cache-Control", "no-store"), ("Referrer-Policy", "no-referrer"),
+                    ("Set-Cookie", f"{cookie}={self.token}; Path=/api/; HttpOnly; SameSite=Strict"),
+                ])
+                return [b""]
+            try:
+                value = SimpleCookie(env.get("HTTP_COOKIE", ""))[cookie].value
+            except (CookieError, KeyError):
+                return reject()
+            if not value.isascii() or not secrets.compare_digest(value, self.token):
+                return reject()
+            rejection = request_rejection(env)
+            if rejection:
+                status, message = rejection
+                start("415 Unsupported Media Type" if status == 415 else "403 Forbidden",
+                      [("Content-Type", "application/json"), ("Cache-Control", "no-store")])
+                return [json.dumps({"ok": False, "error": message}).encode()]
+            return handler(env, start)
+
+        return guarded
+
+
+session = LaunchSession()
+
+
 def frontend_url(gui_dir):
     """Bypass old HTML cached by an existing desktop browser profile."""
     revision = hashlib.sha256((Path(gui_dir) / "index.html").read_bytes()).hexdigest()[:16]
-    return f"http://localhost:{PORT}/?ui={revision}"
+    return f"http://localhost:{PORT}{session.launch_path}?ui={revision}"
+
+
+class _PrivateHandler(WSGIRequestHandler):
+    def log_message(self, fmt, *args):
+        if "/_launch/" not in self.requestline:
+            super().log_message(fmt, *args)
 
 class _ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
     daemon_threads = True
@@ -137,11 +208,20 @@ class _ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
     # backlog of five causes long connection retries on Windows.
     request_queue_size = 128
 
+
+def local_server(handler, handler_class, *, port=0, launch=None):
+    """Bind a protected loopback listener, including for temporary review clients."""
+    launch = launch or LaunchSession()
+    server = make_server("127.0.0.1", port, launch.protect(handler),
+                         server_class=_ThreadingWSGIServer, handler_class=handler_class)
+    server.session = launch
+    return server
+
+
 class _ThreadedServer(ServerAdapter):
     def run(self, handler):
-        with make_server(self.host, self.port, handler,
-                         server_class=_ThreadingWSGIServer,
-                         handler_class=WSGIRequestHandler) as srv:
+        with local_server(handler, _PrivateHandler, port=self.port, launch=session) as srv:
+            session.notify_parent()
             on_listening = self.options.get("on_listening")
             if on_listening is not None:
                 on_listening()

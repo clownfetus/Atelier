@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import select
 import signal
 import socket
 import subprocess
@@ -18,6 +19,25 @@ import urllib.request
 def sha256(path):
     with path.open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def session_headers(pipe, port, previous):
+    # The server hands the parent its cookie before opening the window. The
+    # previous release may predate this handshake. Never fall back for a candidate.
+    token = os.read(pipe.fileno(), 64) if select.select([pipe], [], [], 0)[0] else b""
+    if not token and previous:
+        return {}
+    if len(token) != 64:
+        raise RuntimeError('Incomplete private session handshake')
+    return {'Cookie': f'atelier_{port}=' + token.decode('ascii')}
+
+
+def api(base, endpoint, headers):
+    request = urllib.request.Request(base + endpoint)
+    if headers:
+        request.add_unredirected_header('Cookie', headers['Cookie'])
+    with urllib.request.urlopen(request, timeout=10) as response:
+        return json.load(response)
 
 
 def wait_for(check, process, timeout=90):
@@ -143,17 +163,22 @@ def main():
                 ('upgrade-and-preservation', appimage, payload, version),
                 ('same-version-relaunch', appimage, payload, version)):
             with (report / f'{launch}.log').open('w') as log:
-                process = subprocess.Popen([str(image), '--appimage-extract-and-run'], env=env,
-                                           stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
-                setup = wait_for(lambda: json.load(urllib.request.urlopen(base + '/api/setup_status', timeout=2)), process)
+                reader, writer = os.pipe()
+                with os.fdopen(reader, 'rb') as pipe:
+                    with os.fdopen(writer, 'wb'):
+                        process = subprocess.Popen([str(image), '--appimage-extract-and-run'],
+                                                   env=env | {'ATELIER_SESSION_FD': str(writer)}, pass_fds=(writer,),
+                                                   stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+                    release = tuple(map(int, expected_version.split('.')))
+                    title = ('Unlock key' if release > (1, 1, 4) else 'Find the game' if release >= (1, 0, 0)
+                             else 'Initial configuration')
+                    wait_for(lambda: any(title in name for name in accessible_names()), process)
+                    headers = session_headers(pipe, port, launch == 'previous-launch')
+                setup = api(base, '/api/setup_status', headers)
                 if setup['configured']:
                     raise RuntimeError('Smoke fixture unexpectedly configured a real game')
-                release = tuple(map(int, expected_version.split('.')))
-                title = ('Unlock key' if release > (1, 1, 4) else 'Find the game' if release >= (1, 0, 0)
-                         else 'Initial configuration')
-                wait_for(lambda: any(title in name for name in accessible_names()), process)
                 if launch != 'previous-launch':
-                    prereqs = json.load(urllib.request.urlopen(base + '/api/prereqs', timeout=10))
+                    prereqs = api(base, '/api/prereqs', headers)
                     if any(item['level'] == 'error' and ('UAssetTool' in item['message'] or 'Wine not found' in item['message']) for item in prereqs['issues']):
                         raise RuntimeError('Packaged Linux native core tool failed prerequisite recognition')
                 names = accessible_names()

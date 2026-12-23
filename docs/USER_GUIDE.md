@@ -114,6 +114,11 @@ your project. Choose a cooked mod to add editable assets instead.
 open the archive, extract it locally and choose the resulting folder. Extract archives that need an
 archive password before opening the mod in Atelier.
 
+For mod ZIPs, use **Store** or **Deflate**. Keep the archive within 8,192 entries,
+8 GiB per file and 16 GiB expanded in total. Atelier checks every entry, even
+during inspection. If a ZIP contains links, duplicate names or files that expand
+to more than 500 times their compressed size, ask the author to repack it.
+
 ## Find textures used by a costume
 
 If a texture disappears after a game update, open its original folder in
@@ -645,6 +650,9 @@ and choose **Edit this asset** to add it to your project. Right-click the
 imported texture and choose **Replace with Image**, then select your edited
 image. Reopen the model in **Model Studio** to check the result, then select
 the texture in the **Mod tray** and choose **Review mod**.
+
+For **Replace with Image**, use an image no larger than 128 MiB and 8,192 pixels
+on either side. HDR cubemap replacements have a separate 512 MiB file limit.
 
 ### Material parameters
 

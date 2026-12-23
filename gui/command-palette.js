@@ -82,7 +82,7 @@
       { group: 'Tools', icon: 'audio-waveform', label: 'Audio & Voice Studio…', keywords: 'audio voice line wwise bnk wem sound subtitle music', action: () => window.AtelierAudioStudio?.open() },
       { group: 'Tools', icon: 'sliders-horizontal', label: 'Settings…', keywords: 'appearance theme palette scale zoom paths blender motion', action: () => window.openPaths?.() },
       { group: 'Tools', icon: 'link-2', label: 'Set up agent connection (MCP)', keywords: 'codex model context protocol stdio', action: () => window.openPaths?.({field: 'agent-setup-open'}) },
-      { group: 'Tools', icon: 'folder', label: 'Show project folder in Explorer', keywords: 'files folder open', action: () => window.atelierFetch?.('/api/open_projects_folder') },
+      { group: 'Tools', icon: 'folder', label: 'Show project folder in Explorer', keywords: 'files folder open', action: () => window.atelierFetch?.('/api/open_projects_folder', {method: 'POST'}) },
       { group: 'Tools', icon: 'external-link', label: 'Open export folder', keywords: 'exported mods paks', action: async () => {
         try {
           const response = await window.atelierFetch?.('/api/open_export_folder', {method:'POST', body:'{}'});

@@ -319,8 +319,6 @@ jobs:
     if: needs.prepare.outputs.release == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -361,6 +359,7 @@ jobs:
       - if: steps.native.outputs.cache-hit != 'true' && steps.previous-native.outputs.reused != 'true'
         run: .venv/bin/python scripts/toolchain.py install --platform linux --dest Tools
       - run: .venv/bin/python scripts/toolchain.py verify --platform linux --dest Tools
+      - run: .venv/bin/python tests/native_morph_check.py Tools/AtelierNative/AtelierNative
       - name: Keep private templates outside the native cache
         if: steps.native.outputs.cache-hit != 'true'
         run: test ! -e Tools/Galacta

@@ -212,8 +212,13 @@ class PackageTests(UpdateFixtures):
         outside.mkdir()
         try:
             path.symlink_to(outside, target_is_directory=True)
-        except OSError:
-            self.skipTest('Creating symlinks needs developer mode on this Windows runner.')
+        except OSError as error:
+            if os.name != 'nt' or error.winerror != 1314:
+                raise
+            # Windows also permits directory junctions without the symlink privilege.
+            import _winapi
+            _winapi.CreateJunction(str(outside), str(path))
+            self.assertTrue(path.is_junction())
         with self.assertRaisesRegex(ValueError, 'links'):
             self.stage('full')
         self.assertEqual(list(outside.iterdir()), [])
@@ -339,6 +344,133 @@ class ClientTests(UpdateFixtures):
         with patch.object(U, 'read_json', return_value=release), patch.object(sys, 'frozen', False, create=True):
             self.assertEqual(client.check(), {'available': True, 'tag': 'v1.1.4', 'manual': True})
 
+    def installer_release(self, *, signed=True):
+        self.installer = self.write(self.root, 'AtelierSetup.exe', b'verified setup')
+        row = P.file_record(self.installer)
+        if signed:
+            self.feed['platforms']['windows-x64']['installer'] = row
+            self.envelope = P.sign_feed(self.feed, self.secret, 'fixture')
+        assets = self.offer(self.client())
+        assets[row['name']] = {'name': row['name'], 'size': row['bytes'], 'digest': 'sha256:' + row['sha256'],
+                               'browser_download_url': 'https://github.com/clownfetus/Atelier/releases/download/v1.1.4/AtelierSetup.exe'}
+        return {'tag_name': 'v1.1.4', 'assets': list(assets.values())}
+
+    def check_windows(self, client, release):
+        with patch.object(U, 'read_json', side_effect=[release, self.envelope]), \
+             patch.object(sys, 'frozen', True, create=True), patch.object(U.platform, 'machine', return_value='AMD64'):
+            return client.check()
+
+    def assert_manual_only(self, client, release):
+        self.assertEqual(self.check_windows(client, release), {'available': True, 'tag': 'v1.1.4', 'manual': True})
+        self.assertEqual(client.offer['release_url'], 'https://github.com/clownfetus/Atelier/releases/tag/v1.1.4')
+        with self.assertRaises(ValueError):
+            client.start_download()
+
+    def test_missing_feed_never_offers_a_github_digest_installer(self):
+        release = self.installer_release()
+        release['assets'] = [a for a in release['assets'] if a['name'] != P.FEED]
+        self.assert_manual_only(self.client(), release)
+
+    def test_legacy_installation_requires_installer_in_signed_feed(self):
+        (self.install / P.INVENTORY).unlink()
+        self.assert_manual_only(self.client(), self.installer_release(signed=False))
+
+    def test_signed_installer_must_match_release_asset_size_and_name(self):
+        (self.install / P.INVENTORY).unlink()
+        for change in ({'size': 1}, {'name': 'different.exe'}):
+            with self.subTest(change=change):
+                release = self.installer_release()
+                release['assets'][-1].update(change)
+                self.assert_manual_only(self.client(), release)
+
+    def download_installer(self):
+        (self.install / P.INVENTORY).unlink()
+        release = self.installer_release()
+        client = self.client()
+        self.assertTrue(self.check_windows(client, release)['installer'])
+        with patch.object(U.urllib.request, 'urlopen', return_value=io.BytesIO(self.installer.read_bytes())):
+            client.download()
+        self.assertEqual(client.state, 'ready', client.error)
+        return client, release
+
+    def test_signed_installer_survives_restart_and_is_checked_before_launch(self):
+        previous, release = self.download_installer()
+        client = self.client()
+        self.assertTrue(self.check_windows(client, release)['ready'])
+        with patch.object(U, 'detached') as launch:
+            client.apply()
+        launch.assert_called_once_with([previous.request['package'], '/SILENT'])
+
+    def test_signed_setup_fallback_after_staging_survives_restart(self):
+        release = self.installer_release()
+        client = self.client()
+        self.assertTrue(self.check_windows(client, release)['patch'])
+        packages = [io.BytesIO(self.package.read_bytes()), io.BytesIO(self.installer.read_bytes())]
+        with patch.object(P, 'stage_windows', side_effect=P.InstallerRequired('changed layout')), \
+             patch.object(U.urllib.request, 'urlopen', side_effect=packages):
+            client.download()
+        self.assertEqual(client.state, 'ready', client.error)
+        reopened = self.client()
+        self.assertTrue(self.check_windows(reopened, release)['ready'])
+        self.assertEqual(reopened.request['kind'], 'installer')
+        self.assertEqual(reopened.request['descriptor'], P.file_record(self.installer))
+
+    def test_signed_linux_offer_downloads_the_appimage_without_a_windows_installer(self):
+        image = self.write(self.root, 'Atelier.AppImage', b'old image')
+        new = self.write(self.new, 'Atelier.AppImage', b'new image')
+        self.feed['platforms']['linux-x64']['full'] = P.file_record(new)
+        self.envelope = P.sign_feed(self.feed, self.secret, 'fixture')
+        assets = self.offer(self.client())
+        assets[new.name] = {'name': new.name, 'size': new.stat().st_size,
+                            'browser_download_url': 'https://github.com/clownfetus/Atelier/releases/download/v1.1.4/Atelier.AppImage'}
+        client = U.UpdateClient(self.install, self.install / '_internal/version', self.root / 'data',
+                                windows=False, keys=self.keys, image=image)
+        release = {'tag_name': 'v1.1.4', 'assets': list(assets.values())}
+        with patch.object(U, 'read_json', side_effect=[release, self.envelope]), \
+             patch.object(sys, 'frozen', True, create=True), patch.object(U.platform, 'machine', return_value='x86_64'):
+            self.assertTrue(client.check()['patch'])
+        with patch.object(U.urllib.request, 'urlopen', return_value=io.BytesIO(new.read_bytes())):
+            client.download()
+        self.assertEqual(client.state, 'ready', client.error)
+        self.assertEqual(client.request['kind'], 'full')
+        self.assertEqual(client.request['descriptor'], P.file_record(new))
+        self.assertEqual(image.read_bytes(), b'old image')
+
+    def test_tampered_installer_metadata_cannot_be_used_at_download(self):
+        (self.install / P.INVENTORY).unlink()
+        release = self.installer_release()
+        client = self.client()
+        self.assertTrue(self.check_windows(client, release)['installer'])
+        client.offer['envelope']['signature'] = 'invalid'
+        with patch.object(U.urllib.request, 'urlopen', return_value=io.BytesIO(self.installer.read_bytes())) as network:
+            client.download()
+        self.assertEqual(client.state, 'error')
+        network.assert_not_called()
+
+    def test_installer_restore_rejects_unsigned_ready_record(self):
+        previous, release = self.download_installer()
+        request = previous.request | {'envelope': None}
+        P.atomic_json(previous.data_root / '_updates/ready.json', request)
+        client = self.client()
+        self.assertNotIn('ready', self.check_windows(client, release))
+        self.assertIsNone(client.request)
+
+    def test_apply_rechecks_installer_signature_descriptor_and_file(self):
+        client, _ = self.download_installer()
+        original = copy.deepcopy(client.request)
+        with patch.object(U, 'detached') as launch:
+            client.request['envelope']['signature'] = 'invalid'
+            with self.assertRaises(ValueError):
+                client.apply()
+            client.request = copy.deepcopy(original)
+            Path(client.request['package']).write_bytes(b'changed setup!')
+            with self.assertRaises(ValueError):
+                client.apply()
+            client.request['descriptor'] = P.file_record(client.request['package'])
+            with self.assertRaises(ValueError):
+                client.apply()
+            launch.assert_not_called()
+
     def test_old_inventory_layout_uses_the_signed_installer(self):
         runtime = [row for row in self.base['files'] if row['path'] == '_internal/python312.dll']
         legacy = self.base | {'runtime_id': hashlib.sha256(P.canonical(runtime)).hexdigest()}
@@ -357,14 +489,9 @@ class ClientTests(UpdateFixtures):
         self.assertEqual(client.offer['installer_descriptor'], P.file_record(installer))
 
     def test_signature_failure_does_not_silently_launch_an_installer(self):
-        client = self.client()
-        assets = self.offer(client)
-        envelope = copy.deepcopy(self.envelope)
-        envelope['signed']['version'] = '1.1.5'
-        with patch.object(U, 'read_json', side_effect=[{'tag_name': 'v1.1.4', 'assets': list(assets.values())}, envelope]), \
-             patch.object(sys, 'frozen', True, create=True):
-            with self.assertRaisesRegex(ValueError, 'signature'):
-                client.check()
+        release = self.installer_release()
+        self.envelope['signed']['version'] = '1.1.5'
+        self.assert_manual_only(self.client(), release)
 
     def test_full_fallback_works_when_skipping_a_release(self):
         client = self.client()

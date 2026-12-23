@@ -6,6 +6,7 @@ import time
 from urllib.parse import quote
 
 from playwright.sync_api import expect, sync_playwright
+from dev_session import browser_cookies
 
 
 def main():
@@ -21,6 +22,7 @@ def main():
     with sync_playwright() as pw, pw.chromium.launch(channel='msedge', headless=True,
                                                      args=['--enable-gpu', '--use-angle=d3d11']) as browser:
         context = browser.new_context(viewport={'width': 1400, 'height': 960})
+        context.add_cookies(browser_cookies(args.url))
         req = context.request
         assert req.post(args.url+'/api/project/create', data={'name': project}).json()['ok']
         page = context.new_page()

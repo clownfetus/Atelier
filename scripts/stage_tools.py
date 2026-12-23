@@ -21,6 +21,7 @@ import os
 from pathlib import Path
 import shutil
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -119,11 +120,20 @@ def stage_tools(source, destination, platform="windows"):
                 if rel == GALACTA_TEMPLATE[0]:
                     print("  [notice] No Skin Swapper template: this build cannot export Project Galacta mods.")
         validate_tools(destination, platform)
+        lock = _toolchain.load_lock()
+        decoder = destination / "libooz.so"
+        if platform == "linux" and decoder.is_file():
+            # Compiler versions vary. Compare the staged bytes with a trusted local
+            # rebuild, never with a hash supplied alongside the cached library.
+            with tempfile.TemporaryDirectory() as temp:
+                _toolchain.build_ooz(lock, platform, Path(temp))
+                if _toolchain.sha256_file(decoder) != _toolchain.sha256_file(Path(temp) / decoder.name):
+                    raise RuntimeError("libooz.so differs from the pinned source build. Rebuild the Linux tools.")
         for rel in EXECUTABLES[platform]:
             os.chmod(destination / rel, 0o755)
         # Which version of each tool shipped; the in-app updater compares against it.
-        _toolchain.write_record(_toolchain.load_lock(), platform, destination)
-        _toolchain.write_notices(_toolchain.load_lock(), platform, destination)
+        _toolchain.write_record(lock, platform, destination)
+        _toolchain.write_notices(lock, platform, destination)
     except Exception:
         # This resolved, separate target was created by this call. Never delete
         # an existing build, source tools, or a path inferred from native input.

@@ -14,7 +14,7 @@ import struct
 import sys
 import threading
 from urllib.parse import quote
-from wsgiref.simple_server import make_server, WSGIRequestHandler
+from wsgiref.simple_server import WSGIRequestHandler
 
 import numpy as np
 from PIL import Image
@@ -115,7 +115,7 @@ def main():
     os.environ['ATELIER_DATA_DIR']=str(args.data_dir.resolve())
     sys.path.insert(0,str(ROOT))
     from atelier.web import routes as R
-    from atelier.web.app import _ThreadingWSGIServer
+    from atelier.web.app import local_server
     from atelier import config as C
     assert Path(C.DATA_ROOT).resolve()!=ROOT.resolve(),'Use isolated application data'
     report=args.report_dir.resolve();report.mkdir(parents=True,exist_ok=True)
@@ -127,7 +127,7 @@ def main():
     R.set_active_project(args.project)
     class Quiet(WSGIRequestHandler):
         def log_message(self,*_args):pass
-    server=make_server('127.0.0.1',0,R.app,_ThreadingWSGIServer,Quiet)
+    server=local_server(R.app, Quiet)
     threading.Thread(target=server.serve_forever,daemon=True).start()
     url=f'http://127.0.0.1:{server.server_port}'
     result={'ok':False,'mesh':args.mesh,'project_texture':args.texture,'checks':[],'sections':[],'page_errors':[]}
@@ -137,6 +137,7 @@ def main():
             context=browser.new_context(viewport={'width':1500,'height':1100},reduced_motion='reduce',accept_downloads=True)
             page=context.new_page();page.on('pageerror',lambda error:result['page_errors'].append(str(error)))
             page.route('**/static/viewport.js',lambda route:route.fulfill(body=(ROOT/'gui/viewport.js').read_text(encoding='utf-8')+HOOK,content_type='text/javascript'))
+            assert page.request.get(url + server.session.launch_path).ok
             page.goto(url,wait_until='domcontentloaded')
             page.wait_for_function('window.AtelierViewport&&window.atelierProject?.()',timeout=60000)
             if page.locator('#changelog-overlay.active').count():page.locator('#changelog-done').click()

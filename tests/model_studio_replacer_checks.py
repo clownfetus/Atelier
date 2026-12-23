@@ -11,6 +11,7 @@ import struct
 from pathlib import Path
 from urllib.parse import unquote
 from playwright.async_api import async_playwright
+from dev_session import browser_cookies
 from gltf_fixture import triangle_glb
 
 
@@ -36,6 +37,7 @@ async def main():
     results={};errors=[];uploads=[];release=asyncio.Event()
     async with async_playwright() as pw:
         context=await pw.chromium.launch_persistent_context(str(report/'browser-profile'),headless=True,viewport={'width':1400,'height':960})
+        await context.add_cookies(browser_cookies(args.url))
         page=context.pages[0];page.on('pageerror',lambda error:errors.append(str(error)))
         try:
             projects=await (await context.request.get(args.url+'/api/projects')).json();active=projects['active']

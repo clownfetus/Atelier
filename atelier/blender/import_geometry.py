@@ -7,6 +7,14 @@ This helper changes only the disposable imported object, never the source file.
 import math
 
 
+def discard_source_images(data, template_images):
+    """Only the template's project-managed textures belong to the replacement."""
+    for image in list(data.images):
+        if image not in template_images:
+            data.images.remove(image, do_unlink=True)
+    data.orphans_purge(do_recursive=True)
+
+
 def authored_lods(objects):
     """Find meshes explicitly marked as Blender donors for a cooked detail level."""
     levels = {}

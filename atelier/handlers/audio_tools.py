@@ -9,7 +9,7 @@ import tempfile
 from uuid import uuid4
 from zipfile import ZipFile, ZIP_STORED
 
-from atelier import config, hostos, legacy_pak
+from atelier import config, hostos, mod_archive
 from atelier.handlers import audio, wwise_events, wwise_wem
 from atelier.inflight import key_lock
 
@@ -29,6 +29,8 @@ _INPUTS = {
     'process': ('source',), 'import_history': ('source',),
 }
 _HISTORY = {'history', 'snapshot', 'import_history', 'update'}
+MAX_UPLOAD_BYTES = 2 * 1024**3
+MAX_EXPANDED_BYTES = 4 * 1024**3
 _LANGUAGES = ('English(US)', 'Japanese(JP)', 'Chinese(CN)')
 _FILE_TYPES = frozenset(('.pak', '.utoc', '.ucas', '.bnk', '.wem', '.wav', '.xzh',
                          '.txt', '.json', '.csv', '.uasset', '.uexp', '.zip'))
@@ -46,56 +48,61 @@ def _cache():
     return Path(config._CACHE) / 'audio-tools'
 
 
-def _safe_name(value):
-    parts = legacy_pak.safe_parts(value.replace('\\', '/'))
-    if not parts:
-        raise ValueError('An audio upload has an invalid path.')
-    return Path(*parts)
+class _AudioInputs:
+    """Shared upload and expansion limits across all roles and authoring layers."""
 
+    def __init__(self, work):
+        self.work = work
+        self.uploads = mod_archive.ImportBudget(MAX_UPLOAD_BYTES)
+        self.expanded = mod_archive.ImportBudget(MAX_EXPANDED_BYTES, MAX_UPLOAD_BYTES)
+        self.names = set()
 
-def _write_upload(target, stream):
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with target.open('xb') as output:
-        shutil.copyfileobj(stream, output, 1024 * 1024)
+    def _write(self, path, blocks):
+        key = path.as_posix().casefold()
+        if key in self.names:
+            raise ValueError('The audio input contains conflicting file names.')
+        self.names.add(key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open('xb') as output:
+            for block in blocks:
+                output.write(block)
 
+    def _expand_zip(self, archive_path):
+        found = []
+        with mod_archive.open_zip(archive_path, budget=self.expanded) as archive:
+            for entry in archive.infolist():
+                if entry.is_dir() or Path(entry.filename).suffix.lower() not in _FILE_TYPES - {'.zip'}:
+                    continue
+                path = archive_path.with_suffix('').joinpath(*mod_archive.member_parts(entry.orig_filename))
+                with archive.open(entry) as source:
+                    self._write(path, self.expanded.blocks(source, entry.file_size))
+                found.append(path)
+        if not found:
+            raise ValueError('The ZIP contains no supported audio mod files.')
+        return found
 
-def _expand_zip(archive_path, target):
-    found = []
-    with ZipFile(archive_path) as archive:
-        for entry in archive.infolist():
-            if entry.is_dir() or Path(entry.filename).suffix.lower() not in _FILE_TYPES - {'.zip'}:
-                continue
-            path = target / _safe_name(entry.filename)
-            with archive.open(entry) as source:
-                _write_upload(path, source)
-            found.append(path)
-    if not found:
-        raise ValueError('The ZIP contains no supported audio mod files.')
-    return found
-
-
-def _save_group(root, role, uploads):
-    folder = root / role
-    files = []
-    for upload in uploads:
-        relative = _safe_name(upload.raw_filename or upload.filename)
-        if relative.suffix.lower() not in _FILE_TYPES:
-            raise ValueError(f'Unsupported audio tools input {relative.name}.')
-        path = folder / relative
-        upload.file.seek(0)
-        _write_upload(path, upload.file)
-        if path.suffix.lower() == '.zip':
-            files.extend(_expand_zip(path, path.with_suffix('')))
-            path.unlink()
-        else:
-            files.append(path)
-    if role != 'input_dir' and len(files) == 1:
-        return files[0]
-    if len(files) in (2, 3) and len({path.with_suffix('') for path in files}) == 1:
-        utoc = next((path for path in files if path.suffix.lower() == '.utoc'), None)
-        if utoc is not None and role != 'input_dir':
-            return utoc
-    return folder
+    def save_group(self, role, uploads):
+        folder = self.work / role
+        files = []
+        for upload in uploads:
+            self.uploads.reserve()
+            path = folder.joinpath(*mod_archive.member_parts(upload.raw_filename or upload.filename))
+            if path.suffix.lower() not in _FILE_TYPES:
+                raise ValueError(f'Unsupported audio tools input {path.name}.')
+            upload.file.seek(0)
+            self._write(path, self.uploads.blocks(upload.file))
+            if path.suffix.lower() == '.zip':
+                files.extend(self._expand_zip(path))
+                path.unlink()
+            else:
+                files.append(path)
+        if role != 'input_dir' and len(files) == 1:
+            return files[0]
+        if len(files) in (2, 3) and len({path.with_suffix('') for path in files}) == 1:
+            utoc = next((path for path in files if path.suffix.lower() == '.utoc'), None)
+            if utoc is not None and role != 'input_dir':
+                return utoc
+        return folder
 
 
 def _settings(action, options):
@@ -113,8 +120,8 @@ def _settings(action, options):
             'vgmstream': decoder, 'oodle': str(oodle or '')}
 
 
-def _authoring_parameters(parameters, uploads, work):
-    parameters['stage_dir'] = str(work / 'stage')
+def _authoring_parameters(parameters, uploads, inputs):
+    parameters['stage_dir'] = str(inputs.work / 'stage')
     for field in ('layers', 'voices'):
         entries = parameters.get(field) or []
         if not isinstance(entries, list) or any(not isinstance(entry, dict) for entry in entries):
@@ -126,7 +133,7 @@ def _authoring_parameters(parameters, uploads, work):
             files = uploads.get(key) or []
             if len(files) != 1:
                 raise ValueError('Choose one WAV or WEM for each audio addition.')
-            audio_path = _save_group(work, f'{field}-{offset}', files)
+            audio_path = inputs.save_group(f'{field}-{offset}', files)
             if not audio_path.is_file() or audio_path.suffix.lower() not in ('.wav', '.wem'):
                 raise ValueError('Choose one WAV or WEM for each audio addition.')
             if audio_path.suffix.lower() == '.wem':
@@ -248,6 +255,7 @@ def run(action, options, uploads, *, project_dir=None):
         raise RuntimeError('The bundled audio tools are missing from this Atelier build.')
     with tempfile.TemporaryDirectory(prefix='atelier-audio-tools-') as folder:
         work = Path(folder).resolve()
+        inputs = _AudioInputs(work)
         request = _settings(action, options)
         request.update({key: options[key] for key in _OPERATIONS[action] if key in options})
         if action in ('layer_targets', 'game_preview') and request.get('event_name') and not request.get('event_id'):
@@ -255,16 +263,16 @@ def run(action, options, uploads, *, project_dir=None):
         for role in _INPUTS.get(action, ()):
             files = uploads.get(role) or []
             if files:
-                request[role] = str(_save_group(work, role, files))
+                request[role] = str(inputs.save_group(role, files))
         if action == 'organise' and uploads.get('rules'):
-            request['rules'] = str(_save_group(work, 'rules', uploads['rules']))
+            request['rules'] = str(inputs.save_group('rules', uploads['rules']))
         if action == 'process' and not request.get('source') and request.get('game_rel'):
             source = audio._resolve_clip_source(request['game_rel'], project_dir=project_dir)
             chosen = work / 'original.wem'
             chosen.write_bytes(audio._original_wem(source))
             request['source'] = str(chosen)
         if action == 'stage_authoring':
-            _authoring_parameters(request, uploads, work)
+            _authoring_parameters(request, uploads, inputs)
         with key_lock('audio-tools-native'):
             if action in _HISTORY:
                 history = _cache() / 'history'

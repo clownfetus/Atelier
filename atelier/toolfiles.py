@@ -3,12 +3,15 @@ atelier.tool_updates (the in-app updater). Nothing here trusts a download it has
 import hashlib
 import os
 from pathlib import Path, PurePosixPath
+import re
 import shutil
 import stat
 import tarfile
 import tempfile
 import urllib.request
 import zipfile
+
+from atelier.update_protocol import relative_name
 
 UA = {"User-Agent": "Atelier-toolchain"}
 
@@ -90,6 +93,37 @@ def asset_files(asset):
         return [(spec["to"], spec["sha256"], spec.get("executable", False)) for spec in asset["extract"].values()]
     targets = asset["to"] if isinstance(asset["to"], list) else [asset["to"]]
     return [(t, asset["sha256"], asset.get("executable", False)) for t in targets]
+
+
+def validate_channel(channel):
+    """Require complete pins and safe paths before signing or using a tool channel."""
+    if not isinstance(channel, dict) or channel.get("schema") != 1 or not isinstance(channel.get("tools"), list):
+        raise ToolFileError("No supported tool channel in the signed release.")
+    names = set()
+    for entry in channel["tools"]:
+        name = relative_name(entry["name"])
+        if "/" in name or name.casefold() in names or not isinstance(entry["version"], str) or not entry["version"]:
+            raise ToolFileError("Invalid tool name or version.")
+        names.add(name.casefold())
+        if "probe" in entry:
+            probe = entry["probe"]
+            for values in (probe["args"], probe.get("expect", [])):
+                if not isinstance(values, list) or not all(isinstance(value, str) for value in values):
+                    raise ToolFileError("Invalid tool probe.")
+        if not entry["assets"]:
+            raise ToolFileError("Missing tool assets.")
+        for platform, asset in entry["assets"].items():
+            files = asset_files(asset)
+            if (platform not in {"windows", "linux"} or not files or not asset["url"]
+                    or not re.fullmatch(r"[a-f0-9]{64}", asset["sha256"] or "")):
+                raise ToolFileError("Invalid tool asset or archive hash.")
+            targets = set()
+            for target, digest, executable in files:
+                path = relative_name(target).casefold()
+                if path in targets or not isinstance(executable, bool) or not re.fullmatch(r"[a-f0-9]{64}", digest or ""):
+                    raise ToolFileError("Invalid tool file or hash.")
+                targets.add(path)
+    return channel
 
 
 def materialize(asset, archive):

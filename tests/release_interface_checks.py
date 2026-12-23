@@ -10,7 +10,7 @@ def run_release_interface_checks(page, context, browser, url, report, checks):
 
     run_home_layout_checks(page, context, url, report, checks)
     run_catalogue_identity_checks(context, url, report, checks)
-    args = SimpleNamespace(base_url=url)
+    args = SimpleNamespace(base_url=url, cookies=context.cookies(url + "/api/"))
     errors, results = [], []
     for custom in (False, True):
         for theme in ('light', 'dark'):
