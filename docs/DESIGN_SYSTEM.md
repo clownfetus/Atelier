@@ -721,24 +721,28 @@ source or imply an original render previews an edit. With art absent, the
 same named action, path and return target must work without a replacement
 effect. A missing or late image must not change which item is selected.
 
-Names and numeric IDs come from [donutman07/MarvelRivalsCharacterIDs](https://github.com/donutman07/MarvelRivalsCharacterIDs); artwork and costume-page IDs come from [RivalSkins](https://rivalskins.com/heroes/). Settings links to both sources. Marvel Rivals artwork belongs to its respective owners; the bundled seed contains metadata and source links, not the remote artwork binaries.
+The live catalogue reads hero and costume IDs, names and artwork from the
+[Psylocke.gg](https://psylocke.gg/) Starsong feed. A bundle with one costume
+and one unambiguous nameplate supplies its banner and square badge. For costumes
+without that artwork, Atelier checks all nameplates in the same revision. The plate's
+game ID and sole listed hero must agree. The costume and plate names must match
+exactly, ignoring case and surrounding spaces, and each must be unique for
+that hero. This keeps shared titles such as *Avengers: Doomsday* separate.
+Default hero and Fantastic proficiency plates keep their explicit ID matches.
 
-Matching uses costume-page numeric game IDs first. When a recolor page omits an ID, only a unique normalized exact name within the same hero is accepted. No fuzzy matching is used. Conflicting IDs, ambiguous names and NPCs sharing a playable hero's name are not silently assigned unrelated skin art. Missing skin art uses a labelled hero portrait; unavailable heroes use the folder symbol. Default skin IDs are not invented.
+The offline seed uses [donutman07/MarvelRivalsCharacterIDs](https://github.com/donutman07/MarvelRivalsCharacterIDs)
+and [RivalSkins](https://rivalskins.com/heroes/). It stores metadata and links.
+Marvel Rivals artwork belongs to its respective owners. Costume pages match by
+game ID or, for a missing ID, a unique normalised name within the same hero.
+Costume nameplates require unique matching names on the hero page. For the
+hero, the seed prefers the plain plate and allows a unique `Immortal <hero name>`
+plate if the plain plate is absent. Keep NPCs separate from playable heroes
+with the same name. Missing costume art falls back to a labelled hero portrait,
+then the folder symbol. A fallback portrait never inherits a costume nameplate.
 
-The current seed contains 820 entries, with 700 matched costumes (564 by source ID,
-136 by exact name), 459 matched costume nameplates and 54 hero nameplates, each
-paired with its square icon. All 54 heroes with published portraits have a
-verified nameplate: 44 plain plates and 10 Immortal fallbacks. Seven
-named skins use hero fallbacks. Unknown skin folders can also fall back to their
-known hero. These counts describe the seed snapshot, not future source coverage.
-
-Nameplates are paired only when normalized names match exactly and uniquely on
-both sides of one hero page. Costume art fallbacks never inherit a nameplate.
-The library header prefers the costume's exact nameplate, then the hero's own
-nameplate. Hero plates match the roster's name exactly on that hero's page; when
-the plain plate is absent, the unique `Immortal <hero name>` plate is used. No
-unrelated costume plate is borrowed. Model Studio uses the same order above its
-Materials list. Story artwork is the final fallback when no plate is available.
+The Library header prefers the costume's exact nameplate, then the hero's own
+nameplate. Model Studio uses the same order above its Materials list.
+Story artwork is the final fallback when no plate is available.
 The strip fills the container to its sides and the controls below. Artwork
 occupies the right side with a modest bleed past its slanted edge. The text
 surface fades out before the character, keeping the image's colour and contrast.
@@ -772,7 +776,7 @@ It uses the normal catalogue parser and cached item metadata, writes only the
 verified metadata seed, and preserves it on failure. `Atelier.spec` checks parser
 version and matched nameplate coverage before either platform is packaged.
 
-At every backend launch, the frontend starts one background catalogue check through `/api/catalogue/status`. The worker checks the ID list and roster; a changed source, changed parser version or 24-hour age triggers a full metadata refresh. Individual costume pages are cached for seven days. This avoids recrawling hundreds of pages on each launch. Images load lazily when browsing and are cached by source URL under `ATELIER_DATA_DIR/_cache/catalogue`. Changed URLs produce new cache files; artwork replaced at an identical URL remains cached until that cache entry is removed.
+At every backend launch, the frontend starts one background catalogue check through `/api/catalogue/status`. Atelier reuses a saved Starsong revision when the cache version matches. A new revision or cache version triggers a metadata refresh. The previous catalogue stays available during the upgrade and offline. Images load lazily when browsing and are cached by source URL under `ATELIER_DATA_DIR/_cache/catalogue`. Changed URLs produce new cache files. Artwork replaced at an identical URL remains cached until that cache entry is removed.
 
 Network requests have time/size limits, an explicit HTTPS source allowlist, redirect validation and at most three concurrent artwork requests. Costume/nameplate images require verified WebP; hero artwork accepts verified PNG/WebP and caches it as WebP. Metadata is published atomically after a successful refresh; offline or changed-source failures retain the last usable catalogue. Fresh installations need a connection to fetch images the first time; cached images remain available offline. Neither update checks nor image failure block editing or export. This is an artwork update check; Atelier's existing application updater is unchanged.
 

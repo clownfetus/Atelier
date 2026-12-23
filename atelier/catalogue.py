@@ -444,6 +444,9 @@ class Catalogue:
         self.rivalskins = {**(bundled or {}).get('entries', {}), **self.data['entries']}
         self.revisions = self.root / f'starsong-v{starsong.CACHE_VERSION}'
         snapshot = self._read(self.revisions / 'current.json')
+        if not snapshot:
+            # Keep the bundle-only catalogue usable offline until the first full refresh.
+            snapshot = self._read(self.root / 'starsong-v1' / 'current.json')
         if snapshot and starsong.valid_pin(snapshot.get('revision')):
             self.data = self._with_rivalskins(snapshot)
         self.state = {'updating': False, 'error': None, 'checked_at': self.data.get('checked_at')}
