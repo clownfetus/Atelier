@@ -29,6 +29,11 @@ def connection(nodes, cursor=None):
     return {'nodes': nodes, 'pageInfo': {'hasNextPage': cursor is not None, 'endCursor': cursor}}
 
 
+def nameplate(pid, name, *heroes):
+    return {'id': pid, 'name': name, 'type': 'NAMEPLATE', 'heroes': [{'id': cid} for cid in heroes],
+            'art': {'nameplate': {'plate': image('1', 848, 192)}, 'icon': image('2')}}
+
+
 def colour_webp(colour):
     buffer = io.BytesIO()
     Image.new('RGB', (8, 8), colour).save(buffer, 'WEBP', lossless=True)
@@ -43,6 +48,8 @@ class GameData:
         self.fail_poster = False
         self.wrong_page_revision = False
         self.ambiguous_bundle = False
+        self.bundle_plate = True
+        self.plates = []
         self.extra_heroes = 0
         self.hero_forms = [{'shapeId': 0}]
 
@@ -86,7 +93,9 @@ class GameData:
                          'art': {'nameplate': {'plate': image('f', 848, 192)}, 'icon': image('e')}}
                 spray = {'id': '41029200', 'type': 'SPRAY',
                          'art': {'spray': {'still': image('b', 1024, 1024)}}}
-                cosmetics = [skin, plate, spray]
+                cosmetics = [skin, spray]
+                if self.bundle_plate:
+                    cosmetics.append(plate)
                 if self.ambiguous_bundle:
                     cosmetics.append({'id': 'ps1029101', 'type': 'SKIN_COLOR', 'art': {}})
                 revision['items'] = connection([{
@@ -96,13 +105,16 @@ class GameData:
                 }], 'second')
         elif 'CatalogueNameplates' in query:
             # Longer ID filters exceed the API's bound-parameter limit.
-            if len(variables['ids']) > 90:
+            ids = variables.get('ids')
+            if ids and len(ids) > 90:
                 return json.dumps({'errors': [{'message': 'too many SQL variables'}]}).encode(), {}
-            revision['items'] = connection([{
-                'id': '31029001', 'type': 'NAMEPLATE', 'art': {
-                    'nameplate': {'plate': image('f', 848, 192)}, 'icon': image('e'),
-                },
-            }] if '31029001' in variables['ids'] else [])
+            plates = [nameplate('31029001', 'Magik', '1029'), *self.plates]
+            if ids is not None:
+                plates = [item for item in plates if item['id'] in ids]
+            if variables.get('after'):
+                revision['items'] = connection(plates[1:])
+            else:
+                revision['items'] = connection(plates[:1], 'more' if len(plates) > 1 else None)
         elif 'CatalogueRevision' not in query:
             raise AssertionError(query)
         return json.dumps({'data': {'revision': revision}}).encode(), {}
@@ -193,12 +205,14 @@ class StarsongCatalogueTests(unittest.TestCase):
             with Image.open(path) as picture:
                 self.assertEqual(picture.getpixel((0, 0)), (32, 106, 160))
 
-    def test_nameplate_filters_fit_the_service_limit_for_a_full_roster(self):
+    def test_full_roster_gets_default_and_proficiency_plates_across_pages(self):
         self.game.extra_heroes = 55
+        self.game.plates = [nameplate('31029002', 'Fantastic Magik', '1029')]
         with patch('atelier.catalogue.fetch', side_effect=self.game.fetch):
             self.catalogue.update()
             self.assertIsNone(self.catalogue.status()['error'])
             self.assertIsNotNone(self.catalogue.banner('1029'))
+            self.assertIsNotNone(self.catalogue.proficiency('1029'))
 
     def test_bundle_with_two_skins_does_not_assign_either_cosmetic(self):
         self.game.ambiguous_bundle = True
@@ -207,6 +221,77 @@ class StarsongCatalogueTests(unittest.TestCase):
             self.assertIsNone(self.catalogue.status()['error'])
             self.assertIsNone(self.catalogue.banner('1029100'))
             self.assertIsNone(self.catalogue.spray('1029100'))
+
+    def test_bundle_without_plate_uses_standalone_banner_and_keeps_spray(self):
+        self.game.bundle_plate = False
+        self.game.plates = [nameplate('31029200', 'Amethyst Armor', '1029')]
+        with patch('atelier.catalogue.fetch', side_effect=self.game.fetch):
+            self.catalogue.update()
+            self.assertIsNone(self.catalogue.status()['error'])
+            self.assertIsNotNone(self.catalogue.banner('1029100'))
+            self.assertIsNotNone(self.catalogue.spray('1029100'))
+
+    def test_unbundled_colour_matches_its_own_hero_when_two_heroes_share_a_title(self):
+        self.game.extra_heroes = 1
+        other = nameplate('31100209', 'New Recolour', '1100')
+        other['art'] = {'nameplate': {'plate': image('3', 848, 192)}, 'icon': image('4')}
+        self.game.plates = [other, nameplate('31029208', None, '1029'),
+                            nameplate('31029209', 'NEW RECOLOUR', '1029')]
+        with patch('atelier.catalogue.fetch', side_effect=self.game.fetch):
+            self.catalogue.update()
+            self.assertIsNone(self.catalogue.status()['error'])
+            skin = self.catalogue.identity('Characters/1029/1029101')['skin']
+            self.assertEqual(skin['banner'], '/api/catalogue/banner/1029101')
+            self.assertEqual(skin['badge'], '/api/catalogue/badge/1029101')
+            entry = self.catalogue.data['entries']['1029101']
+            self.assertEqual(entry['banner'], CDN + '/11/' + '1' * 64 + '?width=848')
+            self.assertEqual(entry['badge'], CDN + '/22/' + '2' * 64 + '?width=219')
+
+    def test_name_match_never_replaces_bundle_art_or_guesses_between_plates(self):
+        self.game.plates = [nameplate('31029211', 'Amethyst Armor', '1029'),
+                            nameplate('31029212', 'New Recolour', '1029'),
+                            nameplate('31029213', 'New Recolour', '1029')]
+        with patch('atelier.catalogue.fetch', side_effect=self.game.fetch):
+            self.catalogue.update()
+            self.assertIsNone(self.catalogue.status()['error'])
+            skin = self.catalogue.data['entries']['1029100']
+            self.assertEqual(skin['banner'], CDN + '/ff/' + 'f' * 64 + '?width=848')
+            self.assertIsNone(self.catalogue.banner('1029101'))
+
+    def test_bundled_skin_and_colour_with_same_name_make_the_match_ambiguous(self):
+        self.game.skin_name = 'New Recolour'
+        self.game.plates = [nameplate('31029212', 'New Recolour', '1029')]
+        with patch('atelier.catalogue.fetch', side_effect=self.game.fetch):
+            self.catalogue.update()
+            self.assertIsNone(self.catalogue.status()['error'])
+            self.assertIsNone(self.catalogue.banner('1029101'))
+
+    def test_standalone_plate_requires_one_owner_matching_its_hero_id(self):
+        for revision, heroes in enumerate(((), ('1030',), ('1029', '1030')), 1):
+            with self.subTest(heroes=heroes), patch('atelier.catalogue.fetch', side_effect=self.game.fetch):
+                self.game.pin = f'1.1.4066382:{revision}'
+                self.game.plates = [nameplate('31029209', 'New Recolour', *heroes)]
+                self.catalogue.update()
+                self.assertIsNone(self.catalogue.status()['error'])
+                self.assertIsNone(self.catalogue.banner('1029101'))
+
+    def test_same_revision_upgrades_bundle_only_cache_without_losing_offline_entries(self):
+        old = self.root / 'starsong-v1'
+        old.mkdir(parents=True)
+        snapshot = json.dumps({'schema': 1, 'revision': PIN, 'entries': {
+            '1029101': {'name': 'New Recolour', 'kind': 'skin', 'hero': '1029', 'image': RIVAL_RECOLOUR},
+        }})
+        for filename in ('current.json', '1.1.4066382-1.json'):
+            (old / filename).write_text(snapshot, encoding='utf-8')
+        catalogue = Catalogue(self.root, self.seed)
+        with patch('atelier.catalogue.fetch', side_effect=OSError('offline')):
+            catalogue.update()
+            self.assertEqual(catalogue.data['entries']['1029101']['name'], 'New Recolour')
+        self.game.plates = [nameplate('31029209', 'New Recolour', '1029')]
+        with patch('atelier.catalogue.fetch', side_effect=self.game.fetch):
+            catalogue.update()
+            self.assertIsNone(catalogue.status()['error'])
+            self.assertIsNotNone(Catalogue(self.root, self.seed).banner('1029101'))
 
     def test_requests_identify_atelier_to_starsong(self):
         with patch('atelier.catalogue.urllib.request.build_opener') as opener:
