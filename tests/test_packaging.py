@@ -5,6 +5,7 @@ fake Tools/ tree. An optional ISCC check runs only the installer's shutdown hook
 """
 from pathlib import Path
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -509,7 +510,8 @@ class StageTools(unittest.TestCase):
                     if "." not in Path(rel).name:
                         (root / "Tools" / rel).parent.mkdir(parents=True, exist_ok=True)
                         (root / "Tools" / rel).write_bytes(b"x")
-                tools, dist = self._tree(root, platform)
+                # Optional Linux decoder verification uses a separate compile fixture.
+                tools, dist = self._tree(root, platform, skip={"libooz.so"})
                 r = self._run(platform, tools, dist)
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
                 staged = {p.relative_to(dist / "Tools").as_posix() for p in (dist / "Tools").rglob("*")}
@@ -520,6 +522,26 @@ class StageTools(unittest.TestCase):
                 for rel, required in ST.MANIFEST[platform]:
                     if required:
                         self.assertIn(rel, staged)
+
+    def test_linux_decoder_must_match_independent_build_even_with_rewritten_receipt(self):
+        def build_decoder(lock, platform, dest):
+            (dest / 'libooz.so').write_bytes(b'compiled')
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(toolchain, 'build_ooz', build_decoder):
+            tools, dist = self._tree(Path(tmp), 'linux')
+            for rel in ST.EXECUTABLES['linux']:
+                (tools / rel).parent.mkdir(parents=True, exist_ok=True)
+                (tools / rel).write_bytes(b'x')
+            lock = toolchain.load_lock()
+            toolchain.write_record(lock, 'linux', tools)
+            with self.assertRaisesRegex(RuntimeError, 'libooz'):
+                ST.stage('linux', tools, dist)
+            self.assertFalse((dist / 'Tools').exists())
+            (tools / 'libooz.so').write_bytes(b'compiled')
+            ST.stage('linux', tools, dist)
+            record = json.loads((dist / 'Tools/tools.json').read_bytes())['tools']['libooz']
+            self.assertIn(lock['sources']['ooz']['commit'], record['version'])
+            self.assertEqual(record['files']['libooz.so'], hashlib.sha256(b'compiled').hexdigest())
 
     def test_windows_update_inventory_includes_vgmstream_from_the_stage(self):
         sys.path.insert(0, str(ROOT))

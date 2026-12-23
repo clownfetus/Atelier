@@ -242,7 +242,8 @@ class Trash(unittest.TestCase):
 
     def test_trash_is_absent_from_discovery_counts_and_project_archive(self):
         self.seed(self.tex); self.seed(self.mat,'.json')
-        result = call('/api/delete_all_imported')
+        grant = call('/api/confirm_action', {'action': '/api/delete_all_imported'})
+        result = call('/api/delete_all_imported', {'confirmation': grant['confirmation']})
         self.assertEqual(result['deleted'],2)
         self.assertEqual(browse.all_imported(),[])
         self.assertIsNone(browse.game_rel_from_token(browse.token(self.tex)))

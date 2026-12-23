@@ -10,7 +10,8 @@ from pathlib import Path
 import struct
 import time
 from urllib.parse import urlencode
-from urllib.request import Request,urlopen
+from urllib.request import Request
+from dev_session import open_api
 import uuid
 
 
@@ -29,7 +30,7 @@ def main():
     name=args.project;headers={}
     def request(path,data=None,content_type='application/json',raw=False):
         body=json.dumps(data).encode() if data is not None and content_type=='application/json' else data
-        with urlopen(Request(args.url+path,data=body,headers={**headers,'Content-Type':content_type}),timeout=180) as response:
+        with open_api(Request(args.url+path,data=body,headers={**headers,'Content-Type':content_type}),timeout=180) as response:
             return response.read() if raw else json.load(response)
     projects=request('/api/projects');active=projects['active']
     if not any(row['name']==name for row in projects['projects']):

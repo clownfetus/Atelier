@@ -8,7 +8,7 @@ from subprocess import SubprocessError
 import tempfile
 import zipfile
 
-from atelier import hostos, jobs, mod_inputs
+from atelier import hostos, jobs, mod_archive, mod_inputs
 from atelier.config import PAKS, _CACHE, USMAP, dir_glob, get_aes_key, project_base, validate_game_rel
 from atelier.handlers import cooked_repair as cooked
 from atelier.handlers.material_rebuild import (MATERIAL_BATCH, decode_source, decode_source_batch, parameter_values,
@@ -40,52 +40,49 @@ _MAX_ZIP_BYTES = 2 * 1024 * 1024 * 1024  # 2 GiB total extracted container cap
 _CONTAINER_EXTS = (".pak", ".ucas", ".utoc")
 
 
-def _extract_containers_safely(zip_path, dst):
-    """Extract only .pak/.ucas/.utoc members safely without path traversal, symlinks, or zip bombs."""
-    dst_root = os.path.realpath(dst)
-    written = 0
-    with zipfile.ZipFile(zip_path) as z:
-        for info in z.infolist():
-            if info.is_dir():
+def _extract_containers_safely(zip_path, dst, budget):
+    """Expand only regular mod containers into the private staging directory."""
+    with mod_archive.open_zip(zip_path, budget=budget) as archive:
+        for entry in archive.infolist():
+            if entry.is_dir() or not entry.filename.lower().endswith(_CONTAINER_EXTS):
                 continue
-            # Reject symlinks (POSIX mode 0o120000 in external_attr).
-            if ((info.external_attr >> 16) & 0o170000) == 0o120000:
-                continue
-            rel = info.filename.replace("\\", "/").lstrip("/")
-            if not rel.lower().endswith(_CONTAINER_EXTS):
-                continue
-            parts = [p for p in rel.split("/") if p not in ("", ".")]
-            if not parts or any(p == ".." or ":" in p for p in parts):
-                raise ValueError(f"Unsafe archive entry path: {info.filename}")
-            target = os.path.realpath(os.path.join(dst_root, *parts))
-            if not (target == dst_root or target.startswith(dst_root + os.sep)):
-                raise ValueError(f"Archive entry escapes destination: {info.filename}")
-            os.makedirs(os.path.dirname(target), exist_ok=True)
-            with z.open(info, "r") as src_stream, open(target, "wb") as out_stream:
-                while chunk := src_stream.read(1024 * 1024):
-                    written += len(chunk)
-                    if written > _MAX_ZIP_BYTES:
-                        raise ValueError("Mod archive exceeds maximum safe extracted size (2 GB).")
-                    out_stream.write(chunk)
+            path = dst.joinpath(*mod_archive.member_parts(entry.orig_filename))
+            if not path.resolve().is_relative_to(dst.resolve()):
+                raise ValueError('An archive entry escapes the staging directory.')
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with archive.open(entry) as source, path.open("xb") as output:
+                for block in budget.blocks(source, entry.file_size):
+                    output.write(block)
 
 
 def _resolve_source(mod_source, work):
-    """Return a directory containing the mod's .pak/.ucas/.utoc (unzipping safely if needed)."""
-    src = os.path.join(work, "src"); os.makedirs(src, exist_ok=True)
+    """Prepare all legacy Repatch inputs, cleaning up the private directory on failure."""
     if os.path.isdir(mod_source):
-        for f in dir_glob(mod_source, "**/*", recursive=True):
-            if f.lower().endswith((".pak", ".ucas", ".utoc", ".zip")):
-                if f.lower().endswith(".zip"):
-                    _extract_containers_safely(f, src)
-                else:
-                    shutil.copy(f, src)
+        paths = mod_inputs.folder_inputs(mod_source)
     elif mod_source.lower().endswith(".zip"):
-        _extract_containers_safely(mod_source, src)
+        paths = [mod_source]
     else:
-        for path in mod_inputs.loose_files(mod_source):
-            if path.lower().endswith(_CONTAINER_EXTS):
-                shutil.copy(path, src)
-    return src
+        paths = mod_inputs.loose_files(mod_source)
+    budget = mod_archive.ImportBudget(_MAX_ZIP_BYTES)
+    loose = mod_archive.ImportBudget(mod_archive.MAX_EXPANDED_BYTES)
+    src = Path(work, "src")
+    src.mkdir(parents=True)
+    try:
+        for path in paths:
+            if path.lower().endswith(".zip"):
+                _extract_containers_safely(path, src, budget)
+            elif path.lower().endswith(_CONTAINER_EXTS):
+                with open(path, 'rb') as source:
+                    size = os.fstat(source.fileno()).st_size
+                    loose.reserve(size)
+                    with (src / Path(path).name).open('xb') as output:
+                        for block in loose.blocks(source, size):
+                            output.write(block)
+        return str(src)
+    except BaseException:
+        shutil.rmtree(src)
+        raise
+
 
 def repatch_mod(mod_source, out_base, unlock=None, stage_as_project=False, work_dir=None, *,
                 cooked_repair=None, package=None, before_project_save=None, links_only=False):
@@ -99,10 +96,6 @@ def repatch_mod(mod_source, out_base, unlock=None, stage_as_project=False, work_
         cooked_args = cooked.arguments(cooked_repair) if cooked_repair is not None else None
     except ValueError as error:
         return {"ok": False, "error": str(error)}
-    from atelier.handlers import modlock
-    if cooked_args is None and modlock.is_locked(mod_source) and not modlock.unlock(mod_source, unlock):
-        return {"ok": False, "locked": True,
-                "error": "This mod is password-protected — enter the password to repatch it."}
     aes = "0x" + get_aes_key()
     own_work = work_dir is None
     work = work_dir or tempfile.mkdtemp(
@@ -270,9 +263,14 @@ def _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project, cook
             if not utocs or not any(path.endswith(".ucas") for path in files):
                 return {"ok": False, "error": "The selected mod needs matching .utoc and .ucas files."}
         else:
+            from atelier.handlers import modlock
             src = _resolve_source(mod_source, work)
+            if not modlock.unlock(src, unlock):
+                return {"ok": False, "locked": True,
+                        "error": "This mod is password-protected — enter the password to repatch it."}
             utocs = dir_glob(src, "**/*.utoc", recursive=True)
     except (ValueError, zipfile.BadZipFile, OSError) as error:
+        shutil.rmtree(os.path.join(work, "src"), ignore_errors=True)
         return {"ok": False, "error": str(error)}
     if not utocs:
         return {"ok": False, "error": "no .pak/.ucas/.utoc found in the mod"}

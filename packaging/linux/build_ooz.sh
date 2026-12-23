@@ -12,11 +12,18 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-SRC="${OOZ_SRC:-$ROOT/build/ooz}"
+SRC="${OOZ_SRC:?Run python scripts/toolchain.py build --only libooz to fetch the pinned sources}"
 OUT="${OOZ_OUT:-$ROOT/Tools/libooz.so}"
 
-[ -d "$SRC" ] || git clone https://github.com/powzix/ooz.git "$SRC"
-cd "$SRC"
+# Only these two upstream files enter the build. Verify the actual copies compiled,
+# including on cache hits, and keep generated headers out of the source checkout.
+WORK="$(mktemp -d)"
+trap 'rm -rf -- "$WORK"' EXIT
+cp -- "$SRC/kraken.cpp" "$SRC/stdafx.cpp" "$WORK/"
+mkdir -p "$(dirname "$OUT")"
+OUT="$(realpath -ms "$OUT")"
+cd "$WORK"
+sha256sum -c "$ROOT/toolchain/ooz.sha256"
 
 # ooz is an MSVC project: these headers pull in the Windows SDK and the sources use MSVC-only
 # intrinsics. Replace the two platform headers with portable equivalents.
@@ -91,6 +98,6 @@ EOF
 CUT="$(grep -n 'typedef int WINAPI OodLZ_CompressFunc' kraken.cpp | cut -d: -f1)"
 head -n "$((CUT - 2))" kraken.cpp > kraken_lib.cpp
 
-mkdir -p "$ROOT/Tools"
-g++ -O2 -fPIC -shared -w -msse4.1 -o "$OUT" kraken_lib.cpp stdafx.cpp stubs.cpp shim.cpp
+g++ -O2 -fPIC -shared -w -msse4.1 -o libooz.so kraken_lib.cpp stdafx.cpp stubs.cpp shim.cpp
+mv -T libooz.so "$OUT"
 echo "built $OUT"

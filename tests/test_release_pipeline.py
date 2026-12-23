@@ -160,7 +160,11 @@ class Assembly(unittest.TestCase):
         self.write(self.root / 'CHANGELOG.md', b'# Changelog\n\n## 1.1.3\n\nPrevious release\n')
         self.external_source = self.root.parent / 'decoder-source.tar.gz'
         self.write(self.external_source, b'corresponding source fixture')
-        self.write(self.root / 'toolchain/tools.lock.json', {'tools': [{'name': 'decoder', 'source_archives': [
+        self.channel_tool = {'name': 'retoc', 'version': '4.3.0', 'probe': {'args': ['--help'], 'expect': ['pack']},
+                             'assets': {'windows': {'url': 'https://example.invalid/retoc.exe',
+                                                    'to': 'retoc/retoc.exe', 'sha256': 'c' * 64}}}
+        self.write(self.root / 'toolchain/tools.lock.json', {'tools': [self.channel_tool | {'updatable': True},
+                   {'name': 'decoder', 'source_archives': [
             {'name': self.external_source.name, 'url': self.external_source.as_uri(),
              'sha256': P.digest(self.external_source)}]}]})
         subprocess.run(['git', 'init', '-q', str(self.root)], check=True, capture_output=True)
@@ -217,6 +221,7 @@ class Assembly(unittest.TestCase):
         envelope = json.loads((self.output / P.FEED).read_bytes())
         data = P.verify_feed(envelope, self.keys)
         self.assertEqual(data['version'], '1.1.4')
+        self.assertEqual(data.get('tool_channel'), {'schema': 1, 'tools': [self.channel_tool]})
         for platform in data['platforms'].values():
             row = platform['full']
             self.assertEqual(P.digest(self.output / row['name']), row['sha256'])

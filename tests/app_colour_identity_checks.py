@@ -131,8 +131,9 @@ def controls(page):
     }""")
 
 
-def boot(browser, url, errors, mode='dark', custom=False, fixture=None, *, heroes_open=True):
+def boot(browser, url, errors, mode='dark', custom=False, fixture=None, *, cookies, heroes_open=True):
     context = browser.new_context(viewport={'width': 1400, 'height': 900}, reduced_motion='reduce')
+    context.add_cookies(cookies)
     from browser_startup import enter_library_on_startup
     enter_library_on_startup(context, heroes_open=heroes_open)
     context.route('https://**', lambda route: route.abort())
@@ -167,7 +168,7 @@ def boot(browser, url, errors, mode='dark', custom=False, fixture=None, *, heroe
 
 
 def real_artwork(browser, args, report, results, errors):
-    context, page = boot(browser, args.base_url, errors)
+    context, page = boot(browser, args.base_url, errors, cookies=args.cookies)
     try:
         library = page.request.get(args.base_url + '/api/catalogue/library').json()['heroes']
         hero = next(h for h in library if any('nurse' in s['name'].lower() for s in h['skins']))
@@ -229,7 +230,7 @@ def synthetic(browser, args, report, results, errors, mode, custom):
         else:
             route.fulfill(status=404, body='Artwork absent in explicit test fixture')
 
-    context, page = boot(browser, args.base_url, errors, mode, custom, fixtures)
+    context, page = boot(browser, args.base_url, errors, mode, custom, fixtures, cookies=args.cookies)
     label = ('custom-' if custom else '') + mode
     try:
         red = sample(page, '/api/catalogue/icon/1046102')['accent']
@@ -415,6 +416,8 @@ def main():
     parser.add_argument('--report-dir', type=Path, required=True)
     parser.add_argument('--fixtures-only', action='store_true')
     args = parser.parse_args()
+    from dev_session import browser_cookies
+    args.cookies = browser_cookies(args.base_url)
     assert urlparse(args.base_url).hostname in ['127.0.0.1', 'localhost'], 'Use a private local dev server'
     report = args.report_dir.resolve()
     report.mkdir(parents=True, exist_ok=True)

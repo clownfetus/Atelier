@@ -1,5 +1,5 @@
 """The versioned Psylocke.gg game data feed and its catalogue artwork."""
-from itertools import batched
+from collections import defaultdict
 import json
 import re
 from urllib.parse import urlencode
@@ -8,7 +8,7 @@ from atelier.skin_name_fixes import correct_skin_name
 
 API = 'https://data.starsong.dev/marvel-rivals/graphql'
 CDN = 'https://cdn.starsong.dev/marvel-rivals/objects'
-CACHE_VERSION = 1
+CACHE_VERSION = 2
 HERO_ART = ('avatar', 'logo', 'signature')
 _MAX_WIDTH = 1600
 _SKIN_TYPES = ('SKIN', 'SKIN_COLOR')
@@ -59,11 +59,14 @@ query CatalogueSkins($after: String) {
 }
 '''
 _NAMEPLATES = '''
-query CatalogueNameplates($after: String, $ids: [ID!]!) {
+query CatalogueNameplates($after: String) {
   revision {
     pin
-    items(first: 100, after: $after, type: [NAMEPLATE], id: $ids) {
-      nodes { id type art { icon { ...ImageFields } nameplate { plate { ...ImageFields } } } }
+    items(first: 100, after: $after, type: [NAMEPLATE]) {
+      nodes {
+        id name type heroes { id }
+        art { icon { ...ImageFields } nameplate { plate { ...ImageFields } } }
+      }
       pageInfo { hasNextPage endCursor }
     }
   }
@@ -155,6 +158,36 @@ def _bundle_art(skin):
     return result
 
 
+def _apply_nameplates(entries, playable, items):
+    """Keep explicit bundle art first. Some skins only have a standalone nameplate."""
+    skins, plates = defaultdict(list), defaultdict(list)
+    for entry in entries.values():
+        if entry['kind'] == 'skin':
+            skins[entry['hero'], entry['name'].casefold()].append(entry)
+
+    for item in items:
+        match = re.fullmatch(r'3([0-9]{4})([0-9]{3})', item['id'])
+        if item['type'] != 'NAMEPLATE' or not match or match[1] not in playable:
+            continue
+        cid, suffix = match.groups()
+        if suffix == '001':
+            entries[cid].update(_nameplate_art(item), banner_style='default')
+        elif suffix == '002':
+            entries[cid]['proficiency'] = _nameplate_art(item)['badge']
+        else:
+            name = (item['name'] or '').strip().casefold()
+            if name and [hero['id'] for hero in item['heroes']] == [cid]:
+                plates[cid, name].append(item)
+
+    # Wait for every page before deciding uniqueness, including already bundled skins.
+    for key, candidates in plates.items():
+        matches = skins.get(key, ())
+        if len(matches) == len(candidates) == 1:
+            skin = matches[0]
+            if not skin.get('banner') and not skin.get('badge'):
+                skin.update(_nameplate_art(candidates[0]))
+
+
 def read_entries(fetch, pin):
     """Read every page from a single revision, then map assets to exact game IDs."""
     entries, playable = {}, set()
@@ -193,16 +226,5 @@ def read_entries(fetch, pin):
     if not playable or not skin_count:
         raise ValueError('Starsong returned no usable hero or skin catalogue')
 
-    plate_ids = {f'3{cid}{suffix}': (cid, suffix) for cid in sorted(playable) for suffix in ('001', '002')}
-    # Leave space for the API's other bound parameters in each ID filter.
-    for ids in batched(plate_ids, 50):
-        for item in _pages(fetch, pin, _NAMEPLATES, 'items', ids=ids):
-            if item['id'] not in plate_ids or item['type'] != 'NAMEPLATE':
-                continue
-            cid, suffix = plate_ids[item['id']]
-            art = _nameplate_art(item)
-            if suffix == '001':
-                entries[cid].update(art, banner_style='default')
-            else:
-                entries[cid]['proficiency'] = art['badge']
+    _apply_nameplates(entries, playable, _pages(fetch, pin, _NAMEPLATES, 'items'))
     return entries

@@ -13,7 +13,7 @@ import threading
 import unittest
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
-from wsgiref.simple_server import make_server, WSGIRequestHandler
+from wsgiref.simple_server import WSGIRequestHandler
 
 from PIL import Image
 
@@ -180,7 +180,7 @@ console.log('PASS indexed sections, shared materials, draw ranges, normalized ch
 
 class Browser(unittest.TestCase):
     def test_surface_inspection_and_exact_transparent_export(self):
-        from atelier.web.app import _ThreadingWSGIServer
+        from atelier.web.app import local_server
         from playwright.sync_api import sync_playwright
 
         class Quiet(WSGIRequestHandler):
@@ -189,7 +189,7 @@ class Browser(unittest.TestCase):
 
         Path(R.PROJECTS_ROOT,'UV Fixture').mkdir(parents=True,exist_ok=True)
         R.set_active_project('UV Fixture')
-        server = make_server('127.0.0.1',0,R.app,_ThreadingWSGIServer,Quiet)
+        server = local_server(R.app, Quiet)
         thread = threading.Thread(target=server.serve_forever,daemon=True)
         thread.start()
         self.addCleanup(server.server_close)
@@ -216,7 +216,7 @@ class Browser(unittest.TestCase):
                 return route.fulfill(json={'ok': True, 'colours': []}) # Read-only automatic colour analysis.
             if path == '/api/assembly_thumbnail':
                 return route.fulfill(body=source.getvalue(),content_type='image/png')
-            if request.method != 'GET' and path not in ('/api/skin_materials','/api/viewport_cancel'):
+            if request.method != 'GET' and path not in ('/api/skin_materials','/api/viewport_cancel','/api/usmap_update_check'):
                 writes.append(path)
             payload = {
                 '/api/setup_status':{'configured':True}, '/api/prereqs':{'issues':[]},
@@ -283,6 +283,7 @@ window.__uvTest = {
             page.on('pageerror',lambda error:errors.append(str(error)))
             page.on('request',lambda request:modules.append(request.url) if '/static/viewport-uv.js' in request.url else None)
             page.route('**/static/viewport.js',lambda route:route.fulfill(body=(ROOT/'gui/viewport.js').read_text(encoding='utf-8')+hook,content_type='text/javascript'))
+            assert page.request.get(url + server.session.launch_path).ok
             page.goto(url, wait_until='domcontentloaded', timeout=60000)
             page.wait_for_function('window.__uvTest && window.atelierProject?.()', timeout=60000)
             page.evaluate("AtelierViewport.open('1029001','UV X-Ray — synthetic geometry')")

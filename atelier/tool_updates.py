@@ -1,7 +1,7 @@
 """Verified in-app updates and repair for the native tools that follow game patches.
 
-The channel (toolchain/channel.json on Atelier's main branch, generated from tools.lock.json) lists
-each updatable tool with exact download URLs and SHA-256 hashes. An update:
+The signed Atelier release feed includes the updatable subset of tools.lock.json.
+Only a verified feed may supply download URLs, hashes, targets and probes. An update:
 
   1. downloads the release archive and checks its hash, then every extracted file's hash;
   2. stages the files beside the live ones and runs the tool's probe (its help must still list
@@ -22,13 +22,9 @@ import subprocess
 import sys
 import threading
 import time
-import urllib.request
 
-from atelier import config, hostos, toolfiles
+from atelier import config, hostos, toolfiles, update_protocol as protocol, updates
 
-CHANNEL_URL = os.environ.get(
-    "ATELIER_TOOL_CHANNEL",
-    "https://raw.githubusercontent.com/clownfetus/Atelier/main/toolchain/channel.json")
 PLATFORM = "windows" if hostos.IS_WINDOWS else "linux"
 RECORD = "tools.json"
 _lock = threading.Lock()
@@ -59,20 +55,23 @@ def fetch_channel(force=False, timeout=10):
     if not force and _channel_cache["data"] is not None and now - _channel_cache["at"] < 900:
         return _channel_cache["data"]
     try:
-        request = urllib.request.Request(CHANNEL_URL, headers=toolfiles.UA)
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            data = json.loads(response.read().decode("utf-8"))
-        if data.get("schema") != 1 or not isinstance(data.get("tools"), list):
-            raise ValueError("unrecognised channel format")
+        release = updates.read_json(updates.RELEASE_API, timeout=timeout)
+        version = release["tag_name"].removeprefix("v")
+        if (release.get("draft") or release.get("prerelease") or
+                protocol.version(version) < protocol.version(Path(config.VERSION_FILE).read_text().strip())):
+            raise ValueError("No current stable tool release is available.")
+        assets = {asset["name"]: asset for asset in release["assets"]}
+        _, feed = updates.signed_release(assets, version, updates.trusted_keys(), timeout=timeout)
+        data = toolfiles.validate_channel(feed.get("tool_channel"))
         _channel_cache.update(at=now, data=data, error=None)
+        return data
     except Exception as error:
-        _channel_cache.update(at=now, error=str(error))
-    return _channel_cache["data"]
+        _channel_cache.update(at=now, data=None, error=str(error))
+        return None
 
 
-def _channel_tool(name, channel=None):
-    channel = channel or fetch_channel() or {}
-    return next((t for t in channel.get("tools", []) if t["name"] == name), None)
+def _channel_tool(name, channel):
+    return next((t for t in channel["tools"] if t["name"] == name), None) if channel else None
 
 
 def _files_state(files):
@@ -118,10 +117,10 @@ def _probe(entry, staged):
         raise toolfiles.ToolFileError(f"the new {entry['name']} does not offer {', '.join(missing)}; not installed")
 
 
-def install(name, entry=None, reason="update"):
+def install(name, *, reason="update"):
     """Install the channel version of `name`. Returns the new status row. Rolls back on failure."""
     with _lock:
-        entry = entry or _channel_tool(name, fetch_channel(force=True))
+        entry = _channel_tool(name, fetch_channel(force=True))
         if not entry or PLATFORM not in entry.get("assets", {}):
             raise toolfiles.ToolFileError(f"No {PLATFORM} build of {name} is offered by the update channel")
         asset = entry["assets"][PLATFORM]
@@ -242,7 +241,10 @@ def repair():
 def update_all():
     """Install every update the channel offers. Returns {updated, problems}."""
     done, problems = [], []
-    for row in status(check=True)["tools"]:
+    current = status(check=True)
+    if current["channel_error"]:
+        return {"ok": False, "updated": [], "problems": [current["channel_error"]]}
+    for row in current["tools"]:
         if row["available"]:
             try:
                 install(row["name"])

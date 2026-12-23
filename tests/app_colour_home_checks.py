@@ -23,7 +23,7 @@ def run(browser, args, report, errors, mode, custom):
         else:
             route.fulfill(status=404)
 
-    context, page = boot(browser, args.base_url, errors, mode, custom, artwork, heroes_open=False)
+    context, page = boot(browser, args.base_url, errors, mode, custom, artwork, cookies=args.cookies, heroes_open=False)
     label = ('custom-' if custom else '') + mode
     try:
         folders = [dict(type='folder', name='Folder '+str(i), label='Folder '+str(i),
@@ -152,6 +152,8 @@ def main():
     parser.add_argument('--base-url', required=True)
     parser.add_argument('--report-dir', type=Path, required=True)
     args = parser.parse_args()
+    from dev_session import browser_cookies
+    args.cookies = browser_cookies(args.base_url)
     assert urlparse(args.base_url).hostname in ['127.0.0.1', 'localhost']
     report = args.report_dir.resolve()
     report.mkdir(parents=True, exist_ok=True)

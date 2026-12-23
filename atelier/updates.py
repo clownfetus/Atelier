@@ -28,13 +28,28 @@ def release_url(url):
     return url
 
 
-def read_json(url):
+def read_json(url, timeout=15):
     request = urllib.request.Request(url, headers={'User-Agent': 'Atelier-Updater'})
-    with urllib.request.urlopen(request, timeout=15) as response:
+    with urllib.request.urlopen(request, timeout=timeout) as response:
         raw = response.read(MAX_METADATA + 1)
     if len(raw) > MAX_METADATA:
         raise ValueError('Update metadata is too large.')
     return json.loads(raw)
+
+
+def trusted_keys():
+    path = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parents[1])) / 'update_keys.json'
+    return json.loads(path.read_bytes())
+
+
+def signed_release(assets, version, keys, timeout=15):
+    """Treat GitHub's release metadata as discovery only, for both app and tool updates."""
+    url = release_url(assets[protocol.FEED]['browser_download_url'])
+    envelope = read_json(url, timeout=timeout)
+    feed = protocol.verify_feed(envelope, keys)
+    if feed['version'] != version:
+        raise ValueError('Update feed and release tag disagree.')
+    return envelope, feed
 
 
 def clean_environment():
@@ -103,10 +118,7 @@ class UpdateClient:
         self.request = None
 
     def _keys(self):
-        if self.keys is not None:
-            return self.keys
-        path = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parents[1])) / 'update_keys.json'
-        return json.loads(path.read_bytes())
+        return self.keys if self.keys is not None else trusted_keys()
 
     def check(self):
         with self.lock:
@@ -116,6 +128,7 @@ class UpdateClient:
             return self._check()
 
     def _check(self):
+        self.offer = self.request = None
         current = self.version_file.read_text(encoding='utf-8').strip()
         protocol.version(current)
         release = read_json(RELEASE_API)
@@ -132,45 +145,54 @@ class UpdateClient:
         native = frozen and supported and (self.windows or self.image is not None)
         if not self.windows and native:
             native = self.image.is_file() and not self.image.is_symlink() and os.access(self.image.parent, os.W_OK)
-        if protocol.FEED in assets and native:
-            envelope = read_json(release_url(assets[protocol.FEED]['browser_download_url']))
-            feed = protocol.verify_feed(envelope, self._keys())
-            if feed['version'] != remote:
-                raise ValueError('Update feed and release tag disagree.')
+        manual = {'available': True, 'tag': tag, 'manual': True}
+        if not native or protocol.FEED not in assets:
+            return manual
+        try:
+            envelope, feed = signed_release(assets, remote, self._keys())
             target_platform = 'windows-x64' if self.windows else 'linux-x64'
             target = feed.get('platforms', {}).get(target_platform)
             if not target:
-                return {'available': True, 'tag': tag, 'manual': True}
-            self.offer.update(envelope=envelope, target=target, platform=target_platform)
+                return manual
+            needs_installer = False
             if self.windows:
                 try:
                     installed = protocol.load_inventory(self.installation)
-                    if installed['version'] != current:
-                        raise ValueError('Installation metadata differs from running version.')
-                except (OSError, ValueError, KeyError):
-                    if target.get('installer'):
-                        self.offer['installer_descriptor'] = target['installer']
-                    return self._legacy_offer(assets, tag)
-                if installed.get('runtime_id') != target.get('runtime_id'):
-                    self.offer['installer_descriptor'] = target['installer']
-                    return self._legacy_offer(assets, tag)
-            result = {'available': True, 'tag': tag, 'patch': True}
-            if self._restore_ready():
-                result['ready'] = True
-            return result
-        if self.windows and native:
-            return self._legacy_offer(assets, tag)
-        return {'available': True, 'tag': tag, 'manual': True}
+                    needs_installer = (installed['version'] != current or
+                                       installed.get('runtime_id') != target.get('runtime_id'))
+                except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                    needs_installer = True
+            if needs_installer:
+                self.offer['installer_descriptor'] = self._signed_installer(envelope)
+            else:
+                self.offer['target'] = target
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+            print(f'[update] Automatic update unavailable: {error}')
+            return manual
+        self.offer.update(envelope=envelope, platform=target_platform)
+        result = {'available': True, 'tag': tag, 'installer' if needs_installer else 'patch': True}
+        if self._restore_ready():
+            result['ready'] = True
+        return result
 
-    def _legacy_offer(self, assets, tag):
-        installer = assets.get('AtelierSetup.exe')
-        if installer:
-            self.offer['installer'] = installer
-            result = {'available': True, 'tag': tag, 'installer': True}
-            if self._restore_ready():
-                result['ready'] = True
-            return result
-        return {'available': True, 'tag': tag, 'manual': True}
+    def _signed_installer(self, envelope):
+        feed = protocol.verify_feed(envelope, self._keys())
+        if not self.windows or feed['version'] != self.offer['version']:
+            raise ValueError('Installer does not match the selected Windows release.')
+        row = feed['platforms']['windows-x64'].get('installer')
+        if not row or row.get('name') != 'AtelierSetup.exe':
+            raise ValueError('No signed Windows installer is available.')
+        self._descriptor(row)
+        return row
+
+    def _verify_installer(self, request):
+        row = self._signed_installer(request['envelope'])
+        package = Path(request['package'])
+        root = self.data_root / '_updates'
+        if (request['version'] != self.offer['version'] or request['descriptor'] != row
+                or package != protocol.safe_path(root, package.parent.name + '/' + row['name'])
+                or package.stat().st_size != row['bytes'] or protocol.digest(package) != row['sha256']):
+            raise ValueError('The staged installer does not match its signed release.')
 
     def _restore_ready(self):
         try:
@@ -184,14 +206,12 @@ class UpdateClient:
             if Path(request['installation']).resolve() != self.installation.resolve() or request.get('image') != (str(self.image) if self.image else None):
                 return False
             if request['kind'] == 'installer':
-                asset = self.offer['installer']
-                expected = self.offer.get('installer_descriptor') or {
-                    'name': asset['name'], 'bytes': asset['size'], 'sha256': (asset.get('digest') or '').removeprefix('sha256:')}
-                candidates = [expected]
+                self._verify_installer(request)
             else:
-                candidates = [target['full'], *target.get('patches', [])]
-            if descriptor not in candidates or package.stat().st_size != descriptor['bytes'] or protocol.digest(package) != descriptor['sha256']:
-                return False
+                candidates = {'full': [target['full']], 'patch': target.get('patches', [])}
+                if (descriptor not in candidates[request['kind']] or package.stat().st_size != descriptor['bytes']
+                        or protocol.digest(package) != descriptor['sha256']):
+                    return False
             if request['kind'] == 'patch':
                 protocol.verify_files(self.installation, protocol.load_inventory(self.installation)['files'])
             self.request, self.state = request, 'ready'
@@ -234,7 +254,7 @@ class UpdateClient:
         with self.lock:
             if self.state in {'downloading', 'ready', 'applying'}:
                 return
-            if not self.offer or not (self.offer.get('target') or self.offer.get('installer')):
+            if not self.offer or not (self.offer.get('target') or self.offer.get('installer_descriptor')):
                 raise ValueError('Check for an update first.')
             self.state, self.error = 'downloading', ''
         threading.Thread(target=self.download, name='atelier-update-download', daemon=True).start()
@@ -243,12 +263,8 @@ class UpdateClient:
         try:
             folder = self.data_root / '_updates' / uuid.uuid4().hex
             folder.mkdir(parents=True, exist_ok=False)
-            if 'installer' in self.offer:
-                asset = self.offer['installer']
-                asset_digest = asset.get('digest', '')
-                if not self.offer.get('installer_descriptor') and not asset_digest.startswith('sha256:'):
-                    raise ValueError('This installer has no GitHub integrity digest. Open its release page to update.')
-                row = self.offer.get('installer_descriptor') or {'name': asset['name'], 'bytes': asset['size'], 'sha256': asset_digest[7:]}
+            if 'installer_descriptor' in self.offer:
+                row = self._signed_installer(self.offer['envelope'])
                 package = self._download(row, folder)
                 self.request = {'kind': 'installer', 'package': str(package), 'descriptor': row}
             else:
@@ -283,7 +299,7 @@ class UpdateClient:
                     except protocol.InstallerRequired:
                         installer_fallback = True
                 if installer_fallback:
-                    selected = target['installer']
+                    selected = self._signed_installer(self.offer['envelope'])
                     package = self._download(selected, folder)
                     self.request = {'kind': 'installer', 'package': str(package), 'descriptor': selected}
                 else:
@@ -295,7 +311,7 @@ class UpdateClient:
             self.request['folder'] = str(folder)
             self.request.update(version=self.offer['version'], installation=str(self.installation),
                                 image=str(self.image) if self.image else None,
-                                envelope=self.offer.get('envelope'))
+                                envelope=self.offer['envelope'])
             protocol.atomic_json(self.data_root / '_updates/ready.json', self.request)
             with self.lock:
                 self.state = 'ready'
@@ -309,9 +325,7 @@ class UpdateClient:
             if self.state != 'ready' or not self.request:
                 raise ValueError('The update has not finished downloading.')
             if self.request['kind'] == 'installer':
-                descriptor = self.request['descriptor']
-                if protocol.digest(self.request['package']) != descriptor['sha256']:
-                    raise ValueError('The staged installer changed after downloading.')
+                self._verify_installer(self.request)
                 detached([self.request['package'], '/SILENT'])
             else:
                 folder = Path(self.request['folder'])

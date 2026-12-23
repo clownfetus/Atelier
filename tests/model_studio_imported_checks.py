@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from playwright.async_api import async_playwright
+from dev_session import browser_cookies
 from model_studio_real_checks import HOOK
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -21,6 +22,7 @@ async def main():
     errors=[];results={};active=None;key=None
     async with async_playwright() as pw:
         context=await pw.chromium.launch_persistent_context(str(args.report_dir/'browser-profile'),headless=True,viewport={'width':1440,'height':1000})
+        await context.add_cookies(browser_cookies(args.url))
         page=context.pages[0];page.on('pageerror',lambda error:errors.append(error.stack or str(error)))
         async def api(path,data=None):
             headers={'X-Atelier-Project':args.project}

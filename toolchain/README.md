@@ -102,13 +102,19 @@ check the commit out, edit, commit, and re-export with `git format-patch -1 --ze
 
 ## In-app tool updates
 
-`channel.json` is generated from the lock (`toolchain.py channel`) and lists only `updatable`
-tools. Atelier reads it from this repository's `main` branch (Settings → Export & tools → Tools). An update downloads
-the release, checks every hash, runs the probe on the staged files, keeps the replaced files for
-rollback, and records the result in `Tools/tools.json`. "Latest upstream" is never trusted on its
-own: the daily [tool-updates workflow](../.github/workflows/tool-updates.yml) proposes a pull
-request, and only a merged channel reaches users. Run the native suites (`tests/native_*.py`)
-against a real game install before merging one.
+`toolchain.py channel` generates `channel.json` for review. The daily
+[tool-updates workflow](../.github/workflows/tool-updates.yml) proposes a pull
+request. Run the native suites (`tests/native_*.py`) against a real game install
+before merging one. Release assembly takes the same `updatable` entries directly
+from the tested lock and signs them as `tool_channel` in `Atelier-Update.json`.
+
+Settings → Export & tools → Tools reads the published stable release feed.
+Atelier checks its signature, release version, file paths and hash pins before
+downloading a tool for update or repair. A missing or invalid feed clears the
+offer. A valid update checks the archive and extracted files, probes the staged
+tool, keeps the replaced files for rollback and records the result in
+`Tools/tools.json`. Merging a tool proposal takes effect for these clients
+when the signed release is published.
 
 The workflow prepares a single lock and probes it on Windows and Linux with
 read-only permissions. An identical proposal reuses its existing branch. The

@@ -28,6 +28,7 @@ DYE_BASE = 0.35               # OPTION-3 fixed base (t12 stand-in): scales the r
                              # before clip+gamma so HDR params don't blow white. Tune 0.4–0.8.
 MASK_SLOT = "DyeingTexture"
 DIFF_SLOT = "BaseColor"
+_RENDER_SLOTS = threading.BoundedSemaphore(2)
 _JERSEY_LOGO_MATERIAL = re.compile(r'characters/1057/(10571[0-9]{2}|1057800)/materials/(?:lobby/)?mi_\1_equip_07')
 _DYE_LOGO_SLOTS = ("DyeingLogo1", "DyeingLogo2", "DyeingLogo3")
 _EMPTY_LOGO_TEXTURE = 'characters/common/textures/t_common_blackalpha_d'
@@ -299,7 +300,17 @@ def _tex_image_uncached(game_rel, original=False):
             return image.copy()
 
 
+def preview_size(value):
+    """Accept query strings and JSON integers up to the editor's full-size bake."""
+    if isinstance(value, str) and re.fullmatch(r'[0-9]{1,4}', value):
+        value = int(value)
+    if type(value) is not int or not 1 <= value <= 2048:
+        raise ValueError("Choose a dye preview size between 1 and 2048 pixels.")
+    return value
+
+
 def _prepare(mask_im, diff_im, size):
+    size = preview_size(size)
     mask = np.asarray(mask_im.convert("RGBA").resize((size, size), Image.NEAREST), dtype=np.float32)
     diff = np.asarray(diff_im.convert("RGB").resize((size, size), Image.BILINEAR), dtype=np.float32)
     mask.flags.writeable = diff.flags.writeable = False
@@ -366,6 +377,7 @@ def _prepared_arrays(game_rel, mask_gr, diff_gr, size, original):
             _PREPARING.pop(key).set()
 
 
+@jobs.cancellable_lock(_RENDER_SLOTS)
 def composite(mask_im, diff_im, regions, size=1024):
     return _composite(*_prepare(mask_im, diff_im, size), regions)
 
@@ -493,6 +505,7 @@ def _apply_jersey_logos(image, game_rel, slots, original):
         image.paste(rgb, mask=coverage)
 
 
+@jobs.cancellable_lock(_RENDER_SLOTS)
 def dye_preview(game_rel, overrides=None, size=1024, out_path=None, dye_off=False, original=False, *, fast_png=False):
     """Composite a dye preview. `overrides` = {region_idx: {param: rgba}} applied over the MI's own
     values so the UI can preview an unsaved colour pick. Returns the PNG path.
@@ -500,6 +513,7 @@ def dye_preview(game_rel, overrides=None, size=1024, out_path=None, dye_off=Fals
     dye_off previews what stage_dye_off() ships: no dyeing at all, the BaseColor exactly as it is
     on disk. That is the whole point of the toggle, so the preview has to show it — a "disabled"
     checkbox next to a still-dyed picture is the same non-answer finngmin already has."""
+    size = preview_size(size)
     mask_gr, diff_gr = dye_slots(game_rel, original=True) if original else dye_slots(game_rel)
     if not mask_gr:
         raise RuntimeError("not a dyeing material (no %s slot): %s" % (MASK_SLOT, game_rel))
@@ -624,6 +638,7 @@ def _label_anchor(reg, idx, placed):
     return int(xs[i]), int(ys[i])
 
 
+@jobs.cancellable_lock(_RENDER_SLOTS)
 def region_overlay(game_rel, size=1024, out_path=None, numbers=True):
     """Render the ColorID mask as a labelled region map and return the PNG path.
 
@@ -631,6 +646,7 @@ def region_overlay(game_rel, size=1024, out_path=None, numbers=True):
     shading so folds and seams still read, with the region number printed inside each region. Region
     0 (undyed) is left grey on purpose: those texels ignore every Region parameter, which is the
     other half of the answer people are missing (thetruedaveed's blank-vs-alpha ColorID confusion)."""
+    size = preview_size(size)
     mask_gr, diff_gr = dye_slots(game_rel)
     if not mask_gr:
         raise RuntimeError("not a dyeing material (no %s slot): %s" % (MASK_SLOT, game_rel))

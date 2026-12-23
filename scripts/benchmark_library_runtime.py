@@ -12,7 +12,7 @@ import sys
 import tempfile
 import threading
 from urllib.parse import urlsplit
-from wsgiref.simple_server import WSGIRequestHandler, make_server
+from wsgiref.simple_server import WSGIRequestHandler
 
 from playwright.sync_api import sync_playwright
 
@@ -37,10 +37,11 @@ def fixture(route):
         route.fulfill(json=response)
 
 
-def enter(browser, url):
+def enter(browser, url, cookies):
     context = browser.new_context(viewport={'width': 1280, 'height': 800}, reduced_motion='no-preference')
     context.route('**/api/**', fixture)
     context.route('https://**', lambda route: route.fulfill(json={}))
+    context.add_cookies(cookies)
     page = context.new_page()
     page.goto(url)
     page.wait_for_function('window.AtelierMeshEdit && window.AtelierJobs && atelierProject() === "Smoke A"')
@@ -204,14 +205,14 @@ def main():
     with tempfile.TemporaryDirectory(prefix='atelier-library-benchmark-') as data:
         os.environ['ATELIER_DATA_DIR'] = data
         from atelier.web import routes as api
-        from atelier.web.app import _ThreadingWSGIServer
+        from atelier.web.app import local_server
 
         if not Path(api.PROJECTS_ROOT).resolve().is_relative_to(Path(data).resolve()):
             raise RuntimeError('Expected an isolated projects directory')
         api._get_latest_usmap_from_github = lambda: None
         Path(api.PROJECTS_ROOT, 'Smoke A').mkdir(parents=True)
         api.set_active_project('Smoke A')
-        with make_server('127.0.0.1', 0, api.app, _ThreadingWSGIServer, Quiet) as server:
+        with local_server(api.app, Quiet) as server:
             threading.Thread(target=server.serve_forever, daemon=True).start()
             try:
                 with sync_playwright() as playwright:
@@ -220,7 +221,9 @@ def main():
                     for probe in (routes, refinements):
                         if args.probe not in ('both', probe.__name__):
                             continue
-                        page = enter(browser, f'http://127.0.0.1:{server.server_port}')
+                        page = enter(browser, f'http://127.0.0.1:{server.server_port}', [
+                            dict(name=f'atelier_{server.server_port}', value=server.session.token,
+                                 domain='127.0.0.1', path='/api/', httpOnly=True, sameSite='Strict')])
                         output['appearance'] = page.evaluate('({...document.documentElement.dataset})')
                         rows = output[probe.__name__] = probe(page, args.trials)
                         if probe is refinements:

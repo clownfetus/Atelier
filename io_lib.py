@@ -10,7 +10,7 @@ per platform, chosen once at first use:
                    else Tools/libooz.so — powzix/ooz, an open-source decoder for the
                    Kraken/Mermaid/Selkie/Leviathan codecs UE5 containers use. Decode-only,
                    which is all this module needs.
-                   Build it with packaging/linux/build_ooz.sh.
+                   Build it with scripts/toolchain.py build --only libooz.
   AES     Windows: CNG (bcrypt).
           Linux:   the `cryptography` package.
 
@@ -69,7 +69,7 @@ def _load_oodle():
     ooz_path = os.path.join(_TOOLS, "libooz.so")
     if not os.path.exists(ooz_path):
         raise RuntimeError(
-            f"No Oodle decoder for Linux at {ooz_path}. Build it with linux/build_ooz.sh, or "
+            f"No Oodle decoder for Linux at {ooz_path}. Build it with scripts/toolchain.py build --only libooz, or "
             f"point ATELIER_OODLE at a liboo2corelinux64.so.")
     ooz = ctypes.CDLL(ooz_path)
     ooz.OozDecompress.restype  = ctypes.c_int64
@@ -175,6 +175,20 @@ def aes_decrypt(data, key=None):
 
 FLAGBITS = {1:"Compressed",2:"Encrypted",4:"Signed",8:"Indexed",16:"OnDemand"}
 
+# Allow multi-million-block game containers, but bound both packed tables and
+# their expanded representation (many paths can share a long parent name).
+MAX_TOC_BYTES = 256 << 20
+MAX_DIRECTORY_BYTES = 64 << 20
+MAX_ENTRIES = 1_000_000
+MAX_BLOCKS = 6_000_000
+MAX_BLOCK_BYTES = 1 << 20
+# Shipped map packages contain individual chunks of up to 429 MiB.
+MAX_CHUNK_BYTES = 512 << 20
+MAX_NAME_BYTES = 8192
+MAX_DIRECTORY_DEPTH = 128
+MAX_PATH_CHARS = 4096
+MAX_TOTAL_PATH_CHARS = 128 << 20
+
 class _TocRows(Sequence):
     """Fixed-width rows. Keep one byte string until a caller needs a record.
 
@@ -217,7 +231,12 @@ class Toc:
 
 def parse_toc(path):
     with open(path, "rb") as stream:
-        buf = stream.read()
+        size = os.fstat(stream.fileno()).st_size
+        if not 144 <= size <= MAX_TOC_BYTES:
+            raise ValueError("Invalid IoStore table size.")
+        buf = stream.read(size)
+        if len(buf) != size:
+            raise ValueError("The IoStore table is truncated.")
     if len(buf) < 144 or buf[:16] != b"-==--==--==--==-":
         raise ValueError("Invalid IoStore table header.")
     t = Toc(); t.buf = buf; t.path = path
@@ -231,11 +250,24 @@ def parse_toc(path):
     t.enc_guid = buf[b+44:b+60]; t.flags = buf[b+60]
     t.phash_seed_count = g(b+64); t.partition_size = g64(b+68); t.chunks_wo_phash = g(b+76)
     t.encrypted = bool(t.flags & 2); t.signed = bool(t.flags & 4); t.indexed = bool(t.flags & 8)
+    if (t.hdr_size != 144 or t.cblk_entry_size != 12 or not 0 < t.cblk_size <= MAX_BLOCK_BYTES
+            or t.entry_count > MAX_ENTRIES or t.cblk_count > MAX_BLOCKS
+            or t.phash_seed_count > MAX_ENTRIES or t.chunks_wo_phash > MAX_ENTRIES
+            or t.cm_name_count > 255 or t.cm_name_len > 256 or t.partition_count > 256
+            or t.dir_index_size > MAX_DIRECTORY_BYTES):
+        raise ValueError("Unsupported IoStore table dimensions.")
     # Bound header-controlled counts before allocating their tables. Installed mod indexes
     # can be damaged or protected, while the game containers were previously the main caller.
     tables_end = (144 + 22*t.entry_count + 4*(t.phash_seed_count + t.chunks_wo_phash)
                   + 12*t.cblk_count + t.cm_name_count*t.cm_name_len)
-    if tables_end + t.dir_index_size > len(buf) or (t.cm_name_count and not t.cm_name_len):
+    if t.signed:
+        if tables_end + 4 > len(buf):
+            raise ValueError("The IoStore signature header is truncated.")
+        signature_size = struct.unpack_from("<I", buf, tables_end)[0]
+        tables_end += 4 + 2 * signature_size + 20 * t.cblk_count
+    meta_size = 24 if t.version >= 8 else 33
+    if (tables_end + t.dir_index_size + meta_size*t.entry_count > len(buf)
+            or (t.cm_name_count and not t.cm_name_len)):
         raise ValueError("The IoStore table is truncated.")
     p = 144
     t.off_chunkids = p
@@ -252,19 +284,10 @@ def parse_toc(path):
     t.off_methods = p
     t.methods = [buf[p+i*t.cm_name_len:p+i*t.cm_name_len+t.cm_name_len].split(b"\x00")[0].decode("latin1")
                  for i in range(t.cm_name_count)]
-    p += t.cm_name_count*t.cm_name_len
-    if t.signed:
-        if p + 4 > len(buf):
-            raise ValueError("The IoStore signature header is truncated.")
-        hs = struct.unpack_from("<I", buf, p)[0]; p += 4
-        p += hs  # toc signature
-        p += hs  # block signature
-        p += 20*t.cblk_count  # per-block sha1
-    if p + t.dir_index_size > len(buf):
-        raise ValueError("The IoStore directory index is truncated.")
-    t.off_dirindex = p; p += t.dir_index_size
+    t.off_dirindex = tables_end
+    p = tables_end + t.dir_index_size
     t.off_meta = p
-    t.meta = _TocRows(buf, p, t.entry_count, 33)
+    t.meta = _TocRows(buf, p, t.entry_count, meta_size)
     t.flagstr = ",".join(v for bit,v in FLAGBITS.items() if t.flags & bit) or "None"
     return t
 
@@ -277,70 +300,60 @@ def _partition_ucas_path(ucas_path, part):
 
 def read_chunk(t, ucas_path, idx):
     """Decode chunk idx -> raw uncompressed bytes (handles partitions, AES, oodle)."""
-    off, length = t.offlen[idx]
-    first = off // t.cblk_size
-    nblk = (length + t.cblk_size - 1) // t.cblk_size
-    out = bytearray()
-    handles = {}
-    try:
-        for bi in range(first, first+nblk):
-            bo, cs, us, mi = t.blocks[bi]
-            part = bo // t.partition_size if t.partition_size and t.partition_size != 0xFFFFFFFFFFFFFFFF else 0
-            local = bo % t.partition_size if part else bo
-            f = handles.get(part)
-            if f is None:
-                f = handles[part] = open(_partition_ucas_path(ucas_path, part), "rb")
-            f.seek(local)
-            aligned = (cs + 15) & ~15 if t.encrypted else cs
-            data = f.read(aligned)
-            if t.encrypted: data = aes_decrypt(data)[:cs]
-            method = t.methods[mi-1] if mi > 0 else "None"
-            if method == "None":
-                out += data[:us]
-            else:
-                out += oodle_decompress(data, us)
-    finally:
-        for f in handles.values():
-            try: f.close()
-            except OSError: pass
-    return bytes(out[:length])
+    return _read_chunk(t, ucas_path, idx, None)
 
 
 def read_chunk_tail(t, ucas_path, idx, tail_bytes):
-    """Decode only the trailing `tail_bytes` of chunk idx (avoids decrypting/decompressing
-    multi-megabyte .ubulk bodies when only the smallest trailing mip is needed)."""
+    """Decode only blocks containing the requested trailing mip."""
+    return _read_chunk(t, ucas_path, idx, tail_bytes)
+
+
+def _read_chunk(t, ucas_path, idx, tail_bytes):
+    if not 0 <= idx < len(t.offlen):
+        raise ValueError("Invalid IoStore chunk index.")
     off, length = t.offlen[idx]
-    if tail_bytes <= 0 or length <= 0:
+    if length > MAX_CHUNK_BYTES or off % t.cblk_size:
+        raise ValueError("Unsupported IoStore chunk extent.")
+    want = length if tail_bytes is None else min(length, tail_bytes)
+    if want <= 0:
         return b""
-    start_in_chunk = max(0, length - tail_bytes)
-    first_blk = (off + start_in_chunk) // t.cblk_size
-    last_blk = (off + length - 1) // t.cblk_size
-    skip = (off + start_in_chunk) - first_blk * t.cblk_size
-    want = length - start_in_chunk
+    first, skip = divmod(off + length - want, t.cblk_size)
+    end = (off + length + t.cblk_size - 1) // t.cblk_size
+    if end > len(t.blocks) or end - first > 65536:
+        raise ValueError("Invalid IoStore chunk block range.")
     out = bytearray()
     handles = {}
     try:
-        for bi in range(first_blk, last_blk + 1):
+        for bi in range(first, end):
             bo, cs, us, mi = t.blocks[bi]
-            part = bo // t.partition_size if t.partition_size and t.partition_size != 0xFFFFFFFFFFFFFFFF else 0
-            local = bo % t.partition_size if part else bo
-            f = handles.get(part)
-            if f is None:
-                f = handles[part] = open(_partition_ucas_path(ucas_path, part), "rb")
+            needed = min(t.cblk_size, off + length - bi * t.cblk_size)
+            if (not needed <= us <= t.cblk_size or not 0 < cs <= t.cblk_size
+                    or mi > len(t.methods) or (not mi and cs != us)):
+                raise ValueError("Invalid IoStore compression block.")
+            part, local = divmod(bo, t.partition_size) if t.partition_size else (0, bo)
+            if part >= max(1, t.partition_count):
+                raise ValueError("Invalid IoStore partition.")
+            if part not in handles:
+                handles[part] = open(_partition_ucas_path(ucas_path, part), "rb")
+            f = handles[part]
             f.seek(local)
             aligned = (cs + 15) & ~15 if t.encrypted else cs
             data = f.read(aligned)
-            if t.encrypted: data = aes_decrypt(data)[:cs]
-            method = t.methods[mi-1] if mi > 0 else "None"
-            if method == "None":
-                out += data[:us]
-            else:
-                out += oodle_decompress(data, us)
+            if len(data) != aligned:
+                raise ValueError("The IoStore block is truncated.")
+            if t.encrypted:
+                data = aes_decrypt(data)[:cs]
+            if mi:
+                if t.methods[mi-1].lower() != "oodle":
+                    raise ValueError("Unsupported IoStore compression method.")
+                data = oodle_decompress(data, us)
+            out.extend(data[skip:needed])
+            skip = 0
     finally:
         for f in handles.values():
-            try: f.close()
-            except OSError: pass
-    return bytes(out[skip:skip + want])
+            f.close()
+    return bytes(out)
+
 
 def parse_dir_index(t):
     """Decode the TOC directory index -> list of (path, toc_entry_index).
@@ -362,43 +375,80 @@ def parse_dir_index(t):
     blob = t.buf[t.off_dirindex:t.off_dirindex + t.dir_index_size]
     if t.encrypted:
         blob = aes_decrypt(blob[:(len(blob) // 16) * 16])
-    o = [0]
-    def u32():
-        v = struct.unpack_from("<I", blob, o[0])[0]; o[0] += 4; return v
-    def i32():
-        v = struct.unpack_from("<i", blob, o[0])[0]; o[0] += 4; return v
+    pos = 0
+
+    def number(fmt="<I"):
+        nonlocal pos
+        if pos + 4 > len(blob):
+            raise ValueError("The IoStore directory index is truncated.")
+        value = struct.unpack_from(fmt, blob, pos)[0]
+        pos += 4
+        return value
+
     def fstr():
-        n = i32()
-        if n == 0: return ""
-        size = n if n > 0 else -n * 2
-        if o[0] + size > len(blob):
-            raise ValueError("The IoStore directory index has a truncated name.")
-        if n > 0:
-            s = blob[o[0]:o[0] + n - 1].decode("latin1"); o[0] += n; return s
-        n = -n; s = blob[o[0]:o[0] + (n - 1) * 2].decode("utf-16-le"); o[0] += n * 2; return s
-    mount = fstr()
-    dirs = [(u32(), u32(), u32(), u32()) for _ in range(u32())]
-    files = [(u32(), u32(), u32()) for _ in range(u32())]
-    strings = [fstr() for _ in range(u32())]
-    INV = 0xFFFFFFFF
+        nonlocal pos
+        n = number("<i")
+        if n == 0:
+            return ""
+        unit = 1 if n > 0 else 2
+        size = abs(n) * unit
+        if size > MAX_NAME_BYTES or pos + size > len(blob):
+            raise ValueError("Invalid IoStore directory name length.")
+        start = pos
+        pos += size
+        if blob[pos-unit:pos] != bytes(unit):
+            raise ValueError("Unterminated IoStore directory name.")
+        return blob[start:pos-unit].decode("latin1" if n > 0 else "utf-16-le")
+
+    def count(width, maximum):
+        total = number()
+        if total > maximum or total * width > len(blob) - pos:
+            raise ValueError("Invalid IoStore directory table size.")
+        return total
+
+    # Keep directory and file rows packed. A malicious count must not reserve
+    # millions of Python tuples before we even know that the links are valid.
+    mount = fstr().rstrip("/")
+    ndirs = count(16, MAX_ENTRIES)
+    dirs = pos
+    pos += 16 * ndirs
+    nfiles = count(12, MAX_ENTRIES)
+    files = pos
+    pos += 12 * nfiles
+    strings = [fstr() for _ in range(count(4, 2 * MAX_ENTRIES))]
+    inv = 0xFFFFFFFF
     out = []
-    seen_dirs, seen_files = set(), set()
-    def walk(di, prefix):
-        if di in seen_dirs:
-            raise ValueError("The IoStore directory index repeats a directory link.")
-        seen_dirs.add(di)
-        name, firstchild, _ns, firstfile = dirs[di]
-        p = prefix if name == INV else prefix + "/" + strings[name]
-        f = firstfile
-        while f != INV:
-            if f in seen_files:
-                raise ValueError("The IoStore directory index repeats a file link.")
-            seen_files.add(f)
-            fn, nxt, ud = files[f]
-            out.append((p + "/" + strings[fn], ud)); f = nxt
-        c = firstchild
-        while c != INV:
-            walk(c, p); c = dirs[c][2]
-    if dirs:
-        walk(0, mount.rstrip("/"))
+    seen_dirs, seen_files = bytearray(ndirs), bytearray(nfiles)
+    total_chars = 0
+
+    def child_path(prefix, index):
+        nonlocal total_chars
+        if index >= len(strings):
+            raise ValueError("Invalid IoStore name index.")
+        path = prefix + "/" + strings[index]
+        total_chars += len(path)
+        if len(path) > MAX_PATH_CHARS or total_chars > MAX_TOTAL_PATH_CHARS:
+            raise ValueError("The IoStore directory paths are too long.")
+        return path
+
+    def walk(di, prefix, depth):
+        if depth > MAX_DIRECTORY_DEPTH or di >= ndirs or seen_dirs[di]:
+            raise ValueError("Invalid or repeated IoStore directory link.")
+        seen_dirs[di] = 1
+        name, child, sibling, file = struct.unpack_from("<4I", blob, dirs + 16 * di)
+        path = prefix if name == inv else child_path(prefix, name)
+        while file != inv:
+            if file >= nfiles or seen_files[file]:
+                raise ValueError("Invalid or repeated IoStore file link.")
+            seen_files[file] = 1
+            fn, file, entry = struct.unpack_from("<3I", blob, files + 12 * file)
+            if entry >= t.entry_count:
+                raise ValueError("Invalid IoStore directory entry index.")
+            out.append((child_path(path, fn), entry))
+        while child != inv:
+            child = walk(child, path, depth + 1)
+        return sibling
+
+    if ndirs and walk(0, mount, 0) != inv:
+        raise ValueError("Invalid IoStore root directory.")
     return out

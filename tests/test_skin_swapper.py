@@ -798,7 +798,7 @@ class StageAudit(unittest.TestCase):
         toc = str(Path(self.temp.name, "packed.utoc"))
 
         def pack(paths):
-            write(toc, serialize_dir_index([(path, index) for index, path in enumerate(sorted(paths))]))
+            write(toc, serialize_dir_index([(path, index) for index, path in enumerate(sorted(paths))]), entries=len(paths))
 
         pack(expected)
         S._check_packed_files(toc, expected)

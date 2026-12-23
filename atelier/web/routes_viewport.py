@@ -884,10 +884,13 @@ def register(app, R):
             response.status = 400
             return b""
         try:
-            from atelier.handlers.dye import dye_preview
-            png = dye_preview(gr, size=int(request.query.get("size") or 1024),
+            from atelier.handlers.dye import dye_preview, preview_size
+            png = dye_preview(gr, size=preview_size(request.query.get("size", 1024)),
                               dye_off=request.query.get("dye_off") == "1",
                               original=request.query.get("original") == "1", fast_png=True)
+        except ValueError:
+            response.status = 400
+            return b""
         except Exception as e:
             print(f"[dye_texture] {gr}: {e}", file=sys.stderr, flush=True)
             response.status = 404
@@ -907,8 +910,11 @@ def register(app, R):
             response.status = 400
             return b""
         try:
-            from atelier.handlers.dye import region_overlay
-            png = region_overlay(gr, size=int(request.query.get("size") or 1024))
+            from atelier.handlers.dye import preview_size, region_overlay
+            png = region_overlay(gr, size=preview_size(request.query.get("size", 1024)))
+        except ValueError:
+            response.status = 400
+            return b""
         except Exception as e:
             print(f"[dye_overlay] {gr}: {e}", file=sys.stderr, flush=True)
             response.status = 404
@@ -951,10 +957,11 @@ def register(app, R):
             response.content_type = "application/json"
             return json.dumps({"error": "game_rel required"})
         try:
-            png = _dye_png(gr, body.get("overrides") or None, int(body.get("size") or 1024),
+            from atelier.handlers.dye import preview_size
+            png = _dye_png(gr, body.get("overrides") or None, preview_size(body.get("size", 1024)),
                            bool(body.get("dye_off")), fast_png=True)
         except Exception as e:
-            response.status = 500
+            response.status = 400 if isinstance(e, ValueError) else 500
             response.content_type = "application/json"
             return json.dumps({"error": str(e)})
         if png and os.path.exists(png):
@@ -977,10 +984,11 @@ def register(app, R):
             response.content_type = "application/json"
             return json.dumps({"error": "game_rel required"})
         try:
-            png = _dye_png(gr, body.get("overrides") or None, int(body.get("size") or 2048),
+            from atelier.handlers.dye import preview_size
+            png = _dye_png(gr, body.get("overrides") or None, preview_size(body.get("size", 2048)),
                            bool(body.get("dye_off")))
         except Exception as e:
-            response.status = 500
+            response.status = 400 if isinstance(e, ValueError) else 500
             response.content_type = "application/json"
             return json.dumps({"error": str(e)})
         if png and os.path.exists(png):

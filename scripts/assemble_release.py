@@ -91,7 +91,8 @@ def assemble(artifacts, output, context, private_key):
     with zipfile.ZipFile(windows / metadata['full']['name']) as archive:
         if json.loads(archive.read('Atelier/' + protocol.INVENTORY)) != inventory:
             raise ValueError('Portable inventory differs from its published baseline.')
-    corresponding_sources = toolchain.corresponding_sources(toolchain.load_lock(ROOT / 'toolchain/tools.lock.json'))
+    lock = toolchain.load_lock(ROOT / 'toolchain/tools.lock.json')
+    corresponding_sources = toolchain.corresponding_sources(lock)
     output.mkdir(parents=True, exist_ok=False)
     assets = [installer, image, windows / f'Atelier-Windows-{release_version}-inventory.json',
               windows / metadata['full']['name'], *[windows / row['name'] for row in metadata['patches']]]
@@ -123,6 +124,7 @@ def assemble(artifacts, output, context, private_key):
     protocol.atomic_json(output / 'VERIFICATION.json', verification)
     platforms = {'windows-x64': metadata, 'linux-x64': {'full': protocol.file_record(image), 'patches': []}}
     feed = {'schema': 1, 'version': release_version, 'source_commit': commit, 'platforms': platforms,
+            'tool_channel': toolchain.update_channel(lock),
             'changelog': protocol.file_record(output / 'CHANGELOG.md')}
     key = Ed25519PrivateKey.from_private_bytes(base64.b64decode(private_key, validate=True))
     public = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)

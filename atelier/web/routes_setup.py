@@ -72,6 +72,10 @@ def register(app, R):
         paks = cfg.get("paks", "")
         aes  = cfg.get("aes_key", "")
         configured = bool(paks) and bool(aes) and bool(R._c.USMAP)
+        R.response.set_header("Cache-Control", "no-store")
+        if configured and R.request.get_header("X-Atelier-Setup") == "launch":
+            return {"configured": True, "mods_prefill": R.get_mods_folder(),
+                    "image_editor_name": _image_editor_fields()["image_editor_name"]}
         if paks:
             mr_prefill = _mr_root_to_display(paks)
         else:
@@ -337,7 +341,7 @@ def register(app, R):
             R.response.content_type = "application/json"
             return json.dumps({"ok": False, "error": str(e)})
 
-    @app.get("/api/open_discord_key")
+    @app.post("/api/open_discord_key")
     def api_open_discord_key():
         url = "https://discord.com/channels/1419106202511609958/1485413590310584374/1485417747834863616"
         try: R.hostos.open_path(url)
@@ -510,7 +514,7 @@ def register(app, R):
     _usmap_check_running = False
     _usmap_check_lock    = threading.Lock()
 
-    @app.get("/api/usmap_update_check")
+    @app.post("/api/usmap_update_check")
     def api_usmap_update_check():
         pass  # uses R._usmap_check_running
         with _usmap_check_lock:

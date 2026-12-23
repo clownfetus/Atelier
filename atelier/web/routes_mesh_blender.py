@@ -188,7 +188,7 @@ def register(app, R):
         except Exception as e:
             return json.dumps({"ok": False, "error": str(e)})
 
-    @app.get("/api/open_blend")
+    @app.post("/api/open_blend")
     def api_open_blend():
         """Open a project .blend in Blender (falls back to the shell association)."""
         gr = request.query.get("game_rel", "")

@@ -9,7 +9,6 @@ import socket
 import subprocess
 import sys
 import time
-import urllib.request
 import uuid
 import zipfile
 
@@ -40,8 +39,9 @@ def wait_server(port, process, marker, token):
         if process.poll() is not None:
             raise RuntimeError('Frozen application exited before its window loaded.')
         try:
-            with urllib.request.urlopen(f'http://127.0.0.1:{port}/api/update_ready', timeout=1) as response:
-                json.load(response)
+            # The authenticated frontend posts the acknowledgement.
+            with socket.create_connection(('127.0.0.1', port), timeout=1):
+                pass
             if marker.is_file() and json.loads(marker.read_bytes()).get('token') == token:
                 return
         except (OSError, ValueError):

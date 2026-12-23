@@ -16,7 +16,7 @@ import sys
 import tempfile
 import threading
 from unittest.mock import patch
-from wsgiref.simple_server import WSGIRequestHandler, make_server
+from wsgiref.simple_server import WSGIRequestHandler
 
 import numpy as np
 from playwright.sync_api import sync_playwright
@@ -148,7 +148,7 @@ def main():
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="atelier-meshopt-bench-") as folder:
         os.environ["ATELIER_DATA_DIR"] = folder
-        from bottle import HTTPResponse
+        from atelier.web.app import local_server
         from atelier.web import routes as R
 
         assets = {}
@@ -158,10 +158,9 @@ def main():
             assets[path.stem] = path
         assets.update({p.stem: p.resolve(strict=True) for p in args.fixture})
         originals = {name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in assets.items()}
-        R.app.get("/meshopt-benchmark")(lambda: HTTPResponse(HARNESS, content_type="text/html"))
         try:
             with patch.object(R, "_model_glb", side_effect=lambda rel, **_: str(assets[rel])), \
-                 make_server("127.0.0.1", 0, R.app, handler_class=QuietHandler) as server, sync_playwright() as play:
+                 local_server(R.app, QuietHandler) as server, sync_playwright() as play:
                 worker = threading.Thread(target=server.serve_forever, daemon=True)
                 worker.start()
                 try:
@@ -169,6 +168,8 @@ def main():
                                                     args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
                     origin = f"http://127.0.0.1:{server.server_port}"
                     page = browser.new_page()
+                    assert page.request.get(origin + server.session.launch_path).ok
+                    page.route(origin + "/meshopt-benchmark", lambda route: route.fulfill(body=HARNESS, content_type="text/html"))
                     page.goto(origin + "/meshopt-benchmark")
                     page.wait_for_function("typeof window.check === 'function'")
                     for name in assets:

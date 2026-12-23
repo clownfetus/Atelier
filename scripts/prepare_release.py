@@ -120,7 +120,8 @@ def needs_full_checks(changed):
 
 
 def can_reuse_native(changed):
-    recipes = {'scripts/toolchain.py', 'scripts/build_shader_tool.py', 'scripts/package_audio_tool_licences.py'}
+    recipes = {'scripts/toolchain.py', 'scripts/build_shader_tool.py', 'scripts/package_audio_tool_licences.py',
+               'packaging/linux/build_ooz.sh'}
     return bool(changed) and not any(name.startswith(('native/', 'toolchain/', 'requirements')) or name in recipes for name in changed)
 
 
@@ -129,6 +130,7 @@ def native_cache_key(config):
     paths += [ROOT / 'scripts' / name for name in ('toolchain.py', 'release_config.json', 'build_shader_tool.py',
                                                   'package_audio_tool_licences.py')]
     paths.append(ROOT / '.github/workflows/release.yml')
+    paths.append(ROOT / 'packaging/linux/build_ooz.sh')
     # bin/obj/target output is not a source input and is absent on clean runners.
     rows = [(path.relative_to(ROOT).as_posix(), digest(path)) for path in sorted(paths)
             if path.is_file() and not {'bin', 'obj', 'target', '__pycache__'}.intersection(path.relative_to(ROOT).parts)]

@@ -15,7 +15,7 @@ import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
 from urllib.parse import quote
-from wsgiref.simple_server import WSGIRequestHandler, make_server
+from wsgiref.simple_server import WSGIRequestHandler
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -56,7 +56,7 @@ def browser_session():
     from playwright.sync_api import sync_playwright
     from atelier import config
     from atelier.web import routes
-    from atelier.web.app import _ThreadingWSGIServer
+    from atelier.web.app import local_server
 
     project_parent = Path(config.PROJECTS_ROOT).resolve()
     project_parent.mkdir(parents=True, exist_ok=True)
@@ -67,14 +67,14 @@ def browser_session():
             environ['HTTP_X_ATELIER_PROJECT'] = quote(project)
             return routes.app(environ, start_response)
 
-        with make_server('127.0.0.1', 0, scoped_app, server_class=_ThreadingWSGIServer,
-                         handler_class=_QuietRequests) as server:
+        with local_server(scoped_app, _QuietRequests) as server:
             worker = Thread(target=server.serve_forever, daemon=True)
             worker.start()
             try:
                 with sync_playwright() as pw, pw.chromium.launch() as browser:
                     page = browser.new_page(viewport={'width': 1440, 'height': 1000}, reduced_motion='reduce')
                     base = f'http://127.0.0.1:{server.server_port}'
+                    assert page.request.get(base + server.session.launch_path).ok
                     probe = (ROOT / 'scripts/gallery_material_probe.js').read_text(encoding='utf-8')
                     viewport = (ROOT / 'gui/viewport.js').read_text(encoding='utf-8')
                     page.route('https://**', lambda request: request.abort())

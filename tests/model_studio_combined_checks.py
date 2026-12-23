@@ -9,7 +9,8 @@ import os
 from pathlib import Path
 import sys
 import time
-from urllib.request import Request,urlopen
+from urllib.request import Request
+from dev_session import open_api
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 
@@ -39,7 +40,7 @@ def main():
     def api(path,data=None):
         request=Request(args.url+path,data=json.dumps(data).encode() if data is not None else None,
                         headers={'Content-Type':'application/json','X-Atelier-Project':args.project})
-        with urlopen(request,timeout=180) as response:return json.load(response)
+        with open_api(request,timeout=180) as response:return json.load(response)
     result=api('/api/install_mod',{'mod_name':'Dante Hood Ebony and Ivory verification',
                                  'items':[body,left,right],'copy_to_mods':False,'background':True})
     identifier=result['job']['id'];print('Building the combined visible body and both guns',flush=True)

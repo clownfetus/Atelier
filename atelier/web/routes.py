@@ -1,10 +1,11 @@
 import os, sys, json, re, math, shutil, threading, queue, subprocess, tempfile, time, urllib.request, uuid
+import secrets
 from hashlib import sha256
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from collections import OrderedDict
 from contextvars import copy_context
-from bottle import request, response, static_file
+from bottle import HTTPError, request, response, static_file
 
 from atelier.web.app import app
 from atelier import hostos
@@ -96,8 +97,61 @@ _GLOBAL_API_PREFIXES = (
 _READONLY_POST_ROUTES = frozenset({
     "/api/thumb_status", "/api/prefetch_thumbs", "/api/skin_materials",
     "/api/eye_preview", "/api/dye_preview", "/api/audio/wem/decode", "/api/audio/mix",
-    "/api/open_explorer", "/api/open_with",
+    "/api/open_explorer", "/api/open_with", "/api/open_blend", "/api/usmap_update_check",
 })
+
+_CONFIRM_ACTIONS = ("/api/reset_data", "/api/delete_all_imported")
+_confirmations = OrderedDict()
+_confirmation_lock = threading.Lock()
+
+
+@app.post("/api/confirm_action", skip=["project_scope"])
+def api_confirm_action():
+    body = request.json
+    action = body.get("action") if isinstance(body, dict) else None
+    if action not in _CONFIRM_ACTIONS:
+        response.status = 400
+        return {"ok": False, "error": "Unknown action."}
+    token = secrets.token_urlsafe(32)
+    with _confirmation_lock:
+        _confirmations[token] = (action, get_active_project_for_request(), time.monotonic() + 60)
+        if len(_confirmations) > 32:
+            _confirmations.popitem(last=False)
+    response.set_header("Cache-Control", "no-store")
+    return {"ok": True, "confirmation": token}
+
+
+def _confirmed(action, body):
+    token = body.get("confirmation")
+    if not isinstance(token, str):
+        return False
+    with _confirmation_lock:
+        grant = _confirmations.get(token)
+        if not grant or grant[:2] != (action, get_active_project_for_request()):
+            return False
+        return _confirmations.pop(token)[2] > time.monotonic()
+
+
+@app.hook("before_request")
+def _check_import_length():
+    # Project scope reads form fields before entering the route. Bottle spools
+    # file parts to temporary files and bounds fixed-length reads by this header.
+    if request.method != 'POST' or not request.content_type.strip().startswith('multipart/'):
+        return
+    if request.path == '/api/replace_texture':
+        from atelier.handlers.hdr_texture import MAX_BYTES as limit
+    elif request.path == '/api/audio/tools/run':
+        from atelier.handlers.audio_tools import MAX_UPLOAD_BYTES as limit
+    else:
+        return
+    try:
+        length = request.content_length
+    except ValueError:
+        length = -1
+    if request.chunked or length < 0:
+        raise HTTPError(411, 'An upload requires a fixed content length.')
+    if length > limit + 1024**2:  # Allow for multipart boundaries and form fields.
+        raise HTTPError(413, 'This upload exceeds the import size limit.')
 
 
 class _ProjectScopePlugin:
@@ -114,6 +168,9 @@ class _ProjectScopePlugin:
                 body = body or {}
                 if not isinstance(body, dict):
                     raise ValueError("request body must be an object")
+                if route.rule in _CONFIRM_ACTIONS and not _confirmed(route.rule, body):
+                    response.status = 403
+                    return {"ok": False, "error": "Please confirm this action again."}
                 # Cancellation must reach a load even while that load holds the project lock.
                 if route.rule == '/api/viewport_cancel':
                     return callback(*args, **kwargs)
@@ -426,12 +483,15 @@ def catalogue_thumbnail(key, kind='thumbnail', sharp=False):
 def index():
     r = static_file("index.html", root=GUI_DIR)
     r.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    r.headers["Content-Security-Policy"] = "frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
+    r.headers["Referrer-Policy"] = "no-referrer"
     return r
 
 @app.route("/static/<path:path>")
 def static(path):
     r = static_file(path, root=GUI_DIR)
     r.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    r.headers["Content-Security-Policy"] = "frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
     return r
 
 # ── 3D Viewport, texture recolour, and dye/ID-mask preview HTTP routes. ──
@@ -455,12 +515,12 @@ def api_mat_textures_download():
         response.content_type = "application/json"
         return json.dumps({"error": "game_rel required"})
     try:
-        from atelier.handlers.dye import texture_bundle
+        from atelier.handlers.dye import preview_size, texture_bundle
         zp, _slots = texture_bundle(gr, overrides=body.get("overrides") or None,
-                                    size=int(body.get("size") or 2048),
+                                    size=preview_size(body.get("size", 2048)),
                                     dye_off=bool(body.get("dye_off")))
     except Exception as e:
-        response.status = 500
+        response.status = 400 if isinstance(e, ValueError) else 500
         response.content_type = "application/json"
         return json.dumps({"error": str(e)})
     return static_file(os.path.basename(zp), root=os.path.dirname(zp),
@@ -1778,7 +1838,7 @@ def api_reset_data():
     return json.dumps({"ok": True})
 
 
-@app.get("/api/open_projects_folder")
+@app.post("/api/open_projects_folder")
 def api_open_projects_folder():
     active = get_active_project()
     if active:
@@ -1792,10 +1852,43 @@ def api_open_projects_folder():
     return json.dumps({"ok": True})
 
 
+_MAX_REPLACEMENT_BYTES = 128 * 1024**2
+_MAX_REPLACEMENT_PIXELS = 8192 * 8192
+_MAX_REPLACEMENT_PNG = 264 * 1024**2  # RGBA at 8192² plus PNG framing.
+
+
+class _ReplacementPng:
+    def __init__(self, output):
+        self.output = output
+
+    def write(self, data):
+        if self.output.tell() + len(data) > _MAX_REPLACEMENT_PNG:
+            raise ValueError('The replacement PNG is too large.')
+        return self.output.write(data)
+
+
+def _replace_png(source, dst):
+    import warnings
+    from PIL import Image
+
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', Image.DecompressionBombWarning)
+        with Image.open(source) as raw:
+            if (not 1 <= raw.width <= _custom_tex.MAX_SIDE or not 1 <= raw.height <= _custom_tex.MAX_SIDE
+                    or raw.width * raw.height > _MAX_REPLACEMENT_PIXELS):
+                raise ValueError('Choose a texture up to 8192 pixels per side.')
+            with raw.convert('RGBA') as image:
+                fd, tmp = tempfile.mkstemp(prefix='.replace-', suffix='.png', dir=os.path.dirname(dst))
+                try:
+                    with os.fdopen(fd, 'wb') as output:
+                        image.save(_ReplacementPng(output), 'PNG')
+                    os.replace(tmp, dst)
+                finally:
+                    Path(tmp).unlink(missing_ok=True)
+
+
 @app.post("/api/replace_texture")
 def api_replace_texture():
-    from PIL import Image
-    import io
     response.content_type = 'application/json'
     gr     = request.forms.get("game_rel", "").strip()
     upload = request.files.get("file")
@@ -1808,12 +1901,18 @@ def api_replace_texture():
         return json.dumps({"ok": False, "error": "asset not imported — edit it first"})
     try:
         from atelier.handlers import hdr_texture
-        payload = upload.file.read(hdr_texture.MAX_BYTES + 1)
-        if len(payload) > hdr_texture.MAX_BYTES:
+        # Use Bottle's seekable, disk-backed upload directly for Pillow. Only
+        # the dedicated HDR reader needs an in-memory payload.
+        size = upload.file.seek(0, os.SEEK_END)
+        if size > hdr_texture.MAX_BYTES:
             raise ValueError('Choose a replacement texture up to 512 MB.')
         extension = os.path.splitext(upload.raw_filename or upload.filename)[1].lower()
-        cube_dds = payload[:4] == b'DDS ' and len(payload) >= 128 and int.from_bytes(payload[112:116], 'little') & 0x200
+        upload.file.seek(0)
+        header = upload.file.read(148)
+        upload.file.seek(0)
+        cube_dds = header[:4] == b'DDS ' and len(header) >= 128 and int.from_bytes(header[112:116], 'little') & 0x200
         if extension in ('.hdr', '.exr') or extension == '.dds' and (cube_dds or hdr_texture.project_info(dst[:-4])):
+            payload = upload.file.read(size)
             info = hdr_texture.replace_project(gr, upload.raw_filename or upload.filename, payload)
             thumb = os.path.join(THUMBS_DIR, *gr.split('/')) + '.png'
             try:
@@ -1823,19 +1922,11 @@ def api_replace_texture():
             return json.dumps({'ok': True, 'token': token(gr), 'game_rel': gr, **info})
         if hdr_texture.project_info(dst[:-4]):
             raise ValueError('Replace this TextureCube with a .hdr image, .exr panorama or cubemap DDS. Its PNG is a tone-mapped preview.')
-        if extension == '.dds' and payload[84:88] == b'DX10' and len(payload) >= 148 and int.from_bytes(payload[128:132], 'little') in hdr_texture.FORMATS:
+        if extension == '.dds' and header[84:88] == b'DX10' and len(header) >= 148 and int.from_bytes(header[128:132], 'little') in hdr_texture.FORMATS:
             raise ValueError('Use a TextureCube template for HDR replacements. HDR Texture2D replacement is not supported.')
-        with Image.open(io.BytesIO(payload)) as raw_img:
-            img = raw_img.convert("RGBA")
-        fd, tmp = tempfile.mkstemp(prefix=".replace-", suffix=".png", dir=os.path.dirname(dst))
-        os.close(fd)
-        try:
-            img.save(tmp, "PNG")
-            os.replace(tmp, dst)
-        finally:
-            if os.path.exists(tmp):
-                try: os.remove(tmp)
-                except OSError: pass
+        if size > _MAX_REPLACEMENT_BYTES:
+            raise ValueError('Choose a replacement texture up to 128 MB.')
+        _replace_png(upload.file, dst)
         thumb = os.path.join(THUMBS_DIR, *gr.split("/")) + ".png"
         try:
             if os.path.exists(thumb): os.remove(thumb)

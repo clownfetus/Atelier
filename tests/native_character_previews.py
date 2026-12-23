@@ -11,6 +11,7 @@ from pathlib import Path
 import time
 
 from playwright.sync_api import sync_playwright
+from dev_session import browser_cookies
 
 ROOT = Path(__file__).resolve().parents[1]
 HOOK = r"""
@@ -142,6 +143,7 @@ def main():
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)
         context = browser.new_context(viewport={'width': 1240, 'height': 900})
+        context.add_cookies(browser_cookies(args.url))
         setup = context.request.get(args.url + '/api/setup_status').json()
         assert setup.get('configured') and Path(setup.get('mods_prefill', '')).name == 'test-mods'
         available = []

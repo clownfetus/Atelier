@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import sys
 import threading
-from wsgiref.simple_server import make_server, WSGIRequestHandler
+from wsgiref.simple_server import WSGIRequestHandler
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -23,7 +23,7 @@ def main():
     from atelier import config, index, catalogue as module
     from atelier.identity import resolve_ids
     from atelier.web import routes as R, browse
-    from atelier.web.app import _ThreadingWSGIServer
+    from atelier.web.app import local_server
     from playwright.sync_api import sync_playwright
     Path(config.PROJECTS_ROOT, 'Identity QA').mkdir(parents=True, exist_ok=True)
     config.set_active_project('Identity QA')
@@ -46,7 +46,7 @@ def main():
     contexts = {path: identity for path, identity in contexts.items() if identity}
     class Quiet(WSGIRequestHandler):
         def log_message(self, *_args): pass
-    server = make_server('127.0.0.1', 0, R.app, _ThreadingWSGIServer, Quiet)
+    server = local_server(R.app, Quiet)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f'http://127.0.0.1:{server.server_port}'
     errors = []
@@ -58,6 +58,7 @@ def main():
             page.route('**/api/update_check', lambda route: route.fulfill(json={'available':False}))
             page.route('**/api/download_usmap', lambda route: route.fulfill(json={'ok':True}))
             page.route('**/api/usmap_update_check', lambda route: route.fulfill(json={'ok':True}))
+            assert page.request.get(url + server.session.launch_path).ok
             page.goto(url)
             page.wait_for_function('window.atelierProject?.()&&AtelierCatalogueArt.describe("'+UI+'/1014502")?.skin')
             actual = page.evaluate('paths=>paths.map(path=>AtelierCatalogueArt.resolveIds(path))', list(contexts))

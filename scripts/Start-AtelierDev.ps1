@@ -3,7 +3,8 @@ param(
     # Keep this outside AppData when running from a packaged/sandboxed terminal: Windows may
     # silently redirect AppData writes, and the mesh tools need a normal local NTFS folder.
     [string]$DataDir = (Join-Path $env:USERPROFILE 'AtelierDev\default'),
-    [ValidateRange(1, 65535)][int]$Port = 8767
+    [ValidateRange(1, 65535)][int]$Port = 8767,
+    [switch]$Automation
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -29,8 +30,10 @@ try {
     if ($Mode -eq 'Desktop') {
         & $python window.py
     } else {
-        Write-Host "Open http://127.0.0.1:$Port (Ctrl+C stops the server)."
-        & $python tests/dev_server.py --port $Port
+        Write-Host "Use the private launch link printed below. Ctrl+C stops the server."
+        $serverArgs = @('tests/dev_server.py', '--port', $Port)
+        if ($Automation) { $serverArgs += '--automation' }
+        & $python @serverArgs
     }
     if ($LASTEXITCODE -ne 0) { throw "Atelier exited with code $LASTEXITCODE" }
 } finally { Pop-Location }

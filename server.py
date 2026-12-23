@@ -12,13 +12,12 @@ try:
 except Exception: pass
 
 import atelier.web.routes as _routes  # registers all Bottle routes as a side effect
-from atelier.web.app import app, PORT, _ThreadedServer
+from atelier.web.app import app, PORT, _ThreadedServer, session
 
 if __name__ == "__main__":
-    print(f"Atelier -> http://localhost:{PORT}")
-    #threading.Timer(0.8, lambda: webbrowser.open(f"http://localhost:{PORT}")).start()
     try:
-        app.run(host="127.0.0.1", port=PORT, quiet=True, server=_ThreadedServer)
+        app.run(host="127.0.0.1", port=PORT, quiet=True, server=_ThreadedServer,
+                on_listening=lambda: print(f"Atelier -> http://localhost:{PORT}{session.launch_path}", flush=True))
     finally:
         while not _routes.shutdown(5):
             pass  # Finish a publication already in progress before process exit.

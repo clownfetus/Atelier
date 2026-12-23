@@ -4,6 +4,8 @@ For a reported defect, inspect the exact requested hero, costume, Colour ID and 
 
 Use the bundled, reviewed capture scripts under [hero-audit](hero-audit/). They record evidence through Model Studio with a dedicated source-mode server. Resolve the exact checkout and set up the [development runtime](../../../../docs/DEVELOPMENT.md#recreate-the-environment), including Playwright, hardware WebGL and native tools configured with the permitted local game build. Start the documented [source browser runner](../../../../docs/DEVELOPMENT.md#run-from-source) on a loopback port and a dedicated data directory outside AppData. Use a development test-mods folder. Run one source instance and one browser per audit directory. Use the project venv Python (`.venv/Scripts/python.exe` on Windows, `.venv/bin/python` on Linux); `capture.py` and `checkpoint_capture.py` default `--channel` to `msedge` on Windows and `chromium` on Linux (override only when needed).
 
+Use the browser runner’s `-Automation` option or `tests/dev_server.py --automation` on Linux. In the capture terminal, set `ATELIER_DEV_SESSION` to the temporary file path printed by this server. Use that run’s exact `http://127.0.0.1:PORT` origin. Keep the private launch link and the session file out of evidence and reports.
+
 Run these from the repository root, using an absolute `AUDIT_DATA` already used to launch the audit server, a writable `REPORTS` destination and your actual loopback port. Read each helper's `--help` for the supported flags.
 
 | Pass | Command | Evidence |

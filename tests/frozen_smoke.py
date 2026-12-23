@@ -17,7 +17,6 @@ import shutil
 import subprocess
 import threading
 import time
-import urllib.error
 import urllib.request
 
 
@@ -215,13 +214,10 @@ def main():
                 page.screenshot(path=str(report / f'frozen-{theme}.png'))
             result['checks'].append('Light and dark themes render in the native shell')
             # Confirm the real frozen backend registered the new endpoint, without native tools.
-            try:
-                urllib.request.urlopen(f'http://127.0.0.1:{args.app_port}/api/material_original?game_rel=../outside',timeout=10)
-            except urllib.error.HTTPError as response:
-                assert response.code == 400, response.code
-                rejected = json.load(response)
-            else:
-                raise AssertionError('Invalid material path was not rejected with HTTP 400')
+            origin = f'http://localhost:{args.app_port}'
+            response = context.request.get(origin + '/api/material_original?game_rel=../outside', timeout=10000)
+            assert response.status == 400, response.status
+            rejected = response.json()
             assert rejected.get('ok') is False and rejected.get('error'), rejected
             result['checks'].append('Frozen Python backend includes original-material comparison and rejects traversal')
             # The ZIP must actually ship, and the local download must serve the
@@ -230,13 +226,11 @@ def main():
             source_root = Path(__file__).resolve().parents[1]
             sys.path.insert(0, str(source_root))
             from atelier.blender_extension import archive_bytes
-            with urllib.request.urlopen(f'http://127.0.0.1:{args.app_port}/api/blender_extension', timeout=10) as reply:
-                assert reply.read() == archive_bytes(source_root)
+            assert context.request.get(origin + '/api/blender_extension', timeout=10000).body() == archive_bytes(source_root)
             result['checks'].append('Packaged Blender extension download matches the exact source archive and provenance')
             source_notes = Path(__file__).resolve().parents[1] / 'CHANGELOG.md'
             assert source_notes.read_bytes() == (exe.parent / '_internal/CHANGELOG.md').read_bytes()
-            with urllib.request.urlopen(f'http://127.0.0.1:{args.app_port}/api/changelog', timeout=10) as reply:
-                notes = json.load(reply)
+            notes = context.request.get(origin + '/api/changelog', timeout=10000).json()
             result['checks'].append(verify_release_notes(
                 notes, expected_version, source_notes.read_text(encoding='utf-8'),
                 omitted=os.environ.get('ATELIER_NO_CHANGELOG') == 'true'))
@@ -250,10 +244,10 @@ def main():
                 source=Path(__file__).resolve().parents[1]/'gui'
                 for name in ('index.html','viewport.js','viewport-inspection.js','viewport-animation.js','viewport-effects.js','viewport.css','vendor/material-symbols/symbols.js'):
                     assert (source/name).read_bytes()==(exe.parent/'_internal'/'gui'/name).read_bytes(),name
-                run_viewport_inspection_checks(page,context,f'http://127.0.0.1:{args.app_port}',report,result['checks'],args.mesh,args.idle,reuse_page=True)
+                run_viewport_inspection_checks(page,context,origin,report,result['checks'],args.mesh,args.idle,reuse_page=True)
             if args.viewer_followups:
                 from viewer_followup_checks import run_viewer_followup_checks
-                run_viewer_followup_checks(page,context,f'http://127.0.0.1:{args.app_port}',report,result['checks'],reuse_page=True)
+                run_viewer_followup_checks(page,context,origin,report,result['checks'],reuse_page=True)
             if args.roster_checks:
                 from viewport_loading_checks import run_hero_artwork_checks
                 source=Path(__file__).resolve().parents[1]/'gui'
@@ -262,7 +256,7 @@ def main():
                 models=Path(__file__).resolve().parents[1]/'atelier'/'models'
                 for name in ('realesr-animevideov3.npz','LICENSE-Real-ESRGAN.txt'):
                     assert (models/name).read_bytes()==(exe.parent/'_internal'/'atelier'/'models'/name).read_bytes(),name
-                run_hero_artwork_checks(page,context,f'http://127.0.0.1:{args.app_port}',report,result['checks'],reuse_page=True)
+                run_hero_artwork_checks(page,context,origin,report,result['checks'],reuse_page=True)
                 result['checks'].append('Packaged roster and colour sampler match the verified source')
             browser.close()
     except Exception as exc:

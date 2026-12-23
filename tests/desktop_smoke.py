@@ -10,7 +10,7 @@ import socket
 import sys
 import threading
 import time
-from wsgiref.simple_server import make_server, WSGIRequestHandler
+from wsgiref.simple_server import WSGIRequestHandler
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -153,7 +153,7 @@ def main():
     print('Loading native desktop dependencies...', flush=True)
     from atelier import config as C
     from atelier.web import routes as R
-    from atelier.web.app import _ThreadingWSGIServer
+    from atelier.web.app import local_server
     if args.fixtures:
         R._get_latest_usmap_from_github = lambda: None
         Path(C.project_dir('Desktop fixture')).mkdir(parents=True, exist_ok=True)
@@ -190,12 +190,12 @@ def main():
             return [data]
         return R.app(env, respond)
 
-    server = make_server('127.0.0.1', 0, app, _ThreadingWSGIServer, Quiet)
+    server = local_server(app, Quiet)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     from atelier.window_theme import WindowTheme
     native_appearance = WindowTheme(C.DATA_ROOT)
     window = webview.create_window('Atelier development smoke',
-        f'http://127.0.0.1:{server.server_port}', hidden=True, width=1400, height=900,
+        f'http://127.0.0.1:{server.server_port}{server.session.launch_path}', hidden=True, width=1400, height=900,
         background_color=native_appearance._background(), js_api=native_appearance)
     native_appearance._attach(window)
     result = {}

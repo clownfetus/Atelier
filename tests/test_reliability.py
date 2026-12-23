@@ -162,7 +162,7 @@ class Reliability(unittest.TestCase):
         try:
             for path, body in (("/api/project/delete", {"name": "A"}),
                                ("/api/project/rename", {"old_name": "A", "new_name": "C"}),
-                               ("/api/reset_data", {})):
+                               ("/api/reset_data", call("/api/confirm_action", {"action": "/api/reset_data"})[1])):
                 code, data = call(path, body)
                 self.assertEqual(code, 409)
                 self.assertFalse(data["ok"])

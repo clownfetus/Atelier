@@ -1,13 +1,15 @@
 """Capture the live, configured interface without saving edits or building/installing mods.
 
-Start server.py with isolated ATELIER_DATA_DIR, then pass its loopback URL.
+Start the isolated development server with -Automation and set ATELIER_DEV_SESSION.
 """
-import argparse,json,time,hashlib,subprocess
+import argparse,json,time,hashlib,subprocess,sys
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 from release_screenshots import source_hashes
 
 ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tests'))
+from dev_session import browser_cookies
 
 
 def main():
@@ -23,6 +25,7 @@ def main():
     with sync_playwright() as pw:
         browser=pw.chromium.launch(channel=args.channel,headless=True)
         context=browser.new_context(viewport={'width':1400,'height':900},device_scale_factor=1)
+        context.add_cookies(browser_cookies(args.url))
         page=context.new_page();page.on('pageerror',lambda e:errors.append(str(e)))
         page.on('request',lambda r:requests.append(r.url) if r.method=='POST' else None)
         page.route('**/api/update_check',lambda r:r.fulfill(json={'available':False}))

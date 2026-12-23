@@ -16,10 +16,33 @@ import subprocess
 import time
 from urllib.error import HTTPError
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from urllib.request import Request, urlopen as _open
 
 
 HERE = Path(__file__).resolve().parent
+
+
+def session_cookie(url):
+    """The portable audit scripts run outside the checkout as well."""
+    path = os.environ.get('ATELIER_DEV_SESSION')
+    if not path or not re.fullmatch(r'http://127\.0\.0\.1:[1-9][0-9]{0,4}', url):
+        raise ValueError('Start the scratch server with -Automation and set ATELIER_DEV_SESSION to the printed path.')
+    data = json.loads(Path(path).read_text(encoding='utf-8'))
+    if data['origin'] != url or not re.fullmatch('[0-9a-f]{64}', data['token']):
+        raise ValueError('The session does not match the requested server.')
+    return dict(name='atelier_' + url.rsplit(':', 1)[1], value=data['token'],
+                domain='127.0.0.1', path='/api/', httpOnly=True, sameSite='Strict')
+
+
+def urlopen(request, *, timeout):
+    if isinstance(request, str):
+        request = Request(request)
+    origin = 'http://' + request.host
+    if not request.full_url.startswith(origin + '/api/'):
+        raise ValueError('Expected an Atelier API request.')
+    cookie = session_cookie(origin)
+    request.add_unredirected_header('Cookie', cookie['name'] + '=' + cookie['value'])
+    return _open(request, timeout=timeout)
 
 
 def write_json(path, data):
@@ -55,6 +78,7 @@ def select_costumes(catalogue, heroes, ids):
 
 def open_page(browser, args, events):
     page = browser.new_page(viewport={'width': 1250, 'height': 900}, reduced_motion='reduce')
+    page.context.add_cookies([session_cookie(args.url)])
     page.set_default_timeout(25000)
     page.on('pageerror', lambda error: events.append({'kind': 'pageerror', 'message': str(error)}))
     page.on('console', lambda message: events.append({'kind': message.type, 'message': message.text})

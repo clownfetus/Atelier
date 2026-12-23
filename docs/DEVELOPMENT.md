@@ -34,9 +34,20 @@ Set up [Python and the toolchain](#recreate-the-environment) first. Windows
 uses the PowerShell launcher below. For Linux, follow the [Linux source setup](LINUX.md#run-from-source).
 
 ```powershell
-.\scripts\Start-AtelierDev.ps1                      # browser mode: http://127.0.0.1:8767
+.\scripts\Start-AtelierDev.ps1                      # browser mode, use the private URL printed on launch
 .\scripts\Start-AtelierDev.ps1 -Mode Desktop        # the real pywebview window
 ```
+
+In browser mode, open the one-time link in the terminal. The link is exchanged for a
+session cookie, so reloading the page in that browser works until the server stops.
+Desktop mode handles this automatically. Keep the launch link private.
+
+For scripted clients such as Hero Audit or the real-model checks, add `-Automation`
+to the browser command (on Linux use `python tests/dev_server.py --automation` with
+`ATELIER_DATA_DIR` set). In the client terminal, set `ATELIER_DEV_SESSION` to the
+temporary file path printed by that run and pass the matching origin, for example
+`--url http://127.0.0.1:8767`. The file grants API access for that run. Keep it out of
+reports and source control. The runner removes it on normal shutdown.
 
 The first run builds the native tools into the data folder (default `%USERPROFILE%\AtelierDev\default`,
 see [Native tools](#native-tools)). Use one instance per data directory. Both modes support
@@ -83,6 +94,14 @@ source and SHA-256 hashes; none are committed. See [`toolchain/README.md`](../to
 An older AtelierNative binary can still load the existing labels. Build
 `atelier-native` with `scripts/toolchain.py build --only atelier-native` to
 enable cooked accessory labels in a source checkout.
+
+Run `python tests/native_morph_check.py Tools/AtelierNative/AtelierNative.exe`
+on Windows or omit `.exe` on Linux to check the independent morph reader.
+`AtelierNative morph-check` accepts buffers up to 64 MiB with at most 4,096 targets,
+65,536 batches and 64 vertices per batch. A target can reference up to one million
+vertices. Packed and referenced vertices each have a two-million limit, counting
+repeated ranges on each use. The reader checks a 60-second budget while streaming
+the report and replaces the destination only after completing at most 256 MiB of JSON.
 
 On first run, select your Marvel Rivals installation. The wizard fetches the
 current key and mapping when available. See [first-run setup](USER_GUIDE.md#first-run-setup)
@@ -531,7 +550,7 @@ Use these report directories for the current phase:
 .\scripts\Start-AtelierDev.ps1 -Mode Browser -Port 8770 -DataDir 'D:\AtelierDev\phase-0-1'
 ```
 
-Open `http://127.0.0.1:8770`, switch the appearance selector, browse Characters and a skin folder, then open a material/3D preview and verify export controls. The isolated destination remains `test-mods`. Optional portrait metadata checks run in the background at launch; the image cache is independent of projects and exports. Cached artwork works offline; uncached artwork falls back to a symbol if unavailable. Restart Python after changes to the catalogue parser or browse routes.
+Follow the one-time link printed for port 8770, switch the appearance selector, browse Characters and a skin folder, then open a material/3D preview and verify export controls. The isolated destination remains `test-mods`. Optional portrait metadata checks run in the background at launch; the image cache is independent of projects and exports. Cached artwork works offline; uncached artwork falls back to a symbol if unavailable. Restart Python after changes to the catalogue parser or browse routes.
 
 ### Independent Windows DDS readback
 

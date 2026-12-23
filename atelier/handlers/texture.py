@@ -1313,10 +1313,8 @@ def _build_mod_staged(mod_name, tex_items, mat_items, out_dir, force=True, curve
         for material_rel in dependencies(mesh_rel):
             if material_rel not in selected_materials:
                 mat_items.append({'game_rel':material_rel});selected_materials.add(material_rel)
-    # MESH FIRST, before any texture is injected. Staging a mesh runs Blender, which flushes any
-    # still-modified image datablock onto the project PNGs stage_inject then reads. Injecting
-    # first would ship the pre-flush version -- one build behind, looking exactly like "my
-    # texture edit didn't apply".
+    # Mesh staging exports geometry only. Texture injection reads the project
+    # PNGs the artist saved separately in Blender or their image editor.
     applied_paths = []
 
     def stage_one(gr, kind, encode, *args, failure='', **kwargs):
