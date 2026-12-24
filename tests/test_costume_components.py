@@ -157,6 +157,24 @@ class CostumeComponentTests(unittest.TestCase):
         docs[root]['Exports'][3]['Data'][0] = field('AttachParent', 2)
         self.assertFalse(any(r['kind'] == 'weapon' for r in resolve()))
 
+    def test_a_scaled_replacement_shield_supersedes_the_parent_mesh(self):
+        base, skin = 'Characters/1022/1022001', 'Characters/1022/1022002'
+        root, child = base + '/1022001_ChildBP', skin + '/1022002_ChildBP'
+        stock = base + '/Weapons/Shield/Meshes/WP_1022001_Shield'
+        replacement = skin + '/Weapons/Weapons/Shield/Meshes/SK_WP_1022002_Shield'
+        docs = {root: actor_document(root, mesh=base + '/Meshes/SK_1022_1022001'),
+                child: actor_document(child, root)}
+        for actor, mesh in ((root, stock), (child, replacement)):
+            record = docs[actor]
+            record['Exports'][0]['Data'].append(field('Shield', 4))
+            props = [field('AttachParent', 3), field('SkeletalMeshAsset_SoftPtr', soft(mesh))]
+            if actor == child:
+                props.append(field('RelativeScale3D', [{'Value': {'X': 1.1, 'Y': 1.1, 'Z': 1.1}}]))
+            record['Exports'].append({'ObjectName':'Shield', 'ClassIndex':-1, 'OuterIndex':1, 'Data':props})
+        rows = costumes._effective_components(child, lambda actor: costumes.actor_record(docs[actor], actor),
+                                              lambda path: path, '1022')
+        self.assertEqual([r['game_rel'] for r in rows if r['kind'] == 'weapon'], [replacement])
+
     def test_captain_america_stock_shield_only_follows_a_declared_visible_component(self):
         from atelier.handlers import lobby_forms
         base = 'Characters/1022/1022001'
