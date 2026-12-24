@@ -122,7 +122,9 @@
       onDirty:dirty=>{
         if(fit!==active)return;
         active.dirty=dirty;
-        confirmFit.disabled=dirty || !active.ready;
+        // The user can inspect the current geometry while choosing a donor.
+        // Only matching slots can be published, even after ticking this box.
+        confirmFit.disabled=!active.ready;
         if(active.ready)stage(dirty?'select':'ready');
         if(dirty)confirmFit.checked=false;
         acceptFit.disabled=dirty || !confirmFit.checked || confirmFit.disabled;
@@ -141,7 +143,7 @@
       });
       if(fit!==active || !result)return;
       active.ready=true;active.snapshot=result.snapshot;
-      stage(active.dirty?'select':'ready');confirmFit.disabled=active.dirty;
+      stage(active.dirty?'select':'ready');confirmFit.disabled=active.hair && active.dirty;
       confirmFit.nextElementSibling.textContent=active.hair
         ? 'I checked the fit against the face and shoulders.'
         : result.motionAvailable
