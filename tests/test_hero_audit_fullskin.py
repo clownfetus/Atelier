@@ -3,6 +3,8 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -48,6 +50,38 @@ def not_found():
 
 
 class AuditFullskin(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('node'), 'Node is unavailable')
+    def test_capture_waits_for_a_draw_and_rejects_a_superseded_model(self):
+        # Model and material readiness can precede the first shader/map upload.
+        subprocess.run(['node', '--input-type=module', '-e', r"""
+            import assert from 'node:assert/strict';
+            import fs from 'node:fs';
+            import vm from 'node:vm';
+            let attempts = 0, reads = 0;
+            const context = {
+                window:{}, generation:1, controls:{update(){}}, performance,
+                requestAnimationFrame:callback=>setImmediate(callback),
+                renderer:{
+                    getContext:()=>({isContextLost:()=>false}),
+                    info:{render:{frame:0}},
+                    domElement:{toDataURL:()=>{ reads++; return 'data:image/png;base64,'+attempts; }}
+                },
+                inspection:{render(){
+                    if (++attempts < 3) return true;
+                    context.renderer.info.render.frame++;
+                    return false;
+                }}
+            };
+            vm.runInNewContext(fs.readFileSync(process.argv[1],'utf8'),context);
+            const probe = context.window.atelierHeroAudit;
+            assert.equal(await probe.png(),'3');
+            attempts = 0;
+            const stale = probe.png();
+            context.generation++;
+            await assert.rejects(stale,/changed/);
+            assert.equal(reads,1);
+        """, str(SCRIPTS / 'viewport_probe.js')], check=True, timeout=15)
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
