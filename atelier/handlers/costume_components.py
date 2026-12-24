@@ -265,5 +265,5 @@ def installed_components(skin_id, lobby=False):
         return result
 
     # Older lobby records may have cached no components for a colour row.
-    version = 5 if lobby else (4 if skin_id.startswith('1037') else 3)
+    version = 6 if lobby else (4 if skin_id.startswith('1037') else 3)
     return gallery_scene._cached(root, f'costume-components-v{version}:{mode}:{skin_id}', build)

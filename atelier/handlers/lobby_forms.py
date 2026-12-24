@@ -234,9 +234,8 @@ def installed_forms(skin_id):
                         {'name': path.rsplit('/', 1)[-1], 'game_rel': path, 'kind': 'body'}]})
         return sorted(forms, key=lambda form: int(form['shape']))
 
-    # Re-read Space Corsair's show actor to resolve its newly supported head rig.
-    version = 3 if skin_id == '1035303' else 2
-    forms = gallery_scene._cached(root, f'installed-lobby-forms-v{version}:{skin_id}', build)
+    # Older caches can hold an empty list for costumes without a gallery map.
+    forms = gallery_scene._cached(root, f'installed-lobby-forms-v4:{skin_id}', build)
     if skin_id.startswith('1032') and forms and (pet := meshstudio.squirrel_companion(skin_id, lobby=True)):
         return [{**form, 'meshes': [*(part for part in form['meshes']
                                      if not meshstudio.is_squirrel_companion(part['game_rel'])), pet]}

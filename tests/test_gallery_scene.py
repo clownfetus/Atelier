@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from atelier.handlers.gallery_scene import apply_entry_pose, skin_scenes, scene_document, surface_recipe
 
@@ -20,6 +21,27 @@ def skin_row(item, hero, skin, shape, level):
 
 
 class GallerySceneTests(unittest.TestCase):
+    def test_colour_show_actor_without_a_scene_still_has_a_lobby_body(self):
+        from atelier.handlers import gallery_scene
+
+        def colour(key, level):
+            return {'Name': key + '0', 'Value': [
+                prop('SkinItemID', None), prop('LobbyID', '00_skin'),
+                prop('Identifier', [prop(name, None) for name in ('HeroID', 'SkinID', 'ShapeID')]),
+                prop('SkinLevel', [prop('SkinLevel', {'AssetPath': {'PackageName': level}})]),
+                prop('ShowActorClass', object_path(f'Characters/1034/{key}/{key}_ShowBP')),
+            ]}
+
+        rows = [colour('1034005', 'None'), colour('1034006', '/Game/Marvel/Maps/Other')]
+        result = skin_scenes({'Exports': [{'Table': {'Data': rows}}]})
+        self.assertEqual(set(result), {('1034005', '0')})
+        actor = result['1034005', '0']
+        self.assertEqual(actor['actor'], 'Characters/1034/1034005/1034005_ShowBP')
+        self.assertIsNone(actor['level'])
+        with (patch.object(gallery_scene, '_cache_root'),
+              patch.object(gallery_scene, 'installed_skin_index', return_value={'1034005:0': actor})):
+            self.assertIsNone(gallery_scene.installed_bundle('1034005'))
+
     def test_colour_with_an_empty_identifier_requires_the_exact_gallery_actor(self):
         def colour(key, actor):
             return {'Name':key+'0', 'Value':[

@@ -59,19 +59,24 @@ def skin_scenes(document):
     for export in document.get('Exports', ()):
         for row in (export.get('Table') or {}).get('Data', ()):
             data = _properties(row.get('Value'))
-            level = _game_path(_soft_package(data.get('SkinLevel')))
-            if not level or not level.casefold().startswith(_LOBBY.casefold()):
-                continue
+            package = _soft_package(data.get('SkinLevel'))
+            level = _game_path(package)
             identifier = _properties(data.get('Identifier'))
+            colour = None
+            if not data.get('SkinItemID') and not any(identifier.values()):
+                colour = gallery_colour_id(row.get('Name'), data.get('ShowActorClass'))
+            # Some colour variants have their own ShowBP and explicitly no
+            # gallery map. Keep the exact actor for opt-in Lobby forms only.
+            if not level or not level.casefold().startswith(_LOBBY.casefold()):
+                if not (colour and package == 'None' and data.get('LobbyID') == '00_skin'):
+                    continue
             skin = str(identifier.get('HeroID', '')) + str(identifier.get('SkinID', ''))
             item = str(data.get('SkinItemID', ''))
             shape = str(identifier.get('ShapeID', '0'))
             record = {'level': level, 'lobby': data.get('LobbyID'),
                       'actor': _game_path(_soft_package(data.get('ShowActorClass')))}
-            if not data.get('SkinItemID') and not any(identifier.values()):
-                colour = gallery_colour_id(row.get('Name'), data.get('ShowActorClass'))
-                if colour:
-                    result.setdefault((colour, '0'), record)
+            if colour:
+                result.setdefault((colour, '0'), record)
             if re.fullmatch(r'[0-9]{7}', skin) and shape.isdecimal():
                 result[skin, shape] = record
             if re.fullmatch(r'[0-9]{7}', item) and shape.isdecimal():
@@ -417,7 +422,7 @@ def installed_skin_index(root):
             raise RuntimeError('The installed skin table has no gallery levels.')
         return {f'{skin}:{variant}': row for (skin, variant), row in rows.items()}
 
-    return _cached(root, 'skin-levels-v2', build)
+    return _cached(root, 'skin-levels-v3', build)
 
 
 def installed_bundle(skin_id, shape='0'):
@@ -432,7 +437,7 @@ def installed_bundle(skin_id, shape='0'):
     root = _cache_root()
 
     selection = installed_skin_index(root).get(f'{skin_id}:{shape}')
-    if not selection:
+    if not selection or not selection.get('level'):
         return None
     level = selection['level']
     actor_root = selection['actor'].rsplit('/', 1)[0] if selection.get('actor') else None
