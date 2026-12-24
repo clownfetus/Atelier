@@ -96,7 +96,7 @@ const selection = createStudioSelection(() => ({
   project:viewportProject, skin:meshSkin, chroma:chromaSkin, form:lobbyShape,
   active:$('viewport-overlay').classList.contains('active') && viewportProject === window.atelierProject?.(),
   selected:selectedMaterial, materials:matData, objects, metadata:meshMeta, generation,
-  loading:materialTask, pending:modelLoading || hasPendingEdits() || recolour.pending(),
+  loading:materialTask, pending:modelLoading || hasPendingEdits(),
 }), section => { inspection.selectSurface(section); pickMaterial(section.name, false, section); });
 const isolationExclusions = ['viewport-showcase', 'viewport-original', 'viewport-wipe',
   'viewport-regions', 'viewport-qa-ghost', 'viewport-qa-backfaces', 'viewport-qa-stress', 'viewport-skin-vfx-toggle'];
@@ -137,7 +137,7 @@ const recolour = createViewportRecolour({
     .map(([name, info]) => { info.tex_ver = {...info.tex_ver, [texture]:ver}; return applyMatTexture(name, texture, 'map', ver); })),
 });
 const areaTools = {
-  ready:()=>!modelLoading && !materialTask && !hasPendingEdits() && !recolour.pending() && !recolour.picking(),
+  ready:()=>!modelLoading && !materialTask && !hasPendingEdits() && !recolour.picking(),
   project:()=>viewportProject,
   source:hit=>{
     const info=matData[hit.name], base=baselineMaps.get(hit.name), rel=info?.texture_roles?.basecolor;
@@ -369,9 +369,9 @@ async function materialTexture(url, load = materialLoad) {
 
 async function canLeave() {
   if (inspection?.capturing()) { note('Cancel the capture or wait for it to finish before leaving.', 'warning'); return false; }
-  if (saving) { note('Wait for the save to finish before leaving this preview.', 'warning'); return false; }
+  if (saving || recolour.saving()) { note('Wait for the save to finish before leaving this preview.', 'warning'); return false; }
   if (visibilityBusy.size) { note('Wait for the section visibility change to finish.', 'warning'); return false; }
-  if (!Object.keys(edited).length) return true;
+  if (!Object.keys(edited).length && !recolour.pending()) return true;
   const gen = generation, project = viewportProject;
   const modelMenu = $('viewport-model-menu');
   if (modelMenu.open) {
@@ -381,7 +381,7 @@ async function canLeave() {
   }
   return await window.AtelierDialog.confirm({title:'Discard preview recolours?', body:'Discard unsaved preview recolours?', tone:'danger', confirmLabel:'Discard',
     owner:$('viewport-materials')})
-    && gen === generation && project === viewportProject && !saving;
+    && gen === generation && project === viewportProject && !saving && !recolour.saving();
 }
 
 function clearLiveDyes() {
@@ -611,7 +611,7 @@ function init(roomPixels) {
         form:lobbyShape == null ? 'gameplay' : 'lobby-'+lobbyShape, skin:meshSkin, chroma:chromaSkin}),
       pose:() => animation.snapshot(), restorePose:pose => animation.restorePose(pose),
       pause:() => animation.pause(), resume:value => animation.resume(value),
-      pending:() => recolour.pending() || hasPendingEdits(),
+      pending:hasPendingEdits,
     },
     beginGalleryLoad,
     fetch:(url, options) => materialFetch(url, options), texture:materialTexture, url:projectUrl, hex:linToHex,
@@ -1653,7 +1653,7 @@ function pickMaterial(name, openEditor = true, surface = null, textureSlot = nul
   if (assembly?.active() && !verifiedBinding(info) && !assembly.canEditCandidate(info)) {
     note('Show the colour controls to edit the matched material.', 'warning'); return;
   }
-  if (hasPendingEdits()) { note('Save or revert your studio changes before opening the full editor.', 'warning'); $('viewport-mat-save').focus(); return; }
+  if (hasPendingEdits()) { focusPendingEdits(); return; }
   if (typeof window.openMaterialEditor !== 'function') { $('viewport-material-editor').querySelector('input')?.focus(); return; }
   const partLabel = textureSlot && textureSlot === capeLiningSlot(info) ? 'Cape lining' : materialLabel(name);
   const item = {name:info.game_rel.split('/').pop(), game_rel:info.game_rel, partLabel};
@@ -1690,7 +1690,7 @@ function currentLibraryHandoff(handoff) {
 async function revealAssemblyAsset(target) {
   if (!assembly.active() || !$('viewport-overlay').classList.contains('active') ||
       viewportProject !== window.atelierProject?.() || !assembly.resolveLibraryBinding(target)) return;
-  if (hasPendingEdits() || recolour.pending() || skinVfx?.dirty()) {
+  if (hasPendingEdits() || skinVfx?.dirty()) {
     note('Save or cancel the pending model edits before revealing this file.', 'warning'); return;
   }
   if (connectedEditorPending || modelLoading || materialTask || inspection.capturing()) {
@@ -1782,7 +1782,7 @@ async function openConnectedEditor(overlayId, openEditor, refresh = true) {
   if (connectedEditorPending) return;
   if (modelLoading) {note('Wait for the model to finish loading before opening an editor.','info');return;}
   if (inspection?.capturing()) {note('Wait for the capture to finish before opening an editor.','info');return;}
-  if (hasPendingEdits()) { note('Save or revert your studio changes before opening another editor.','warning');focusPendingEdits();return; }
+  if (hasPendingEdits()) { focusPendingEdits(); return; }
   const gen = generation, project = viewportProject;
   connectedEditorPending = true;
   const playing = pausePreview();
@@ -1858,7 +1858,7 @@ async function refreshAssemblyMeshes(changed, handoff) {
       if (gen === generation && !document.hidden) await new Promise(resolve => setTimeout(resolve, 0));
     }
     if (gen !== generation) return;
-    if (hasPendingEdits() || recolour.pending()) {
+    if (hasPendingEdits()) {
       note('The replacement was saved. Finish your current edits, then reopen the preview to see it.', 'warning');
       return;
     }
@@ -2081,7 +2081,7 @@ async function loadMaterialSet(skinId, load, additions=null) {
   const current = () => gen === generation && matGen === materialGeneration && load === materialLoad
     && !load.controller.signal.aborted && load.project === viewportProject && currentSkin === skinId;
   const retryMetadata = () => {
-    if (hasPendingEdits() || recolour.pending?.()) {
+    if (hasPendingEdits()) {
       note('Save or revert edits before retrying materials.', 'warning');
       return;
     }
@@ -2822,7 +2822,7 @@ function savedProjectAsset(type, path, assets = readProjectAssets()) {
   return key && assets?.find(item => item.file_type === type && assetKey(item.game_rel) === key);
 }
 const editLabels = {
-  saving:'Saving…', failed:'Not saved', preview:'Preview only', draft:'Unsaved',
+  saving:'Saving…', failed:'Not saved', preview:'Preview only', paused:'Preview paused', draft:'Unsaved',
   saved:'Applied to project', custom:'Material image', unverified:'Unverified',
   unchanged:'No edits', unchecked:'Not checked',
 };
@@ -3448,7 +3448,7 @@ window.addEventListener('keydown', e => {
 });
 
 window.addEventListener('beforeunload', event => {
-  if (saving || visibilityBusy.size || skinVfx?.dirty() || Object.values(edited).some(params => Object.keys(params).length)) {
+  if (saving || recolour.pending() || visibilityBusy.size || skinVfx?.dirty() || Object.values(edited).some(params => Object.keys(params).length)) {
     event.preventDefault(); event.returnValue = 'Model Studio has unsaved changes.';
   }
 });
@@ -3459,7 +3459,7 @@ window.addEventListener('pagehide', () => {
 });
 
 function hasPendingEdits() {
-  return saving || artwork.active() || visibilityBusy.size > 0 || Object.values(edited).some(params => Object.keys(params).length);
+  return saving || artwork.active() || recolour.pending() || visibilityBusy.size > 0 || Object.values(edited).some(params => Object.keys(params).length);
 }
 
 function focusPendingEdits() {
@@ -3467,11 +3467,17 @@ function focusPendingEdits() {
   if (artwork.active()) { artwork.focus(); return; }
   $('viewport-overlay').classList.add('active');
   const status = $('viewport-status');
-  note(saving || visibilityBusy.size ? 'Preview save in progress. Wait for it to finish before exporting.'
-    : 'Save or revert these unsaved preview recolours before exporting.', 'warning');
+  const busy = saving || visibilityBusy.size || recolour.saving();
+  const paused = recolour.draftStatus() === 'paused';
+  const texture = recolour.pending();
+  note(busy ? 'Preview save in progress. Wait for it to finish.'
+    : paused ? 'Switch back to the paused recolour and apply or cancel it first.'
+    : texture ? 'Apply or cancel the texture preview first.'
+    : 'Save or revert these unsaved preview recolours before continuing.', 'warning');
   status.setAttribute('role', 'status');
-  const save = $('viewport-mat-save');
-  if (!saving && !save.disabled && save.getClientRects().length) save.focus();
+  const save = texture ? $('viewport-box').querySelector(paused
+    ? '[data-recolour-tab][aria-selected=false]' : '.vp-recolour-apply') : $('viewport-mat-save');
+  if (!busy && save && !save.disabled && save.getClientRects().length) save.focus();
   else { status.tabIndex = -1; status.focus(); }
   if (inited) {
     requestAnimationFrame(onResize);
@@ -3565,7 +3571,7 @@ window.addEventListener('atelier:asset-updated', event => {
 
 async function openReviewedSlot(project, skin, target, guided = false, title = skin) {
   if (window.atelierProject?.() !== project || !/^\d{7}$/.test(skin)) return false;
-  if (hasPendingEdits() || recolour?.pending() || skinVfx?.dirty() || connectedEditorPending || inspection?.capturing()) {
+  if (hasPendingEdits() || skinVfx?.dirty() || connectedEditorPending || inspection?.capturing()) {
     window.toast?.('Finish the current model edit before opening a different slot.', 'warning');
     return false;
   }

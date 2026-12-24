@@ -1,6 +1,8 @@
 """Inspector transitions and delayed replies on the Assembly mannequin."""
+from io import BytesIO
 import unittest
 
+from PIL import Image
 from playwright.sync_api import expect
 
 from assembly_browser_checks import HOOK, MESH, ROOT
@@ -8,7 +10,7 @@ from recovery_browser import BrowserRecovery
 
 
 class StudioRecovery(BrowserRecovery):
-    def open_studio(self, workspace=False):
+    def open_studio(self, workspace=False, texture=''):
         page = self.page
         page.set_viewport_size({'width':1460,'height':890})
         page.emulate_media(reduced_motion='reduce')
@@ -19,6 +21,13 @@ class StudioRecovery(BrowserRecovery):
             dict(game_rel=MESH, name='Mannequin', kind='body'),
             dict(game_rel=MESH+'_Prop', name='Staff', kind='weapon', auto_equip=False)]))
         page.route('**/api/project/workspace', lambda r:r.fulfill(json={'ok':True,'workspace':{}}))
+        if texture:
+            pixels = BytesIO()
+            Image.new('RGB', (16, 16), 'teal').save(pixels, 'PNG')
+            for path in ('texture_png?*', 'texture_recolour/preview', 'assembly_thumbnail?*'):
+                page.route('**/api/'+path, lambda r: r.fulfill(body=pixels.getvalue(), content_type='image/png'))
+            page.route('**/api/texture_recolour?*', lambda r: r.fulfill(json={'ok':True, 'recipe':None}))
+            page.route('**/api/texture_recolour/detect', lambda r: r.fulfill(json={'ok':True, 'colours':[]}))
 
         def materials(route):
             result = {}
@@ -27,7 +36,8 @@ class StudioRecovery(BrowserRecovery):
                     result[slot['key']] = dict(game_rel='Materials/'+slot['name'],
                         mesh_game_rel=mesh['game_rel'], slot_name=slot['name'], slot_index=slot['material_index'],
                         mapping_via='imports', colors=[{'name':'BaseTint', 'rgba':[.12,.25,.46,1]}],
-                        scalars=[], textures={}, texture_roles={}, texture_sources=[])
+                        scalars=[], textures={'BaseColor':texture} if texture else {},
+                        texture_roles={'basecolor':texture} if texture else {}, texture_sources=[])
             route.fulfill(json={'ok':True,'materials':result})
 
         page.route('**/api/skin_materials',materials)
@@ -111,6 +121,27 @@ class StudioRecovery(BrowserRecovery):
         expect(solo).to_have_attribute('aria-pressed','true')
         expect(solo).to_be_focused()
         expect(page.locator('#viewport-mesh-edit')).to_contain_text('Replace model')
+
+    def test_closing_studio_keeps_unsaved_texture_on_cancel(self):
+        page = self.open_studio(texture='Characters/1029/1029001/Textures/T_Shared')
+        page.locator('.assembly-section').first.click()
+        page.get_by_role('tab', name='Whole texture').click()
+        strength = page.get_by_role('slider', name='Strength', exact=True)
+        strength.fill('67')
+        expect(page.locator('#viewport-unsaved')).to_have_text('Texture preview')
+        self.assertTrue(page.evaluate('AtelierViewport.hasPendingEdits()'))
+        self.assertFalse(page.evaluate('AtelierViewport.reloadMaterials()'))
+        page.evaluate('AtelierViewport.focusPendingEdits()')
+        expect(page.locator('.vp-recolour-apply')).to_be_focused()
+        page.locator('#viewport-close').click()
+        expect(page.locator('#atelier-confirm-title')).to_be_visible(timeout=1500)
+        page.locator('#atelier-confirm-cancel').click()
+        expect(strength).to_have_value('67')
+        page.get_by_role('tab', name='Colour regions').click()
+        expect(page.locator('#viewport-unsaved')).to_have_text('Preview paused')
+        page.locator('#viewport-close').click()
+        page.locator('#atelier-confirm-ok').click()
+        expect(page.locator('#viewport-overlay')).to_be_hidden()
 
     def test_framing_waits_for_the_selected_showcase_backdrop(self):
         page = self.open_studio()
