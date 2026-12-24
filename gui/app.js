@@ -5141,7 +5141,11 @@ async function checkUpdate(pending, userRequested = false) {
   document.getElementById(info.ready ? "update-restart-later" : "update-later").focus();
 
   return new Promise(resolve => {
+    let closed = false;
     const dismiss = () => {
+      if (closed) return;
+      closed = true;
+      now.disabled = false;
       overlay.removeEventListener("keydown", escape);
       overlay.classList.remove("active");
       document.getElementById("menu-btn")?.focus();
@@ -5169,14 +5173,20 @@ async function checkUpdate(pending, userRequested = false) {
       } catch (error) { failed(error.message); button.disabled = false; }
     };
     document.getElementById("update-later").onclick = dismiss;
+    document.getElementById("update-error-ok").onclick = dismiss;
     if (info.manual) {
-      document.getElementById("update-now").onclick = async () => {
-        try { await api("/api/update_open_release", { method: "POST" }); } catch {}
-        dismiss();
+      now.onclick = async () => {
+        now.disabled = true;
+        let result;
+        try { result = await api("/api/update_open_release", { method: "POST" }); } catch {}
+        if (closed) return;
+        now.disabled = false;
+        if (result?.ok) dismiss();
+        else failed(result?.error || "Could not open the release page. Try again.");
       };
       return;
     }
-    document.getElementById("update-now").onclick = async () => {
+    now.onclick = async () => {
       _showUpdatePanel("update-downloading");
       document.getElementById("update-downloading").focus();
       const fill  = document.getElementById("update-dl-fill");
@@ -5220,7 +5230,6 @@ async function checkUpdate(pending, userRequested = false) {
       };
       setTimeout(poll, 300);
     };
-    document.getElementById("update-error-ok").onclick = dismiss;
   });
 }
 

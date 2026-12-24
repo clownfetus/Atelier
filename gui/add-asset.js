@@ -5,7 +5,7 @@
   const prefixes = {texture: 'T_', mesh: 'SK_', material: 'MI_'};
   let overlay, panel, form, intake, kind, name, exactName, mode, files, fileRow, fileNames, sourceRow, sourceLabel,
     source, folder, destination, status, submit, browser, browserItems, browserPath, useFolder,
-    up, closeButton, help, browseMode, browseLocation = '', browseRequest = 0, project, busy = false, stopWorking;
+    up, closeButton, help, browseMode, browseTrigger, browseLocation = '', browseRequest = 0, project, busy = false, stopWorking;
   function gamePath(value) { return value.trim().replaceAll('\\', '/').replace(/^\/Game\/Marvel(?:\/|$)/, '').replace(/\/$/, ''); }
   function assetName() {
     const value = name.value.trim();
@@ -26,6 +26,7 @@
     const upload = mode.value === 'file';
     const cooked = [...files.files].some(file => /\.uasset$/i.test(file.name));
     fileRow.hidden = !upload;
+    help.hidden = !upload;
     sourceRow.hidden = upload && (kind.value !== 'texture' || cooked);
     sourceLabel.textContent = upload ? 'Game texture template' : 'Game asset to copy';
     const prefix = exactName.checked ? '' : prefixes[kind.value];
@@ -62,20 +63,33 @@
   function button(text, action, cls = 'btn') {
     const node = el('button', text, cls); node.type = 'button'; node.addEventListener('click', action); return node;
   }
+  function closeBrowser() {
+    browseRequest++;
+    browser.hidden = true;
+    browseTrigger?.focus();
+  }
+  function setLocation(path) {
+    browseLocation = path;
+    browserPath.textContent = '/Game/Marvel/' + (window.AtelierCatalogueArt?.pathLabel(path) || path);
+    browserPath.title = '/Game/Marvel/' + path;
+    up.disabled = !path;
+  }
   async function browseAt(path) {
     const request = ++browseRequest;
     browserItems.replaceChildren(el('p', 'Loading folders…', 'add-asset-help'));
-    browser.hidden = false; useFolder.disabled = true;
+    setLocation(gamePath(path));
+    useFolder.disabled = true;
+    useFolder.hidden = browseMode !== 'folder';
+    browser.hidden = false;
+    browser.focus();
     try {
       const query = new URLSearchParams({path: gamePath(path)});
       if (browseMode === 'source') query.set('file_type', kind.value);
       const result = await api('/api/assets/browse?' + query, {project});
       if (request !== browseRequest || !overlay.classList.contains('active')) return;
       if (!result.ok) throw Error(result.error || 'Could not browse game folders.');
-      browseLocation = result.path;
-      browserPath.textContent = '/Game/Marvel/' + (window.AtelierCatalogueArt?.pathLabel(browseLocation) || browseLocation);
-      browserPath.title = '/Game/Marvel/' + browseLocation;
-      up.disabled = !browseLocation; useFolder.disabled = false; useFolder.hidden = browseMode !== 'folder';
+      setLocation(result.path);
+      useFolder.disabled = false;
       browserItems.replaceChildren();
       for (const item of result.items) {
         const row = button((item.type === 'folder' ? 'Folder: ' : '') +
@@ -92,12 +106,22 @@
       }
       if (!result.items.length) browserItems.append(el('p', browseMode === 'folder' ?
         'No subfolders. Use this folder, or type a new folder above.' : 'No matching assets in this folder.', 'add-asset-help'));
+      if (document.activeElement === browser) {
+        const target = browserItems.querySelector('button') || (!useFolder.hidden ? useFolder : up);
+        if (!target.disabled) target.focus();
+      }
     } catch (error) {
-      if (request === browseRequest) browserItems.replaceChildren(el('p', error.message, 'add-asset-help'));
+      if (request !== browseRequest || !overlay.classList.contains('active')) return;
+      const retry = button('Retry', () => browseAt(path));
+      const problem = el('p', error.message, 'add-asset-help');
+      problem.setAttribute('role', 'alert');
+      browserItems.replaceChildren(problem, retry);
+      if (document.activeElement === browser) retry.focus();
     }
   }
-  function showBrowser(target) {
+  function showBrowser(target, trigger) {
     browseMode = target;
+    browseTrigger = trigger;
     const path = gamePath(target === 'folder' ? folder.value : source.value);
     browseAt(target === 'folder' ? path : path.split('/').slice(0, -1).join('/'));
   }
@@ -133,17 +157,22 @@
     fileRow = el('div', undefined, 'add-asset-field'); fileRow.append(choose, files, fileNames);
     source = el('input'); source.type = 'text'; source.spellcheck = false;
     sourceRow = field('Game texture template', 'add-asset-source', source); sourceLabel = sourceRow.querySelector('label');
-    const sourceInline = el('div', undefined, 'add-asset-inline'); sourceInline.append(source, button('Browse…', () => showBrowser('source'))); sourceRow.append(sourceInline);
+    const sourceInline = el('div', undefined, 'add-asset-inline');
+    sourceInline.append(source, button('Browse…', e => showBrowser('source', e.currentTarget)));
+    sourceRow.append(sourceInline);
     help = el('small');
     help.className = 'add-asset-help';
     folder = el('input'); folder.type = 'text'; folder.spellcheck = false; folder.placeholder = 'Characters/…/Textures, or your own folder';
     const folderRow = field('Destination folder', 'add-asset-folder', folder);
-    const folderInline = el('div', undefined, 'add-asset-inline'); folderInline.append(folder, button('Browse…', () => showBrowser('folder'))); folderRow.append(folderInline);
+    const folderInline = el('div', undefined, 'add-asset-inline');
+    folderInline.append(folder, button('Browse…', e => showBrowser('folder', e.currentTarget)));
+    folderRow.append(folderInline);
     browser = el('section', undefined, 'add-asset-browser'); browser.hidden = true; browser.setAttribute('aria-label', 'Choose from game files');
+    browser.tabIndex = -1;
     const browserHead = el('div', undefined, 'add-asset-browser-head');
     up = button('Up', () => browseAt(browseLocation.split('/').slice(0, -1).join('/')));
     browserPath = el('code', '', 'add-asset-browser-path');
-    browserHead.append(up, browserPath, button('Close browser', () => { browseRequest++; browser.hidden = true; }));
+    browserHead.append(up, browserPath, button('Close browser', closeBrowser));
     browserItems = el('div', undefined, 'add-asset-browser-items');
     useFolder = button('Use this folder', () => { folder.value = browseLocation; browser.hidden = true; folder.focus(); refresh(); });
     useFolder.id = 'add-asset-use-folder'; browser.append(browserHead, browserItems, useFolder);
@@ -167,7 +196,7 @@
       if (!name.value && files.files.length) name.value = files.files[0].name.replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9_]+/g, '_');
       refresh();
     });
-    AtelierJobDialogs.trap(overlay, panel, hide);
+    AtelierJobDialogs.trap(overlay, panel, () => browser.hidden ? hide() : closeBrowser());
     window.addEventListener('atelier:project-assets', () => { if (project !== atelierProject()) stopMotion(); });
     window.addEventListener('pagehide', stopMotion);
   }
