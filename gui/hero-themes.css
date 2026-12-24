@@ -56,8 +56,18 @@
   grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
   gap: 8px;
 }
-.ht-look-card {
+.ht-look {
   position: relative;
+  display: grid;
+  min-width: 0;
+}
+.ht-look:has(.ht-look-del) .ht-stripes { margin-right: 24px; }
+.ht-look-name, #ht-skipped { overflow-wrap: anywhere; }
+#ht-skipped { font-size: var(--studio-text-detail); margin-bottom: 8px; }
+#ht-skipped summary { cursor: pointer; }
+#hero-theme-dialog[data-north-answer] .ht-body > section { display: none; }
+.ht-look-card {
+  min-width: 0;
   display: grid;
   gap: 6px;
   padding: 10px;

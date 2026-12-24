@@ -17,7 +17,11 @@
     const fetchFn = window.atelierFetch || fetch;
     const response = await fetchFn(path, options, candidate.project);
     const data = await response.json();
-    if (!response.ok || !data?.ok) throw new Error(data?.error || fallback);
+    if (!response.ok || !data?.ok) {
+      const error = new Error(data?.error || fallback);
+      error.skipped = data?.skipped;
+      throw error;
+    }
     return data;
   }
 
@@ -50,6 +54,7 @@
         '</section>' +
         '<section>' +
           '<h3 class="ht-section-title" id="ht-targets-title">3. Review matching assets</h3>' +
+          '<details id="ht-skipped" hidden><summary>Skipped assets</summary><ul></ul></details>' +
           '<div class="ht-targets" id="ht-targets"></div>' +
         '</section>' +
       '</div>' +
@@ -63,7 +68,7 @@
     document.body.append(dialog);
     window.lucide?.createIcons({ nodes: [dialog] });
 
-    const close = () => { if (session?.phase !== 'applying' && dialog.open) dialog.close(); };
+    const close = () => { if (session?.phase !== 'applying' && !dialog.hasAttribute('data-north-answer') && dialog.open) dialog.close(); };
     dialog.querySelector('#ht-close').addEventListener('click', close);
     dialog.querySelector('#ht-cancel').addEventListener('click', close);
     dialog.addEventListener('click', e => { if (e.target === dialog) close(); });
@@ -113,6 +118,8 @@
     const grid = dialog.querySelector('#ht-looks');
     grid.replaceChildren();
     for (const look of looks) {
+      const option = document.createElement('div');
+      option.className = 'ht-look';
       const card = document.createElement('button');
       card.type = 'button';
       card.className = 'ht-look-card';
@@ -135,22 +142,23 @@
         activeLookId = look.id;
         swatches = { primary: look.primary, secondary: look.secondary, accent: look.accent, energy: look.energy };
         window.AtelierAIMotion?.lookSweep?.(dialog?.querySelector('.ht-head'), [look.primary, look.secondary, look.accent, look.energy]);
-        renderLooks();
+        for (const button of grid.querySelectorAll('.ht-look-card')) {
+          button.setAttribute('aria-pressed', String(button === card));
+        }
         renderSwatches();
       });
+      option.append(card);
       if (!look.builtin) {
         const del = document.createElement('button');
         del.type = 'button';
         del.className = 'ht-look-del';
         del.title = `Remove ${look.name}`;
+        del.setAttribute('aria-label', del.title);
         del.textContent = '×';
-        del.addEventListener('click', async e => {
-          e.stopPropagation();
-          await deleteLook(look.id);
-        });
-        card.append(del);
+        del.addEventListener('click', () => deleteLook(look));
+        option.append(del);
       }
-      grid.append(card);
+      grid.append(option);
     }
   }
 
@@ -244,9 +252,14 @@
     }
   }
 
-  async function deleteLook(id) {
+  async function deleteLook({id, name}) {
     const active = session;
     if (!isReady(active)) return;
+    const confirmed = await window.AtelierDialog.confirm({
+      title: 'Remove look?', body: `Remove “${name}” from this project’s presets? Applied colours will stay as they are.`,
+      confirmLabel: 'Remove look', tone: 'danger', owner: dialog.querySelector('.ht-body'),
+    });
+    if (!confirmed || !isReady(active)) return;
     active.phase = 'saving-look';
     syncApplyCount();
     try {
@@ -257,12 +270,29 @@
       }, 'Could not remove look.');
       if (!isCurrent(active)) return;
       looks = res.looks || [];
+      if (activeLookId === id) activeLookId = '';
       renderLooks();
     } catch (err) {
       if (isCurrent(active)) window.toast?.(err.message, 'warning', 4500);
     } finally {
-      if (isCurrent(active)) { active.phase = 'ready'; syncApplyCount(); }
+      if (isCurrent(active)) {
+        active.phase = 'ready';
+        syncApplyCount();
+        (dialog.querySelector('.ht-look-card[aria-pressed="true"], .ht-look-card') || dialog.querySelector('#ht-custom-name')).focus();
+      }
     }
+  }
+
+  function showSkipped(reasons = []) {
+    const details = dialog.querySelector('#ht-skipped');
+    const rows = reasons.map(reason => {
+      const row = document.createElement('li');
+      row.textContent = reason;
+      return row;
+    });
+    details.querySelector('ul').replaceChildren(...rows);
+    details.hidden = !rows.length;
+    details.open = !!rows.length;
   }
 
   async function applySelected() {
@@ -271,6 +301,7 @@
     if (!isReady(active) || !chosen.length) return;
     active.phase = 'applying';
     const status = dialog.querySelector('#ht-status');
+    showSkipped();
     status.textContent = `Applying theme to ${chosen.length} asset${chosen.length === 1 ? '' : 's'}…`;
     syncApplyCount();
     try {
@@ -280,16 +311,30 @@
         body: JSON.stringify({ targets: chosen, theme: swatches }),
       }, 'Could not apply theme.');
       if (!isCurrent(active)) return;
-      window.toast?.(`Applied theme to ${res.applied_count} asset${res.applied_count === 1 ? '' : 's'}`, 'success', 4500);
       window.loadSidebar?.();
       window.AtelierViewport?.reloadMaterials?.();
+      if (res.skipped?.length) {
+        const done = new Set((res.applied || []).map(row => row.game_rel));
+        for (const target of chosen) if (done.has(target.game_rel)) target.checked = false;
+        renderTargets();
+        showSkipped(res.skipped);
+        status.textContent = `Applied to ${res.applied_count} of ${chosen.length} assets. Review the skipped assets before retrying.`;
+        dialog.querySelector('#ht-cancel').textContent = 'Close';
+        return;
+      }
+      window.toast?.(`Applied theme to ${res.applied_count} asset${res.applied_count === 1 ? '' : 's'}`, 'success', 4500);
       dialog.close();
     } catch (err) {
       if (!isCurrent(active)) return;
       status.textContent = err.message;
+      showSkipped(err.skipped);
       window.toast?.(err.message, 'warning', 5000);
     } finally {
-      if (isCurrent(active)) { active.phase = 'ready'; syncApplyCount(); }
+      if (isCurrent(active)) {
+        active.phase = 'ready';
+        syncApplyCount();
+        dialog.querySelector('#ht-skipped:not([hidden]) summary')?.focus();
+      }
     }
   }
 
@@ -302,6 +347,8 @@
     targets = [];
     const status = dialog.querySelector('#ht-status');
     const targetList = dialog.querySelector('#ht-targets');
+    dialog.querySelector('#ht-cancel').textContent = 'Cancel';
+    showSkipped();
     status.textContent = 'Loading presets and matching assets…';
     targetList.textContent = 'Scanning costume materials and VFX…';
     renderLooks();

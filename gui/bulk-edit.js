@@ -8,6 +8,8 @@
   let project, sources, items = [], previewId, busy = false, opener, projectLine, materials = false, widgets = false;
   let phase, counted, progress, stopWorking;
   let reviewedAssets = [];
+  const checkedBySource = new Map();
+  let previousSource = '';
   const el = (...args) => window.AtelierJobDialogs.el(...args);
   function select(id, label, values) {
     const wrapper = el('label', label), input = el('select'); input.id = id;
@@ -48,10 +50,16 @@
     choices.querySelectorAll('input').forEach(input => { input.checked = checked; }); invalidate();
   }
   function listItems() {
+    if (previousSource) {
+      checkedBySource.set(previousSource, new Set([...choices.querySelectorAll('input:checked')].map(input => input.value)));
+    }
+    previousSource = source.value;
+    const checked = checkedBySource.get(source.value);
     items = sources[source.value] || [];
     choices.replaceChildren();
     for (const item of items) {
-      const label = el('label', undefined, 'bulk-choice'), input = el('input'); input.type = 'checkbox'; input.checked = true; input.value = item.game_rel;
+      const label = el('label', undefined, 'bulk-choice'), input = el('input');
+      input.type = 'checkbox'; input.checked = !checked || checked.has(item.game_rel); input.value = item.game_rel;
       input.addEventListener('change', invalidate);
       const text = el('span', item.name || item.game_rel.split('/').pop()); text.append(el('div', item.game_rel, 'bulk-path'));
       label.append(input, text); choices.append(label);
@@ -331,6 +339,8 @@
       if (!overlay) init();
       if (busy) { overlay.classList.add('active'); showMotion(); panel.focus(); return; }
       opener = document.activeElement; sources = selection; project = projectName;
+      checkedBySource.clear();
+      previousSource = '';
       ++searchRevision; clearTimeout(sourceTimer); sourceResults.hidden = true;
       materials = options.kind === 'material';
       widgets = options.kind === 'widget';
@@ -341,7 +351,7 @@
       if (widgets) operations.unshift(['find_colours', 'Find colours']);
       function option([value, text]) { const node = el('option', text); node.value = value; return node; }
       operation.replaceChildren(...operations.map(option));
-      const sourceOptions = [['edited', 'Selected edited assets'], ['folder', 'Current folder']];
+      const sourceOptions = [['edited', options.includesOpen ? 'Open + selected' : 'Selected in Mod tray'], ['folder', 'Current folder']];
       if (selection.current) sourceOptions.unshift(['current', 'Current Widget Blueprint']);
       source.replaceChildren(...sourceOptions.map(option));
       scope.options[2].textContent = widgets ? 'All colour channels' : 'All channels and scalars';

@@ -3408,7 +3408,7 @@ document.getElementById('bulk-edit-open').addEventListener('click', () => {
     const selection = _bulkTypeSelection('material');
     if (!selection.edited.some(item => item.game_rel === matEditor.game_rel))
       selection.edited.unshift({name:matEditor.name, game_rel:matEditor.game_rel, file_type:'material'});
-    window.AtelierBulkEdit.open(selection, _activeProjectName, {kind:'material'}); return;
+    window.AtelierBulkEdit.open(selection, _activeProjectName, {kind:'material', includesOpen:true}); return;
   }
   const eligible = item => ['curve','vfx'].includes(item.file_type) && item.game_rel;
   const query = _libraryQuery().toLowerCase();
@@ -3416,7 +3416,7 @@ document.getElementById('bulk-edit-open').addEventListener('click', () => {
   const current = _bulkEditorKind === 'curve' ? curveEditor : vfxEditor;
   const edited = Object.values(sidebarData).filter(i => i.selected && eligible(i) && i.game_rel !== current.game_rel);
   edited.unshift({name:current.name,game_rel:current.game_rel,file_type:_bulkEditorKind});
-  window.AtelierBulkEdit.open({edited, folder}, _activeProjectName);
+  window.AtelierBulkEdit.open({edited, folder}, _activeProjectName, {includesOpen:true});
 });
 window.addEventListener('atelier-bulk-saved', event => {
   if (event.detail.project === _activeProjectName) {
