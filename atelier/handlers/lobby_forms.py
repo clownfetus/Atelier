@@ -174,7 +174,7 @@ def installed_forms(skin_id):
             # The inherited ShowBP construction node mounts the sword on Mesh1's left-hand bone.
             attachment=lambda _: {'socket': 'weapon_l', 'anchor': 'Root'})):
         return forms
-    if skin_id in ('1037005', '1037500') and (forms := _held_weapon_forms(
+    if skin_id in ('1037003', '1037005', '1037500') and (forms := _held_weapon_forms(
             skin_id, meshstudio.magneto_ring_attachment, attachment=meshstudio.magneto_ring_attachment)):
         for form in forms:
             for part in form['meshes']:

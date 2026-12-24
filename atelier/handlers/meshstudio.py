@@ -70,7 +70,8 @@ _STAR_LORD_GUN = re.compile(
 )
 _PANTHER_SOVEREIGN_BODY = 'Characters/1026/1026301/Meshes/SK_1026_1026301'
 _MAGNETO_RING = re.compile(
-    r'Characters/1037/1037001/Weapons/Ring/Meshes/SK_WP_1037001_Ring(?:_Lobby)?', re.I,
+    r'Characters/1037/(?:1037001/Weapons/Ring/Meshes/SK_WP_1037001_Ring(?:_Lobby)?'
+    r'|1037003/Weapon/Ring/Meshes/SK_WP_1037003_Ring)', re.I,
 )
 _HOOD_PISTOL = re.compile(
     r'Characters/1066/(1066\d{3})/Weapons/Gun_([LR])/Meshes/SK_WP_\1_Gun_\2', re.I,
@@ -147,6 +148,8 @@ _MANUAL_WEAPONS = {
     'characters/1067/1067300/weapons/sickle/meshes/sk_wp_1067300_sickle',
     # Magneto uses the detached cannon as an ability prop.
     'characters/1037/1037001/weapons/powerfulironccannon/meshes/sk_wp_1037001_powerfulironccannon',
+    # The Doomsday standing actor inherits a hidden sword and wears the ring.
+    'characters/1037/1037003/weapon/sword/meshes/sk_wp_1037003_sword',
     # Moon Knight holds the crescents integrated into his body mesh.
     'characters/1030/1030001/weapons/emotes/scepter/meshes/sk_wp_10305032100_scepter',
     'characters/1030/1030001/weapons/moonblade/meshes/sk_wp_1030001_moonblade',
@@ -426,7 +429,7 @@ def skin_meshes(skin_id):
                 own.append({'name': path.rsplit('/', 1)[-1], 'game_rel': path, 'kind': 'weapon',
                             'auto_equip': True, 'attachment': body_attachment(path), 'preview_label': 'Shield'})
                 break
-    if skin_id in ('1037005', '1037500') and any(row['kind'] == 'body' for row in own):
+    if skin_id in ('1037003', '1037005', '1037500') and any(row['kind'] == 'body' for row in own):
         from atelier.handlers.costume_components import installed_components
 
         for part in installed_components(skin_id):

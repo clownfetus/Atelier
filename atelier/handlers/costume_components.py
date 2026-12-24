@@ -155,7 +155,8 @@ def _effective_components(actor, read, installed, hero):
         mesh = installed(data.get('mesh'))
         if not mesh or not mesh.casefold().startswith('characters/' + hero + '/'):
             continue
-        if data['kind'] == 'weapon' and '/weapons/' not in mesh.casefold():
+        if (data['kind'] == 'weapon' and '/weapons/' not in mesh.casefold()
+                and not re.match(r'^Characters/1037/1037003/Weapon/', mesh, re.I)):
             continue
         rows.append({'game_rel': mesh, 'kind': data['kind'], 'materials': data.get('materials', [])})
     return rows
@@ -270,5 +271,5 @@ def installed_components(skin_id, lobby=False):
         return result
 
     # Older lobby records may have cached no components for a colour row.
-    version = 6 if lobby else {'1037': 4, '1022': 5}.get(skin_id[:4], 3)
+    version = 6 if lobby else (5 if skin_id.startswith(('1037', '1022')) else 3)
     return gallery_scene._cached(root, f'costume-components-v{version}:{mode}:{skin_id}', build)
