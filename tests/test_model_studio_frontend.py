@@ -359,7 +359,7 @@ console.log('PASS canonical base tint and effect colour selection');
                               capture_output=True,text=True,encoding='utf-8',timeout=30)
         self.assertEqual(result.returncode,0,result.stdout+'\n'+result.stderr)
 
-    def test_chronal_torch_uses_the_costumes_painted_palette(self):
+    def test_painted_crystals_use_the_costumes_palette_and_keep_custom_tints(self):
         vendor = (ROOT / 'gui/vendor/three/three.module.min.js').as_uri()
         with tempfile.TemporaryDirectory(prefix='atelier-chronal-torch-') as folder:
             loader = Path(folder) / 'loader.mjs'
@@ -382,6 +382,26 @@ const material = (costume, slot, parent, form = '') => ({
 });
 const customTint = [.3, .4, .7, 1];
 const replacement = {slot: 'DiffuseTex', custom: true, url: '/custom-diffuse'};
+const unexpectedTints = [];
+for (const [game_rel, parent, tint] of [
+  ['Characters/1017/1017005/Materials/Lobby/MI_1017005_Glass', 'M_1017002_Crystal_Lobby', [0, .98606, 1, 1]],
+  ['Characters/1033/1033004/Weapons/Stick_L/Material/MI_1033004_Weapon_Stick_Crystal',
+   'M_Common_Crystal', [200, 31.95879, 152.36165, 1]],
+  ['Characters/1067/1067002/Materials/MI_1067002_Equip_01', 'M_1067002_Crystal_03', [200, 200, 200, 0]],
+  ['Characters/1067/1067002/Materials/Lobby/MI_1067002_Equip_01', 'M_Common_Crystal_03', [200, 200, 200, 0]],
+  ['Characters/1026/1026002/Materials/MI_1026002_Crystal_02', 'M_Common_Crystal_03', [.05358, .13153, .55208, 1]],
+]) {
+  const info = {game_rel, surface: {parent, blend_mode: 'BLEND_Masked'},
+    textures: {BaseTex: 'Refraction', DiffuseTex: 'Paint'}, texture_sources: [replacement],
+    texture_roles: {basecolor: 'Refraction'}, colors: [{name: 'BaseColor', rgba: tint}]};
+  if (textureRoles(info).basecolor !== 'Paint' || previewPaintTint(info, tint) !== null) unexpectedTints.push(game_rel);
+  else assert.equal(helpers.previewTextureUrl(info, 'basecolor', 'Paint'), replacement.url);
+  assert.equal(previewPaintTint(info, customTint), customTint);
+  assert.equal(previewPaintTint({...info, textures: {}}, tint), tint);
+  assert.equal(previewPaintTint({...info, game_rel: game_rel + '_FX'}, tint), tint);
+  assert.equal(previewPaintTint({...info, surface:{parent:'M_Unrelated'}}, tint), tint);
+}
+assert.deepEqual(unexpectedTints, []);
 for (const costume of ['1017002', '1017004', '1017005']) {
   for (const form of ['', 'Lobby/']) {
     const stockGameplay = costume === '1017002' && !form;
