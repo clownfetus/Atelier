@@ -65,7 +65,8 @@
 .ht-look-name, #ht-skipped { overflow-wrap: anywhere; }
 #ht-skipped { font-size: var(--studio-text-detail); margin-bottom: 8px; }
 #ht-skipped summary { cursor: pointer; }
-#hero-theme-dialog[data-north-answer] .ht-body > section { display: none; }
+#hero-theme-dialog[data-north-answer] .ht-body > :not(.north-question),
+#hero-theme-dialog[data-north-answer] :is(.ht-foot, .ht-head p, #ht-close) { display: none; }
 .ht-look-card {
   min-width: 0;
   display: grid;

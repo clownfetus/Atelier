@@ -130,6 +130,7 @@ class WorkflowRecovery(BrowserRecovery):
         page.wait_for_function('_editsInFlight.size === 0')
         expect(page.locator('#mat-sub')).to_contain_text('1029001/Materials/MI_Body')
         expect(page.locator('#mat-stage canvas')).to_be_visible()
+        expect(page.locator('#mat-close')).to_be_focused()
 
     def test_comparison_keeps_latest_choice_and_focus(self):
         self.material()

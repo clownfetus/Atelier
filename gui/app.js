@@ -1612,7 +1612,13 @@ function _editorReadError(prefix, label, message, retryRead) {
   const retry = document.createElement('button');
   retry.className = 'btn';
   retry.textContent = 'Retry ' + label;
-  retry.onclick = retryRead;
+  retry.onclick = () => {
+    // The loading state replaces this button. Keep Tab inside the editor.
+    if (document.activeElement === retry) {
+      document.getElementById(prefix + '-close').focus({preventScroll: true});
+    }
+    retryRead();
+  };
   document.getElementById(prefix + '-body').replaceChildren(status, retry);
 }
 
