@@ -222,6 +222,28 @@ class DyePreparation(unittest.TestCase):
                         self.bake(material.replace("/Materials/", "/Materials/Lobby/"), original=True), gameplay
                     )
 
+    def test_scarlet_snowdrop_cloth_keeps_its_dye_beside_hdr_trim(self):
+        # Dark blue fabric, black trim and a separate lighter panel share each atlas.
+        self.images["diff"] = Image.new("RGB", (4, 4), (26, 48, 85))
+        mask = np.zeros((4, 4, 4), dtype=np.uint8)
+        mask[:, :, 3] = [round(i * D.STEP) for i in (1, 6, 2, 7)]
+        self.images["mask"] = Image.fromarray(mask)
+        self.regions = {i: {"ColorA": rgba, "ColorB": rgba} for i, rgba in (
+            (1, [.4375, .02051, .08927, 1]), (6, [.84896, .04422, .16842, 1]),
+            (2, [3, 1.53126, 2.33425, 1]), (7, [4, .41716, .9364, 1]))}
+        other = self.bake("Characters/1050/1050004/Material/MI_1050004_Equip_01")
+        np.testing.assert_array_equal(other, self.bake())
+        for slot, width in (("01", 8), ("02", 16)):
+            for form in ("", "Lobby/"):
+                material = f"Characters/1050/1050005/Material/{form}MI_1050005_Equip_{slot}"
+                with self.subTest(material=material):
+                    cloth = self.bake(material)
+                    self.assertGreater(int(cloth[:, :width, 0].min()), 110)
+                    np.testing.assert_array_equal(cloth[:, width:], other[:, width:])
+                    np.testing.assert_array_equal(self.bake(material, original=True), cloth)
+                    edit = {1: {"ColorA": [0, 1, 0, 1], "ColorB": [0, 1, 0, 1]}}
+                    self.assertGreater(int(self.bake(material, overrides=edit)[0, 0, 1]), 140)
+
     def test_hood_cape_chromas_restore_the_cloth_regions_in_both_forms(self):
         region_ids = (1, 2, 5, 6)
         mask = np.zeros((4, 4, 4), dtype=np.uint8)
