@@ -102,6 +102,69 @@ class LibraryRecovery(BrowserRecovery):
         expect(survivor).to_have_attribute('tabindex', '0')
         expect(page.locator('#import-all-btn')).to_be_disabled()
 
+    def test_find_in_atelier_reveals_the_exact_asset_from_both_menus(self):
+        self.open_library()
+        page = self.page
+        items = [dict(type='asset', file_type='material', game_rel='Test/' + key, name=key,
+                      imported=True, token=key) for key in ('MI_First','MI_Last')]
+        page.route('**/api/browse?*', lambda r: r.fulfill(json=items))
+        for menu in ('_ctxItemsSidebar', '_ctxItemsCard'):
+            page.locator('#menu-btn').focus()
+            page.evaluate("""([menu,item])=>window[menu](item).find(
+                entry=>entry.label==='Find in Atelier').action()""", [menu,items[-1]])
+            expect(page.locator('.card[data-library-path="Test/MI_Last"]')).to_be_focused(timeout=2400)
+            expect(page.locator('#grid-area .card').first).not_to_be_focused()
+
+    def texture_options(self):
+        self.open_library()
+        page = self.page
+        page.route('**/api/asset_opts?*',lambda r:r.fulfill(json=dict(
+            ok=True, opts={'no_mips':True}, groups=['TEXTUREGROUP_UI'], blank_alpha=True, has_lq=False)))
+        return "openTexOpts({name:'T_Cape',game_rel:'Test/T_Cape'})"
+
+    def test_options_load_failure_cannot_save_and_recovers_in_place(self):
+        read = self.texture_options()
+        page, loading = self.page, []
+        page.route('**/api/asset_opts?*', lambda r:loading.append(r), times=1)
+        with page.expect_request('**/api/asset_opts?*'):
+            page.evaluate(read+';void 0')
+        save = page.locator('#texopt-save')
+        expect(save).to_be_disabled(timeout=800)
+        loading.pop().fulfill(json={'ok':False,'error':'Missing options'})
+        expect(page.locator('#texopt-body')).to_contain_text('Missing options')
+        expect(save).to_be_disabled()
+        page.locator('#texopt-body button').press('Enter')
+        expect(page.locator('#opt-nomips')).to_be_checked()
+        expect(save).to_be_enabled()
+        expect(page.locator('#opt-blank')).to_be_focused()
+
+    def test_texture_settings_keep_focus_and_cannot_change_while_saving(self):
+        page = self.page
+        read = self.texture_options()
+        pending = []
+        page.route('**/api/asset_opts', lambda r:pending.append(r))
+        page.evaluate(read)
+        group = page.locator('#texopt-body select')
+        group.focus()
+        group.select_option('TEXTUREGROUP_UI')
+        expect(group).to_be_focused(timeout=800)
+        expect(group).to_have_accessible_name('Texture group')
+        toggle = page.locator('#opt-nomips')
+        toggle.press('Space')
+        expect(toggle).to_be_focused()
+        expect(toggle).not_to_be_checked()
+        with page.expect_request('**/api/asset_opts'):
+            page.locator('#texopt-save').press('Enter')
+        self.assertTrue(group.evaluate("el=>el.disabled || !!el.closest('[inert]')"))
+        save = pending.pop()
+        self.assertEqual(save.request.post_data_json['opts'],
+                         dict(blank=False,no_mips=False,lq_twin=False,lod_group='TEXTUREGROUP_UI'))
+        save.fulfill(json={'ok':False,'error':'No space left'})
+        expect(page.locator('#texopt-status')).to_contain_text('No space left')
+        expect(page.locator('#texopt-save')).to_be_enabled()
+        expect(group).to_have_value('TEXTUREGROUP_UI')
+        self.assertFalse(group.evaluate("el=>el.disabled || !!el.closest('[inert]')"))
+
     def test_late_asset_usage_cannot_offer_a_private_copy_for_the_wrong_asset(self):
         self.open_library()
         page, held = self.page, []
