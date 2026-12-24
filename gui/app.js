@@ -1709,8 +1709,12 @@ document.getElementById("curve-redo")?.addEventListener("click", () => _curveHis
 document.getElementById("vfx-undo")?.addEventListener("click", () => _vfxHistoryApply("undo"));
 document.getElementById("vfx-redo")?.addEventListener("click", () => _vfxHistoryApply("redo"));
 
+const materialTintName = /^(?:basetint|basecolortint|basecolourtint|basecolormul|basecolor|basecolour|maincolor|maincolour|albedo(?:color)?|diffuse(?:color)?|tint)$/;
+const materialParamName = c => String(c.name ?? "").toLowerCase().replace(/[\s_-]+/g, "");
 function _matRemember(editor, original) {
-  matActiveColorIndex = 0;
+  // The first vector in a shader can be a UV transform. Target the visible
+  // tint card first, exactly as it appears in the surface controls.
+  matActiveColorIndex = Math.max(0, editor.colors.findIndex(c => materialTintName.test(materialParamName(c))));
   const copy = value => JSON.parse(JSON.stringify(value));
   const saved = { colors: copy(editor.colors), scalars: copy(editor.scalars) };
   _matHistory?.reset({ colors: editor.colors, scalars: editor.scalars });
@@ -1767,22 +1771,30 @@ async function matCompare(mode) {
   if (!matEditor) return;
   const editor = matEditor, project = _activeProjectName;
   const refs = _materialReferences.get(editor);
+  const request = refs.comparison = Symbol();
+  const current = () => matEditor === editor && project === _activeProjectName &&
+    refs === _materialReferences.get(editor) && refs.comparison === request;
+  const status = document.getElementById("mat-status");
+  const loading = "Loading original game values…";
+  if (status.textContent === loading) status.textContent = "";
   if (mode === "original" && !refs?.original) {
-    document.getElementById("mat-status").textContent = "Loading original game values…";
+    status.textContent = loading;
     try {
       const result = await api(`/api/material_original?game_rel=${encodeURIComponent(editor.game_rel)}`, { project });
-      if (matEditor !== editor || project !== _activeProjectName) return;
+      if (!current()) return;
       if (!result.ok) throw Error(result.error || "Original game values are unavailable");
       refs.original = { colors: _seedColors(result.colors), scalars: _seedScalars(result.scalars) };
-      document.getElementById("mat-status").textContent = "Comparing with original game values. Use value changes only the draft.";
     } catch (error) {
-      if (matEditor === editor && project === _activeProjectName)
-        document.getElementById("mat-status").textContent = "Original comparison unavailable: " + error.message;
+      if (current()) status.textContent = "Original comparison unavailable. " + error.message;
       return;
     }
   }
   matEditor.compareMode = mode;
+  const restore = _historyFocus('mat');
   renderMatEditor();
+  restore?.();
+  status.textContent = mode === "original" ? "Comparing with the game original. “Use value” changes your draft only."
+    : "Comparing with saved values.";
   dyeRefresh(0);
 }
 function matRestoreParameter(kind, index) {
@@ -1792,17 +1804,27 @@ function matRestoreParameter(kind, index) {
   if (kind === "colors") { item.rgba = ref.rgba.slice(); item.inten = ref.inten; }
   else item.value = ref.value;
   _matHistoryRecord();
+  const returnToField = document.activeElement?.classList.contains("mat-restore");
   renderMatEditor(); dyeRefresh(0);
+  if (returnToField) {
+    const field = document.getElementById((kind === "colors" ? "mathx" : "msn") + index);
+    (field?.getClientRects().length ? field : document.getElementById("mat-changed-only")).focus();
+  }
 }
 function matRevertDraft() {
   if (!matEditor || _materialSaving.has(matEditor)) return;
   const saved = _materialReferences.get(matEditor)?.saved;
   if (!saved) return;
+  const fromRevert = document.activeElement?.id === "mat-revert";
   matEditor.colors = JSON.parse(JSON.stringify(saved.colors));
   matEditor.scalars = JSON.parse(JSON.stringify(saved.scalars));
   _matHistoryRecord();
   renderMatEditor(); dyeRefresh(0);
   document.getElementById("mat-status").textContent = "Unsaved parameters reverted to their saved values.";
+  if (fromRevert) {
+    const undo = document.getElementById("mat-undo");
+    (undo.disabled ? document.getElementById("mat-param-search") : undo).focus();
+  }
 }
 function _matComparison(kind, index) {
   const ref = _matReference(kind, index);
@@ -1968,9 +1990,21 @@ async function openMaterialEditor(item, prepared = null) {
   let res;
   const mask = item.colourId ? "&colour_id=" + encodeURIComponent(item.colourId) : "";
   try { res = prepared || await api(`/api/material_params?game_rel=${encodeURIComponent(item.game_rel)}${mask}`, {project}); }
-  catch (e) { if (current()) document.getElementById("mat-body").innerHTML = `<div class="mat-empty">Error: ${_matEscape(e.message)}</div>`; stopWorking('error'); return; }
+  catch (e) { res = {ok:false, error:e.message}; }
   if (!current()) { stopWorking(); return; }
-  if (!res.ok) { document.getElementById("mat-body").innerHTML = `<div class="mat-empty">${_matEscape(res.error || "failed to read material")}</div>`; stopWorking('error'); return; }
+  if (!res?.ok) {
+    const message = document.createElement("p");
+    message.className = "mat-empty";
+    message.setAttribute("role", "status");
+    message.textContent = res?.error || "Could not read this material.";
+    const retry = document.createElement("button");
+    retry.className = "btn";
+    retry.textContent = "Retry material";
+    retry.onclick = () => { if (current()) openMaterialEditor(item); };
+    document.getElementById("mat-body").replaceChildren(message, retry);
+    stopWorking('error');
+    return;
+  }
   matEditor = { game_rel: item.game_rel, name: item.name, previewDye: res.preview_dye,
                 dyeable: !!res.textures?.DyeingTexture, dyeOff: !!res.dye_off, dyeMask: res.textures?.DyeingTexture,
                 colors: _seedColors(res.colors, res.inten), scalars: _seedScalars(res.scalars), compareMode: "saved",
@@ -2447,6 +2481,7 @@ function matColourParameterHtml(c, i, expanded, label = "") {
         title="Type or paste a colour — ${COLOR_LABELS[_colorMode]}"
         value="${fmtColor01(c.rgba[0] / Math.max(c.inten, 1e-6), c.rgba[1] / Math.max(c.inten, 1e-6), c.rgba[2] / Math.max(c.inten, 1e-6))}"
         onfocus="_setMatActiveColor(${i})"
+        oninput="matColorText(${i},this,true)"
         onchange="matColorText(${i},this)">
       ${label ? "" : levels}
     </div>
@@ -2461,9 +2496,9 @@ const dyeRegion = /^Region\s+(\d+)\s*-/i;
 
 function matColourGroupsHtml(colors, expanded, direct) {
   const featured = new Map(), groups = new Map();
-  const names = colors.map(c => String(c.name ?? "").toLowerCase().replace(/[\s_-]+/g, ""));
+  const names = colors.map(materialParamName);
   for (const [pattern, label] of [
-    [/^(?:basetint|basecolortint|basecolourtint|basecolor|basecolour|maincolor|maincolour|albedo(?:color)?|diffuse(?:color)?|tint)$/, "Material tint"],
+    [materialTintName, "Material tint"],
     [/^(?:extra)?specular(?:tint|color|colour)$/, "Specular tint"],
     [/^(?:emissive|glow)(?:tint|color|colour)$/, "Glow colour"],
   ]) {
@@ -2607,8 +2642,8 @@ function renderMatEditor() {
   let h = `<div class="mat-workflow-toolbar">
     <span id="mat-dirty" class="mat-dirty technical-state" role="status" aria-live="polite"></span>
     <div class="mat-compare-controls"><span>Compare</span>
-      <button type="button" class="seg-btn ${m.compareMode === "saved" ? "on" : ""}" aria-pressed="${m.compareMode === "saved"}" onclick="matCompare('saved')">Saved values</button>
-      <button type="button" class="seg-btn ${m.compareMode === "original" ? "on" : ""}" aria-pressed="${m.compareMode === "original"}" onclick="matCompare('original')">Game original</button>
+      <button type="button" id="mat-compare-saved" class="seg-btn ${m.compareMode === "saved" ? "on" : ""}" aria-pressed="${m.compareMode === "saved"}" onclick="matCompare('saved')">Saved values</button>
+      <button type="button" id="mat-compare-original" class="seg-btn ${m.compareMode === "original" ? "on" : ""}" aria-pressed="${m.compareMode === "original"}" onclick="matCompare('original')">Game original</button>
     </div>
     <button type="button" id="mat-revert" class="btn" onclick="matRevertDraft()">Revert unsaved</button>
   </div>
@@ -2830,7 +2865,14 @@ function _matSyncRow(i, except) {
   set("min" + i, +c.inten.toFixed(3));
   const row = document.getElementById("matrow" + i);
   row?.style.setProperty("--mat-card-hex", hex.toUpperCase());
-  const t = document.getElementById("mathx" + i); if (t) t.classList.remove("bad");
+  const t = document.getElementById("mathx" + i);
+  if (t) {
+    t.classList.remove("bad");
+    t.removeAttribute("aria-invalid");
+    const status = document.getElementById("mat-status");
+    if (status.textContent === matColourError && !document.querySelector("#mat-body .mat-hex.bad"))
+      status.textContent = "";
+  }
   _matUpdateWell(i);
   _matRefreshDirty();
   if (matEditor?.changedOnly) applyMatFilter();
@@ -2848,15 +2890,25 @@ function matColor(i, hex, historyKey = "color:" + i) {
   dyeRefresh();
 }
 
-function matColorText(i, el) {
+const matColourError = "Enter a hex colour or three RGB values before saving.";
+function matColorText(i, el, typing = false) {
   _setMatActiveColor(i);
   const rgb = parseColor01(el.value);
-  if (!rgb) { el.classList.add("bad"); return; }          // leave what they typed so it can be fixed
+  if (!rgb) {
+    if (!typing) {
+      el.classList.add("bad");
+      el.setAttribute("aria-invalid", "true");
+      document.getElementById("mat-status").textContent = matColourError;
+    }
+    return;
+  }
   const c = matEditor.colors[i], n = Math.max(c.inten, 1e-6);
   c.rgba[0] = rgb[0] * n; c.rgba[1] = rgb[1] * n; c.rgba[2] = rgb[2] * n;
-  el.value = fmtColor01(rgb[0], rgb[1], rgb[2]);          // normalise what they typed
+  // Keep the user's caret and notation until the edit is committed.
+  if (!typing) el.value = fmtColor01(...rgb);
   _matSyncRow(i, el.id);
-  _matHistoryRecord();
+  _matHistoryRecord("colour-text:" + i);
+  if (!typing) _matHistory?.endStep();
   dyeRefresh();
 }
 function matInten(i, v, fromRange) {
@@ -2899,6 +2951,21 @@ function materialSaveSnapshot(editor) {
 
 async function saveMaterial() {
   if (!matEditor || _materialSaving.has(matEditor)) return;
+  // Ctrl+S can arrive before change or blur. Never save the last valid
+  // preview while the field shows an incomplete colour.
+  const invalid = [...document.querySelectorAll("#mat-body .mat-hex")].find(el => !parseColor01(el.value));
+  if (invalid) {
+    if (!invalid.getClientRects().length) {
+      document.getElementById("mat-param-search").value = "";
+      matSetFilter("");
+      if (matEditor.changedOnly) matToggleChangedOnly();
+      const group = invalid.closest("details");
+      if (group) group.open = true;
+    }
+    invalid.focus();
+    matColorText(Number(invalid.closest("[data-color-index]").dataset.colorIndex), invalid);
+    return;
+  }
   if (matEditor.previewDye && !materialDirtyCount()) return;
   const editor = matEditor, project = _activeProjectName, name = editor.name;
   const hadChanges = materialDirtyCount() > 0;
