@@ -148,6 +148,25 @@ class LobbyForms(unittest.TestCase):
             self.assertEqual(selection, [{'game_rel': sword, 'hand': 'auto',
                                           'attachment': {'socket': 'weapon_l', 'anchor': 'Root'}}])
 
+    def test_nightcrawler_new_costumes_use_their_own_sword_for_the_same_standing_idle(self):
+        for skin in ('1068003', '1068005'):
+            root = f'Characters/1068/{skin}'
+            body = root + f'/Meshes/SK_1068_{skin}'
+            sword = root + f'/Weapons/Swords/Meshes/SK_WP_{skin}_Sword'
+            combat = root + f'/Weapons/Sword02/Meshes/SK_WP_{skin}_Sword02'
+            parts = [{'kind': kind, 'game_rel': path, 'shape': '0'} for kind, path in (
+                     ('body', body + '_Lobby'), ('weapon', sword), ('weapon', combat))]
+            with (self.subTest(skin=skin),
+                  patch('atelier.paths.skin_entries', return_value=[(p + '.uasset', '') for p in (body, combat, sword)]),
+                  patch('atelier.handlers.costume_components.installed_components', return_value=parts)):
+                gameplay = meshstudio.skin_meshes(skin)
+                self.assertIn(combat, [r['game_rel'] for r in gameplay])
+                lobby, = lobby_forms.installed_forms(skin)
+                for rows in (lobby['meshes'], gameplay):
+                    equipped = [r for r in rows if r.get('auto_equip')]
+                    self.assertEqual([r['game_rel'] for r in equipped], [sword])
+                    self.assertEqual(equipped[0]['attachment'], {'socket': 'weapon_l', 'anchor': 'Root'})
+
     def test_dracula_lobby_attaches_only_the_declared_greatsword_to_the_right_hand(self):
         root = 'Characters/1071/1071001'
         sword = root + '/Weapons/Sword/Meshes/SK_WP_1071001_Sword'

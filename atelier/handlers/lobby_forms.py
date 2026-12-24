@@ -15,9 +15,6 @@ _DAREDEVIL_LOBBY_GEAR = re.compile(
 _DEADPOOL_LOBBY_GEAR = re.compile(
     r'^Characters/1057/1057[0-9]{3}/Weapons/(DesertEagle|Katana)_([LR])(?:_Lobby)?/Meshes/SK_WP_[^/]+$', re.I,
 )
-_AURORA_LOBBY_SWORD = re.compile(
-    r'Characters/1068/1068005/Weapons/Swords/Meshes/SK_WP_1068005_Sword', re.I,
-)
 
 
 def _component_mesh(document, data, installed):
@@ -170,9 +167,7 @@ def installed_forms(skin_id):
             skin_id, meshstudio.star_lord_gun_side, attachment=meshstudio.body_attachment)):
         return forms
     if skin_id in ('1068003', '1068005') and (forms := _held_weapon_forms(
-            skin_id, _AURORA_LOBBY_SWORD.fullmatch,
-            # The inherited ShowBP construction node mounts the sword on Mesh1's left-hand bone.
-            attachment=lambda _: {'socket': 'weapon_l', 'anchor': 'Root'})):
+            skin_id, meshstudio.is_nightcrawler_sword, attachment=meshstudio.body_attachment)):
         return forms
     if skin_id in ('1037003', '1037005', '1037500') and (forms := _held_weapon_forms(
             skin_id, meshstudio.magneto_ring_attachment, attachment=meshstudio.magneto_ring_attachment)):

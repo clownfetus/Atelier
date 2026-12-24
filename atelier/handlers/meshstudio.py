@@ -73,6 +73,9 @@ _MAGNETO_RING = re.compile(
     r'Characters/1037/(?:1037001/Weapons/Ring/Meshes/SK_WP_1037001_Ring(?:_Lobby)?'
     r'|1037003/Weapon/Ring/Meshes/SK_WP_1037003_Ring)', re.I,
 )
+_NIGHTCRAWLER_SWORD = re.compile(
+    r'Characters/1068/(106800[35])/Weapons/Swords/Meshes/SK_WP_\1_Sword', re.I,
+)
 _HOOD_PISTOL = re.compile(
     r'Characters/1066/(1066\d{3})/Weapons/Gun_([LR])/Meshes/SK_WP_\1_Gun_\2', re.I,
 )
@@ -135,6 +138,8 @@ _MANUAL_WEAPONS = {
     'characters/1021/1021302/weapons/hovertofull/utilitypole/meshes/sk_wp_1021302_utilitypole001',
     # Jingle Belle's slingshot belongs to the entrance alongside the gifts.
     'characters/1065/1065002/weapons/hovertofull/slingshot/meshes/sk_1065002_slingshot001',
+    # The standing clip uses the left-hand sword. Sword02 is a combat prop.
+    *(f'characters/1068/{skin}/weapons/sword02/meshes/sk_wp_{skin}_sword02' for skin in ('1068003', '1068005')),
     _PUNK_RAGE_HANDGUN + '_01',
     # Green Scar's gameplay actor equips Banner's handgun. Hulk's scene props are optional.
     *(f'characters/1011/1011501/weapons/10111/{prop}/meshes/sk_wp_1011501_{prop}'
@@ -166,7 +171,14 @@ def is_stock_cap_shield(game_rel):
     return game_rel.casefold() == 'characters/1022/1022001/weapons/shield/meshes/wp_1022001_shield'
 
 
+def is_nightcrawler_sword(game_rel):
+    return bool(_NIGHTCRAWLER_SWORD.fullmatch(game_rel))
+
+
 def body_attachment(game_rel):
+    if is_nightcrawler_sword(game_rel):
+        # Both tabs use the ShowBP standing clip with the same body socket.
+        return {'socket': 'weapon_l', 'anchor': 'Root'}
     if is_stock_cap_shield(game_rel):
         # The stock ShowBP places the component here, above the left hand.
         return {'socket': 'wp_con_l_pos', 'anchor': 'Shield_Root'}
