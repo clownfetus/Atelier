@@ -26,7 +26,8 @@ class StudioRecovery(BrowserRecovery):
             Image.new('RGB', (16, 16), 'teal').save(pixels, 'PNG')
             for path in ('texture_png?*', 'texture_recolour/preview', 'assembly_thumbnail?*'):
                 page.route('**/api/'+path, lambda r: r.fulfill(body=pixels.getvalue(), content_type='image/png'))
-            page.route('**/api/texture_recolour?*', lambda r: r.fulfill(json={'ok':True, 'recipe':None}))
+            page.route('**/api/texture_recolour?*', lambda r: r.fulfill(json={
+                'ok':True, 'recipe':None, 'edited':True, 'token':'saved-edit'}))
             page.route('**/api/texture_recolour/detect', lambda r: r.fulfill(json={'ok':True, 'colours':[]}))
 
         def materials(route):
@@ -139,9 +140,61 @@ class StudioRecovery(BrowserRecovery):
         expect(strength).to_have_value('67')
         page.get_by_role('tab', name='Colour regions').click()
         expect(page.locator('#viewport-unsaved')).to_have_text('Preview paused')
+        expect(page.locator('.vp-recolour-restore')).to_be_hidden(timeout=1200)
+        inspector = page.locator('#viewport-material-editor')
+        selected = inspector.get_attribute('data-material')
+        page.locator('.assembly-section').nth(1).click()
+        expect(inspector).to_have_attribute('data-material', selected, timeout=1200)
+        page.get_by_role('button', name='Deselect material').click()
+        expect(inspector).to_have_attribute('data-material', selected, timeout=1200)
+        page.get_by_role('tab', name='Whole texture').click()
+        expect(strength).to_have_value('67')
+        page.get_by_role('tab', name='Colour regions').click()
         page.locator('#viewport-close').click()
         page.locator('#atelier-confirm-ok').click()
         expect(page.locator('#viewport-overlay')).to_be_hidden()
+
+    def test_studio_save_replaces_an_open_saved_sphere(self):
+        page = self.open_studio()
+        saved = []
+
+        def recipe(route):
+            from urllib.parse import parse_qs, urlsplit
+            path = parse_qs(urlsplit(route.request.url).query)['game_rel'][0]
+            route.fulfill(json=dict(ok=True, game_rel=path, revision=str(len(saved)),
+                maps={'basecolour':'/api/texture_png?game_rel=Fixture'},
+                options=dict(tint=[1,1,1], roughness=1, metallic=0, normalStrength=1)))
+
+        def save(route):
+            saved.append(route.request.post_data_json)
+            route.fulfill(json={'ok':True})
+
+        page.route('**/api/material_ball?*', recipe)
+        page.route('**/api/material_save', save)
+        # Keep the real revision cache, panel and save. Renderer coverage
+        # lives in test_material_ball_browser.
+        page.route('**/static/material-ball-render.js', lambda route: route.fulfill(
+            content_type='text/javascript', body="""export function paint(spec) {
+                const c = document.createElement('canvas');
+                c.width = 1 + Number(spec.revision);
+                return c.toDataURL();
+            }"""))
+        page.locator('.assembly-section').first.click()
+        page.locator('.material-ball-panel > summary').click()
+        still = page.locator('.material-ball-panel img')
+        expect(still).to_be_visible()
+        original = still.get_attribute('src')
+        tint = page.get_by_label('Hex colour for BaseTint')
+        tint.fill('#0088CC')
+        tint.press('Tab')
+        expect(still).to_have_attribute('src', original)
+        page.locator('#viewport-mat-save').click()
+        expect(page.locator('#viewport-mat-save')).to_be_disabled()
+        self.assertEqual(len(saved), 1)
+        page.wait_for_function("""old => {
+            const img = document.querySelector('.material-ball-panel img');
+            return img && !img.hidden && img.src !== old && img.naturalWidth === 2;
+        }""", arg=original, timeout=2500)
 
     def test_framing_waits_for_the_selected_showcase_backdrop(self):
         page = self.open_studio()

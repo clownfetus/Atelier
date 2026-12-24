@@ -164,6 +164,7 @@
         const result = await AtelierJobs.run(endpoint + (applying ? '/apply' : '/preview'), {
           method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),project
         });
+        if (applying && result.ok && result.saved) window.AtelierMaterialBall?.invalidate(project);
         if (!live()) return;
         if (!result.ok) throw Error(result.error || 'Could not update linked colours.');
         lock(false);

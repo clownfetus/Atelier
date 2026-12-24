@@ -142,6 +142,7 @@ export function createAssemblyView(api) {
     return true;
   }
   function choose(section, fromRow = false) {
+    if (api.canSelectMaterial?.(section.name) === false) return;
     const changedSection = currentSection()?.id !== section.id;
     surface = section; texture = null; materialFocus = false;
     api.choose(section.name, section);

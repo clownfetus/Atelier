@@ -317,6 +317,7 @@
       const result = await run('/api/bulk/apply', {preview_id:previewId});
       previewId = null;
       if (!result.ok) throw new Error(result.error || 'Save failed');
+      if (materials && result.changed_assets > 0) window.AtelierMaterialBall?.invalidate(project);
       status.textContent = `Saved ${result.changed_assets} asset${result.changed_assets === 1 ? '' : 's'}. Export the project to build a mod.`;
       reviewedCount.textContent = '';
       reviewedCount.hidden = true;

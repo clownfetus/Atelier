@@ -310,6 +310,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ targets: chosen, theme: swatches }),
       }, 'Could not apply theme.');
+      if (res.applied_count > 0) window.AtelierMaterialBall?.invalidate(active.project);
       if (!isCurrent(active)) return;
       window.loadSidebar?.();
       window.AtelierViewport?.reloadMaterials?.();

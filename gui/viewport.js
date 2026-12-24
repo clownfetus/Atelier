@@ -656,6 +656,7 @@ function init(roomPixels) {
     previewIsolation:surfaceIsolation,
     projectAssets:()=>window.AtelierAssetEditors?.projectAssets() || [],
     signalChanged:refreshSignalRail,
+    canSelectMaterial,
     choose:(name,surface)=>{inspection.selectSurface(surface);pickMaterial(name,false,surface);},
     highlight:value=>inspection.setRelated(value),
     resize:()=>{inspection.preserveFraming();requestAnimationFrame(onResize);},
@@ -690,13 +691,17 @@ function init(roomPixels) {
     menu.querySelector('summary').focus({preventScroll:true});
     const index=objects.findIndex(object=>object.root.visible);
     if(index>=0 && assembly?.active()){editAssemblyMesh(meshMeta[index].game_rel);return;}
+    if (hasPendingEdits()) { focusPendingEdits(); return; }
     if(index>=0 && await canLeave())window.AtelierMeshEdit?.open(meshMeta[index]);
   });
   $('viewport-mat-reset').addEventListener('click', revertEdits);
   $('viewport-material-search').addEventListener('input', filterMaterials);
   $('viewport-recolour-part').addEventListener('change', event => {
     if (event.target.value) {
-      pickMaterial(event.target.value, false);
+      if (pickMaterial(event.target.value, false) === false) {
+        event.target.value = selectedMaterial || '';
+        return;
+      }
       $('viewport-mat-section').scrollTop = 0;
     }
   });
@@ -1269,6 +1274,12 @@ function selectPreviewMesh(value) {
 
 async function changeObjects(targets, apply, {automatic=false, attachments=true, requireAll=false}={}) {
   if(modelLoading || saving || visibilityBusy.size || inspection?.capturing()){buildObjectPanel();return;}
+  if (recolour.pending()) {
+    $('viewport-model-menu').open = false;
+    buildObjectPanel();
+    focusPendingEdits();
+    return;
+  }
   // The list is rebuilt while a part loads and again once controls can be used.
   const list = $('viewport-obj-list'), control = document.activeElement;
   const row = control.closest('#viewport-obj-list .vp-obj');
@@ -1627,8 +1638,16 @@ function tintOriginal(material, data) {
   material.userData.galleryShade = galleryShade(data);
 }
 
+// The texture editor owns one part at a time. Rebuilding it for a different
+// material would also clear the paused tab and its undo history.
+function canSelectMaterial(name) {
+  if (name === selectedMaterial || !recolour.pending()) return true;
+  focusPendingEdits();
+  return false;
+}
+
 function pickMaterial(name, openEditor = true, surface = null, textureSlot = null) {
-  if (matData[name]?.preview_game_rel) return;
+  if (matData[name]?.preview_game_rel || !canSelectMaterial(name)) return false;
   const isolated = surfaceIsolation.active();
   if (isolated && (isolated.name !== name || surface && (isolated.object !== surface.object ||
       (surface.faceIndex ?? -1) * 3 < isolated.start || (surface.faceIndex ?? -1) * 3 >= isolated.end))) surfaceIsolation.clear();
@@ -2552,7 +2571,14 @@ function buildMaterialInspector(names = Object.keys(matData)) {
   }
   const dismiss = document.createElement('button'); dismiss.type = 'button'; dismiss.className = 'vp-editor-dismiss';
   dismiss.setAttribute('aria-label','Deselect material'); dismiss.title = 'Deselect material'; dismiss.innerHTML = '<i data-lucide="x" size="17"></i>';
-  dismiss.addEventListener('click',()=>{selection.clear();selectedMaterial=null;buildPanel();$('viewport-mat-section').scrollTop=0;$('viewport-canvas').focus();});
+  dismiss.addEventListener('click',()=>{
+    if (!canSelectMaterial(null)) return;
+    selection.clear();
+    selectedMaterial=null;
+    buildPanel();
+    $('viewport-mat-section').scrollTop=0;
+    $('viewport-canvas').focus();
+  });
   heading.append(dismiss); editor.append(heading);
   const stamp = generation, project = viewportProject, gameRel = info.game_rel;
   const ball = editableLink(info) && window.AtelierMaterialBallUI?.panel(oldBall, {gameRel, project,
@@ -2998,6 +3024,8 @@ async function saveEdits() {
   } finally {
     try { stopBadge?.(); } catch (_) {}
   }
+  // The sphere in this inspector shows the saved revision, including partial saves.
+  if (ok) window.AtelierMaterialBall?.invalidate(project);
   const cleanReceipt = project === (window.atelierProject?.() || '') && ok === 1 &&
     !failed.length && receipt && receiptCurrent() && !Object.values(edited).some(params => Object.keys(params).length);
   let trayUpdated = false;

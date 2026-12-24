@@ -683,7 +683,7 @@ export function createViewportRecolour(api) {
     const source = document.createElement('p'); source.className = 'vp-inspector-hint';
     const surface = api.label?.(name) || name;
     const uses = (api.texturePaths?.() || []).filter(path => path === texture).length;
-    const hint = paused ? (paused.tab === 'whole' ? 'Whole texture' : 'Colour regions') + ' preview paused. Switch back to resume it.'
+    const hint = paused ? (paused.tab === 'whole' ? 'Whole texture' : 'Colour regions') + ' preview paused. Switch back to resume it. Applying here discards it.'
       : activeTab === 'regions' ? 'Pick a colour to change.' : 'Changes the entire texture.';
     source.textContent = (guided ? '' : surface + ' · ') + hint;
     if (uses > 1) source.textContent += ` Shared by ${uses} material slots on this model.`;
@@ -723,7 +723,8 @@ export function createViewportRecolour(api) {
     undo.setAttribute('aria-keyshortcuts', 'Control+Z Meta+Z');
     const cancel = iconButton('vp-recolour-cancel', 'x', 'Cancel preview'); cancel.hidden = !drafts.has(name);
     const restore = iconButton('vp-recolour-restore', 'rotate-ccw', 'Restore original texture');
-    restore.hidden = !saved?.edited || drafts.has(name);
+    const canRestore = () => !!saved?.edited && !paused && !drafts.has(name) && !savingKeys.has(key);
+    restore.hidden = !canRestore();
     actions.append(applyButton, undo, cancel, restore);
     const feedback = document.createElement('div'); feedback.className = 'vp-recolour-feedback'; feedback.append(message);
     const controls = {name, key, box, tab:activeTab, autoEligible:!isRegionSpec(savedRecipe), apply:applyButton, undo, previewLabel, heading, status, message, feedback, pickBtn: null, footer};
@@ -854,7 +855,7 @@ export function createViewportRecolour(api) {
           clearTimeout(timer);
           revision++;
           restoreMap();
-          applyButton.disabled = true; cancel.hidden = true; restore.hidden = !saved?.edited;
+          applyButton.disabled = true; cancel.hidden = true; restore.hidden = !canRestore();
           syncStateLabel(controls);
           dockActions(false);
           return;
@@ -1078,8 +1079,10 @@ export function createViewportRecolour(api) {
       panel?.box.querySelector('[role=tab][aria-selected=true]')?.focus({preventScroll:true});
     });
     restore.addEventListener('click', async () => {
-      if (!saved?.token || !(await window.AtelierModTray?.restore(saved.token))) return;
-      states.delete(key); regionRows.delete(name); api.reload();
+      if (panel !== controls || !canRestore() || !saved?.token || !(await window.AtelierModTray?.restore(saved.token))) return;
+      states.delete(key);
+      if (panel !== controls || !canRestore()) return;
+      regionRows.delete(name); api.reload();
     });
 
     if (saveFailure?.key === key && saveFailure.draft === currentDraft) {

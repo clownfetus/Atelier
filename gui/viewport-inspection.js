@@ -1165,8 +1165,9 @@ export function createViewportInspection(api) {
         if (hit) api.pickArea?.(hit);
       } else if (api.pickingColour?.()) {
         if (hit) api.pickColour?.(hit);
-      } else if (hit) {
-        uvSurface = hit; api.pickMaterial(hit.name, false, hit); if (uvOpen) uvInspector?.select(hit);
+      } else if (hit && api.pickMaterial(hit.name, false, hit) !== false) {
+        uvSurface = hit;
+        if (uvOpen) uvInspector?.select(hit);
       }
     }
     down = null;
