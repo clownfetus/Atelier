@@ -1174,21 +1174,27 @@ assert.ok(start >= 0 && end > start);
 const attrs = {'aria-activedescendant': 'search-result-1-assets-1'};
 const panelAttrs = {};
 let announcement = '2 results shown for emote.';
+let retries = 0, focused = false;
 const input = {
   value: 'emote',
+  focus: () => { focused = true; },
   setAttribute: (k, v) => { attrs[k] = v; },
   removeAttribute: k => { delete attrs[k]; },
 };
 const panel = {
   textContent: 'Existing results',
   childNodes: [{}],
-  replaceChildren() {},
+  replaceChildren(node) { this.childNodes = [node]; this.textContent = node.textContent; },
   style: {height:'', removeProperty(key) { delete this[key]; }},
   setAttribute: (k, v) => { panelAttrs[k] = v; },
   removeAttribute: k => { delete panelAttrs[k]; },
 };
 let optionCount = 2;
 const env = {
+  document: { createElement: tag => ({
+    tag, setAttribute(k, v) { this[k] = v; }, addEventListener(k, f) { this[k] = f; },
+  }) },
+  lookup: () => { retries++; },
   $: id => id === 'search-input' ? input : panel,
   timer: null, notice: null, controller: null, active: 0,
   announce: text => { announcement = text; },
@@ -1211,8 +1217,16 @@ vm.runInContext(source.slice(start, end) + '; this.getActive = () => active;', e
   panel.setAttribute('aria-busy', 'true');
   panel.style.height = '520px';
   await env.requestResults(intent);
-  assert.equal(panel.textContent, 'Search could not be loaded. Try again.');
+  const retry = panel.childNodes[0];
+  assert.equal(retry.tag, 'button');
+  assert.equal(retry.role, 'option');
+  assert.equal(retry['aria-selected'], 'false');
+  assert.equal(retry.id, 'search-retry');
+  assert.equal(panel.textContent, 'Search could not load. Press Enter or click to try again.');
   assert.equal(announcement, panel.textContent);
+  retry.click();
+  assert.equal(retries, 1);
+  assert.equal(focused, true);
   assert.equal(panelAttrs['aria-busy'], undefined);
   assert.equal(panel.style.height, undefined);
   assert.equal(env.getActive(), -1);
