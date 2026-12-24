@@ -29,8 +29,8 @@ def _properties(rows):
 def _soft_package(value):
     if isinstance(value, list):
         value = next(iter(_properties(value).values()), None)
-    if isinstance(value, dict):
-        return value.get('AssetPath', {}).get('PackageName', '')
+    if isinstance(value, dict) and isinstance(value.get('AssetPath'), dict):
+        return value['AssetPath'].get('PackageName', '')
     return ''
 
 
@@ -39,6 +39,18 @@ def _game_path(path):
         return None
     relative = path[len(_GAME):]
     return relative if all(p and p not in ('.', '..') for p in relative.split('/')) and '\\' not in relative else None
+
+
+def gallery_colour_id(row, actor):
+    """An empty Identifier is usable only with an exact costume row and ShowBP."""
+    if not isinstance(row, str):
+        return None
+    match = re.fullmatch(r'(10[0-9]{2})([0-9]{3})0', row)
+    if not match or match[2] == '000':
+        return None
+    skin = row[:7]
+    expected = f'Characters/{match[1]}/{skin}/{skin}_ShowBP'
+    return skin if _game_path(_soft_package(actor)) == expected else None
 
 
 def skin_scenes(document):
@@ -56,6 +68,10 @@ def skin_scenes(document):
             shape = str(identifier.get('ShapeID', '0'))
             record = {'level': level, 'lobby': data.get('LobbyID'),
                       'actor': _game_path(_soft_package(data.get('ShowActorClass')))}
+            if not data.get('SkinItemID') and not any(identifier.values()):
+                colour = gallery_colour_id(row.get('Name'), data.get('ShowActorClass'))
+                if colour:
+                    result.setdefault((colour, '0'), record)
             if re.fullmatch(r'[0-9]{7}', skin) and shape.isdecimal():
                 result[skin, shape] = record
             if re.fullmatch(r'[0-9]{7}', item) and shape.isdecimal():
@@ -401,7 +417,7 @@ def installed_skin_index(root):
             raise RuntimeError('The installed skin table has no gallery levels.')
         return {f'{skin}:{variant}': row for (skin, variant), row in rows.items()}
 
-    return _cached(root, 'skin-levels', build)
+    return _cached(root, 'skin-levels-v2', build)
 
 
 def installed_bundle(skin_id, shape='0'):

@@ -264,5 +264,6 @@ def installed_components(skin_id, lobby=False):
                     result.append({**row, 'shape': form['shape'], 'actor': actor})
         return result
 
-    version = 4 if (lobby and skin_id == '1068003') or (not lobby and skin_id.startswith('1037')) else 3
+    # Older lobby records may have cached no components for a colour row.
+    version = 5 if lobby else (4 if skin_id.startswith('1037') else 3)
     return gallery_scene._cached(root, f'costume-components-v{version}:{mode}:{skin_id}', build)

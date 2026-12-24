@@ -83,7 +83,7 @@
         }
       }
     }
-    window.dispatchEvent(new CustomEvent('atelier:identities-updated'));
+    window.dispatchEvent(new CustomEvent('atelier:identities-updated', {detail:result}));
   }
   function heroId(value) {
     if (value && typeof value === 'object') {

@@ -17,10 +17,11 @@ _MAX_EDGE = 1024
 _GAME_CONTAINER = re.compile(r'(?:pakchunk[A-Za-z0-9_.-]*|Patch_-Windows_[0-9.]+_P)\.utoc', re.I)
 
 
-def source(skin):
+def source(skin, *, portrait=False):
     if not isinstance(skin, str) or not re.fullmatch(r'[0-9]{7}', skin):
         return None
-    exact = f'{_ROOT}/img_skin_{skin}_full.uasset'
+    exact = (f'UI/Textures/Show/Skin/img_skin_{skin}.uasset' if portrait else
+             f'{_ROOT}/img_skin_{skin}_full.uasset')
     lookup = index.index_lookup()
     for path in (exact, 'Marvel_LQ/' + exact):
         hit = lookup.get(path.lower())
@@ -115,10 +116,10 @@ def _prune_previous(skin, target):
                     pass
 
 
-def render(skin, *, framed=False):
+def render(skin, *, framed=False, portrait=False):
     """Return (cached lossless WebP, exact asset stem, container) or None."""
     with operations.project_use(config._CACHE):
-        hit = source(skin)
+        hit = source(skin, portrait=portrait)
         if not hit:
             return None
         asset, container, mount = hit
@@ -127,7 +128,8 @@ def render(skin, *, framed=False):
         if not stamp or not stamp[0]:
             return None
         key = sha256(repr((config.PAKS, asset, container, mount, stamp)).encode()).hexdigest()
-        folder = Path(config._CACHE) / 'fullskin-v1'
+        # Portraits are never FullSkin references, even for the same costume.
+        folder = Path(config._CACHE) / ('skin-portraits-v1' if portrait else 'fullskin-v1')
         target = folder / f'{skin}-{key}.webp'
         with key_lock('fullskin', skin):
             subject = _subject_target(target)

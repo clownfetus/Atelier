@@ -151,8 +151,11 @@
       render(); $('workspace-search').focus({preventScroll:true});
     } catch(error) {
       if(ticket!==session)return;
-      $('workspace-choice-status').textContent='Heroes could not be loaded. Try again in a moment.';
-      const retry=document.createElement('button');retry.className='at-btn';retry.textContent='Try again';retry.onclick=()=>choose(fresh);$('workspace-choice-status').append(' ',retry);
+      $('workspace-choice-status').textContent='Costumes could not be loaded.';
+      const retry=document.createElement('button');
+      retry.className='at-btn'; retry.textContent='Try again'; retry.onclick=()=>choose(fresh);
+      $('workspace-choice-status').append(' ',retry);
+      retry.focus({preventScroll:true});
     }
   }
   // A catalogue refresh can change artwork, labels and actions under the same path.
@@ -332,6 +335,11 @@
       .then(r=>{if(!r.ok)throw Error();}).catch(()=>{if(project===window.atelierProject?.())toast('Could not remember this costume. Your saved edits are safe.','warning');});
   }
   function start() {return choose(true);}
+  window.addEventListener('atelier:identities-updated', ({detail})=>{
+    if (!catalogue?.identities_pending || detail?.identities_pending || !detail?.heroes) return;
+    catalogue=detail;
+    if (choosing && !busy) render();
+  });
   window.addEventListener('atelier:catalogue-updated',async()=>{
     if(!choosing){catalogue=null;return;}
     const ticket=session;

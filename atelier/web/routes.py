@@ -468,6 +468,16 @@ def api_catalogue_fullskin(skin):
 
 @app.get('/api/catalogue/thumbnail/<key>')
 def catalogue_thumbnail(key, kind='thumbnail', sharp=False):
+    if kind in ('thumbnail', 'icon') and key not in catalogue.data.get('entries', {}):
+        from atelier.fullskin import render
+        from atelier.handlers.asset_labels import installed_identities
+        if installed_identities().get(key, {}).get('installed_portrait'):
+            try:
+                if image := render(key, framed=True, portrait=True):
+                    return static_file(image[0].name, root=str(image[0].parent), mimetype='image/webp',
+                                       headers={'Cache-Control': 'no-store'})
+            except (OSError, RuntimeError, ValueError):
+                pass
     path = catalogue.banner(key, sharp=sharp) if kind == 'banner' else getattr(catalogue, kind)(key)
     if path is None:
         response.status = 404
@@ -613,11 +623,27 @@ def api_catalogue_library():
     installed = installed_identities()
     with catalogue.lock:
         entries = catalogue.data.get('entries', {})
+    identities = catalogue.identity_entries(entries, installed=installed)
+    # A game update can arrive before the artwork feed. Append named, mounted
+    # costumes to their existing hero without mutating the remote snapshot.
+    skins = {}
+    for sid, skin in catalogue.display_entries(entries, installed=installed).items():
+        hero = skin.get('hero')
+        if not re.fullmatch(r'10[0-9]{5}', sid) or hero != sid[:4]:
+            continue
+        if skin.get('inventory_only'):
+            if skin.get('kind') != 'skin' or not skin.get('name'):
+                continue
+            skin = identities[sid]
+        elif not skin.get('image'):
+            continue
+        skins.setdefault(hero, []).append((sid, skin))
     def describe(key, entry):
         path = 'Characters/' + (key if len(key) == 4 else key[:4] + '/' + key)
         cutout = fullskin_url(key) if len(key) == 7 else None
         return {'name': entry.get('name') or key, 'path': path,
-                'thumbnail': '/api/catalogue/thumbnail/' + key, 'hero_fallback': entry.get('hero_fallback', False),
+                'thumbnail': entry.get('thumbnail') if entry.get('hero_fallback') else '/api/catalogue/thumbnail/' + key,
+                'hero_fallback': entry.get('hero_fallback', False),
                 **({'fullskin': cutout} if cutout else {})}
     heroes = []
     for key, entry in entries.items():
@@ -632,11 +658,9 @@ def api_catalogue_library():
         hero['skins'] = [{**describe(sid, skin), **({} if skin.get('hero_fallback') else {'icon': '/api/catalogue/icon/' + sid}),
                           **({'banner': '/api/catalogue/banner/' + sid} if skin.get('banner') and not skin.get('hero_fallback') else {}),
                           **({'badge': '/api/catalogue/badge/' + sid} if skin.get('badge') and not skin.get('hero_fallback') else {})}
-                         for sid, skin in entries.items()
-                         if re.fullmatch(r'\d{7}', sid) and skin.get('hero') == key and skin.get('image')]
+                         for sid, skin in skins.get(key, ())]
         heroes.append(hero)
     response.content_type = 'application/json'
-    identities = catalogue.identity_entries(entries, installed=installed)
     return json.dumps({'heroes': sorted(heroes, key=lambda hero: hero['name'].casefold()),
                        'identities': identities,
                        'identities_pending': labels_pending_for(labels) or installed_identities() is not installed})

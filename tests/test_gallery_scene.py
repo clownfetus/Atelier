@@ -20,6 +20,21 @@ def skin_row(item, hero, skin, shape, level):
 
 
 class GallerySceneTests(unittest.TestCase):
+    def test_colour_with_an_empty_identifier_requires_the_exact_gallery_actor(self):
+        def colour(key, actor):
+            return {'Name':key+'0', 'Value':[
+                prop('Identifier', [prop('HeroID',None),prop('SkinID',None),prop('ShapeID',None)]),
+                prop('SkinLevel', [prop('SkinLevel', object_path('Maps/Lobby/Level'))]),
+                prop('ShowActorClass', object_path(f'Characters/1034/{actor}/{actor}_ShowBP')),
+            ]}
+
+        malformed = {**colour('1034007', '1034007'), 'Name': 10340070}
+        rows = [colour('1034005', '1034005'), colour('1034006', '1034003'),
+                colour('1053006', '1053006'), malformed]
+        result = skin_scenes({'Exports':[{'Table':{'Data':rows}}]})
+        self.assertEqual(set(result), {('1034005','0')})
+        self.assertEqual(result['1034005','0']['actor'],'Characters/1034/1034005/1034005_ShowBP')
+
     def test_skin_table_resolves_shape_and_ignores_non_lobby_levels(self):
         rows = [
             skin_row('1025303', '1025', '303', '1', 'Maps/Lobby/Lobby_HeroDetail_Common'),
