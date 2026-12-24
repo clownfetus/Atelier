@@ -962,6 +962,14 @@ class Studio(unittest.TestCase):
         self.assertNotIn('mapping_error', binding)
 
 
+    def test_jingle_belle_intro_slingshot_stays_available_outside_the_idle(self):
+        root = 'Characters/1065/1065002'
+        body = root + '/Meshes/SK_1065_1065002'
+        prop = root + '/Weapons/HoverToFull/Slingshot/Meshes/SK_1065002_Slingshot001'
+        with patch('atelier.paths.skin_entries', return_value=[(path + '.uasset', '') for path in (body, prop)]):
+            rows = meshstudio.skin_meshes('1065002')
+        self.assertEqual([(row['game_rel'], row.get('auto_equip')) for row in rows], [(body, None), (prop, False)])
+
     def test_lord_of_the_damned_equips_only_the_authored_shared_sword(self):
         skin = '1071002'
         body = f'Characters/1071/{skin}/Meshes/SK_1071_{skin}'

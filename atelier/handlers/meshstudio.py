@@ -133,6 +133,8 @@ _MANUAL_WEAPONS = {
     'characters/1029/1029002/weapons/hovertofull/shield/meshes/sk_wp_1029002_shield',
     # Bed-Stuy's entrance uses a utility pole. The standing body has its bow.
     'characters/1021/1021302/weapons/hovertofull/utilitypole/meshes/sk_wp_1021302_utilitypole001',
+    # Jingle Belle's slingshot belongs to the entrance alongside the gifts.
+    'characters/1065/1065002/weapons/hovertofull/slingshot/meshes/sk_1065002_slingshot001',
     _PUNK_RAGE_HANDGUN + '_01',
     # Green Scar's gameplay actor equips Banner's handgun. Hulk's scene props are optional.
     *(f'characters/1011/1011501/weapons/10111/{prop}/meshes/sk_wp_1011501_{prop}'
