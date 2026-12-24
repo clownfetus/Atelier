@@ -120,8 +120,10 @@
       search:query=>atelierFetch('/api/material_sources?q='+encodeURIComponent(query),{project}).then(r=>r.json()),
       preview:choices=>replace(active.files,choices,active),
       onDirty:dirty=>{
+        if(fit!==active)return;
         active.dirty=dirty;
-        if(!confirmFit.disabled)stage(dirty?'select':'ready');
+        confirmFit.disabled=dirty || !active.ready;
+        if(active.ready)stage(dirty?'select':'ready');
         if(dirty)confirmFit.checked=false;
         acceptFit.disabled=dirty || !confirmFit.checked || confirmFit.disabled;
       }
@@ -587,7 +589,16 @@
     if(donor && (donorProject!==atelierProject()||donor!==donorList.value))return;
     const issue=!donor && window.AtelierIntake?.modelIssue(files);
     if(issue){stage('unsupported');showStatus(issue);input.value='';choose.focus();return;}
-    if(!donor&&!previous)for(const control of Object.values(importControls))if(!control.checkValidity()){control.reportValidity();return;}
+    if(!donor&&!previous)for(const control of Object.values(importControls)){
+      if(control.checkValidity())continue;
+      for(let parent=control.parentElement;parent;parent=parent.parentElement){
+        if(parent.localName==='details')parent.open=true;
+      }
+      control.focus();
+      control.reportValidity();
+      input.value='';
+      return;
+    }
     stage('checking');
     const project=atelierProject(),target={...item},form=new FormData();form.append('game_rel',target.game_rel);form.append('review','1');for(const file of files)form.append('files',file,file.name);
     const options=choices || Object.fromEntries(Object.entries(importControls).map(([key,control])=>[key,control.tagName==='SELECT'?control.value:control.type==='number'?control.valueAsNumber:control.checked]));
