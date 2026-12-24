@@ -400,7 +400,7 @@ async function canLeave() {
     modelMenu.open = false;
     if (restore) modelMenu.querySelector('summary').focus({preventScroll:true});
   }
-  return await window.AtelierDialog.confirm({title:'Discard preview recolours?', body:'Discard unsaved preview recolours?', tone:'danger', confirmLabel:'Discard',
+  return await window.AtelierDialog.confirm({title:'Discard unsaved recolours?', body:'Saved edits stay in the Mod tray.', tone:'danger', confirmLabel:'Discard',
     owner:$('viewport-materials')})
     && gen === generation && project === viewportProject && !saving && !recolour.saving();
 }

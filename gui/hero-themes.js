@@ -39,11 +39,11 @@
     dialog.setAttribute('aria-labelledby', 'ht-title');
     dialog.innerHTML =
       '<div class="ht-head">' +
-        '<div><h2 id="ht-title">Look presets &amp; Hero theme</h2><p>Pick a curated look or four swatches, review the matching assets, and apply in one step.</p></div>' +
+        '<div><h2 id="ht-title">Looks &amp; themes</h2><p>Save a look to reuse its colours. Apply a theme to change the selected assets in this project.</p></div>' +
         '<button type="button" class="sb-clear" id="ht-close" title="Close"><i data-lucide="x" size="16"></i></button>' +
       '</div>' +
       '<div class="ht-body">' +
-        '<section><h3 class="ht-section-title">1. Choose a look preset</h3><div class="ht-looks-grid" id="ht-looks"></div></section>' +
+        '<section><h3 class="ht-section-title">1. Choose a look</h3><div class="ht-looks-grid" id="ht-looks"></div></section>' +
         '<section>' +
           '<h3 class="ht-section-title">2. Fine-tune palette</h3>' +
           '<div class="ht-swatches" id="ht-swatches"></div>' +
@@ -155,7 +155,7 @@
         del.title = `Remove ${look.name}`;
         del.setAttribute('aria-label', del.title);
         del.textContent = '×';
-        del.addEventListener('click', () => deleteLook(look));
+        del.addEventListener('click', () => deleteLook(look, del));
         option.append(del);
       }
       grid.append(option);
@@ -225,12 +225,24 @@
     syncApplyCount();
   }
 
+  function finishWrite(active, ...choices) {
+    if (!isCurrent(active)) return;
+    active.phase = 'ready';
+    syncApplyCount();
+    // Making the form inert releases focus. Respect a move to Close or Cancel.
+    if (document.activeElement === document.body || document.activeElement === dialog) {
+      choices.find(node => node?.isConnected && !node.disabled)?.focus();
+    }
+  }
+
   async function saveLook() {
     const active = session;
     if (!isReady(active)) return;
     const input = dialog.querySelector('#ht-custom-name');
     const name = input.value.trim();
-    if (!name) { input.focus(); return; }
+    const status = dialog.querySelector('#ht-status');
+    if (!name) { status.textContent = 'Enter a name to save this look.'; input.focus(); return; }
+    status.textContent = 'Saving look…';
     active.phase = 'saving-look';
     syncApplyCount();
     try {
@@ -244,15 +256,15 @@
       activeLookId = looks.find(l => l.name.toLowerCase() === name.toLowerCase())?.id || '';
       input.value = '';
       renderLooks();
-      window.toast?.(`Saved look "${name}"`, 'success', 3000);
+      status.textContent = `Saved “${name}” to this project’s looks.`;
     } catch (err) {
-      if (isCurrent(active)) window.toast?.(err.message, 'warning', 4500);
+      if (isCurrent(active)) status.textContent = err.message;
     } finally {
-      if (isCurrent(active)) { active.phase = 'ready'; syncApplyCount(); }
+      finishWrite(active, input.value ? input : dialog.querySelector('.ht-look-card[aria-pressed="true"]'), input);
     }
   }
 
-  async function deleteLook({id, name}) {
+  async function deleteLook({id, name}, trigger) {
     const active = session;
     if (!isReady(active)) return;
     const confirmed = await window.AtelierDialog.confirm({
@@ -261,6 +273,8 @@
     });
     if (!confirmed || !isReady(active)) return;
     active.phase = 'saving-look';
+    const status = dialog.querySelector('#ht-status');
+    status.textContent = 'Removing look…';
     syncApplyCount();
     try {
       const res = await request(active, '/api/themes/looks/delete', {
@@ -272,14 +286,12 @@
       looks = res.looks || [];
       if (activeLookId === id) activeLookId = '';
       renderLooks();
+      status.textContent = `Removed “${name}”. Applied colours are unchanged.`;
     } catch (err) {
-      if (isCurrent(active)) window.toast?.(err.message, 'warning', 4500);
+      if (isCurrent(active)) status.textContent = err.message;
     } finally {
-      if (isCurrent(active)) {
-        active.phase = 'ready';
-        syncApplyCount();
-        (dialog.querySelector('.ht-look-card[aria-pressed="true"], .ht-look-card') || dialog.querySelector('#ht-custom-name')).focus();
-      }
+      finishWrite(active, trigger, dialog.querySelector('.ht-look-card[aria-pressed="true"]'),
+        dialog.querySelector('.ht-look-card'), dialog.querySelector('#ht-custom-name'));
     }
   }
 
@@ -329,13 +341,8 @@
       if (!isCurrent(active)) return;
       status.textContent = err.message;
       showSkipped(err.skipped);
-      window.toast?.(err.message, 'warning', 5000);
     } finally {
-      if (isCurrent(active)) {
-        active.phase = 'ready';
-        syncApplyCount();
-        dialog.querySelector('#ht-skipped:not([hidden]) summary')?.focus();
-      }
+      finishWrite(active, dialog.querySelector('#ht-skipped:not([hidden]) summary'), dialog.querySelector('#ht-apply'));
     }
   }
 

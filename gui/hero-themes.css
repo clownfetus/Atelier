@@ -237,10 +237,13 @@
   background: var(--bg2);
 }
 .ht-status {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: var(--studio-text-detail);
   color: var(--muted);
 }
 .ht-foot-actions {
   display: flex;
+  flex-shrink: 0;
   gap: 8px;
 }

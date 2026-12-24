@@ -129,7 +129,7 @@ function editorWorking(overlayId, current, kind = 'saving', asset) {
   };
 }
 
-async function _confirmAction(body, title = 'Discard edits?', confirmLabel = 'Continue', tone = 'danger', owner = null) {
+async function _confirmAction(body, title, confirmLabel, tone = 'danger', owner = null) {
   const project = _activeProjectName;
   const editors = [matEditor, curveEditor, vfxEditor];
   const accepted = await AtelierDialog.confirm({title, body, confirmLabel, tone, owner});
@@ -1856,7 +1856,7 @@ async function matCompare(mode) {
   const restore = _historyFocus('mat');
   renderMatEditor();
   restore?.();
-  status.textContent = mode === "original" ? "Comparing with the game original. “Use value” changes your draft only."
+  status.textContent = mode === "original" ? "Original values appear below each field. “Use value” updates your draft."
     : "Comparing with saved values.";
   dyeRefresh(0);
 }
@@ -2031,7 +2031,8 @@ async function openMaterialEditor(item, prepared = null) {
   _requestedEdit = null;
   window.AtelierMaterialSaveFeedback?.stopRetiring?.(document.getElementById('material-overlay'));
   window.AtelierRoster?.rememberEditor(item.game_rel,'material',_activeProjectName);
-  if (materialDirtyCount() && !(await _confirmAction("Discard unsaved material parameters and open another material?"))) return;
+  if (materialDirtyCount() && !(await _confirmAction("Opening another material will replace this draft. Saved edits stay in the Mod tray.",
+    'Discard unsaved material edits?', 'Discard and open'))) return;
   _syncBulkEditorAction();
   const revision = ++_materialOpenRevision, project = _activeProjectName;
   const current = () => revision === _materialOpenRevision && project === _activeProjectName;
@@ -3171,7 +3172,7 @@ async function resetMaterial() {
 }
 
 async function closeMaterialEditor(force = false, receipt = null) {
-  if (force !== true && materialDirtyCount() && !(await _confirmAction("Discard unsaved material parameters?", 'Discard edits?', 'Continue', 'danger',
+  if (force !== true && materialDirtyCount() && !(await _discardUnsaved(true, 'material edits',
     document.querySelector('#material-overlay .mat-modal')))) return false;
   _requestedEdit = null;
   ++_materialOpenRevision; ++_dyePreviewRevision; clearTimeout(_dyeTimer);
@@ -3212,7 +3213,10 @@ const _editSnapshot = state => JSON.stringify(state);
 const _vfxSnapshot = v => _editSnapshot({ groups: v.groups.map(g => ({export_indices:g.export_indices,
   stops:g.stops, channels:g.channels, sample_count:g.sample_count, inten:g.inten, restore_original:!!g.restore_original})),
   scalars: v.scalars, vectors: v.vectors });
-async function _discardUnsaved(dirty, what) { return !dirty || await _confirmAction(`Discard unsaved ${what}?`); }
+async function _discardUnsaved(dirty, what, owner = null) {
+  return !dirty || await _confirmAction('Saved edits stay in the Mod tray.',
+    `Discard unsaved ${what}?`, 'Discard', 'danger', owner);
+}
 function _curveDirty() { return !!curveEditor && _curveChangedChannels(curveEditor).length > 0; }
 function _vfxDirty() { return !!vfxEditor && _vfxSnapshot(vfxEditor) !== vfxEditor.baseline; }
 function _otherEditorsDirty() {
@@ -4916,7 +4920,7 @@ window.applySelectionProfile = function applySelectionProfile(name, entry) {
 
 document.getElementById("tray-menu-btn").addEventListener("click", e => {
   const items = [
-    { icon: "palette", label: "Look presets & Hero theme…", action: () => window.AtelierHeroThemes?.open() },
+    { icon: "palette", label: "Looks & themes…", action: () => window.AtelierHeroThemes?.open() },
     { icon: "link-2", label: "Linked colours…", action: () => window.AtelierLinkedColours.open() },
     { icon: "layers", label: "Selection profiles…", action: () => window.AtelierTrayFilters?.openProfiles() },
     { icon: "rotate-ccw", label: "Recently deleted…", action: () => window.AtelierTrash?.open() },
