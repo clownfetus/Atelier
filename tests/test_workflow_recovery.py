@@ -114,12 +114,20 @@ class WorkflowRecovery(BrowserRecovery):
     def test_material_read_can_retry_without_editing_the_previous_asset(self):
         self.material()
         page = self.page
-        page.route('**/api/material_params?*',lambda route:route.fulfill(json={
+        # Start a Library import before choosing the material we want to edit.
+        held = []
+        page.route('**/api/material_params?*MI_First*', lambda route: held.append(route))
+        with page.expect_request('**/api/material_params?*preview_dye=1'):
+            page.evaluate("""handleAssetClick({name:'MI_First',file_type:'material',
+                game_rel:'Characters/1029/1029001/Materials/MI_First'})""")
+        page.route('**/api/material_params?*MI_Body*',lambda route:route.fulfill(json={
             'ok':False,'error':'Could not read MI_Body'}),times=1)
         self.open_material()
         expect(page.locator('#mat-save')).to_be_disabled()
         expect(page.locator('#mat-stage')).to_be_hidden()
         page.get_by_role('button',name='Retry material').press('Enter',timeout=1500)
+        held.pop().fulfill(json={'ok':True, 'preview_dye':True, 'colors':[], 'scalars':[]})
+        page.wait_for_function('_editsInFlight.size === 0')
         expect(page.locator('#mat-sub')).to_contain_text('1029001/Materials/MI_Body')
         expect(page.locator('#mat-stage canvas')).to_be_visible()
 

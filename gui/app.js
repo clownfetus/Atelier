@@ -1362,6 +1362,7 @@ document.addEventListener("keydown", e => {
 
 // ── asset click / single import ───────────────────────────────────────────────
 function handleImportedFileAction(item, previewEvent = null) {
+  _requestedEdit = null;
   if (isColourId(item)) return window.AtelierAssetRefs.openColourId(item);
   window.AtelierRoster?.rememberEditor(item.game_rel,item.file_type,_activeProjectName);
   const ft = item.file_type || "texture";
@@ -1483,6 +1484,7 @@ async function openBlend(game_rel) {
 }
 
 function handleAssetClick(item, event) {
+  _requestedEdit = null;
   if (item.read_only) return copyLibraryPath(item.asset_path);
   if (isColourId(item)) return window.AtelierAssetRefs.openColourId(item);
   if (item.file_type === 'widget') { _openWidgetBatch(item); return; }
@@ -1502,11 +1504,15 @@ function handleAssetClick(item, event) {
 }
 
 const _editsInFlight = new Set();   // a second click on the same asset while it loads does nothing
+// Preparation can finish out of order. Each import still belongs in the tray,
+// but only the latest selection can open an editor.
+let _requestedEdit = null;
 const _assetOperationKey = (gameRel, project = _activeProjectName) => JSON.stringify([project, gameRel]);
 async function editAsset(item) {
   if (item.file_type === 'widget') { _openWidgetBatch(item); return; }
   const project = _activeProjectName;
   const key = _assetOperationKey(item.game_rel, project);
+  _requestedEdit = key;
   if (_editsInFlight.has(key)) return;
   _editsInFlight.add(key);
   if (item.file_type === "vfx") {
@@ -1516,8 +1522,12 @@ async function editAsset(item) {
     return;
   }
   suppressedImportGameRels.add(key);
-  const loadingToast = trayProgress(`Preparing ${item.name} for editing…`, project, {asset: item.file_type});
-  setStatus(`Preparing ${item.name} for editing…`);
+  const preparing = `Preparing ${item.name} for editing…`;
+  const loadingToast = trayProgress(preparing, project, {asset: item.file_type});
+  setStatus(preparing);
+  const clearPreparation = () => {
+    if (project === _activeProjectName && document.getElementById('status-msg').textContent === preparing) setStatus("");
+  };
   try {
     let res;
     if (item.file_type === "material") {
@@ -1537,16 +1547,18 @@ async function editAsset(item) {
       suppressedImportGameRels.delete(key);
       if (res.preview_dye) {
         loadingToast.remove();
-        setStatus("");
+        if (_requestedEdit !== key) return;
+        clearPreparation();
         await openMaterialEditor(item, res);
         return true;
       }
       suppressChangeToastUntil = Date.now() + 1500;
       const imported = await refreshSidebarEntry(item.game_rel, item.name, item.skin_id, res.imported);
-      if(project!==_activeProjectName)return;
+      if (project !== _activeProjectName) { loadingToast.remove(); return; }
       updateImportedCard(item.game_rel, imported);
       loadingToast.resolve(`Ready to edit: ${item.name}`, "success");
-      setStatus("");
+      if (_requestedEdit !== key) return true;
+      clearPreparation();
       if (item.file_type !== 'texture') {
         const importedItem = allItems.find(i => i.game_rel === item.game_rel) || item;
         handleImportedFileAction(importedItem);
@@ -1555,14 +1567,13 @@ async function editAsset(item) {
     } else {
       suppressedImportGameRels.delete(key);
       loadingToast.resolve(`Edit failed: ${res.error}`, "error");
-      setStatus("");
     }
   } catch (e) {
     suppressedImportGameRels.delete(key);
     if (project !== _activeProjectName) { loadingToast.remove(); return; }
     loadingToast.resolve(`Error: ${e.message}`, "error");
-    setStatus("");
   } finally {
+    clearPreparation();
     suppressedImportGameRels.delete(key);
     _editsInFlight.delete(key);
   }
@@ -2011,6 +2022,7 @@ function _decorateMaterialHead(gameRel, overlayId = 'material-overlay') {
 }
 
 async function openMaterialEditor(item, prepared = null) {
+  _requestedEdit = null;
   window.AtelierMaterialSaveFeedback?.stopRetiring?.(document.getElementById('material-overlay'));
   window.AtelierRoster?.rememberEditor(item.game_rel,'material',_activeProjectName);
   if (materialDirtyCount() && !(await _confirmAction("Discard unsaved material parameters and open another material?"))) return;
@@ -3155,6 +3167,7 @@ async function resetMaterial() {
 async function closeMaterialEditor(force = false, receipt = null) {
   if (force !== true && materialDirtyCount() && !(await _confirmAction("Discard unsaved material parameters?", 'Discard edits?', 'Continue', 'danger',
     document.querySelector('#material-overlay .mat-modal')))) return false;
+  _requestedEdit = null;
   ++_materialOpenRevision; ++_dyePreviewRevision; clearTimeout(_dyeTimer);
   const img = document.getElementById("dye-prev");
   if (img?.dataset.url) URL.revokeObjectURL(img.dataset.url);
@@ -5336,6 +5349,8 @@ function _projRename(proj) {
         body: JSON.stringify({ old_name: proj.name, new_name: newName }),
       });
       if (!r.ok) throw Error(r.error || 'Could not rename the project.');
+      window.AtelierMaterialBall?.invalidate(proj.name);
+      window.AtelierMaterialBall?.invalidate(newName);
       window.AtelierRoster?.moveBookmark(proj.name, newName);
       await _projRefresh();
       if (customFilename && _activeProjectName===newName) document.getElementById('mod-name-input').value=filename;
@@ -5353,6 +5368,7 @@ function _projDuplicate(proj) {
         body: JSON.stringify({ name: proj.name, new_name: newName }),
       });
       if (!r.ok) throw Error(r.error || 'Could not duplicate the project.');
+      window.AtelierMaterialBall?.invalidate(newName);
       await _projRefresh();
     },
   });
@@ -5688,6 +5704,7 @@ function resetLibraryTrail() {
 function _applyActiveProject(name) {
   window.AtelierEmptyAssetsUI?.begin();
   if (name !== _activeProjectName) {
+    _requestedEdit = null;
     _reviewIntent++;
     _sbMarked.clear();
     _sbLastTok = null;
@@ -5810,6 +5827,7 @@ document.getElementById("proj-new-btn").addEventListener("click", () => {
         body: JSON.stringify({ name }),
       });
       if (!r.ok) throw Error(r.error || 'Could not create the project.');
+      window.AtelierMaterialBall?.invalidate(name);
       await _selectProject(name);
     },
   });
@@ -5893,6 +5911,7 @@ document.getElementById("proj-delete-ok").addEventListener("click", async () => 
       });
       if (!r.ok) failed.push(`${name} (${r.error})`);
       else {
+        window.AtelierMaterialBall?.invalidate(name);
         const pending = _selectionSaves.get(name);
         clearTimeout(pending?.timer); _selectionSaves.delete(name);
         window.AtelierRoster?.moveBookmark(name);
