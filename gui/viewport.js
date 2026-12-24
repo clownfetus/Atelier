@@ -1114,8 +1114,13 @@ function updateSidebarVisibility() {
   const abilityToggle = $('viewport-ability-weapons');
   const visibleBodies = new Set(objects.flatMap((object, index) => object.kind === 'body' && object.root.visible
     ? [meshMeta[index]?.game_rel] : []));
-  abilityToggle.hidden = !Object.values(matData).some(info =>
+  const optional = Object.values(matData).filter(info =>
     info.preview_ability_weapon && visibleBodies.has(info.mesh_game_rel));
+  const wrap = optional.length && optional.every(info => info.preview_optional_wrap);
+  abilityToggle.hidden = !optional.length;
+  abilityToggle.textContent = wrap ? 'Waist wrap' : 'Ability weapons';
+  abilityToggle.title = wrap ? 'Show or hide the inherited waist wrap in the preview' :
+    'Show or hide integrated ability weapons in the preview';
   abilityToggle.setAttribute('aria-pressed', String(showAbilityWeapons));
   inspection?.refresh();
 }
