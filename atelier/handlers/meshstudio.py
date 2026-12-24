@@ -38,8 +38,9 @@ _GAMBIT_POLE = re.compile(
 BLADE_SHARED_DAGGER_SKINS = {'1044301', '1044302'}
 _NAMOR_SHARED_TRIDENT_SKINS = frozenset({'1045500', '1045501', '1045502', '1045503'})
 
+DRACULA_GREATSWORD = 'characters/1071/1071001/weapons/sword/meshes/sk_wp_1071001_sword'
 _SHARED_SHOW_WEAPONS = {
-    '1071002': 'characters/1071/1071001/weapons/sword/meshes/sk_wp_1071001_sword',
+    '1071002': DRACULA_GREATSWORD,
     '1067002': 'characters/1067/1067001/weapons/necrosword02/meshes/sk_wp_1067001_sword',
 }
 _PENI_LAUNCHER = re.compile(r'Characters/1042/(1042\d{3})/Weapons/Launcher_([LR])/Meshes/SK_WP_\1_Launcher_\2', re.I)

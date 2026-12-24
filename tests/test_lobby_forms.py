@@ -148,6 +148,28 @@ class LobbyForms(unittest.TestCase):
             self.assertEqual(selection, [{'game_rel': sword, 'hand': 'auto',
                                           'attachment': {'socket': 'weapon_l', 'anchor': 'Root'}}])
 
+    def test_dracula_lobby_attaches_only_the_declared_greatsword_to_the_right_hand(self):
+        root = 'Characters/1071/1071001'
+        sword = root + '/Weapons/Sword/Meshes/SK_WP_1071001_Sword'
+        other = root + '/Weapons/MVP/Meshes/SK_WP_1071001_Sword'
+        for skin in ('1071001', '1071002', '1071004', '1071005'):
+            base = '1071002' if skin == '1071002' else '1071001'
+            body = f'Characters/1071/{base}/Meshes/SK_1071_{base}_Lobby'
+            parts = [{'kind': kind, 'game_rel': path, 'shape': '0'} for kind, path in (
+                ('body', body), ('weapon', other), ('weapon', sword), ('weapon', sword))]
+            cached = [{'shape': '0', 'meshes': [parts[0]]}]
+            with (self.subTest(skin=skin),
+                  patch('atelier.handlers.costume_components.installed_components', return_value=parts) as resolve,
+                  patch.object(lobby_forms.gallery_scene, '_cache_root', return_value=None),
+                  patch.object(lobby_forms.gallery_scene, '_cached', return_value=cached)):
+                form, = lobby_forms.installed_forms(skin)
+                self.assertEqual([row['game_rel'] for row in form['meshes']], [body, sword])
+                resolve.assert_called_with(skin, lobby=True)
+                self.assertTrue(form['meshes'][1]['auto_equip'])
+                self.assertEqual(form['meshes'][1]['attachment'], {'socket': 'weapon_r', 'anchor': 'GreatSword_Handle'})
+                del parts[2:]
+                self.assertEqual([m['game_rel'] for m in lobby_forms.installed_forms(skin)[0]['meshes']], [body])
+
     def test_master_of_magnetism_lobby_keeps_the_inherited_halo_selectable_for_export(self):
         body = 'Characters/1037/1037500/Meshes/SK_1037_1037500_Lobby'
         ring = 'Characters/1037/1037001/Weapons/Ring/Meshes/SK_WP_1037001_Ring_Lobby'

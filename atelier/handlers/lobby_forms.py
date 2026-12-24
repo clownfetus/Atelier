@@ -137,6 +137,12 @@ def installed_forms(skin_id):
     from atelier.handlers.costume_components import future_foundation_source
 
     skin_id = future_foundation_source(skin_id) or skin_id
+    # The four ShowBPs share the equipped sword. Use the same handle as
+    # Gameplay and the right-hand socket declared on the parent actor.
+    if skin_id in ('1071001', '1071002', '1071004', '1071005') and (forms := _held_weapon_forms(
+            skin_id, lambda path: path.casefold() == meshstudio.DRACULA_GREATSWORD,
+            attachment=lambda _: {'socket': 'weapon_r', 'anchor': 'GreatSword_Handle'})):
+        return forms
     if skin_id in ('1022001', '1022102') and (forms := _held_weapon_forms(
             skin_id, meshstudio.is_stock_cap_shield, attachment=meshstudio.body_attachment)):
         return forms
