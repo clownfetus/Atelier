@@ -386,9 +386,9 @@ export function createViewportInspection(api) {
   }
   function ensureShowcaseAssets(){
     const hero=activeHeroId(),skin=api.context?.()?.skin||'';
-    if(!hero||showcaseAssets.hero===hero)return;
+    if(!hero||(showcaseAssets.hero===hero && showcaseAssets.skin===skin))return;
     const token=++showcaseAssets.token;
-    showcaseAssets={hero,emblem:null,art:null,signature:null,token};
+    showcaseAssets={hero,skin,emblem:null,art:null,signature:null,token};
     const enc=encodeURIComponent;
     const redeem=(key,img)=>{if(showcaseAssets.token===token){showcaseAssets[key]=img;if(showcaseMode)drawShowcase();}};
     loadOptionalArt(['/api/catalogue/hero/'+enc(hero)+'/logo'],img=>redeem('emblem',img));
@@ -413,6 +413,27 @@ export function createViewportInspection(api) {
       }));
     }
     return studioImages.get(mode);
+  }
+  // All outputs that draw the Studio backdrop must use the same loaded
+  // image. Cancelling one capture must not cancel the live view's request.
+  async function prepareCaptureBackdrop(signal) {
+    signal?.throwIfAborted();
+    const mode = $('viewport-backdrop').value;
+    if (!showcaseMode || !STUDIO_SHOWCASE_MODES.includes(mode)) return;
+    const {loaded} = studioBackdrop(mode, true);
+    let onAbort;
+    try {
+      const image = signal ? await new Promise((resolve, reject) => {
+        onAbort = () => reject(signal.reason);
+        signal.addEventListener('abort', onAbort, {once:true});
+        loaded.then(resolve, reject);
+      }) : await loaded;
+      if (!image) throw Error('The selected backdrop could not load. Try again or choose another backdrop.');
+      if (!showcaseMode || $('viewport-backdrop').value !== mode)
+        throw Error('The backdrop changed. Try again with the current view.');
+    } finally {
+      if (onAbort) signal.removeEventListener('abort', onAbort);
+    }
   }
   function showcaseDrawOptions(){
     const mode=$('viewport-backdrop').value;
@@ -1408,10 +1429,7 @@ export function createViewportInspection(api) {
         throw Error('Wait for the model or camera to settle, then open the framing preview again.');
       const owner=api.references?.identity?.().generation ?? revision;
       const backdropMode=$('viewport-backdrop').value;
-      if (showcaseMode && STUDIO_SHOWCASE_MODES.includes(backdropMode)) {
-        if (!await studioBackdrop(backdropMode, true).loaded)
-          throw Error('The selected backdrop could not load. Try again or choose another backdrop.');
-      }
+      await prepareCaptureBackdrop();
       if ((api.references?.identity?.().generation ?? revision)!==owner || capture || cameraMove || weightedMotion ||
           $('viewport-backdrop').value !== backdropMode)
         throw Error('The model or camera changed. Open the framing preview again.');
@@ -1581,6 +1599,7 @@ export function createViewportInspection(api) {
     controls.enabled = false; clearHover();
     handoff.progress('Capturing turnaround sheet…');
     try {
+      await prepareCaptureBackdrop(controller.signal);
       const tile = 720, pad = 24, gap = 16, footer = 108;
       const sheetW = pad * 2 + tile * 2 + gap;
       const sheetH = pad * 2 + tile * 2 + gap + footer;
@@ -1745,12 +1764,7 @@ export function createViewportInspection(api) {
     controls.enabled = false; clearHover();
     handoff.progress(`Capturing ${turntable ? 'turntable' : shareCard ? 'share card' : 'poster'}…`);
     try {
-      const backdropMode = $('viewport-backdrop').value;
-      if (showcaseMode && STUDIO_SHOWCASE_MODES.includes(backdropMode)) {
-        const image = await studioBackdrop(backdropMode, true).loaded;
-        controller.signal.throwIfAborted();
-        if (!image) throw new Error('The selected backdrop could not load. Choose another backdrop and try again.');
-      }
+      await prepareCaptureBackdrop(controller.signal);
       const width = turntable ? 720 : 1400;
       renderer.setPixelRatio(1); renderer.setSize(width,width,false); camera.aspect = 1; camera.updateProjectionMatrix();
       framePoster(turntable ? 'fit' : captureProof.mode());
@@ -1826,6 +1840,7 @@ export function createViewportInspection(api) {
     controls.enabled = false; clearHover();
     handoff.progress('Recording WebM turntable…');
     try {
+      await prepareCaptureBackdrop(controller.signal);
       const mod = await import('./viewport-showcase-compare.js');
       const width = 720;
       renderer.setPixelRatio(1); renderer.setSize(width, width, false); camera.aspect = 1; camera.updateProjectionMatrix(); frame(true);
