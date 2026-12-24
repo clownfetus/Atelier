@@ -549,24 +549,24 @@ function renderTexOpts() {
       `<option value="${_esc(g)}" ${o.lod_group === g ? "selected" : ""}>${_esc(String(g).replace("TEXTUREGROUP_", ""))}</option>`))
     .join("");
   const blankHelp = i.blank_alpha
-    ? 'The mod replaces this texture with a transparent image.'
+    ? 'The mod replaces this texture with a fully transparent image.'
     : `${_esc(i.format || "This texture")} has no alpha channel. The mod replaces it with <b>opaque black</b>.`;
   document.getElementById("texopt-body").innerHTML = `
     <div class="opt-row">
       <label class="toggle-row ${o.blank ? "on" : ""}">
-        <span class="switch"><input type="checkbox" id="opt-blank" ${o.blank ? "checked" : ""}
+        <span class="switch"><input type="checkbox" id="opt-blank" aria-describedby="opt-blank-help" ${o.blank ? "checked" : ""}
               onchange="texOptSet('blank', this.checked)"><span class="switch-track"></span></span>
         Export a blank texture
       </label>
-      <div class="opt-help">${blankHelp} Your painted PNG stays in the project.</div>
+      <div class="opt-help" id="opt-blank-help">${blankHelp} Your painted PNG stays in the project.</div>
     </div>
     <div class="opt-row">
       <label class="toggle-row ${o.no_mips ? "on" : ""}">
-        <span class="switch"><input type="checkbox" id="opt-nomips" ${o.no_mips ? "checked" : ""}
+        <span class="switch"><input type="checkbox" id="opt-nomips" aria-describedby="opt-nomips-help" ${o.no_mips ? "checked" : ""}
               onchange="texOptSet('no_mips', this.checked)"><span class="switch-track"></span></span>
         No mip maps
       </label>
-      <div class="opt-help">Export only the full-size image. This can keep small icons and interface art sharp.</div>
+      <div class="opt-help" id="opt-nomips-help">Export only the full-size image. This can keep small icons and interface art sharp.</div>
     </div>
     <div class="opt-row">
       <label class="setup-label" for="opt-group">Texture group</label>
@@ -575,12 +575,12 @@ function renderTexOpts() {
     </div>
     <div class="opt-row">
       <label class="toggle-row ${o.lq_twin ? "on" : ""} ${i.has_lq ? "" : "disabled"}">
-        <span class="switch"><input type="checkbox" id="opt-lq" ${o.lq_twin ? "checked" : ""}
+        <span class="switch"><input type="checkbox" id="opt-lq" aria-describedby="opt-lq-help" ${o.lq_twin ? "checked" : ""}
               ${i.has_lq ? "" : "disabled"}
               onchange="texOptSet('lq_twin', this.checked)"><span class="switch-track"></span></span>
         Also ship the Marvel_LQ copy
       </label>
-      <div class="opt-help">${i.has_lq
+      <div class="opt-help" id="opt-lq-help">${i.has_lq
         ? 'Include the version the game loads on low texture quality.'
         : 'This installation has no Marvel_LQ package.'}</div>
     </div>`;
