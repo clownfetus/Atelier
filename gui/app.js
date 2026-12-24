@@ -1351,6 +1351,29 @@ document.addEventListener('mouseup', e => {
   document.getElementById(e.button === 3 ? 'btn-back' : 'btn-forward').click();
 }, {capture: true});
 
+function currentSearchField(origin) {
+  const tray = origin?.closest?.('#sidebar') && document.getElementById('tray-search');
+  if (tray?.getClientRects?.().length) return tray;
+  if (document.getElementById('viewport-overlay')?.classList.contains('active')) {
+    const parts = document.getElementById('assembly-search');
+    if (parts?.getClientRects().length) return parts;
+    const materials = document.getElementById('viewport-material-search');
+    return materials.getClientRects().length || materials.closest('#viewport-guided-advanced:not([hidden])')
+      ? materials : null;
+  }
+  return document.getElementById(document.body.dataset.page === 'workspace' ? 'workspace-search' : 'search-input');
+}
+
+function focusCurrentSearch(origin) {
+  const field = currentSearchField(origin);
+  if (!field || field.disabled) return;
+  const advanced = field.closest('details#viewport-guided-advanced');
+  if (advanced) advanced.open = true;
+  field.focus();
+  field.select();
+  window.AtelierNorthContinuity?.destination(field);
+}
+
 document.addEventListener("keydown", e => {
   if (e.altKey && document.body.dataset.page!=='workspace' && !document.querySelector('.overlay.active, dialog[open]') &&
       !e.target.closest('input, textarea, select, [contenteditable="true"]')) {
@@ -1358,16 +1381,10 @@ document.addEventListener("keydown", e => {
       e.preventDefault(); document.getElementById(e.key === 'ArrowLeft' ? 'btn-back' : 'btn-forward').click();
     } else if (e.key === 'ArrowUp') { e.preventDefault(); libraryParent(); }
   }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f" && !document.querySelector('.overlay.active, dialog[open]')) {
+  if (!e.defaultPrevented && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f" &&
+      !document.querySelector('.overlay.active:not(#viewport-overlay), dialog[open]')) {
     e.preventDefault();
-    const tray = e.target.closest('#sidebar') && document.getElementById('tray-search');
-    const si = tray?.getClientRects?.().length ? tray : document.getElementById(document.body.dataset.page==='workspace'
-      ? document.getElementById('workspace-choice').hidden ? 'viewport-material-search' : 'workspace-search'
-      : 'search-input');
-    const advanced = si.closest('details#viewport-guided-advanced');
-    if (advanced) advanced.open = true;
-    si.focus();
-    si.select();
+    focusCurrentSearch(e.target);
   }
 });
 

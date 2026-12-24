@@ -513,6 +513,7 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False, isola
         checks.append('Full material editor round trip clears orbit inertia and preserves the selected mesh, camera and loaded geometry')
         # Custom resources route to their owning material slot in the same editor.
         tab.locator('.assembly-texture-card[data-slot="Normal"]').click()
+        expect(tab.locator('#assembly-texture-actions').get_by_role('button', name='Edit material slot', exact=True)).to_have_count(0)
         tab.get_by_role('button', name='Edit texture slot',exact=True).click()
         tab.wait_for_selector('#material-overlay.active'); tab.wait_for_selector('#mattex0')
         maps[2]['game_rel'] = 'MyMod/T_UpdatedNormal'

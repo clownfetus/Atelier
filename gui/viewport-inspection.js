@@ -400,12 +400,14 @@ export function createViewportInspection(api) {
     loadOptionalArt(['/api/catalogue/hero/'+enc(hero)+'/signature'],img=>redeem('signature',img));
   }
   const studioImages=new Map();
-  function studioBackdrop(mode){
+  function studioBackdrop(mode, retry=false){
+    if (retry && studioImages.get(mode)?.failed) studioImages.delete(mode);
     if(!studioImages.has(mode)){
       const entry={image:null};
       studioImages.set(mode,entry);
       entry.loaded=new Promise(resolve=>loadOptionalArt(['/static/brand/backdrops/'+mode+'.webp'],image=>{
         entry.image=image;
+        entry.failed=!image;
         resolve(image);
         if(image && showcaseMode && $('viewport-backdrop').value===mode) drawShowcase();
       }));
@@ -904,9 +906,16 @@ export function createViewportInspection(api) {
     return originalPromise;
   }
 
+  let preparingComparison = false;
   async function chooseComparison(mode) {
     const request = ++requestedMode, stamp = revision;
-    if (mode === 'edited') { setComparison(mode); return; }
+    if (mode === 'edited') {
+      if (preparingComparison || comparison !== mode) api.notify('Edited textures and materials', 'info');
+      preparingComparison = false;
+      setComparison(mode);
+      return;
+    }
+    preparingComparison = true;
     $('viewport-status').textContent = 'Loading original game materials…';
     $('viewport-status').dataset.kind = 'info';
     try {
@@ -915,6 +924,8 @@ export function createViewportInspection(api) {
       setComparison(mode); $('viewport-status').textContent = mode === 'wipe' ? 'Original ← drag → Edited · 0 centres the split' : 'Original game textures and materials';
     } catch (error) {
       if (stamp === revision && request === requestedMode) api.notify(`Comparison unavailable: ${error.message}`, 'warning');
+    } finally {
+      if (request === requestedMode) preparingComparison = false;
     }
   }
 
@@ -1396,12 +1407,13 @@ export function createViewportInspection(api) {
       if (capture || cameraMove || weightedMotion || !api.ready() || bounds().isEmpty())
         throw Error('Wait for the model or camera to settle, then open the framing preview again.');
       const owner=api.references?.identity?.().generation ?? revision;
-      const backdropMode=viewport-backdrop.value;
+      const backdropMode=$('viewport-backdrop').value;
       if (showcaseMode && STUDIO_SHOWCASE_MODES.includes(backdropMode)) {
-        if (!await studioBackdrop(backdropMode).loaded)
-          throw Error('The selected backdrop could not load. Choose another backdrop and try again.');
+        if (!await studioBackdrop(backdropMode, true).loaded)
+          throw Error('The selected backdrop could not load. Try again or choose another backdrop.');
       }
-      if ((api.references?.identity?.().generation ?? revision)!==owner || capture || cameraMove || weightedMotion)
+      if ((api.references?.identity?.().generation ?? revision)!==owner || capture || cameraMove || weightedMotion ||
+          $('viewport-backdrop').value !== backdropMode)
         throw Error('The model or camera changed. Open the framing preview again.');
       const width=420;
       return withPreviewRenderer(width,width,()=>{
@@ -1735,7 +1747,7 @@ export function createViewportInspection(api) {
     try {
       const backdropMode = $('viewport-backdrop').value;
       if (showcaseMode && STUDIO_SHOWCASE_MODES.includes(backdropMode)) {
-        const image = await studioBackdrop(backdropMode).loaded;
+        const image = await studioBackdrop(backdropMode, true).loaded;
         controller.signal.throwIfAborted();
         if (!image) throw new Error('The selected backdrop could not load. Choose another backdrop and try again.');
       }
@@ -1919,7 +1931,7 @@ export function createViewportInspection(api) {
     clearUV();
     showcaseDuo?.clear();
     effects.clear(); finishCamera(false); finishLighting();
-    revision++; requestedMode++;
+    revision++; requestedMode++; preparingComparison = false;
     for (const pair of variants.values()) { pair.standard.dispose(); pair.flat.dispose();pair.toon.dispose(); }
     for (const material of originals.values()) material.dispose();
     for (const texture of textures) texture.dispose();

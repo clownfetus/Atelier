@@ -1264,6 +1264,10 @@ function selectPreviewMesh(value) {
 
 async function changeObjects(targets, apply, {automatic=false, attachments=true, requireAll=false}={}) {
   if(modelLoading || saving || visibilityBusy.size || inspection?.capturing()){buildObjectPanel();return;}
+  // The list is rebuilt while a part loads and again once controls can be used.
+  const list = $('viewport-obj-list'), control = document.activeElement;
+  const row = control.closest('#viewport-obj-list .vp-obj');
+  const part = row && objects[Array.from(list.children).indexOf(row)];
   surfaceIsolation.clear();
   const gen=generation;
   const pending=targets.filter(object=>!object.loaded);
@@ -1301,7 +1305,12 @@ async function changeObjects(targets, apply, {automatic=false, attachments=true,
   } catch(error) {
     if(gen===generation)note('The selected part could not load: '+error.message,'warning');
   } finally {
-    if(gen===generation){modelLoading=false;inspection?.setLoading(!!materialTask);refreshBlenderBtn();buildObjectPanel();}
+    if (gen === generation) {
+      modelLoading=false; inspection?.setLoading(!!materialTask); refreshBlenderBtn(); buildObjectPanel();
+      if (part && document.activeElement === document.body && $('viewport-model-menu').open && $('viewport-obj-section').open) {
+        list.children[objects.indexOf(part)]?.querySelector(control.localName)?.focus({preventScroll:true});
+      }
+    }
   }
 }
 
@@ -1428,7 +1437,12 @@ function buildObjectPanel() {
   $('viewport-obj-count').textContent = objects.length + (objects.length === 1 ? ' object' : ' objects');
   const bodies=objects.flatMap((object,index)=>object.kind==='weapon'?[]:[index]);
   const visible = bodies.filter(index=>objects[index].root.visible);
-  if (!visible.length && !modelLoading) $('viewport-model-menu').open=false;
+  if (!objects.length && !modelLoading) $('viewport-model-menu').open=false;
+  const editable = objects.find(o => o.root.visible);
+  const replace = $('viewport-mesh-edit');
+  replace.disabled = modelLoading || !editable;
+  replace.title = modelLoading ? 'Wait for the model to load.' : editable
+    ? 'Choose a replacement for ' + editable.name : 'Show a part to choose a replacement.';
   const select = $('viewport-model-choice');
   select.disabled=modelLoading;
   $('viewport-chroma').disabled=modelLoading;
@@ -3418,6 +3432,11 @@ window.addEventListener('keydown', e => {
     if (artwork.active()) { artwork.cancel(); return; }
     if (areaProof?.active()) { areaProof.clear(true); return; }
     if (recolour.picking()) { recolour.cancelPick(); return; }
+    if (e.target.matches?.('#assembly-search, #viewport-material-search') && e.target.value) {
+      e.target.value = '';
+      e.target.dispatchEvent(new Event('input', {bubbles:true}));
+      return;
+    }
     const menu = document.querySelector('#viewport-box .vp-menu[open]');
     if (menu) {menu.open=false;menu.querySelector('summary').focus();return;}
     if (skinVfx?.dismiss()) return;

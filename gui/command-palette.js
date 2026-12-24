@@ -55,19 +55,13 @@
 
   function staticCommands() {
     const project = window.atelierProject?.() || '';
-    const search = document.querySelector(
-      'body:not([data-page="workspace"]) #search-input, #workspace-choice:not([hidden]) #workspace-search, #viewport-overlay.mounted.active #viewport-material-search',
-    );
+    const search = window.currentSearchField?.();
     const cmds = [
       { group: 'Navigation', icon: 'layout-grid', label: 'Open Library', keywords: 'assets home browse', action: () => document.getElementById('page-library')?.click() },
       { group: 'Navigation', icon: 'palette', label: 'Open Recolour costume workspace', keywords: 'workspace skin studio', action: () => document.getElementById('page-workspace')?.click() },
       { group: 'Navigation', icon: 'folder-open', label: 'Switch project…', keywords: 'projects open create', action: () => window.openProjectPicker?.() },
-      { group: 'Navigation', icon: 'search', label: 'Focus search', shortcut: document.body.dataset.page === 'workspace' ? '' : 'Ctrl+F', keywords: 'find filter', disabled: () => !search || search.disabled, action: () => {
-        const advanced = search.closest('details#viewport-guided-advanced');
-        if (advanced) advanced.open = true;
-        search.focus(); search.select();
-        window.AtelierNorthContinuity?.destination(search);
-      } },
+      { group: 'Navigation', icon: 'search', label: 'Focus search', shortcut: 'Ctrl+F', keywords: 'find filter',
+        disabled: () => !search || search.disabled, action: () => window.focusCurrentSearch() },
       { group: 'Navigation', icon: 'refresh-cw', label: 'Refresh library view', keywords: 'reload grid', action: () => window.renderGrid?.() },
       { group: 'Mod tray', icon: 'download', label: 'Review & build mod…', keywords: 'export install pak', disabled: () => document.getElementById('install-btn')?.disabled, action: () => document.getElementById('install-btn')?.click() },
       { group: 'Mod tray', icon: 'plus', label: 'Add custom asset…', keywords: 'new texture mesh material', action: () => document.getElementById('add-asset-open')?.click() },
