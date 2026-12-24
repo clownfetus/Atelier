@@ -9,7 +9,7 @@
     ['material', 'Materials', 'Select the material and its new textures together to keep their links when you export.'],
     ['mesh', 'Meshes', 'Read only here. Save the JSON to see what the mod changes.'],
     ['animation', 'Animations', 'Read only here. Save the JSON to see what the mod changes.'],
-    ['sound', 'Sounds', 'Read only here. You can edit game sounds in Audio Studio.'],
+    ['sound', 'Sounds', "Read only for now. Atelier can't play or add sounds yet."],
     ['effect', 'Effects', 'Read only here. Save the JSON to see what the mod changes.'],
     ['data', 'Data', 'Read only.'],
     ['config', 'Config files', 'Read only. Config files change game settings rather than assets.'],
