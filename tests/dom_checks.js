@@ -87,7 +87,7 @@ vfxEditor = { game_rel: "VFX/Params/MPC_Ice", name: "MPC_Ice", kind: "mpc", grou
               vectors: [{ name: "IceGlow", rgba: [1, 0.8, 0.1, 1], inten: 1 }] };
 renderVfxEditor();
 const vfxHtml = document.getElementById("vfx-body").innerHTML;
-for (const n of ["Vector parameters", "Scalar parameters", "mpcColor(0", "mpcScalar(0", "global",
+for (const n of ["Vector parameters", "Scalar parameters", "mpcColor(0", "mpcScalar(0", "Global parameters", "every material",
                  'class="mat-hex"'])
   if (!vfxHtml.includes(n)) throw new Error("MPC editor missing: " + n);
 mpcColorText(0, { value: "255 0 0", classList: { add(){}, remove(){} } });

@@ -53,15 +53,41 @@
     },
   ];
 
+  // The shortcut and the palette share one destination. A mounted Studio may
+  // still exist behind the costume chooser while the workspace changes page.
+  function currentSearchField(origin) {
+    const tray = origin?.closest?.('#sidebar') && document.getElementById('tray-search');
+    if (tray?.getClientRects?.().length) return tray;
+    const chooser = document.querySelector('body[data-page="workspace"] #workspace-choice:not([hidden]) #workspace-search');
+    if (chooser?.getClientRects().length) return chooser;
+    if (document.getElementById('viewport-overlay')?.classList.contains('active')) {
+      const parts = document.getElementById('assembly-search');
+      if (parts?.getClientRects().length) return parts;
+      const materials = document.getElementById('viewport-material-search');
+      return materials?.getClientRects().length || materials?.closest('#viewport-guided-advanced:not([hidden])')
+        ? materials : null;
+    }
+    return document.body.dataset.page === 'workspace' ? null : document.getElementById('search-input');
+  }
+
+  function focusSearch(field) {
+    if (!field || field.disabled) return;
+    const advanced = field.closest('details#viewport-guided-advanced');
+    if (advanced) advanced.open = true;
+    field.focus();
+    field.select();
+    window.AtelierNorthContinuity?.destination(field);
+  }
+
   function staticCommands() {
     const project = window.atelierProject?.() || '';
-    const search = window.currentSearchField?.();
+    const search = currentSearchField(cmdOpener);
     const cmds = [
       { group: 'Navigation', icon: 'layout-grid', label: 'Open Library', keywords: 'assets home browse', action: () => document.getElementById('page-library')?.click() },
       { group: 'Navigation', icon: 'palette', label: 'Open Recolour costume workspace', keywords: 'workspace skin studio', action: () => document.getElementById('page-workspace')?.click() },
       { group: 'Navigation', icon: 'folder-open', label: 'Switch project…', keywords: 'projects open create', action: () => window.openProjectPicker?.() },
       { group: 'Navigation', icon: 'search', label: 'Focus search', shortcut: 'Ctrl+F', keywords: 'find filter',
-        disabled: () => !search || search.disabled, action: () => window.focusCurrentSearch() },
+        disabled: () => !search || search.disabled, action: () => focusSearch(search) },
       { group: 'Navigation', icon: 'refresh-cw', label: 'Refresh library view', keywords: 'reload grid', action: () => window.renderGrid?.() },
       { group: 'Mod tray', icon: 'download', label: 'Review & build mod…', keywords: 'export install pak', disabled: () => document.getElementById('install-btn')?.disabled, action: () => document.getElementById('install-btn')?.click() },
       { group: 'Mod tray', icon: 'plus', label: 'Add custom asset…', keywords: 'new texture mesh material', action: () => document.getElementById('add-asset-open')?.click() },
@@ -445,6 +471,12 @@
   document.addEventListener('keydown', event => {
     if (event.defaultPrevented || event.isComposing) return;
     const otherSurface = '.overlay.active:not(.mounted), dialog[open], #ctx-menu.active:not([data-folding])';
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f') {
+      if (document.querySelector('.overlay.active:not(#viewport-overlay), dialog[open], #ctx-menu.active:not([data-folding])')) return;
+      event.preventDefault();
+      focusSearch(currentSearchField(event.target));
+      return;
+    }
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
       if (cmdOverlay?.classList.contains('active')) {
         event.preventDefault();

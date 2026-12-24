@@ -1351,40 +1351,12 @@ document.addEventListener('mouseup', e => {
   document.getElementById(e.button === 3 ? 'btn-back' : 'btn-forward').click();
 }, {capture: true});
 
-function currentSearchField(origin) {
-  const tray = origin?.closest?.('#sidebar') && document.getElementById('tray-search');
-  if (tray?.getClientRects?.().length) return tray;
-  if (document.getElementById('viewport-overlay')?.classList.contains('active')) {
-    const parts = document.getElementById('assembly-search');
-    if (parts?.getClientRects().length) return parts;
-    const materials = document.getElementById('viewport-material-search');
-    return materials.getClientRects().length || materials.closest('#viewport-guided-advanced:not([hidden])')
-      ? materials : null;
-  }
-  return document.getElementById(document.body.dataset.page === 'workspace' ? 'workspace-search' : 'search-input');
-}
-
-function focusCurrentSearch(origin) {
-  const field = currentSearchField(origin);
-  if (!field || field.disabled) return;
-  const advanced = field.closest('details#viewport-guided-advanced');
-  if (advanced) advanced.open = true;
-  field.focus();
-  field.select();
-  window.AtelierNorthContinuity?.destination(field);
-}
-
 document.addEventListener("keydown", e => {
   if (e.altKey && document.body.dataset.page!=='workspace' && !document.querySelector('.overlay.active, dialog[open]') &&
       !e.target.closest('input, textarea, select, [contenteditable="true"]')) {
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault(); document.getElementById(e.key === 'ArrowLeft' ? 'btn-back' : 'btn-forward').click();
     } else if (e.key === 'ArrowUp') { e.preventDefault(); libraryParent(); }
-  }
-  if (!e.defaultPrevented && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f" &&
-      !document.querySelector('.overlay.active:not(#viewport-overlay), dialog[open]')) {
-    e.preventDefault();
-    focusCurrentSearch(e.target);
   }
 });
 
