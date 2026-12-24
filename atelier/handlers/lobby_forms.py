@@ -137,6 +137,9 @@ def installed_forms(skin_id):
     from atelier.handlers.costume_components import future_foundation_source
 
     skin_id = future_foundation_source(skin_id) or skin_id
+    if skin_id in ('1022001', '1022102') and (forms := _held_weapon_forms(
+            skin_id, meshstudio.is_stock_cap_shield, attachment=meshstudio.body_attachment)):
+        return forms
     if skin_id.startswith('1046') and (forms := _held_weapon_forms(skin_id, meshstudio.is_adam_staff)):
         return forms
     if skin_id.startswith('1058') and (forms := _held_weapon_forms(skin_id, meshstudio.is_gambit_pole)):

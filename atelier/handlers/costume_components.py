@@ -93,11 +93,13 @@ def actor_record(document, actor, lobby=False):
         direct = entry.get('OuterIndex') == owner and i == fields.get(component)
         is_body = direct and component == field
         properties = gallery_scene._properties(entry.get('Data'))
-        # Magneto's default halo component is parented to the body mesh.
-        ring = (not lobby and component == 'RingMesh' and actor.startswith('Characters/1037/')
+        # Magneto's halo and Captain America's stock shield are named body
+        # components. Their ChildBPs can inherit the mesh but replace its paint.
+        body_gear = (not lobby and (component == 'RingMesh' and actor.startswith('Characters/1037/')
+                     or component == 'Shield' and actor.startswith('Characters/1022/'))
                 and type(fields.get(field)) is int and properties.get('AttachParent') == fields[field]
                 and not {'AttachSocketName', 'RelativeLocation', 'RelativeRotation', 'RelativeScale3D'} & properties.keys())
-        direct_weapon = direct and (re.fullmatch(r'Weapon[1-9][0-9]*', component) or ring)
+        direct_weapon = direct and (re.fullmatch(r'Weapon[1-9][0-9]*', component) or body_gear)
         class_template = component.endswith('_GEN_VARIABLE') and entry.get('OuterIndex') == class_index
         if not (is_body or direct_weapon or class_template):
             continue
@@ -253,7 +255,7 @@ def installed_components(skin_id, lobby=False):
                     raise RuntimeError('The installed costume actor has no readable class default: ' + actor)
                 return record
 
-            version = 3 if not lobby and actor.startswith('Characters/1037/') else 2
+            version = 3 if not lobby and actor.startswith(('Characters/1037/', 'Characters/1022/')) else 2
             return gallery_scene._cached(root, f'costume-component-v{version}:{mode}:{actor}', read_record)
 
         result = []
@@ -265,5 +267,5 @@ def installed_components(skin_id, lobby=False):
         return result
 
     # Older lobby records may have cached no components for a colour row.
-    version = 6 if lobby else (4 if skin_id.startswith('1037') else 3)
+    version = 6 if lobby else (4 if skin_id.startswith(('1037', '1022')) else 3)
     return gallery_scene._cached(root, f'costume-components-v{version}:{mode}:{skin_id}', build)

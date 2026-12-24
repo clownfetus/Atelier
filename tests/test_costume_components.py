@@ -136,6 +136,51 @@ class CostumeComponentTests(unittest.TestCase):
         self.assertFalse(any(row['kind'] == 'weapon' for row in
                              costumes._effective_components(child, resolve, lambda path: path, '1037')))
 
+    def test_galacta_shield_uses_the_costume_paint_on_the_inherited_mesh(self):
+        base, skin = 'Characters/1022/1022001', 'Characters/1022/1022102'
+        root, child = base + '/1022001_ChildBP', skin + '/1022102_ChildBP'
+        body = base + '/Meshes/SK_1022_1022001'
+        shield = base + '/Weapons/Shield/Meshes/WP_1022001_Shield'
+        paint = skin + '/Materials/MI_1022102_VibraniumShield_Weapon'
+        docs = {root: actor_document(root, mesh=body), child: actor_document(child, root)}
+        for record in docs.values():
+            record['Exports'][0]['Data'].append(field('Shield', 4))
+        docs[root]['Exports'].append({'ObjectName':'Shield', 'ClassIndex':-1, 'OuterIndex':1,
+            'Data':[field('AttachParent', 3), field('SkeletalMeshAsset_SoftPtr', soft(shield))]})
+        docs[child]['Imports'].append({'ObjectName':'Shield', 'OuterIndex':-3})
+        docs[child]['Exports'].append({'ObjectName':'Shield', 'ClassIndex':-1, 'OuterIndex':1, 'TemplateIndex':-5,
+            'Data':[field('AttachParent', 3), field('Materials_SoftPtr', [field('0', soft(paint))])]})
+        def resolve():
+            return costumes._effective_components(child, lambda actor: costumes.actor_record(docs[actor], actor),
+                                                   lambda path: path, '1022')
+        self.assertIn({'kind':'weapon', 'game_rel':shield, 'materials':[paint]}, resolve())
+        docs[root]['Exports'][3]['Data'][0] = field('AttachParent', 2)
+        self.assertFalse(any(r['kind'] == 'weapon' for r in resolve()))
+
+    def test_captain_america_stock_shield_only_follows_a_declared_visible_component(self):
+        from atelier.handlers import lobby_forms
+        base = 'Characters/1022/1022001'
+        body = base + '/Meshes/SK_1022_1022001'
+        shield = base + '/Weapons/Shield/Meshes/WP_1022001_Shield'
+        gear = {'kind':'weapon', 'shape':'0', 'game_rel':shield}
+        def parts(skin, lobby=False):
+            return [{'kind':'body', 'game_rel':body + ('_Lobby' if lobby else ''), 'shape':'0'}, gear]
+        fallback = [{'shape':'0', 'meshes':[{'kind':'body', 'game_rel':body + '_Lobby'}]}]
+        with patch.object(costumes, 'installed_components', side_effect=parts), \
+                patch('atelier.paths.skin_entries', return_value=[]), \
+                patch.object(lobby_forms.gallery_scene, '_cached', return_value=fallback):
+            for rows in [meshstudio.skin_meshes('1022102'), lobby_forms.installed_forms('1022102')[0]['meshes']]:
+                self.assertEqual([r['game_rel'] for r in rows[1:]], [shield])
+                self.assertTrue(rows[1]['auto_equip'])
+                self.assertEqual(rows[1]['attachment'], {'socket':'wp_con_l_pos', 'anchor':'Shield_Root'})
+            gear['game_rel'] = shield.replace('/Shield/', '/Effects/')
+            self.assertEqual(len(meshstudio.skin_meshes('1022102')), 1)
+            self.assertEqual(len(lobby_forms.installed_forms('1022102')[0]['meshes']), 1)
+            gear['game_rel'] = shield
+            gear['shape'] = '1'
+            self.assertEqual(len(meshstudio.skin_meshes('1022102')), 1)
+            self.assertEqual(len(lobby_forms.installed_forms('1022102')[0]['meshes']), 1)
+
     def test_own_body_wins_without_decoding_costume_actors(self):
         with patch('atelier.paths.skin_entries', return_value=[(BODY + '.uasset', '')]), \
                 patch.object(costumes, 'installed_components') as lookup:

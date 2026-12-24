@@ -156,7 +156,14 @@ _MANUAL_WEAPONS = {
 }
 
 
+def is_stock_cap_shield(game_rel):
+    return game_rel.casefold() == 'characters/1022/1022001/weapons/shield/meshes/wp_1022001_shield'
+
+
 def body_attachment(game_rel):
+    if is_stock_cap_shield(game_rel):
+        # The stock ShowBP places the component here, above the left hand.
+        return {'socket': 'wp_con_l_pos', 'anchor': 'Shield_Root'}
     if is_phoenix_force(game_rel) or is_squirrel_companion(game_rel):
         return {'socket': 'root', 'anchor': 'root'}
     if side := star_lord_gun_side(game_rel):
@@ -407,6 +414,17 @@ def skin_meshes(skin_id):
                     if part['shape'] == '0' and part['kind'] == 'weapon'
                     and (side := star_lord_gun_side(part['game_rel'])) and side not in sides}
             own.extend(_indexed_meshes(skin_id, sorted(guns)))
+    if skin_id in ('1022001', '1022102') and any(row['kind'] == 'body' for row in own):
+        from atelier.handlers.costume_components import installed_components
+
+        # This older rig uses WP_ without SK_. Only the resolved Shield
+        # component is eligible, never every WP_ file under the character.
+        for part in installed_components(skin_id):
+            path = part['game_rel']
+            if part['shape'] == '0' and part['kind'] == 'weapon' and is_stock_cap_shield(path):
+                own.append({'name': path.rsplit('/', 1)[-1], 'game_rel': path, 'kind': 'weapon',
+                            'auto_equip': True, 'attachment': body_attachment(path), 'preview_label': 'Shield'})
+                break
     if skin_id in ('1037005', '1037500') and any(row['kind'] == 'body' for row in own):
         from atelier.handlers.costume_components import installed_components
 
