@@ -186,6 +186,12 @@ const pbrMaterialDefaults = new WeakMap();
 function clearPbrDetail() {
   invalidateFrame();
   pbrRevision++;
+  $('viewport-pbr')?.removeAttribute('aria-description');
+  const status = $('viewport-status');
+  if (status?.firstElementChild?.hasAttribute('data-surface-detail')) {
+    status.replaceChildren();
+    status.dataset.kind = 'info';
+  }
   for (const mats of Object.values(matsByName)) {
     for (const m of mats) {
       if (m.normalMap && pbrOwnedTextures.has(m.normalMap)) m.normalMap = null;
@@ -214,7 +220,20 @@ async function applyPbrDetail(enabled) {
   const gen = generation, matGen = materialGeneration;
   const jobs = [];
   const pendingByUrl = new Map();
-  let count = 0;
+  const missing = new Set();
+  let authored = false;
+  // A texture retry or a later edit has priority over this optional layer.
+  const status = $('viewport-status');
+  const message = document.createElement('span');
+  message.dataset.surfaceDetail = '';
+  if ($('viewport-material-retry').hidden && !status.querySelector('button')) status.replaceChildren(message);
+  function describe(text, kind) {
+    btn?.setAttribute('aria-description', text);
+    if (message.parentNode !== status) return;
+    message.textContent = text;
+    message.title = text;
+    status.dataset.kind = kind;
+  }
   const getPbrTex = url => {
     let p = pendingByUrl.get(url);
     if (!p) {
@@ -241,11 +260,13 @@ async function applyPbrDetail(enabled) {
     if (!mats.length) continue;
     const roles = textureRoles(info);
     const detail = characterSurfaceDetails(info, roles);
-    if (mats.some(m => m.normalMap?.userData.surfaceDetail || m.roughnessMap?.userData.surfaceDetail)) count++;
+    if (mats.some(m => m.normalMap?.userData.surfaceDetail || m.roughnessMap?.userData.surfaceDetail)) authored = true;
     const ver = info.tex_ver || {};
     const loadMap = async (texRel, kind) => {
       const url = `/api/texture_png?game_rel=${encodeURIComponent(texRel)}&v=${encodeURIComponent(ver[texRel] || '0')}&max_dim=1024`;
-      const tex = await getPbrTex(url);
+      let tex;
+      try { tex = await getPbrTex(url); }
+      catch { missing.add(url); return; }
       if (!tex || rev !== pbrRevision || gen !== generation || matGen !== materialGeneration || !pbrDetailOn) return;
       for (const m of mats) {
         if (!pbrMaterialDefaults.has(m)) pbrMaterialDefaults.set(m, { roughness: m.roughness, metalness: m.metalness });
@@ -260,23 +281,23 @@ async function applyPbrDetail(enabled) {
         }
         m.needsUpdate = true;
       }
-      count++;
       invalidateFrame();
     };
-    if (roles.normal && !detail.normal) jobs.push(loadMap(roles.normal, 'normal').catch(() => {}));
-    if (roles.orm && !detail.orm) jobs.push(loadMap(roles.orm, 'orm').catch(() => {}));
+    if (roles.normal && !detail.normal) jobs.push(loadMap(roles.normal, 'normal'));
+    if (roles.orm && !detail.orm) jobs.push(loadMap(roles.orm, 'orm'));
   }
   if (!jobs.length) {
-    note(count ? 'Authored surface detail is already active.' : 'No Normal or ORM maps were listed on this model.', 'info');
+    describe(authored ? 'Authored surface detail is already active.' : 'No Normal or ORM maps were listed on this model.', 'info');
     return;
   }
-  const status = $('viewport-status');
-  if (status) status.textContent = `Loading surface detail (${jobs.length} maps)…`;
-  await Promise.allSettled(jobs);
-  if (rev === pbrRevision && gen === generation && matGen === materialGeneration && pbrDetailOn && status) {
-    status.textContent = count ? `Surface detail active (${count} maps)` : 'Surface detail unavailable';
-    status.dataset.kind = count ? 'success' : 'warning';
-  }
+  describe('Loading surface detail…', 'info');
+  const outcomes = await Promise.allSettled(jobs);
+  if (rev !== pbrRevision || gen !== generation || matGen !== materialGeneration || !pbrDetailOn) return;
+  const total = pendingByUrl.size;
+  if (outcomes.some(item => item.status === 'rejected')) describe('Some surface detail could not be applied.', 'warning');
+  else if (missing.size === total) describe('Extra surface maps unavailable.', 'warning');
+  else if (missing.size) describe(`Surface detail · ${total - missing.size} of ${total} extra maps loaded`, 'warning');
+  else describe('Surface detail active', 'success');
 }
 
 $('viewport-pbr')?.addEventListener('click', () => applyPbrDetail(!pbrDetailOn));

@@ -1904,17 +1904,24 @@ export function createViewportInspection(api) {
       renderer.setPixelRatio(1); renderer.setSize(rw, rh, false);
       camera.aspect = rw / rh; camera.updateProjectionMatrix();
       frame(true); render(true);
-      const assets = window.AtelierAssetEditors?.projectAssets?.() || [];
+      const editor = window.AtelierAssetEditors;
+      const project = api.context?.()?.project;
+      const ready = editor?.projectAssetsReady?.(project) !== false;
+      const assets = ready ? editor?.projectAssets?.() || [] : [];
       const included = assets.filter(i => i.selected !== false);
-      const counts = window.AtelierMotion.countPieces(included.length ? included : assets);
+      // Preserve a whole-project sheet for an empty selection. Its scope must
+      // be clear on the PNG even when it is viewed away from the Mod tray.
+      const counts = ready ? window.AtelierMotion.countPieces(included.length ? included : assets) : null;
+      const compositionLabel = included.length ? 'INCLUDED IN MOD'
+        : assets.length ? 'PROJECT CONTENTS · NONE INCLUDED' : 'PROJECT CONTENTS';
       const title = ($('viewport-capture-name').value.trim() || $('viewport-title').textContent).slice(0, 80);
-      const subtitle = api.context?.()?.project ? `Project · ${api.context().project}` : 'Model Studio capture';
+      const subtitle = project ? `Project · ${project}` : 'Model Studio capture';
       const sheet = window.AtelierMotion.composeSpecSheet({
         title,
         subtitle,
         heroCanvas: renderer.domElement,
         swatches: palette(),
-        counts,
+        counts, compositionLabel,
       });
       const blob = await toBlob(sheet, 'image/png');
       handoff.deliver(blob, '-spec-sheet.png');

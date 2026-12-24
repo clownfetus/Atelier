@@ -386,6 +386,7 @@
     heroImage = null,
     swatches = [],
     counts = null,
+    compositionLabel = 'MOD COMPOSITION',
     meta = '',
   } = {}) {
     const W = 1200, H = 675;
@@ -519,10 +520,13 @@
     ctx.font = '600 11px "Fragment Mono", ui-monospace, monospace';
     ctx.fillText('COLOUR PALETTE', rx, palY);
 
-    const uniqueSwatches = [...new Set((swatches || [])
+    const chipList = [...new Set((swatches || [])
       .map(s => String(s || '').trim().toUpperCase())
       .filter(s => /^#[0-9A-F]{6}$/.test(s)))].slice(0, 8);
-    const chipList = uniqueSwatches.length ? uniqueSwatches : [cTex, cMesh, cMat];
+    if (!chipList.length) {
+      ctx.font = '500 14px "Inter", system-ui, sans-serif';
+      ctx.fillText('No colours sampled.', rx, palY + 40);
+    }
     const cols = 4;
     const chipGap = 10;
     const chipW = Math.floor((rw - chipGap * (cols - 1)) / cols);
@@ -543,41 +547,52 @@
     });
 
     // Mod Composition Strip section
-    const compY = palY + 14 + Math.ceil(chipList.length / cols) * 68 + 20;
+    const compY = palY + 14 + Math.max(1, Math.ceil(chipList.length / cols)) * 68 + 20;
     ctx.fillStyle = rule;
     ctx.fillRect(rx, compY - 12, rw, 1);
     ctx.fillStyle = muted;
     ctx.font = '600 11px "Fragment Mono", ui-monospace, monospace';
-    ctx.fillText('MOD COMPOSITION', rx, compY + 10);
+    ctx.fillText(compositionLabel, rx, compY + 10);
 
-    const c = counts || { texture: 1, mesh: 1, material: 1, vfx: 0, other: 0 };
+    const c = counts || {};
     const entries = [
       ['texture', c.texture || 0, cTex, 'TEX'],
       ['mesh', c.mesh || 0, cMesh, 'MSH'],
       ['material', c.material || 0, cMat, 'MAT'],
       ['vfx', c.vfx || 0, cVfx, 'VFX'],
+      ['other', c.other || 0, muted, 'OTHER'],
     ].filter(([, n]) => n > 0);
     const totalCount = entries.reduce((sum, [, n]) => sum + n, 0) || 1;
     const barY = compY + 24;
+    if (!entries.length) {
+      ctx.font = '500 14px "Inter", system-ui, sans-serif';
+      ctx.fillText(counts ? 'No project edits.' : 'Project counts unavailable.', rx, barY + 14);
+    }
     const gap = 3;
     const availW = rw - Math.max(0, entries.length - 1) * gap;
-    let bx = rx;
-    for (const [, n, col] of entries) {
-      const segW = Math.max(12, Math.round((n / totalCount) * availW));
+    let bx = rx, remaining = totalCount;
+    let width = availW;
+    for (const [i, [, n, col]] of entries.entries()) {
+      const room = width - 3 * (entries.length - i - 1);
+      const segW = Math.min(room, Math.max(3, Math.round((n / remaining) * width)));
       ctx.fillStyle = col;
       ctx.fillRect(bx, barY, segW, 10);
       bx += segW + gap;
+      remaining -= n;
+      width -= segW;
     }
 
-    let lx = rx;
+    let lx = rx, ly = barY + 20;
     ctx.font = '600 11px "Fragment Mono", ui-monospace, monospace';
     for (const [, n, col, label] of entries) {
-      ctx.fillStyle = col;
-      ctx.fillRect(lx, barY + 20, 8, 8);
-      ctx.fillStyle = ink;
       const text = `${n} ${label}`;
-      ctx.fillText(text, lx + 12, barY + 28);
-      lx += ctx.measureText(text).width + 26;
+      const labelWidth = ctx.measureText(text).width + 12;
+      if (lx + labelWidth > rx + rw) { lx = rx; ly += 20; }
+      ctx.fillStyle = col;
+      ctx.fillRect(lx, ly, 8, 8);
+      ctx.fillStyle = ink;
+      ctx.fillText(text, lx + 12, ly + 8);
+      lx += labelWidth + 14;
     }
 
     // Footer brand mark + metadata
