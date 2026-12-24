@@ -389,6 +389,14 @@
     if(hair.open)showStatus('Preview a style before saving it to the Mod tray.');
     for(const button of targets.querySelectorAll('button[data-mesh]'))button.setAttribute('aria-pressed',String(button.dataset.mesh===target.game_rel));
   }
+  function replacementTarget(target){
+    if(target.kind==='body'||target.kind==='weapon')return target;
+    // Library paths may lack the kind supplied by skin_meshes. Match meshstudio's
+    // singular weapon folders and its Caption body exception in that case.
+    const weapon=/\/weapons\/|^Characters\/\d{4}\/\d{7}\/weapon\//i.test(target.game_rel)
+      && !/\/weapons?\/caption\/meshes\//i.test(target.game_rel);
+    return {...target,kind:weapon?'weapon':'body'};
+  }
   function targetButton(target){
     const button=el('button',target.name||target.game_rel.split('/').at(-1),'btn mesh-edit-target');button.type='button';button.dataset.mesh=target.game_rel;
     button.setAttribute('aria-pressed',String(target.game_rel===item.game_rel));button.title=target.game_rel;button.disabled=busy;
@@ -411,7 +419,7 @@
       for(const row of meshes){
         if(!row?.game_rel||skinOf(row.game_rel)!==skin||seen.has(row.game_rel))continue;
         seen.add(row.game_rel);
-        const entry={...row,kind:/\/Weapons\//i.test(row.game_rel)?'weapon':'body'};
+        const entry=replacementTarget(row);
         (entry.kind==='weapon'?weaponList:bodyList).append(targetButton(entry));
       }
       if(incoming.childElementCount)window.AtelierPolish?.play(incoming,[{translate:'0 -4px'},{translate:'0 0'}]);
@@ -561,12 +569,12 @@
     if(!overlay)init();
     window.AtelierMaterialSaveFeedback?.stopRetiring(overlay);
     if(busy){overlay.classList.add('active');showMotion();panel.focus();return;}
-    if(AtelierViewport?.hasPendingEdits()){AtelierViewport.focusPendingEdits();toast('Save or revert the current recolours before replacing a model.','warning');return;}
+    if(AtelierViewport?.hasPendingEdits()){AtelierViewport.focusPendingEdits();return;}
     if(!context.preserveViewport)await AtelierViewport?.close();
     if(!context.preserveViewport && document.querySelector('#viewport-overlay.active'))return;
     if(!target?.game_rel)return;
     returnContext={...context,project:atelierProject()};
-    opener=document.activeElement;selectTarget({...target,kind:/\/Weapons\//i.test(target.game_rel)?'weapon':'body'});
+    opener=document.activeElement;selectTarget(replacementTarget(target));
     for(const [key,control] of Object.entries(importControls)){
       if(control.tagName==='SELECT')control.value=control.dataset.default||'auto';
       else if(control.type==='number')control.value=control.defaultValue;
