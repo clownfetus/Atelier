@@ -149,6 +149,18 @@ async function revealInExplorer(gameRel, project) {
   }
 }
 
+async function showProjectFolder() {
+  const project = _activeProjectName;
+  try {
+    const response = await projectFetch("/api/open_projects_folder", {method:"POST"}, project);
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !result?.ok) throw new Error(result?.error || "Could not open the project folder.");
+    if (project === _activeProjectName) toast("Project folder opened", "success");
+  } catch (error) {
+    if (project === _activeProjectName) toast(error.message || "Could not open the project folder.", "warning", 6000);
+  }
+}
+
 // Toasts fold away through AtelierPolish.leave when it is available; otherwise they go at once.
 function leaveToast(el, remove) {
   try { if (window.AtelierPolish?.leave) { window.AtelierPolish.leave(el, remove); return; } } catch (_) { /* Fall through. */ }
@@ -742,7 +754,7 @@ async function renderGrid(focusPath = null, direction = 'forward', savedPosition
   try {
     const data = await api(`/api/browse?path=${encodeURIComponent(path)}`);
     if (requestId !== _gridRequest || project !== _activeProjectName) return;
-    if (data.error) throw new Error(data.error);
+    if (!Array.isArray(data)) throw new Error(data?.error || "The asset list is unavailable.");
     allItems = data;
     checkIndexWarnings();   // fire-and-forget; reports at most once per session
     checkStaleMips();       // same: at most once, and only when there is something to say
@@ -775,6 +787,9 @@ async function renderGrid(focusPath = null, direction = 'forward', savedPosition
       const destination = focusElsewhere ? null : focusPath;
       buildGrid(data.map(_makeCard), false, destination, position);
       AtelierLibraryTools.restorePosition(area, position, destination);
+      if (!focusElsewhere && opener?.id === 'library-retry') {
+        (area.querySelector('.card[tabindex="0"]') || document.getElementById('search-input')).focus();
+      }
       _gridStatus = 'ready';
       renderBreadcrumbs();
       _gridRenderedPath = path;
@@ -788,18 +803,39 @@ async function renderGrid(focusPath = null, direction = 'forward', savedPosition
       await window.AtelierContinuity.library(_gridRenderedPath, path, direction, commit);
     } else commit();
 
-    // buildGrid already set Edit all from this exact projection.
+    return current() && _gridStatus === 'ready';
   } catch (e) {
     if (requestId !== _gridRequest || project !== _activeProjectName) return;
     _gridStatus = 'error';
     const failure = document.createElement("div"); failure.id = "empty-state";
-    failure.textContent = e.message; area.replaceChildren(failure);
+    const message = document.createElement('p');
+    message.setAttribute('role','alert');
+    message.textContent = e.message;
+    const retry = document.createElement('button');
+    retry.id = 'library-retry';
+    retry.className = 'btn';
+    retry.type = 'button';
+    retry.textContent = 'Try again';
+    retry.addEventListener('click', () => {
+      if (!current()) return;
+      retry.setAttribute('aria-disabled', 'true');
+      renderGrid(focusPath, direction, position);
+    });
+    const retryFocused = opener?.id === 'library-retry' &&
+      (document.activeElement === opener || document.activeElement === document.body);
+    failure.append(message, retry);
+    area.replaceChildren(failure);
+    if (retryFocused) retry.focus();
     area.setAttribute('aria-busy', 'false');
+    showLibrarySpecimen(null);
+    document.getElementById('bulk-material-open').hidden = true;
+    document.getElementById('bulk-widget-open').hidden = true;
     renderLibraryBanner(path);
     renderBreadcrumbs();
     window.AtelierEmptyGlyph?.mount(failure, "error");
     document.getElementById("library-count").textContent = "Could not load assets";
     window.AtelierPolish?.startupDone();
+    return false;
   }
 }
 
@@ -1155,8 +1191,17 @@ function updateImportedCard(gameRel, record) {
   const q=_libraryQuery().toLowerCase();
   const filtered = AtelierLibraryTools.filter(allItems.map(_makeCard), q);
   const cards = AtelierLibraryTools.sort(filtered, {home: !nav.path});
-  if (!cards.length) {buildGrid(allItems.map(_makeCard));return;}
   const key=card=>card.rel_path||card.game_rel||card.label;
+  // An edit can move an asset into or out of the current status filter.
+  // Rebuild that projection before losing the focused card's position.
+  if (!cards.length || !!button !== cards.some(card => card.game_rel === gameRel)) {
+    const index = button && button.contains(document.activeElement)
+      ? [...grid.querySelectorAll('.card')].indexOf(button) : -1;
+    const next = index >= 0 && cards[Math.min(index, cards.length - 1)];
+    buildGrid(allItems.map(_makeCard), false, next ? key(next) : null);
+    if (index >= 0 && !next) document.getElementById('library-clear').focus();
+    return;
+  }
   const roots=new Map([...grid.querySelectorAll('.card')].map(node=>{
     let root=node;while(root.parentElement!==grid)root=root.parentElement;
     return [node.dataset.libraryPath,root];
@@ -5612,6 +5657,7 @@ function _applyActiveProject(name) {
   window.AtelierEmptyAssetsUI?.begin();
   if (name !== _activeProjectName) {
     _sidebarUnavailable = null;
+    window.AtelierAssetRefs?.projectChanged?.();
     cancelRosterOpen();
     resetLibraryTrail();
     window.AtelierTrash?.close();
@@ -5891,9 +5937,11 @@ document.getElementById("menu-btn").addEventListener("click", e => {
       ...(next?.resume ? [next] : []),
       { icon: "folder-open", label: "My projects", action: openProjectPicker },
       { icon: "rotate-ccw", label: "Recently deleted…", action: () => window.AtelierTrash?.open() },
-      { icon: "refresh-cw", label: "Refresh view", action: () => renderGrid().then(() => toast("Refreshed view", "success")) },
+      { icon: "refresh-cw", label: "Refresh view", action: async () => {
+        if (await renderGrid()) toast("Refreshed view", "success");
+      } },
       ...(next && !next.resume ? [next] : []),
-      { icon: "folder-search", label: "Show in Explorer", action: () => { projectFetch("/api/open_projects_folder", {method: "POST"}); toast("Explorer opened", "success"); } },
+      { icon: "folder-search", label: "Show in Explorer", action: showProjectFolder },
       { icon: "package-open", label: "Open export folder", action: async () => {
         try {
           const result = await api("/api/open_export_folder", {method:"POST", body:"{}"});

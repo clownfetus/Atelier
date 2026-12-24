@@ -4,6 +4,7 @@
 
   let dialog = null;
   let opener = null;
+  let usage = null;
   let activeCheckId = 0;
 
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -27,11 +28,25 @@
     dialog.querySelector('#ar-close').addEventListener('click', close);
     dialog.querySelector('#ar-done').addEventListener('click', close);
     dialog.addEventListener('click', e => { if (e.target === dialog) close(); });
-    dialog.addEventListener('close', () => { if (opener?.isConnected) opener.focus(); });
+    dialog.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    });
+    dialog.addEventListener('close', () => {
+      if (dialog.open) return; // A later asset already owns the dialog.
+      usage?.abort();
+      usage = null;
+      if (opener?.isConnected) opener.focus();
+      opener = null;
+    });
     return dialog;
   }
 
-  async function runSafeFork(gameRel, fileType, customName, triggerBtn) {
+  async function runSafeFork(gameRel, fileType, customName, triggerBtn, current) {
+    if (!current() || triggerBtn?.disabled) return;
+    const project = window.atelierProject?.();
     if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = 'Creating private copy…'; }
     try {
       const fetchFn = window.atelierFetch || fetch;
@@ -43,15 +58,20 @@
           file_type: fileType || undefined,
           name: (customName || '').trim() || undefined,
         }),
-      }).then(r => r.json());
+      }, project).then(r => r.json());
       if (!res.ok) throw new Error(res.error || 'Could not create a private copy.');
+      if (project !== window.atelierProject?.()) {
+        window.toast?.(`Private copy added to ${project}.`, 'success', 6000);
+        return res;
+      }
       window.toast?.(res.hint || 'Private copy added to your project.', 'success', 6000);
       window.dispatchEvent(new CustomEvent('atelier-asset-added', { detail: res.asset }));
       window.loadSidebar?.();
-      if (dialog?.open) dialog.close();
+      if (dialog?.open && current() && dialog.contains(triggerBtn)) dialog.close();
       return res;
     } catch (err) {
-      window.toast?.(err.message || 'Safe Fork failed.', 'error', 6000);
+      const prefix = project === window.atelierProject?.() ? '' : project + ' · ';
+      window.toast?.(prefix + (err.message || 'Could not create a private copy.'), 'warning', 6000);
       return null;
     } finally {
       if (triggerBtn && triggerBtn.isConnected) {
@@ -64,24 +84,45 @@
   async function openUsage(gameRel, triggerEl) {
     if (!gameRel) return;
     ensureDialog();
+    usage?.abort();
+    const request = usage = new AbortController();
+    const project = window.atelierProject?.();
+    const current = () => dialog.open && usage === request && window.atelierProject?.() === project;
     opener = triggerEl || document.activeElement;
     dialog.querySelector('#ar-title').textContent = `Where is ${gameRel.split('/').pop()} used?`;
     dialog.querySelector('#ar-path').textContent = gameRel;
     const body = dialog.querySelector('#ar-body');
-    body.innerHTML = '<div class="ar-summary">Checking costume buckets and cached references…</div>';
+    body.innerHTML = '<div class="ar-summary" role="status">Checking costumes and cached references…</div>';
+    body.setAttribute('aria-busy', 'true');
     if (!dialog.open) dialog.showModal();
 
     try {
       const fetchFn = window.atelierFetch || fetch;
-      const data = await fetchFn(`/api/asset_refs?game_rel=${encodeURIComponent(gameRel)}&deep=1`).then(r => r.json());
+      const data = await fetchFn(`/api/asset_refs?game_rel=${encodeURIComponent(gameRel)}&deep=1`,
+        {signal:request.signal}, project).then(r => r.json());
+      if (!current()) return;
       if (!data.ok) throw new Error(data.error || 'Could not inspect references.');
-      renderUsageBody(body, data);
+      if (data.game_rel && data.game_rel !== gameRel) throw new Error('References for this asset are unavailable.');
+      renderUsageBody(body, {...data, game_rel:gameRel}, current);
     } catch (err) {
-      body.innerHTML = `<div class="ar-summary">${esc(err.message)}</div>`;
+      if (!current()) return;
+      body.innerHTML = `<div class="ar-summary" role="alert">${esc(err.message)}</div>`;
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'btn';
+      retry.textContent = 'Try again';
+      retry.addEventListener('click', () => {
+        if (!current()) return;
+        dialog.querySelector('#ar-close').focus();
+        openUsage(gameRel, opener);
+      });
+      body.append(retry);
+    } finally {
+      if (current()) body.removeAttribute('aria-busy');
     }
   }
 
-  function renderUsageBody(body, data) {
+  function renderUsageBody(body, data, current) {
     body.replaceChildren();
 
     const summary = document.createElement('div');
@@ -150,7 +191,7 @@
       btn.type = 'button';
       btn.className = 'btn primary';
       btn.textContent = 'Make private copy';
-      btn.addEventListener('click', () => runSafeFork(data.game_rel, data.file_type, input.value, btn));
+      btn.addEventListener('click', () => runSafeFork(data.game_rel, data.file_type, input.value, btn, current));
       fields.append(input, btn);
       forkBox.append(title, desc, fields);
       body.append(forkBox);
@@ -168,10 +209,12 @@
     const banner = document.getElementById('mat-shared-banner');
     if (!banner || !gameRel) return;
     const token = ++activeCheckId;
+    const project = window.atelierProject?.();
+    const current = () => token === activeCheckId && project === window.atelierProject?.();
     try {
       const fetchFn = window.atelierFetch || fetch;
       const data = await fetchFn(`/api/asset_refs?game_rel=${encodeURIComponent(gameRel)}&deep=0`).then(r => r.json());
-      if (token !== activeCheckId || !data?.ok || !data.is_shared) return;
+      if (!current() || !data?.ok || !data.is_shared || (data.game_rel && data.game_rel !== gameRel)) return;
       banner.replaceChildren();
       const copy = document.createElement('div');
       copy.className = 'shared-banner-copy';
@@ -194,7 +237,7 @@
         forkBtn.type = 'button';
         forkBtn.className = 'btn';
         forkBtn.textContent = 'Make private copy';
-        forkBtn.addEventListener('click', () => runSafeFork(gameRel, data.file_type, data.fork.name, forkBtn));
+        forkBtn.addEventListener('click', () => runSafeFork(gameRel, data.file_type, data.fork.name, forkBtn, current));
         actions.append(forkBtn);
       }
 
@@ -326,5 +369,10 @@
     }
   }
 
-  window.AtelierAssetRefs = Object.freeze({ openUsage, checkMaterial, clearMaterialBanner, openColourId, privateCopy });
+  function projectChanged() {
+    clearMaterialBanner();
+    usage?.abort();
+    if (dialog?.open) dialog.close();
+  }
+  window.AtelierAssetRefs = Object.freeze({ openUsage, checkMaterial, clearMaterialBanner, openColourId, privateCopy, projectChanged });
 })();

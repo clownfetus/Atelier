@@ -82,7 +82,7 @@
       { group: 'Tools', icon: 'audio-waveform', label: 'Audio & Voice Studio…', keywords: 'audio voice line wwise bnk wem sound subtitle music', action: () => window.AtelierAudioStudio?.open() },
       { group: 'Tools', icon: 'sliders-horizontal', label: 'Settings…', keywords: 'appearance theme palette scale zoom paths blender motion', action: () => window.openPaths?.() },
       { group: 'Tools', icon: 'link-2', label: 'Set up agent connection (MCP)', keywords: 'codex model context protocol stdio', action: () => window.openPaths?.({field: 'agent-setup-open'}) },
-      { group: 'Tools', icon: 'folder', label: 'Show project folder in Explorer', keywords: 'files folder open', action: () => window.atelierFetch?.('/api/open_projects_folder', {method: 'POST'}) },
+      { group: 'Tools', icon: 'folder', label: 'Show project folder in Explorer', keywords: 'files folder open', action: () => window.showProjectFolder?.() },
       { group: 'Tools', icon: 'external-link', label: 'Open export folder', keywords: 'exported mods paks', action: async () => {
         try {
           const response = await window.atelierFetch?.('/api/open_export_folder', {method:'POST', body:'{}'});
@@ -450,7 +450,7 @@
 
   document.addEventListener('keydown', event => {
     if (event.defaultPrevented || event.isComposing) return;
-    const otherSurface = '.overlay.active:not(.mounted), dialog[open], #ctx-menu.active';
+    const otherSurface = '.overlay.active:not(.mounted), dialog[open], #ctx-menu.active:not([data-folding])';
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
       if (cmdOverlay?.classList.contains('active')) {
         event.preventDefault();
