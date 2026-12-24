@@ -1621,6 +1621,18 @@ function _beginEditorRead(prefix) {
   document.getElementById(prefix + '-status').textContent = '';
 }
 
+function _editorReadError(prefix, label, message, retryRead) {
+  const status = document.createElement('p');
+  status.className = 'mat-empty';
+  status.setAttribute('role', 'status');
+  status.textContent = message;
+  const retry = document.createElement('button');
+  retry.className = 'btn';
+  retry.textContent = 'Retry ' + label;
+  retry.onclick = retryRead;
+  document.getElementById(prefix + '-body').replaceChildren(status, retry);
+}
+
 // History rerenders number fields. Keep keyboard undo/redo in the exact
 // control, not on <body> or in a replacement editor.
 function _historyFocus(prefix) {
@@ -2055,15 +2067,8 @@ async function openMaterialEditor(item, prepared = null) {
   catch (e) { res = {ok:false, error:e.message}; }
   if (!current()) { stopWorking(); return; }
   if (!res?.ok) {
-    const message = document.createElement("p");
-    message.className = "mat-empty";
-    message.setAttribute("role", "status");
-    message.textContent = res?.error || "Could not read this material.";
-    const retry = document.createElement("button");
-    retry.className = "btn";
-    retry.textContent = "Retry material";
-    retry.onclick = () => { if (current()) openMaterialEditor(item); };
-    document.getElementById("mat-body").replaceChildren(message, retry);
+    _editorReadError('mat', 'material', res?.error || 'Could not read this material.',
+      () => { if (current()) openMaterialEditor(item); });
     stopWorking('error');
     return;
   }
