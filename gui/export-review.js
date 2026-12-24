@@ -1217,11 +1217,21 @@
     return row;
   }
 
+  // Activity keeps the actual build selection without retaining live callbacks,
+  // form data or any authority to retry an earlier installation.
+  function receiptSelection({snapshot, callbacks, format, result}) {
+    const swapper = (result.galacta_folder || format === 'skin-swapper') && callbacks.skinSwapper;
+    if (!swapper) return snapshot;
+    const included = swapper.meshes;
+    const leftOut = snapshot.included.filter(item => !included.includes(item));
+    return {...snapshot, included, excluded:[...snapshot.excluded,
+      ...leftOut.map(item => ({...item, reason:'Outside the Skin Swapper mesh export'}))]};
+  }
+
   function renderResult() {
-    const { snapshot, result, callbacks } = current;
-    const swapper = result.galacta_folder && callbacks.skinSwapper;
-    const included = swapper ? swapper.meshes : snapshot.included;
-    const leftOut = swapper ? snapshot.included.filter(item => !included.includes(item)) : [];
+    const { result, callbacks } = current;
+    const snapshot = receiptSelection(current);
+    const { included } = snapshot;
     const built = result.ok || result.built;
     const pending = !!result.install_token && !current.history;
     const installWarning = result.install_warning;
@@ -1285,6 +1295,7 @@
         `${v.profile} · ${v.mod_stem} (${(v.items || []).length} edits) — ${v.ok ? (v.zip_path || v.pak_path || 'exported') : (v.error || v.skipped_reason || 'skipped')}`, true);
     }
     if (result.galacta_folder) {
+      const swapper = callbacks.skinSwapper;
       paths.push(['Galacta folder', result.galacta_folder]);
       body.append(el('p', 'Galacta folder: ' + result.galacta_folder, 'export-review-path'));
       if (!pending) {
@@ -1322,8 +1333,7 @@
       } : String, true);
     });
     list('Skin Swapper checks that failed', result.problems || [], String, true);
-    const reportSnapshot = {...snapshot, included, copyToMods: snapshot.copyToMods && !result.kept_export,
-      excluded: [...snapshot.excluded, ...leftOut.map(item => ({...item, reason: 'Outside the Skin Swapper mesh export'}))]};
+    const reportSnapshot = {...snapshot, copyToMods: snapshot.copyToMods && !result.kept_export};
     buildReport(reportSnapshot, result, paths, installSections);
     reviewedSelection();
     current.fresh = false;
@@ -1660,14 +1670,14 @@
       if (current.jobId) {
         const {install_token, ...record} = result;
         // Retain just the reviewed identity and outcome; do not retain run capabilities.
-        const {project, modName, copyToMods, modsPath, skipped} = snapshot;
+        const {project, modName, copyToMods, modsPath, skipped, included, excluded} = receiptSelection(current);
         const describe = ({game_rel, name, display_name, file_type, selected, reason, includedWithModel, export_links, skin_name}) =>
           ({game_rel, name, display_name, file_type, selected, reason, includedWithModel, skin_name,
             export_links: Array.isArray(export_links) ? [...export_links] : []});
         recent.set(keyOf({project, id:current.jobId}), {
           format:current.format === 'standard' && !snapshot.batch && current.slip ? 'standard' : undefined,
           snapshot:{project, modName, copyToMods, modsPath, skipped,
-            included:snapshot.included.map(describe), excluded:snapshot.excluded.map(describe)},
+            included:included.map(describe), excluded:excluded.map(describe)},
           result:record, awaitedDecision:!!install_token,
         });
         if (recent.size > 24) recent.delete(recent.keys().next().value);

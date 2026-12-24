@@ -3725,10 +3725,17 @@ function _sbMarkClick(item, e) {
 }
 
 async function sbDeleteMarked() {
-  const items = [...(_sbMarked || [])].map(t => sidebarData[t]).filter(Boolean);
+  const items = _sbVisible().filter(item => _sbMarked.has(item.token)).map(item => ({...item}));
   if (!items.length) return;
-  if (await _confirmAction(`Move your edits to these ${items.length} assets to the project trash for 7 days?`, `Delete ${items.length} assets?`, 'Delete'))
-    await performClearMany(items);
+  const count = items.length === 1 ? '1 edit' : `${items.length} edits`;
+  const target = items.length === 1 ? `the edit to “${items[0].name}”` : `these ${count}`;
+  if (!await _confirmAction(`Move ${target} to the project trash for 7 days?`, `Delete ${count}?`, 'Delete')) return;
+  const visible = new Map(_sbVisible().map(item => [item.token, item.game_rel]));
+  if (items.length !== _sbMarked.size || items.some(item => !_sbMarked.has(item.token) || visible.get(item.token) !== item.game_rel)) {
+    toast('The marked edits changed. Check the Mod tray and try again.', 'warning');
+    return;
+  }
+  await performClearMany(items);
 }
 
 async function performClearMany(items) {
@@ -3739,6 +3746,7 @@ async function performClearMany(items) {
       body: JSON.stringify({ game_rels: items.map(i => i.game_rel) }),
     });
     if (res.ok) {
+      if (items.some(item => ['material', 'texture'].includes(item.file_type))) window.AtelierMaterialBall?.invalidate(project);
       if (project !== _activeProjectName) return;
       items.forEach(i => { delete sidebarData[i.token]; _sbMarked.delete(i.token); });
       _sbLastTok = null;
@@ -4055,6 +4063,13 @@ function renderSidebar({filterOnly = false, quietTrayPath, savedPath} = {}) {
   const q = trayLibraryQuery = _libraryQuery().toLowerCase();
   const items = window.AtelierTrayFilters ? window.AtelierTrayFilters.filter(all, q)
     : (q ? all.filter(i => AtelierLibraryTools.matches(i, q)) : all);
+  // Marks are destructive, unlike export checkboxes. Exclude hidden rows even
+  // on the way to an empty result or an otherwise unchanged projection.
+  if (_sbMarked.size || _sbLastTok) {
+    const visible = new Set(items.map(item => item.token));
+    for (const token of _sbMarked) if (!visible.has(token)) _sbMarked.delete(token);
+    if (!visible.has(_sbLastTok)) _sbLastTok = null;
+  }
   const rows = [...list.querySelectorAll('.sb-item')];
   // Query text can change without changing this projection. Keep connected
   // rows (and the empty-state glyph) in that case; update only the controls.
@@ -4135,11 +4150,10 @@ function renderSidebar({filterOnly = false, quietTrayPath, savedPath} = {}) {
     updateInstallBtn();
     return;
   }
-  [..._sbMarked].forEach(t => { if (!sidebarData[t]) _sbMarked.delete(t); });
   if (_sbMarked.size) {
     const bar = document.createElement("div");
     bar.className = "sb-bulk";
-    bar.innerHTML = `<span>${_sbMarked.size} selected</span><span class="grow"></span>
+    bar.innerHTML = `<span>${_sbMarked.size} marked</span><span class="grow"></span>
       <button onclick="sbMarkClear()">Clear</button>
       <button class="danger" onclick="sbDeleteMarked()">Delete</button>`;
     nextRows.push(bar);
@@ -4654,8 +4668,10 @@ function locateExportTexture(project, snapshotItem) {
   };
 }
 
+let _reviewIntent = 0;
 async function doInstallMod({linkedFrom, returnToActivity} = {}) {
   if (_exportRunningCount || _exportReviewChecking) return;
+  const intent = ++_reviewIntent;
   if (_blockExportForDrafts()) return;
   const snapshot = _captureExportReview();
   if (!window.AtelierExportReview) {
@@ -4667,9 +4683,18 @@ async function doInstallMod({linkedFrom, returnToActivity} = {}) {
     toast("Include an edit in the Mod tray before exporting.", "info");
     return;
   }
+  const review = document.querySelector('#export-review-overlay.active');
+  const page = document.body.dataset.page;
+  const dialogs = new Set(document.querySelectorAll('.overlay.active, dialog[open]'));
   const swapper = await _skinSwapperOffer(snapshot);
-  if (linkedFrom && !_exportReviewCurrent(snapshot)) {
-    window.AtelierExportReview.linksChanged(linkedFrom);
+  if (swapper && _sidebarRequest !== _sidebarSettled) await _sidebarRefresh;
+  if (intent !== _reviewIntent || (review && !review.classList.contains('active'))) return;
+  if (swapper && (document.body.dataset.page !== page ||
+      [...document.querySelectorAll('.overlay.active, dialog[open]')].some(node => !dialogs.has(node)))) return;
+  if ((swapper || linkedFrom) && !_exportReviewCurrent(snapshot)) {
+    if (linkedFrom) window.AtelierExportReview.linksChanged(linkedFrom);
+    else if (snapshot.project === _activeProjectName)
+      toast('The Mod tray changed. Review the current edits again.', 'info');
     return;
   }
   window.AtelierExportReview.open(Object.freeze({...snapshot, profileCount}), {
@@ -5383,7 +5408,9 @@ function _renderProjectPicker(projects, keepQuery) {
     const next = card && (focusedControl ? card.querySelector(focusedControl) : card);
     // Focusing the card first reveals its keyboard actions, including an unticked checkbox.
     card?.focus({preventScroll:true});
-    (next || document.getElementById('proj-search')).focus({preventScroll:true});
+    const search = document.getElementById('proj-search');
+    (next || (search.getClientRects().length ? search : grid.querySelector('[data-name]')) ||
+      document.querySelector('#project-overlay .proj-modal')).focus({preventScroll:true});
     grid.scrollTop = scrollTop;
   };
   if (!keepQuery) {
@@ -5395,8 +5422,9 @@ function _renderProjectPicker(projects, keepQuery) {
     if (el) el.value = "";
   }
   grid.innerHTML = "";
-  const q = _projSearchValue();
   const all = _projAll.length ? _projAll : projects;
+  if (all.length < 2) document.getElementById('proj-search').value = '';
+  const q = _projSearchValue();
   document.getElementById('proj-close').hidden=!all.some(project=>project.name===_activeProjectName);
   document.getElementById('proj-toolbar').style.display=all.length?'':'none';
   projects = q ? all.filter(p => (p.name || "").toLowerCase().includes(q)) : all;
@@ -5410,6 +5438,7 @@ function _renderProjectPicker(projects, keepQuery) {
   }
   // a project filtered out of view is out of the selection too
   const visible = new Set(projects.map(p => p.name));
+  if (!visible.has(_projLastName)) _projLastName = null;
   [..._projSel].forEach(n => { if (!visible.has(n)) _projSel.delete(n); });
   _renderProjSelBar();
   grid.className = _projView === "list" ? "proj-list-mode" : "proj-grid-mode";
@@ -5673,6 +5702,9 @@ function resetLibraryTrail() {
 function _applyActiveProject(name) {
   window.AtelierEmptyAssetsUI?.begin();
   if (name !== _activeProjectName) {
+    _reviewIntent++;
+    _sbMarked.clear();
+    _sbLastTok = null;
     _sidebarUnavailable = null;
     window.AtelierAssetRefs?.projectChanged?.();
     cancelRosterOpen();
