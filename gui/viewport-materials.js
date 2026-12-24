@@ -566,6 +566,9 @@ function crystalEffectTint(info) {
   if (/^M_(?:1067002|Common)_Crystal_03$/i.test(master) &&
       /^Characters\/1067\/1067002\/Materials\/(?:Lobby\/)?MI_1067002_Equip_01$/i.test(path))
     return [200, 200, 200];
+  if (/^M_Common_Crystal$/i.test(master) &&
+      /^Characters\/1064\/(106400[256])\/Materials\/(?:Lobby\/)?MI_\1_Equip_04$/i.test(path))
+    return [200, 200, 200];
   const crystal = chronalTorchCrystal.exec(path);
   if (!crystal) return null;
   const [, costume, lobby] = crystal;

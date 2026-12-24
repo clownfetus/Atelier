@@ -389,6 +389,8 @@ for (const [game_rel, parent, tint] of [
    'M_Common_Crystal', [200, 31.95879, 152.36165, 1]],
   ['Characters/1067/1067002/Materials/MI_1067002_Equip_01', 'M_1067002_Crystal_03', [200, 200, 200, 0]],
   ['Characters/1067/1067002/Materials/Lobby/MI_1067002_Equip_01', 'M_Common_Crystal_03', [200, 200, 200, 0]],
+  ['Characters/1064/1064006/Materials/MI_1064006_Equip_04', 'M_Common_Crystal', [200, 200, 200, 0]],
+  ['Characters/1064/1064002/Materials/Lobby/MI_1064002_Equip_04', 'M_Common_Crystal', [200, 200, 200, 0]],
   ['Characters/1026/1026002/Materials/MI_1026002_Crystal_02', 'M_Common_Crystal_03', [.05358, .13153, .55208, 1]],
 ]) {
   const info = {game_rel, surface: {parent, blend_mode: 'BLEND_Masked'},
