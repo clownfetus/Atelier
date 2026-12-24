@@ -24,6 +24,11 @@ _BIG_SHOT_HOLOGRAM_MASTERS = {
     'characters/1034/1034commonmaterial/m_1034503_weapon02',
     'characters/1034/1034commonmaterial/m_1034503_weapon03',
 }
+_ARCTIC_WEAPON_ICE = {
+    f'characters/1034/{skin}/weapons/{part}/materials/mi_{skin}_{part}_{suffix}': f'mi_wp_1034003_{part}_01'
+    for skin in ('1034003', '1034005', '1034006')
+    for part, suffix in (('energybeamemitter', 'weapon_02'), ('floatinggun', 'ice_02'))
+}
 _HIDDEN_MATERIALS = {'characters/common/materials/m_hide', 'characters/common/materials/mi_hide'}
 _LUNA_STAGE_PLATFORM = re.compile(
     r'VFX/Materials/Characters/1031/Materials/1031313/MI_1031313_Plane_30_00[12]', re.I,
@@ -350,6 +355,13 @@ def standing_body_surface(params, mesh_game_rel):
     master = surface.get('shader_master_path') if surface.get('shader_master') else surface.get('parent_path')
     master = (master or '').casefold()
     blend = surface.get('blend_mode', '').casefold()
+    # The emitter and floating gun each have a separate layer of ice. The
+    # recolours use Opacity instead of DissolveProcess on that layer.
+    if (mesh_game_rel.casefold() == 'characters/1034/1034003/meshes/sk_1034_1034003'
+            and master == 'characters/1034/1034commonmaterial/m_1034003_weapon01'
+            and blend == 'blend_masked' and not params.get('shared_slots')
+            and _ARCTIC_WEAPON_ICE.get(material) == (params.get('slot_name') or '').casefold()):
+        return {**params, 'preview_ability_weapon': True}
     if mesh[1] == '1034503' and master in _BIG_SHOT_HOLOGRAM_MASTERS and blend == 'blend_translucentgreytransmittance':
         # Equip_01_F can share the railgun material. Keep the coat binding and
         # any material shared with an unresolved section outside the toggle.

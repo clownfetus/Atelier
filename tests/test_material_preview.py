@@ -210,6 +210,24 @@ class Effects(unittest.TestCase):
         cuffs = {**params, 'game_rel': 'Characters/1034/1034500/Materials/Lobby/MI_1034500_Equip_03'}
         self.assertIs(standing_body_surface(cuffs, 'Characters/1034/1034500/Meshes/SK_1034_1034500_Lobby'), cuffs)
 
+    def test_arctic_armour_ice_panels_follow_their_ability_weapons(self):
+        body = 'Characters/1034/1034003/Meshes/SK_1034_1034003'
+        master = 'Characters/1034/1034CommonMaterial/M_1034003_Weapon01'
+        for skin in ('1034003', '1034005', '1034006'):
+            for piece, suffix in (('EnergyBeamEmitter', 'Weapon_02'), ('FloatingGun', 'Ice_02')):
+                with self.subTest(skin=skin, piece=piece):
+                    path = f'Characters/1034/{skin}/Weapons/{piece}/Materials/MI_{skin}_{piece}_{suffix}'
+                    params = {'game_rel': path, 'slot_name': f'MI_WP_1034003_{piece}_01',
+                              'slot_index': 12, 'surface': {'blend_mode': 'BLEND_Masked', 'parent_path': master},
+                              'scalars': [{'name': 'DissolveProcess' if skin == '1034003' else 'Opacity', 'value': 1}]}
+                    self.assertTrue(standing_body_surface(params, body).get('preview_ability_weapon'))
+                    self.assertIs(standing_body_surface(params, body + '_Lobby'), params)
+                    for change in ({'shared_slots': [12, 14]}, {'slot_name': 'MI_1034003_Equip_01'},
+                                   {'game_rel': path.replace('/Weapons/', '/Effects/')},
+                                   {'surface': {'blend_mode': 'BLEND_Masked', 'parent_path': 'M_Other'}}):
+                        unrelated = {**params, **change}
+                        self.assertIs(standing_body_surface(unrelated, body), unrelated)
+
     def test_iron_man_lobby_hides_the_cooked_placeholders(self):
         mesh = 'Characters/1034/1034001/Meshes/SK_1034_1034001_Lobby'
         for name in ('M_Hide', 'MI_Hide'):
