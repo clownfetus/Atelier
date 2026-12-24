@@ -114,6 +114,21 @@ class FullSkin(unittest.TestCase):
         self.assertEqual(request(URL)[0], 404)
         self.decode.assert_not_called()
 
+    def test_known_stock_placeholder_is_not_advertised_as_a_costume_render(self):
+        # These pairs ship the same unrelated suit in the 4265000 patch.
+        release = 'Patch_-Windows_1.1.4265000_P.utoc'
+        for skin in ('1034005', '1034006', '1053006', '1053007'):
+            cutout = ASSET.replace(SKIN, skin)
+            portrait = f'UI/Textures/Show/Skin/img_skin_{skin}.uasset'
+            self.find.return_value[cutout.lower()] = entry(cutout, release)
+            self.find.return_value[portrait.lower()] = entry(portrait, release)
+            self.assertIsNone(fullskin.url(skin))
+            self.assertIsNone(fullskin.render(skin, framed=True))
+            self.assertEqual(fullskin.source(skin, portrait=True), entry(portrait, release))
+            self.find.return_value[cutout.lower()] = entry(cutout, 'Patch_-Windows_1.1.4265001_P.utoc')
+            self.assertEqual(fullskin.url(skin), '/api/catalogue/fullskin/' + skin)
+        self.assertIsNotNone(fullskin.url(SKIN))
+
     def test_transparent_placeholder_does_not_replace_existing_art(self):
         def blank(_asset, _container, scratch):
             path = scratch / 'blank.png'

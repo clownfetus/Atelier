@@ -15,6 +15,12 @@ _MESH_FOLDER = re.compile(r'Characters/([0-9]{4})/([0-9]{7})/Meshes/?', re.I)
 _DECODE_SLOTS = threading.BoundedSemaphore(2)
 _MAX_EDGE = 1024
 _GAME_CONTAINER = re.compile(r'(?:pakchunk[A-Za-z0-9_.-]*|Patch_-Windows_[0-9.]+_P)\.utoc', re.I)
+# Both Arctic variants contain the same red suit (70fdb650df24), and
+# both Frost variants contain the default suit (2a4fb9aa7e8c). Keep the
+# exact portraits and allow a later container to supply corrected renders.
+_PLACEHOLDER_CUTOUTS = {
+    'patch_-windows_1.1.4265000_p.utoc': {'1034005', '1034006', '1053006', '1053007'},
+}
 
 
 def source(skin, *, portrait=False):
@@ -28,6 +34,8 @@ def source(skin, *, portrait=False):
         # Non-game packages copied into Paks can shadow an indexed path.
         # In that case do not present the override as the game original.
         if hit and _GAME_CONTAINER.fullmatch(hit[1]):
+            if not portrait and skin in _PLACEHOLDER_CUTOUTS.get(hit[1].casefold(), ()):
+                continue
             return hit
     return None
 
