@@ -340,6 +340,7 @@
     harmonyBtn.addEventListener('click', () => {
       entry.harmoniesOpen = !entry.harmoniesOpen;
       renderMount(entry);
+      host.querySelector('.project-palette-harmonies')?.focus({preventScroll:true});
     });
     actions.append(harmonyBtn);
 
@@ -377,7 +378,10 @@
         refresh.className = 'btn project-palette-harmony-refresh';
         refresh.textContent = 'Update';
         refresh.title = 'Recalculate harmonies from the active colour';
-        refresh.addEventListener('click', () => renderMount(entry));
+        refresh.addEventListener('click', () => {
+          renderMount(entry);
+          host.querySelector('.project-palette-harmony-refresh')?.focus({preventScroll:true});
+        });
         head.append(baseDot, heading, refresh);
         panel.append(head);
 

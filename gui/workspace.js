@@ -241,8 +241,12 @@
     const heroScroll=heroList.scrollLeft;
     const previousSelection=heroList.querySelector('[aria-pressed="true"]');
     const previousIndex = [...heroList.children].indexOf(previousSelection);
-    const query=search.value.trim().toLowerCase();
-    const heroes=(catalogue?.heroes || []).filter(h=>h.name.toLowerCase().includes(query)||(h.skins||[]).some(s=>s.name.toLowerCase().includes(query)));
+    const query=search.value.trim();
+    const matches=(hero,skin)=>!query || window.AtelierLibraryTools.matches({
+      char_name:hero.name, skin_name:skin?.name,
+      searchText:[hero.path,skin?.path].map(path=>path?.split('/').pop()).join(' ')
+    },query);
+    const heroes=(catalogue?.heroes || []).filter(h=>matches(h)||(h.skins||[]).some(s=>matches(h,s)));
     const hero=heroes.find(h=>h.path===selectedHero) || heroes[0];
     const nextHero=hero?.path || '';
     if (nextHero!==selectedHero || !hero) choiceError='';
@@ -264,7 +268,7 @@
       const pressed = String(i === selectedIndex);
       if (button.getAttribute('aria-pressed') !== pressed) button.setAttribute('aria-pressed', pressed);
     });
-    const visibleSkins=(hero?.skins || []).filter(skin=>!query||hero.name.toLowerCase().includes(query)||skin.name.toLowerCase().includes(query));
+    const visibleSkins=(hero?.skins || []).filter(skin=>matches(hero,skin));
     const cutout=skin=>window.AtelierCatalogueArt?.costumeCutout(skin);
     fullSkinToggle.hidden=!visibleSkins.some(cutout);
     fullSkinToggle.setAttribute('aria-pressed',String(showFullSkin));
