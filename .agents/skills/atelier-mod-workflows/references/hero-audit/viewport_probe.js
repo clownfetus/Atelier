@@ -59,6 +59,9 @@ window.atelierHeroAudit = {
   async png() {
     const model = generation;
     const started = performance.now();
+    // Named views deliberately preserve an artist's zoom. An audit needs
+    // the whole frozen pose, including a new body or an off-centre weapon.
+    inspection.frame(true);
     controls.update();
     // An interactive pass can yield before drawing to prepare shaders and
     // upload maps. Read back in the same task as the successful draw.

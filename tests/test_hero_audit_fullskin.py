@@ -57,7 +57,7 @@ class AuditFullskin(unittest.TestCase):
             import assert from 'node:assert/strict';
             import fs from 'node:fs';
             import vm from 'node:vm';
-            let attempts = 0, reads = 0;
+            let attempts = 0, reads = 0, fits = 0;
             const context = {
                 window:{}, generation:1, controls:{update(){}}, performance,
                 requestAnimationFrame:callback=>setImmediate(callback),
@@ -66,7 +66,7 @@ class AuditFullskin(unittest.TestCase):
                     info:{render:{frame:0}},
                     domElement:{toDataURL:()=>{ reads++; return 'data:image/png;base64,'+attempts; }}
                 },
-                inspection:{render(){
+                inspection:{frame(direction) { assert.equal(direction, true); fits++; }, render(){
                     if (++attempts < 3) return true;
                     context.renderer.info.render.frame++;
                     return false;
@@ -75,11 +75,13 @@ class AuditFullskin(unittest.TestCase):
             vm.runInNewContext(fs.readFileSync(process.argv[1],'utf8'),context);
             const probe = context.window.atelierHeroAudit;
             assert.equal(await probe.png(),'3');
+            assert.equal(fits,1,'Fit the frozen pose in the selected direction once before drawing');
             attempts = 0;
             const stale = probe.png();
             context.generation++;
             await assert.rejects(stale,/changed/);
             assert.equal(reads,1);
+            assert.equal(fits,2,'A different view needs its own fit');
         """, str(SCRIPTS / 'viewport_probe.js')], check=True, timeout=15)
 
     def setUp(self):
