@@ -222,6 +222,21 @@ class DyePreparation(unittest.TestCase):
                         self.bake(material.replace("/Materials/", "/Materials/Lobby/"), original=True), gameplay
                     )
 
+    def test_starlight_spark_coat_stays_yellow_without_lifting_the_dark_panels(self):
+        self.images["diff"] = Image.new("RGB", (4, 4), (83, 52, 50))
+        mask = np.zeros((4, 4, 4), dtype=np.uint8)
+        mask[:, :2, 3] = round(3 * D.STEP)
+        mask[:, 2:, 3] = round(5 * D.STEP)
+        self.images["mask"] = Image.fromarray(mask)
+        self.regions = {3: dict.fromkeys(("ColorA", "ColorB"), [1.4, .85466, .12991, 1]),
+                        5: dict.fromkeys(("ColorA", "ColorB"), [.125, .10911, .11838, 1])}
+        unchanged = self.bake("Characters/1064/1064005/Materials/MI_1064005_Equip_01")
+        for form in ("", "Lobby/"):
+            coat = self.bake(f"Characters/1064/1064006/Materials/{form}MI_1064006_Equip_01")
+            self.assertGreater(int(coat[0, 0, 1]), 135)
+            self.assertGreater(int(coat[0, 0, 0]), int(coat[0, 0, 1]))
+            np.testing.assert_array_equal(coat[:, 16:], unchanged[:, 16:])
+
     def test_scarlet_snowdrop_cloth_keeps_its_dye_beside_hdr_trim(self):
         # Dark blue fabric, black trim and a separate lighter panel share each atlas.
         self.images["diff"] = Image.new("RGB", (4, 4), (26, 48, 85))

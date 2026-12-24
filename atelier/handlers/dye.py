@@ -51,6 +51,9 @@ _DIFFUSE_SHADED_REGIONS = {
 }
 # Match the brighter cloth and trim in the costume references while retaining diffuse contrast.
 _BRIGHT_PALETTE_REGIONS = {
+    # Starlight Spark shares a dark red cloth base beneath its yellow coat.
+    **{f"characters/1064/1064006/materials/{form}mi_1064006_equip_01": {3: DYE_BASE}
+       for form in ("", "lobby/")},
     # Scarlet Snowdrop's red cloth shares the dark blue base and HDR trim.
     # Keep the existing absolute shading on the black belt and metallic details.
     **{f"characters/1050/1050005/material/{form}mi_1050005_equip_{slot}": dict.fromkeys(regions, DYE_BASE)
