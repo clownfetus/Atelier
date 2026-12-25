@@ -56,7 +56,7 @@
 /* Filter = reversible scope. Destination = persistent location. A close
    control is ordinary navigation, not a destructive command. */
 #app-pages, #app-pages button, .settings-tab { border-radius: var(--shape-destination); }
-#searchbar, #topbar .project-chip, #menu-btn { border-radius: var(--shape-utility); }
+#searchbar, #topbar .project-chip, #menu-btn, #library-sort, #library-size { border-radius: var(--shape-utility); }
 #library-type, #library-status, #search-scope { border-radius: var(--shape-filter); }
 .sb-clear[id$="-close"]:hover { background: var(--surface-pane); color: var(--text); }
 :is(.sb-clear, .nav-btn, .settings-tab, .btn-small) {

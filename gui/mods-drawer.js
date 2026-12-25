@@ -470,6 +470,7 @@
     };
 
     countEl.textContent = state.configured ? `${state.enabled_count} of ${state.total_count} active` : 'Not set';
+    countEl.classList.toggle('is-unconfigured', !state.configured);
     notice.hidden = !state.game_running;
     if (state.game_running) notice.textContent = 'Close Marvel Rivals, then refresh to switch installed mods.';
 

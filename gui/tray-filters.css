@@ -38,12 +38,12 @@
   appearance: none;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   border: 1px solid var(--border);
   background: transparent;
   color: var(--muted);
   border-radius: var(--studio-shape-xs);
-  padding: 2px 7px;
+  padding: 2px 6px;
   font-family: var(--studio-font);
   font-size: var(--studio-text-micro);
   line-height: 1.4;
@@ -58,7 +58,8 @@
 .tray-type-pill[data-type="material"]::before,
 .tray-type-pill[data-type="mesh"]::before,
 .tray-type-pill[data-type="vfx"]::before,
-.tray-type-pill[data-type="curve"]::before {
+.tray-type-pill[data-type="curve"]::before,
+.tray-type-pill[data-type="audio"]::before {
   content: '';
   width: 9px;
   height: 9px;
@@ -80,6 +81,12 @@
 .tray-type-pill[data-type="curve"]::before {
   background: var(--studio-emblem-vfx, var(--acc));
   clip-path: polygon(50% 4%, 62% 38%, 96% 50%, 62% 62%, 50% 96%, 38% 62%, 4% 50%, 38% 38%);
+}
+.tray-type-pill[data-type="audio"]::before {
+  width: 11px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--atelier-audio, #AA98E8);
 }
 
 .tray-type-pill:hover {

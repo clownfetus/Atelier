@@ -8,11 +8,12 @@ body[data-page=library] {
   --library-on-selection: var(--selection-ink, var(--md-sys-color-on-primary-container));
 }
 @media (forced-colors: none) {
-  :root[data-finish]:not([data-palette=contrast]) body[data-page=library] :is(#topbar, #explorer, #sidebar) {
+  :root[data-finish]:not([data-palette=contrast]) body:is([data-page=library], [data-page=workspace]) #topbar,
+  :root[data-finish]:not([data-palette=contrast]) body[data-page=library] :is(#explorer, #sidebar) {
     border-color: transparent;
     box-shadow: none;
   }
-  :root[data-finish]:not([data-palette=contrast]) body[data-page=library] #topbar {
+  :root[data-finish]:not([data-palette=contrast]) body:is([data-page=library], [data-page=workspace]) #topbar {
     background: var(--surface-canvas, var(--bg));
   }
   :root[data-finish]:not([data-palette=contrast]) body[data-page=library] :is(#explorer, #sidebar) {
@@ -51,16 +52,16 @@ body[data-page=library] {
   color: var(--selection-ink, var(--md-sys-color-on-primary-container));
   font-weight: 650;
 }
-body[data-page=library] #project-chip {
+body:is([data-page=library], [data-page=workspace]) #project-chip {
   border-radius: var(--shape-utility, var(--studio-shape-small));
   padding-inline: 10px;
 }
-body[data-page=library] #project-chip:not(:hover) {
+body:is([data-page=library], [data-page=workspace]) #project-chip:not(:hover) {
   border-color: transparent;
-  background: var(--library-panel);
+  background: var(--surface-pane, var(--md-sys-color-surface-container));
 }
-body[data-page=library] #project-chip-count { border: 0; padding: 0; }
-body[data-page=library] #project-chip::after,
+body:is([data-page=library], [data-page=workspace]) #project-chip-count { border: 0; padding: 0; }
+body:is([data-page=library], [data-page=workspace]) #project-chip::after,
 body[data-page=library] #search-scope::after {
   content: '';
   width: 5px;
@@ -70,7 +71,7 @@ body[data-page=library] #search-scope::after {
   border-width: 0 1px 1px 0;
   transform: translateY(-1px) rotate(45deg);
 }
-body[data-page=library] #topbar :is(#menu-btn, #job-activity, #mods-drawer-btn):not(:hover, :active, [aria-expanded=true]),
+body:is([data-page=library], [data-page=workspace]) #topbar :is(#menu-btn, #job-activity, #mods-drawer-btn):not(:hover, :active, [aria-expanded=true]),
 body[data-page=library] #sidebar-header button:not(:hover, :active, [aria-expanded=true]) {
   background: transparent;
   border-color: transparent;
@@ -160,12 +161,15 @@ body[data-page=library] #continue-ribbon > .btn {
   border-radius: var(--shape-destination, var(--studio-shape-full));
 }
 
-/* Filters describe membership. Sort and size only change presentation. */
+/* Filters describe membership (pills). Sort and size only change presentation (rounded rectangles). */
 body[data-page=library] .library-controls {
   gap: var(--control-gap, 8px) 16px;
 }
-body[data-page=library] .library-controls select {
-  border-radius: var(--shape-filter, var(--studio-shape-small));
+body[data-page=library] .library-controls :is(#library-type, #library-status) {
+  border-radius: var(--shape-filter, var(--studio-shape-full));
+}
+body[data-page=library] .library-controls :is(#library-sort, #library-size) {
+  border-radius: var(--shape-utility, var(--studio-shape-small));
 }
 body[data-page=library] .library-controls select:not(:hover, [data-active=true]) {
   background: var(--library-fill);
@@ -173,6 +177,8 @@ body[data-page=library] .library-controls select:not(:hover, [data-active=true])
 body[data-page=library] .library-controls select[data-active=true] {
   background: var(--library-selection);
   color: var(--library-on-selection);
+  border-color: color-mix(in srgb, var(--acc) 55%, var(--border));
+  font-weight: 600;
 }
 @container library (min-width: 580px) {
   body[data-page=library] .library-controls {
@@ -233,8 +239,11 @@ body[data-page=library] #tray-composition .mod-comp-bar {
 body[data-page=library] #tray-composition .mod-comp-bar:has(:only-child) { opacity: 1; }
 body[data-page=library] #sidebar .mod-tray-actions .btn:not(:hover) { text-decoration: none; }
 body[data-page=library] #sidebar-footer {
+  position: relative;
+  z-index: 1;
   background: var(--library-panel);
-  border-block-start-color: transparent;
+  border-block-start: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+  box-shadow: 0 -8px 16px -12px color-mix(in srgb, var(--bg) 75%, transparent);
 }
 @media (forced-colors: active) {
   #app-pages button[aria-current=page],

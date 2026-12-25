@@ -872,6 +872,22 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
     </div>`;
     lucide.createIcons({ nodes: [area] });
     window.AtelierPolish?.empty(area.firstElementChild, narrowed ? 'No matches in this folder' : 'Empty folder', narrowed ? 'Clear filters to see all items.' : 'Choose another folder to continue exploring.', {hop: !wasEmpty});
+    if (narrowed) {
+      const clearBtn = document.createElement('button');
+      clearBtn.type = 'button';
+      clearBtn.className = 'btn empty-clear-btn';
+      clearBtn.textContent = 'Show all items';
+      clearBtn.addEventListener('click', () => {
+        const barClear = document.getElementById('library-clear');
+        if (barClear && !barClear.hidden) barClear.click();
+        else {
+          const input = document.getElementById('search-input');
+          if (input) { input.value = ''; input.dispatchEvent(new Event('input', {bubbles: true})); }
+          AtelierLibraryTools.clearFilters?.();
+        }
+      });
+      area.firstElementChild.append(clearBtn);
+    }
     return;
   }
 
@@ -899,7 +915,9 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
     el._libraryCard = card;
     el.className = "card" + (card.imported ? " imported" : "");
     el.type = "button";
-    el.title = `${card.displayName || card.label}\n${card.game_rel || card.rel_path || ''}`;
+    const titleHead = card.displayName || card.label;
+    const titlePath = card.game_rel || card.rel_path || '';
+    el.title = titlePath && titlePath !== titleHead ? `${titleHead}\n${titlePath}` : titleHead;
     if (textureLinkLabel(card)) el.title += '\n' + textureLinkLabel(card);
     if (card.readOnly) el.title += '\nClick to copy the asset path';
 
@@ -5895,7 +5913,6 @@ function projectStartAction() {
     home && document.querySelector('#continue-ribbon .continue-asset')?.textContent;
   if (label) return {
     resume: true, icon: 'rotate-ccw', label: 'Continue editing · ' + (label.length > 38 ? label.slice(0, 35) + '…' : label),
-    title: project + ' · ' + label,
     action: () => {
       if (project !== _activeProjectName) return;
       const opener = document.getElementById('menu-btn');

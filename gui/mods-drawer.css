@@ -66,7 +66,7 @@
   color: var(--text);
   border: 1px solid var(--border2);
   border-radius: var(--studio-shape-dialog);
-  box-shadow: var(--studio-elevation-menu);
+  box-shadow: var(--studio-shadow), 0 0 0 1px color-mix(in srgb, var(--border2) 55%, transparent);
   overflow-y: auto;
 }
 #mods-drawer-panel[hidden] { display: none; }
@@ -112,6 +112,12 @@
   font-size: var(--studio-text-micro);
   font-weight: 500;
   white-space: nowrap;
+}
+.md-count.is-unconfigured {
+  border: 1px solid color-mix(in srgb, var(--status-warning) 50%, var(--border));
+  background: color-mix(in srgb, var(--status-warning) 12%, var(--bg));
+  color: var(--status-warning-text, var(--text));
+  font-weight: 600;
 }
 .md-head-actions {
   display: flex;

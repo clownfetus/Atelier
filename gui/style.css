@@ -546,6 +546,7 @@ svg.card-icon.folder-icon { display: block; }
 .sb-item[data-file-type="material"] .sb-name { --sb-type-dot: var(--atelier-material); }
 .sb-item[data-file-type="vfx"] .sb-name,
 .sb-item[data-file-type="curve"] .sb-name { --sb-type-dot: var(--studio-emblem-vfx); }
+.sb-item[data-file-type="audio"] .sb-name { --sb-type-dot: var(--atelier-audio, #AA98E8); }
 .sb-sub  { font-size: var(--studio-text-micro); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 12px; }
 .sb-check {
   appearance: none;
@@ -1536,11 +1537,11 @@ progress:not([value]) { display: none; }
   background: var(--surface-workspace);
   border: 1px solid var(--border2);
   border-radius: var(--studio-shape-medium);
-  padding: 4px;
+  padding: 6px;
   width: max-content;
   min-width: min(180px, calc(100vw - 8px));
   max-width: calc(100vw - 8px);
-  max-height: calc(100vh - 8px);
+  max-height: calc(100vh - 24px);
   overflow: auto;
   box-shadow: var(--studio-shadow);
   display: none;
@@ -1551,7 +1552,7 @@ progress:not([value]) { display: none; }
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 7px 12px;
+  padding: 5px 10px;
   border-radius: var(--studio-shape-small);
   font-size: var(--studio-text-detail);
   cursor: pointer;
@@ -1568,7 +1569,7 @@ progress:not([value]) { display: none; }
 .ctx-item.danger > svg { color: var(--md-sys-color-error); }
 .ctx-item.danger:hover { background: var(--md-sys-color-error-container); }
 .ctx-item.danger:hover > svg { color: var(--md-sys-color-on-error-container); }
-.ctx-sep { height: 1px; background: var(--border); margin: 5px 8px; opacity: .75; }
+.ctx-sep { height: 1px; background: var(--border); margin: 4px 8px; opacity: .75; }
 
 /* ── Blender action in the 3D viewport ── */
 #viewport-blender-btn {
@@ -1952,10 +1953,10 @@ select:focus-visible { border-color: var(--acc); }
 .btn:not(:disabled):active, .menu-btn:not([aria-disabled="true"]):active { box-shadow: inset 0 0 0 1px currentColor; }
 .btn.danger { color: var(--md-sys-color-error); border-color: var(--md-sys-color-error); }
 .btn.danger.primary { background: var(--md-sys-color-error-container); color: var(--md-sys-color-on-error-container); border-color: transparent; }
-.ctx-item { width: 100%; border: 0; background: transparent; font-family: inherit; text-align: left; min-height: 36px; }
+.ctx-item { width: 100%; border: 0; background: transparent; font-family: inherit; text-align: left; min-height: 31px; }
 .ctx-item:focus-visible { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); outline-offset: -2px; }
 .ctx-heading {
-  padding: 6px 10px 4px;
+  padding: 4px 10px 2px;
   color: var(--muted);
   font-size: var(--studio-text-micro);
   font-weight: 600;
@@ -1976,7 +1977,7 @@ select:focus-visible { border-color: var(--acc); }
 .studio-tooltip[hidden] { display: none; }
 .ctx-item.danger, #setup-status.error { color: var(--md-sys-color-error); }
 .ctx-item.danger:hover, .sb-clear:hover, .proj-action-btn.danger:hover { color: var(--md-sys-color-on-error-container); }
-#ctx-menu { border-radius: var(--studio-shape-medium); padding: 8px; }
+#ctx-menu { border-radius: var(--studio-shape-medium); padding: 6px; }
 .mat-num, .mat-hex, .sh-pval { min-height: 28px; }
 .mat-row input[type=range] { min-height: 28px; }
 .proj-thumb-icon { width: 62%; height: 62%; color: var(--studio-emblem-neutral); }
@@ -2035,11 +2036,16 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
 @media (max-width: 1100px) {
   #topbar { padding-inline: 12px; }
   .studio-brand { margin-right: 12px; }
-  .studio-wordmark, #searchbar kbd, .project-chip-count { display: none; }
-  .project-chip { max-width: 180px; }
+  .studio-wordmark, #searchbar kbd { display: none; }
+  .project-chip { max-width: 210px; }
   #search-input { width: 140px; }
   #sidebar { width: 260px; }
 }
+@media (max-width: 900px) {
+  .project-chip-count { display: none; }
+  .project-chip { max-width: 170px; }
+}
+.empty-clear-btn { margin-top: 10px; }
 @media (max-width: 760px) {
   #topbar { height: auto; flex-wrap: wrap; row-gap: 8px; padding-block: 8px; }
   .topbar-navigation { flex-basis: 100%; }

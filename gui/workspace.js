@@ -239,7 +239,11 @@
   function heroButton(item) {
     const button=document.createElement('button');button.className='workspace-hero';button.type='button';
     const image=document.createElement('img');image.alt='';image.loading='lazy';image.src=item.avatar || item.thumbnail || '/api/catalogue/hero/'+encodeURIComponent(item.path.split('/').pop())+'/avatar';
-    image.onerror=()=>image.hidden=true;button.append(image,document.createTextNode(item.name));
+    const monogram=document.createElement('span');monogram.className='workspace-hero-monogram';monogram.setAttribute('aria-hidden','true');
+    const words=String(item.name||'').split(/[\s&/-]+/).filter(Boolean);
+    monogram.textContent=(words.length>=2?(words[0][0]+words[1][0]):(words[0]||'').slice(0,2)).toUpperCase();
+    image.onerror=()=>{image.hidden=true;button.classList.add('is-avatar-missing');};
+    button.append(image,monogram,document.createTextNode(item.name));
     button.dataset.path=item.path;
     button.onclick=()=>{
       window.AtelierRoster?.hideHoverCard?.();

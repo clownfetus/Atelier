@@ -62,17 +62,29 @@
     position: absolute;
     inset: 0;
     margin: auto;
-    width: 10%;
-    height: 34%;
-    border-radius: 2px;
+    width: 63.3333%;
+    height: 63.3333%;
+    border-radius: 50%;
     pointer-events: none;
-    visibility: hidden;
-    background: #f0bea6;
-    transform: translate3d(-140%, 0, 0) skewX(-18deg) scaleX(0);
+    opacity: 0;
+    background-image: linear-gradient(
+      115deg,
+      transparent 0%,
+      transparent 35%,
+      color-mix(in srgb, #fff4ee 36%, transparent) 46%,
+      color-mix(in srgb, #ffffff 58%, transparent) 50%,
+      color-mix(in srgb, #fff4ee 36%, transparent) 54%,
+      transparent 65%,
+      transparent 100%
+    );
+    background-size: 260% 100%;
+    background-position: 105% 0;
+    background-repeat: no-repeat;
+    transition: transform 260ms var(--spring-snappy);
   }
   :root[data-motion-mode="full"]:not([data-palette="contrast"]) .card:is(:hover, :focus-visible) .card-thumb:has(svg[data-emblem="material-folder-icon"])::after {
-    visibility: visible;
-    animation: at-emb-copper-shine 420ms var(--studio-easing-register, cubic-bezier(0.22, 1, 0.36, 1)) both;
+    transform: scale(1.06) translateY(-5%);
+    animation: at-emb-copper-shine 560ms cubic-bezier(0.25, 0.1, 0.25, 1) both;
   }
 
   /* Character: head lifts 1.6 SVG units (~6.4 CSS px), shoulders ground cleanly */
@@ -227,10 +239,10 @@
 }
 
 @keyframes at-emb-copper-shine {
-  0%   { transform: translate3d(-140%, 0, 0) skewX(-18deg) scaleX(0); }
-  22%  { transform: translate3d(-85%, 0, 0) skewX(-18deg) scaleX(1); }
-  78%  { transform: translate3d(85%, 0, 0) skewX(-18deg) scaleX(1); }
-  100% { transform: translate3d(140%, 0, 0) skewX(-18deg) scaleX(0); }
+  0%   { background-position: 105% 0; opacity: 0; }
+  12%  { opacity: 1; }
+  88%  { opacity: 1; }
+  100% { background-position: -5% 0; opacity: 0; }
 }
 
 :root:is([data-motion-mode="off"], [data-palette="contrast"], [data-motion="reduce"]) .card .card-thumb svg,

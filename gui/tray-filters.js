@@ -5,8 +5,8 @@
   const TYPE_LABELS = {
     all: 'All',
     texture: 'Textures',
-    material: 'Materials',
     mesh: 'Meshes',
+    material: 'Materials',
     vfx: 'VFX',
     curve: 'Curves',
     widget: 'Widgets',
