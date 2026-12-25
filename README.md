@@ -9,7 +9,7 @@
 
   <p>
     <strong>Make your own Marvel Rivals mods.</strong><br>
-    Recolour a costume, replace a 3D mesh, or edit a sound or effect — preview your changes in Atelier and export them as a ready-to-install mod.
+    Recolour a costume, replace a 3D mesh, or edit a sound or effect. Preview your changes in Atelier, then build a ready-to-install mod.
   </p>
 
   <p>
@@ -98,6 +98,8 @@ To fix the original files in place, tick **Replace original mods after fixing**.
 
 ## Inside Atelier
 
+Atelier brings textures, meshes and materials together in one workspace. With Full motion, edits that close their editor after a successful save bundle into the corresponding piece of the Atelier mark and travel to the Mod tray. Your edits stay in the project as you move between tools. Under **Settings → Behaviour & motion**, choose Full, Calm or Off, or use **Preview motion** to replay the mark and try the animations.
+
 <table>
   <tr>
     <td width="50%" align="center" valign="top">
@@ -130,12 +132,14 @@ To fix the original files in place, tick **Replace original mods after fixing**.
 | Workspace | What you can do |
 | --- | --- |
 | **Library & Search** | Browse heroes, costumes and folders with catalogue artwork and full-body renders on **Meshes** folders where available. Select **Everywhere** to search across folders. `Ctrl+F` focuses the active search and `Ctrl+K` opens commands and project assets. |
-| **Model Studio & Showcase** | Inspect gameplay and Hero Gallery lobby forms in 3D with idle/emote animations, PBR surface detail, **Compare** wipe, UV X-Ray, pre-flight mesh QA, Vision lens, and **Showcase** posters, turnaround sheets and turntables. |
-| **Textures & Materials** | Start in **Colour regions**. Pick colours on the model, use detected colours on eligible diffuse textures, or edit existing regions on supported Colour ID costumes. Open **Advanced** for material controls in the guided workspace. You can also replace textures, swap materials without losing edited diffuse maps, process S maps and import HDR cubemaps. |
+| **Model Studio & Showcase** | Inspect Gameplay and Lobby forms in 3D with idle/emote animations, PBR surface detail, **Compare** wipe, UV X-Ray, pre-flight mesh QA and Vision lens. In Assembly, [**Isolate material preview**](docs/USER_GUIDE.md#material-parameters) shows the exact model part with its original UVs. **Showcase** makes posters, turnaround sheets and turntables. |
+| **Textures & Materials** | Start in **Colour regions**. Pick colours on the model, use detected colours on eligible diffuse textures, or edit existing regions on supported Colour ID costumes. Open **Advanced** for material controls. Replace textures, swap materials without losing edited diffuse maps, process S maps and import HDR cubemaps. Use the model for texture-dependent material previews. |
 | **Blender & Meshes** | Click hair on the model and choose [**Swap hair**](docs/tutorials/hair-textures.md#swap-hair-from-another-costume) to try another costume’s style, including fine strands. Send bodies and held weapons to Blender with **Atelier Live Bridge**, export portable `.blend` scenes or import BLEND, FBX, GLB, PSK and cooked Unreal meshes. |
 | **VFX & Batch Editing** | Edit Niagara colour timelines in **VFX Motionboard**, author Project Galacta **Skin VFX** bone attachments, and bulk-edit up to 1,000 materials, curves or Widget Blueprints at once. |
 | **Audio & Voice Studio** | Browse SoundBanks by hero and language with linked subtitles, trim/fade/normalise replacements to match original LUFS loudness, build numbered in-game test packs, and merge or update audio mods after patches. |
-| **Review & Mod Manager** | Choose **Export only** or **Export and install** for one mod. [Build all profiles](docs/USER_GUIDE.md#build-two-variants) exports separate variants to the export folder. You can also export gameplay meshes for **Skin Swapper**, isolate mods with **Clean Test** and review changes with [Game patch radar](docs/USER_GUIDE.md#check-a-game-patch). |
+| **Review & Mod Manager** | Choose **Export only** or **Export and install**. [**Gameplay and Lobby coverage**](docs/USER_GUIDE.md#check-both-forms-before-export) helps check whether the costume's two forms share an edited asset or need separate selections. [Build all profiles](docs/USER_GUIDE.md#build-two-variants) exports separate variants. Export meshes for **Skin Swapper**, isolate installed mods with **Clean Test** and check the [Game patch radar](docs/USER_GUIDE.md#check-a-game-patch). |
+
+> **A note on previews:** When a material has a verified model binding, its isolated preview uses the original geometry and UVs rather than stretching the texture over a sphere. Unverified previews are labelled instead of guessed. Lighting, effects and runtime shading can still differ in game. Gameplay and Lobby coverage checks what is selected for export, not what is currently loaded by the game.
 
 <br>
 
@@ -162,7 +166,7 @@ To fix the original files in place, tick **Replace original mods after fixing**.
 | [**Swap hair**](docs/tutorials/hair-textures.md#swap-hair-from-another-costume) · [**Hair textures**](docs/tutorials/hair-textures.md) | Click hair in Model Studio to try a different cut, fine strands or outlines. Inspect the second UV layout for colour and shine. |
 | [**Place artwork**](docs/tutorials/replace-a-texture.md#place-artwork-on-one-part) · [**Linked colours**](docs/USER_GUIDE.md#linked-colours) | Position an editable PNG on a single area or change saved texture regions, material colours and effect points together. |
 | [**Profiles and patch checks**](docs/USER_GUIDE.md#build-two-variants) | Save two variants, check what each ZIP contains and review game updates. |
-| [**Model Studio & Showcase**](docs/USER_GUIDE.md#model-studio-and-showcase) | 3D inspection, lobby forms, Compare wipe, Showcase captures and replacing models. |
+| [**Model Studio & Showcase**](docs/USER_GUIDE.md#model-studio-and-showcase) · [**Material previews**](docs/USER_GUIDE.md#material-parameters) | Inspect both forms, isolate a material on its actual model part, compare saved looks, replace models and capture Showcase images. |
 | [**Blender setup**](docs/BLENDER.md#send-to-blender-or-export-a-portable-scene) · [**Edit a mesh**](docs/tutorials/edit-a-mesh-in-blender.md) | Set up Blender, move Magik’s Soulsword and export the edited mesh from Atelier. |
 | [**Custom asset paths**](docs/USER_GUIDE.md#add-an-asset-at-a-custom-path) · [**HDR cubemaps**](docs/USER_GUIDE.md#hdr-cubemaps) · [**Process S maps**](docs/USER_GUIDE.md#process-s-maps) | Adding assets at custom `/Game/Marvel/…` paths, importing HDR, linear EXR and DDS cubemaps and batch-blending `_S` maps. |
 | [**Audio & Voice Studio**](docs/USER_GUIDE.md#game-audio) | Searching subtitled SoundBanks, loudness-matched replacements, in-game test packs, and merging or updating audio mods. |
