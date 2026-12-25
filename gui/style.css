@@ -2073,9 +2073,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
   :root[data-motion-mode="full"]:not([data-palette="contrast"]) input[type="checkbox"]:not(.switch input):checked {
     animation: pixel-check-pop 280ms var(--studio-easing-unfold);
   }
-  :root[data-motion-mode="full"]:not([data-palette="contrast"]) .sb-item.selected .sb-check::before {
-    animation: pixel-check-pop 260ms var(--studio-easing-unfold);
-  }
   :root[data-motion-mode="full"]:not([data-palette="contrast"]) input[type=range]::-webkit-slider-thumb,
   :root[data-motion-mode="full"]:not([data-palette="contrast"]) input[type=range]::-moz-range-thumb {
     transition: transform 240ms var(--spring-snappy), background-color var(--studio-motion-fast) var(--studio-easing), box-shadow var(--studio-motion-fast) var(--studio-easing);

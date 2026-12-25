@@ -508,6 +508,8 @@ def run_relay(page, report=None):
     assert flight.evaluate('node => window.relayFirst === node')
     flight.evaluate('(node) => node.getAnimations()[0].finish()')
     expect(flight).to_have_attribute('data-export-relay-flight','material')
+    # Wait for the reopened modal's unfold spring so compact_stage measures the settled box.
+    page.wait_for_function("document.querySelector('.export-review-modal')?.getAnimations().length === 0", timeout=4000)
     compact_stage = stage.bounding_box()
     page.evaluate("AtelierExportReview.finish(relayFixture,{ok:true,pak_path:'Compact.pak'})")
     expect(canvas).to_have_count(0)

@@ -270,7 +270,7 @@
   }
 
   function waveCards(area) {
-    if (!window.AtelierMotion?.isExpressive?.() || !area) return;
+    if (!window.AtelierMotion?.isExpressive?.() || !area || area.scrollTop > 0) return;
     const grid = area.querySelector('.grid');
     if (!grid) return;
     const bounds = area.getBoundingClientRect();
