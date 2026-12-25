@@ -79,6 +79,44 @@ function pathAlong(points, origin, cornerRadius) {
   return {d, length};
 }
 
+function findWorklightSwatch(body, target, piece) {
+  if (!body || !target) return null;
+  const matches = rect =>
+    Math.abs(rect.left - target.left) <= 2 &&
+    Math.abs(rect.top - target.top) <= 2 &&
+    Math.abs(rect.width - target.width) <= 2 &&
+    Math.abs(rect.height - target.height) <= 2;
+  if (piece === 'material') {
+    const swatch = body.querySelector('.assembly-material-card:not(:disabled) .assembly-material-swatch');
+    return swatch && matches(swatch.getBoundingClientRect()) ? swatch : null;
+  }
+  if (piece === 'texture') {
+    for (const card of body.querySelectorAll('.assembly-texture-card')) {
+      if (matches(card.getBoundingClientRect())) {
+        return card.querySelector('.assembly-texture-preview') || card;
+      }
+    }
+  }
+  return null;
+}
+
+export function popWorklightTarget(body, target, piece, delayMs = 0) {
+  const motion = window.AtelierMotion;
+  if (!motion?.isExpressive?.() || typeof motion.animate !== 'function') return null;
+  const el = findWorklightSwatch(body, target, piece);
+  if (!el || !el.isConnected) return null;
+  return motion.animate(el, [
+    { transform: 'scale(1)', offset: 0 },
+    { transform: 'scale(1.13)', offset: 0.34 },
+    { transform: 'scale(0.975)', offset: 0.72 },
+    { transform: 'scale(1)', offset: 1 },
+  ], {
+    duration: 280,
+    delay: Math.max(0, delayMs),
+    easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+  }, 'worklight-pop');
+}
+
 export function drawWorklight(body, target, piece, mode, hit, breadcrumbTop) {
   const origin = body.getBoundingClientRect();
   const cue = svg('svg', {class:'assembly-worklight', 'data-piece':piece, 'data-mode':mode, 'aria-hidden':'true'});
@@ -113,5 +151,6 @@ export function drawWorklight(body, target, piece, mode, hit, breadcrumbTop) {
     : [[9,17,2.5], [19,9,3], [27,19,4], [37,9,4], [47,19,4.5], [58,9,4.5]];
   for (const [cx, cy, r] of dots) cells.append(svg('circle', {cx, cy, r}));
   cue.append(cells); body.append(cue);
+  if (mode === 'full') popWorklightTarget(body, target, piece, points ? 140 : 0);
   return cue;
 }

@@ -336,4 +336,74 @@ class IdleDiscovery(unittest.TestCase):
             self.assertEqual([row['is_lobby_idle'] for row in choices], [True, False])
 
 
+class WorkbenchMotion(unittest.TestCase):
+    ROOT = Path(__file__).resolve().parents[1]
+
+    def _run_node(self, script):
+        import subprocess
+        result = subprocess.run(['node', '-e', script], capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_model_arrival_spring_contract(self):
+        vp = (self.ROOT / 'gui/viewport.js').read_text(encoding='utf-8')
+        self.assertIn('function triggerModelArrivalSpring()', vp)
+        self.assertIn('function resetModelArrival()', vp)
+        self.assertIn('function advanceModelArrival(', vp)
+        self.assertIn('0.95 + 0.05 *', vp)
+        self.assertIn('0.62, 18', vp)
+        self.assertIn('modelRoot.scale.set(1, 1, 1)', vp)
+        self.assertIn('!intent?.variantCarry', vp)
+        self.assertIn('!angleRequest', vp)
+        self.assertIn('resetModelArrival,', vp)
+        # Ensure arrival spring runs inside existing render loop, not its own rAF.
+        fn_start = vp.index('function triggerModelArrivalSpring()')
+        fn_block = vp[fn_start:fn_start + 1200]
+        self.assertNotIn('requestAnimationFrame(', fn_block)
+        # Verify analytical arrival curve stays crisp (0.95 -> ~1.0038 -> 1.0).
+        self._run_node(
+            "const fs=require('fs'),vm=require('vm');"
+            "const w={AtelierMotion:{},matchMedia:()=>({matches:false,addEventListener(){}}),"
+            "document:{hidden:false,documentElement:{dataset:{}},addEventListener(){},querySelectorAll:()=>[]},"
+            "addEventListener(){},MutationObserver:class{observe(){}}};"
+            "w.window=w;vm.createContext(w);"
+            f"vm.runInContext(fs.readFileSync({json.dumps(str(self.ROOT / 'gui/motion/springs.js'))},'utf8'),w);"
+            "const solve=w.AtelierMotion.springs.solve;"
+            "const s0=0.95+0.05*solve(0,0.62,18),s1=0.95+0.05*solve(1,0.62,18);"
+            "let peak=0;for(let i=0;i<=100;i++)peak=Math.max(peak,0.95+0.05*solve(i/100,0.62,18));"
+            "if(Math.abs(s0-0.95)>1e-9||Math.abs(s1-1)>1e-9)throw Error('endpoints '+s0+' '+s1);"
+            "if(!(peak>1&&peak<=1.01))throw Error('arrival peak '+peak);"
+        )
+
+    def test_camera_spring_overshoot_and_settle_contract(self):
+        insp = (self.ROOT / 'gui/viewport-inspection.js').read_text(encoding='utf-8')
+        self.assertIn('0.78, 13', insp)
+        self.assertIn('isExpressive', insp)
+        self.assertIn('api.resetModelArrival?.()', insp)
+        # Capture paths and controls.start must cut arrival immediately.
+        self.assertIn('if (captured || canonical || capture) api.resetModelArrival?.();', insp)
+        self.assertIn("controls.addEventListener('start', () => { api.resetModelArrival?.();", insp)
+        self._run_node(
+            "const fs=require('fs'),vm=require('vm');"
+            "const w={AtelierMotion:{},matchMedia:()=>({matches:false,addEventListener(){}}),"
+            "document:{hidden:false,documentElement:{dataset:{}},addEventListener(){},querySelectorAll:()=>[]},"
+            "addEventListener(){},MutationObserver:class{observe(){}}};"
+            "w.window=w;vm.createContext(w);"
+            f"vm.runInContext(fs.readFileSync({json.dumps(str(self.ROOT / 'gui/motion/springs.js'))},'utf8'),w);"
+            "const solve=w.AtelierMotion.springs.solve;"
+            "let peak=0;for(let i=0;i<=100;i++)peak=Math.max(peak,solve(i/100,0.78,13));"
+            "if(solve(0,0.78,13)!==0||solve(1,0.78,13)!==1)throw Error('bad endpoints');"
+            "if(!(peak>1&&peak<=1.03))throw Error('camera overshoot out of range: '+peak);"
+        )
+
+    def test_worklight_accelerating_curve_and_swatch_pop_contract(self):
+        wl = (self.ROOT / 'gui/assembly-worklight.js').read_text(encoding='utf-8')
+        css = (self.ROOT / 'gui/assembly.css').read_text(encoding='utf-8')
+        self.assertIn('export function popWorklightTarget(', wl)
+        self.assertIn('AtelierMotion', wl)
+        self.assertIn('isExpressive', wl)
+        self.assertIn('.animate(', wl)
+        self.assertIn('assembly-worklight-travel', css)
+        self.assertIn('cubic-bezier(0.55, 0, 0.15, 1)', css)
+
+
 if __name__=='__main__': unittest.main()

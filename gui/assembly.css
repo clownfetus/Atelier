@@ -163,7 +163,7 @@
   .assembly-worklight-flight {
     stroke:currentColor;
     stroke-width:8;
-    animation:assembly-worklight-travel var(--worklight-duration) var(--studio-easing) both,
+    animation:assembly-worklight-travel var(--worklight-duration) cubic-bezier(0.55, 0, 0.15, 1) both,
       assembly-worklight-pass var(--worklight-duration) linear both;
   }
   .assembly-worklight[data-mode=full] .assembly-worklight-source {

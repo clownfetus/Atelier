@@ -181,6 +181,31 @@ class MotionboardTests(unittest.TestCase):
         self.assertFalse(self.path().exists())
         self.assertEqual(result['groups'][0]['stops'],result['groups'][0]['original_stops'])
 
+    def test_transport_and_stop_spring_pop_contract(self):
+        root = Path(__file__).resolve().parents[1]
+        mb = (root / 'gui/vfx-motionboard.js').read_text(encoding='utf-8')
+        aud = (root / 'gui/audio-studio.js').read_text(encoding='utf-8')
+        # Motionboard transport bounce & stop selection spring pop (strokeWidth keeps SVG translate intact).
+        self.assertIn('function popTransportButton(', mb)
+        self.assertIn('function popSelectedStop(', mb)
+        self.assertIn('scale(0.84)', mb)
+        self.assertIn('scale(1.12)', mb)
+        self.assertIn('isExpressive', mb)
+        self.assertIn('motion.animate(', mb)
+        self.assertIn('strokeWidth', mb)
+        self.assertIn('function popSelectedStop(', mb)
+        stop_idx = mb.find('function popSelectedStop(')
+        if stop_idx != -1:
+            self.assertNotIn("transform:", mb[stop_idx:stop_idx + 900])
+        # Audio Studio Play <-> Pause pop & waveform seek-point pop.
+        self.assertIn('function popPlayButton(', aud)
+        self.assertIn('function popSeekPoint(', aud)
+        self.assertIn('scale(0.84)', aud)
+        self.assertIn('scale(1.12)', aud)
+        self.assertIn('isExpressive', aud)
+        self.assertIn('motion.animate(', aud)
+        self.assertIn('as-seek-pop', aud)
+
 
 if __name__=='__main__':
     unittest.main()

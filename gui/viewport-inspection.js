@@ -213,6 +213,10 @@ export function createViewportInspection(api) {
   $('viewport-box').addEventListener('keydown', dismissUV);
   window.addEventListener('pagehide', () => { clearUV(); uvMarker.geometry.dispose(); uvMarker.material.dispose(); }, {once:true});
   const reducedMotion = (window.AtelierMotionPolicy?.query() || matchMedia('(prefers-reduced-motion: reduce)'));
+  const forcedColorsMq = matchMedia('(forced-colors: active)');
+  const cameraMotionAllowed = () => !document.hidden && !reducedMotion.matches && !forcedColorsMq.matches &&
+    window.AtelierMotionPolicy?.mode?.() !== 'off' &&
+    document.documentElement?.dataset?.palette !== 'contrast';
   const effects = createViewportEffects({renderer,scene,camera,modelRoot,grid,reduced:reducedMotion});
   let cameraMove = null, weightedMotion = null, lightingMove = null;
   // Showcase keeps its own floor toggle so its default look stays floorless.
@@ -461,6 +465,8 @@ export function createViewportInspection(api) {
   // The loaded appearance simply replaces the old one; Showcase rebuilds its toon variants from it.
   function materialize() { if(showcaseMode)setShowcase(true); }
   const settleDirectMotion = () => {
+    if (!cameraMotionAllowed()) finishCamera();
+    if (!window.AtelierMotion?.isExpressive?.()) api.resetModelArrival?.();
     if (reviewMotionAllowed(3)) return;
     if (cameraMove?.arc) finishCamera();
     finishLighting();
@@ -469,7 +475,11 @@ export function createViewportInspection(api) {
   reducedMotion.addEventListener('change', () => { if (reducedMotion.matches) finishCamera(); settleDirectMotion(); invalidate(); });
   window.addEventListener('atelier:preferences', settleDirectMotion);
   document.addEventListener('visibilitychange', settleDirectMotion);
-  matchMedia('(forced-colors: active)').addEventListener('change', settleDirectMotion);
+  forcedColorsMq.addEventListener('change', settleDirectMotion);
+  new MutationObserver(settleDirectMotion).observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['data-palette', 'data-motion-mode'],
+  });
   window.addEventListener('pagehide', () => {toonGradient.dispose();replacedCopy.dispose();}, {once:true});
 
   function worldBoxes() {
@@ -558,11 +568,13 @@ export function createViewportInspection(api) {
       ? {x:best.x, y:best.y} : null;
   }
 
-  function frame(keepDirection = false, smooth = false, focusBox = null) {
+  function frame(keepDirection = false, smooth = false, focusBox = null, keepArrival = false) {
     // Fit/ground always use the authored arrangement, including a manual
     // request while the optional separation is partway through.
+    if (!keepArrival) api.resetModelArrival?.();
     if (showcaseDuo?.state().separating) showcaseDuo.settle();
-    const parts = focusBox ? [focusBox] : worldBoxes();
+    const measureParts = () => focusBox ? [focusBox] : worldBoxes();
+    const parts = api.withUnscaledModel ? api.withUnscaledModel(measureParts) : measureParts();
     const box = parts.reduce((box,part)=>box.union(part),new THREE.Box3());
     if (box.isEmpty()) return;
     const center = box.getCenter(new THREE.Vector3());
@@ -589,9 +601,10 @@ export function createViewportInspection(api) {
     const damping = controls.enableDamping;
     controls.enableDamping = false; controls.update();
     const position = center.clone().addScaledVector(direction, distance);
-    if (smooth && !reducedMotion.matches && !document.hidden) {
+    if (smooth && !capture && cameraMotionAllowed()) {
       cameraMove = {start:performance.now(),from:camera.position.clone(),to:position,
-        fromTarget:controls.target.clone(),target:center,fromUp:camera.up.clone(),up,damping};
+        fromTarget:controls.target.clone(),target:center,fromUp:camera.up.clone(),up,damping,
+        spring:!!window.AtelierMotion?.isExpressive?.()};
     } else {
       camera.up.copy(up); controls.target.copy(center); camera.position.copy(position);
       controls.update(); controls.enableDamping = damping;
@@ -628,12 +641,16 @@ export function createViewportInspection(api) {
   const _arcOffset = new THREE.Vector3();
   const _arcBack = new THREE.Vector3(0,0,1);
   function updateCamera() {
+    const expressive = !!window.AtelierMotion?.isExpressive?.();
+    const solve = window.AtelierMotion?.springs?.solve;
     if (cameraMove?.arc) {
       const arc = cameraMove.arc;
-      if (capture || !reviewMotionAllowed(3)) { finishCamera(); return; }
-      const t = Math.min(1, (performance.now() - cameraMove.start) / 220);
+      if (capture || !reviewMotionAllowed(3) || document.documentElement?.dataset?.palette === 'contrast') { finishCamera(); return; }
+      const useSpring = expressive && typeof solve === 'function';
+      const t = Math.min(1, (performance.now() - cameraMove.start) / (useSpring ? 360 : 220));
       if (t >= 1) { finishCamera(); return; }
-      _arcOrientation.slerpQuaternions(arc.from, arc.to, t*t*(3-2*t));
+      const eased = useSpring ? solve(t, 0.78, 13) : t*t*(3-2*t);
+      _arcOrientation.slerpQuaternions(arc.from, arc.to, eased);
       // Orbit around the current subject target, never chord through it.
       camera.position.copy(cameraMove.target).add(_arcOffset.copy(_arcBack)
         .applyQuaternion(_arcOrientation).multiplyScalar(arc.distance));
@@ -641,7 +658,10 @@ export function createViewportInspection(api) {
       return;
     }
     if (cameraMove) {
-      const t = Math.min(1,(performance.now()-cameraMove.start)/260), eased = 1-(1-t)**3;
+      if (capture || !cameraMotionAllowed()) { finishCamera(); return; }
+      const useSpring = !!(cameraMove.spring && expressive && typeof solve === 'function');
+      const t = Math.min(1,(performance.now()-cameraMove.start)/(useSpring ? 360 : 260));
+      const eased = t >= 1 ? 1 : (useSpring ? solve(t, 0.78, 13) : 1-(1-t)**3);
       camera.position.lerpVectors(cameraMove.from,cameraMove.to,eased);
       controls.target.lerpVectors(cameraMove.fromTarget,cameraMove.target,eased);
       camera.up.lerpVectors(cameraMove.fromUp,cameraMove.up,eased).normalize(); controls.update();
@@ -1034,6 +1054,7 @@ export function createViewportInspection(api) {
 
   function render(showcase = false,comic=showcaseMode,canonical=false) {
     const captured=showcase;
+    if (captured || canonical || capture) api.resetModelArrival?.();
     if (captured || canonical) showcaseDuo?.settle();
     if (captured || canonical || capture || comic || comparison === 'wipe') api.stopTextureScan?.();
     const separating = !captured && !canonical && showcaseDuo?.state().separating;
@@ -1147,12 +1168,13 @@ export function createViewportInspection(api) {
     frame(true,true,new THREE.Box3().setFromObject(hit.object));
     event.preventDefault();
   });
-  controls.addEventListener('start', () => { clearPoseGuide(); finishCamera(false); fitOnResize = false; view = 'custom'; $('viewport-view').value = view; clearHover(); });
+  controls.addEventListener('start', () => { api.resetModelArrival?.(); clearPoseGuide(); finishCamera(false); fitOnResize = false; view = 'custom'; $('viewport-view').value = view; clearHover(); });
 
   const orbitViews = new Set(['front','right','back','left']);
   function chooseView(value) {
     const select = $('viewport-view');
     if (capture || !Object.hasOwn(directions, value)) { select.value = view; return; }
+    api.resetModelArrival?.();
     view = value; select.value = value;
     if (!orbitViews.has(value) || bounds().isEmpty()) { frame(); return; }
 
@@ -1170,7 +1192,7 @@ export function createViewportInspection(api) {
     fitOnResize = false;
     const toQ = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(to, target, up));
     controls.target.copy(target);
-    if (reviewMotionAllowed(3) && fromQ.angleTo(toQ) > 1e-4) {
+    if (reviewMotionAllowed(3) && document.documentElement?.dataset?.palette !== 'contrast' && fromQ.angleTo(toQ) > 1e-4) {
       camera.position.copy(start); camera.quaternion.copy(fromQ);
       cameraMove = {start:performance.now(),to,target,up,damping,
         arc:{from:fromQ,to:toQ,distance}};
@@ -1453,6 +1475,7 @@ export function createViewportInspection(api) {
       if (comparison !== 'edited' || regions || showcaseMode || uvOpen) {
         throw Error('Open the Edited view and close Regions, UV X-Ray or Showcase to compare looks.');
       }
+      api.resetModelArrival?.();
       finishCamera(); finishLighting();
       renderPass();
       const source = renderer.domElement, scale = Math.min(1, 1280/Math.max(source.width,source.height));
@@ -1476,6 +1499,7 @@ export function createViewportInspection(api) {
       if (!valid('viewport-lighting',state.lighting) || !valid('viewport-backdrop',state.backdrop)) {
         throw Error('This lighting or backdrop is no longer available.');
       }
+      api.resetModelArrival?.();
       finishCamera(false);
       fitOnResize = false;
       const saved = state.camera;
@@ -1546,6 +1570,7 @@ export function createViewportInspection(api) {
   }
 
   async function captureTurnaroundSheet() {
+    api.resetModelArrival?.();
     showcaseDuo?.settle();
     if (capture || bounds().isEmpty() || !api.ready()) return;
     finishCamera();
@@ -1684,6 +1709,7 @@ export function createViewportInspection(api) {
     finally{controls.enableDamping=false;camera.position.copy(saved.position);camera.up.copy(saved.up);controls.target.copy(saved.target);camera.aspect=saved.aspect;camera.near=saved.near;camera.far=saved.far;controls.minDistance=saved.min;controls.maxDistance=saved.max;controls.update();controls.enableDamping=saved.damping;fitOnResize=saved.fit;camera.updateProjectionMatrix();renderer.setPixelRatio(ratio);renderer.setSize(dimensions.x,dimensions.y,false);api.resumeAnimation?.(animationState);api.resize();}
   }
   async function captureGalactaPortrait() {
+    api.resetModelArrival?.();
     const button = $('viewport-galacta-portrait');
     if (capture || button.disabled || button.dataset.saving || !api.ready() || bounds().isEmpty()) return;
     const duo = showcaseDuo?.state();
@@ -1710,6 +1736,7 @@ export function createViewportInspection(api) {
   }
 
   async function captureShowcase(turntable, shareCard = false) {
+    api.resetModelArrival?.();
     showcaseDuo?.settle();
     if (capture || bounds().isEmpty() || !api.ready()) return;
     finishCamera();
@@ -1794,6 +1821,7 @@ export function createViewportInspection(api) {
     }
   }
   async function captureTurntableWebm() {
+    api.resetModelArrival?.();
     showcaseDuo?.settle();
     if (capture || bounds().isEmpty() || !api.ready()) return;
     finishCamera();
@@ -1862,6 +1890,7 @@ export function createViewportInspection(api) {
   }
 
   async function captureSpecSheet() {
+    api.resetModelArrival?.();
     showcaseDuo?.settle();
     if (capture || bounds().isEmpty() || !api.ready() || !window.AtelierMotion?.composeSpecSheet) return;
     finishCamera();
@@ -1988,7 +2017,7 @@ export function createViewportInspection(api) {
   }
   return {frame, refresh, render, reset, clearMaterials, show, closed, keydown, materialize, setLoading,cardPoster,setShowcase,weightedSettle,
     refreshProof:syncComparisonChrome, worklightGeometry, sectionHandoffPoint,
-    preserveFraming:()=>{fitOnResize=false;}, frameIfFit:()=>{if(fitOnResize)frame(true);}, setRelated:value=>{if(related!==value)invalidate();related=value;},
+    preserveFraming:()=>{fitOnResize=false;}, frameIfFit:()=>{if(fitOnResize)frame(true,false,null,true);}, setRelated:value=>{if(related!==value)invalidate();related=value;},
     selectSurface:surface=>{uvSurface=surface;if(uvOpen)uvInspector?.select(surface);},
     inspectSurface:surface=>{uvSurface=surface;if(!uvOpen)openUV();else uvInspector?.select(surface);},
     retireTexture:effects.retireTexture, presentationState:()=>({...effects.state(),moving:!!cameraMove,assetsLoading,showcase:showcaseMode,grid:grid.visible,floorMode:grid.userData.getMode?.()||'grid'}),

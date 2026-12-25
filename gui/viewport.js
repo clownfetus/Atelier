@@ -60,6 +60,61 @@ let materialTask = null;
 let materialLoad = null;
 const textureBacklightBatches = new Set();
 let textureScan = null;
+let modelArrival = null;
+function resetModelArrival() {
+  modelArrival = null;
+  if (modelRoot && (modelRoot.scale.x !== 1 || modelRoot.scale.y !== 1 || modelRoot.scale.z !== 1)) {
+    modelRoot.scale.set(1, 1, 1);
+  }
+}
+function advanceModelArrival(now) {
+  if (!modelArrival) return false;
+  if (!modelRoot || inspection?.capturing?.() || !window.AtelierMotion?.isExpressive?.()) {
+    resetModelArrival();
+    return false;
+  }
+  const p = Math.min(1, Math.max(0, (now - modelArrival.start) / modelArrival.dur));
+  if (p >= 1) {
+    resetModelArrival();
+    return false;
+  }
+  const solve = window.AtelierMotion.springs?.solve;
+  if (typeof solve !== 'function') {
+    resetModelArrival();
+    return false;
+  }
+  modelRoot.scale.setScalar(0.95 + 0.05 * solve(p, 0.62, 18));
+  return true;
+}
+function triggerModelArrivalSpring() {
+  resetModelArrival();
+  if (!modelRoot || !inited || inspection?.capturing?.()) return;
+  if (!window.AtelierMotion?.isExpressive?.() || typeof window.AtelierMotion?.springs?.solve !== 'function') return;
+  modelArrival = { start: performance.now(), dur: 320 };
+  invalidateFrame();
+}
+function withUnscaledModel(measure) {
+  if (!modelRoot || (modelRoot.scale.x === 1 && modelRoot.scale.y === 1 && modelRoot.scale.z === 1)) {
+    return measure();
+  }
+  const sx = modelRoot.scale.x, sy = modelRoot.scale.y, sz = modelRoot.scale.z;
+  modelRoot.scale.set(1, 1, 1);
+  try { return measure(); }
+  finally { modelRoot.scale.set(sx, sy, sz); }
+}
+function cutModelArrivalIfDisallowed() {
+  if (!modelArrival || window.AtelierMotion?.isExpressive?.()) return;
+  resetModelArrival();
+  invalidateFrame();
+}
+window.addEventListener('atelier:preferences', cutModelArrivalIfDisallowed);
+window.AtelierMotionPolicy?.query?.()?.addEventListener?.('change', cutModelArrivalIfDisallowed);
+matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', cutModelArrivalIfDisallowed);
+matchMedia('(forced-colors: active)').addEventListener('change', cutModelArrivalIfDisallowed);
+new MutationObserver(cutModelArrivalIfDisallowed).observe(document.documentElement, {
+  attributes: true,
+  attributeFilter: ['data-palette', 'data-motion-mode'],
+});
 function stopTextureScan() {
   if (!textureScan) return;
   textureScan = null;
@@ -629,7 +684,7 @@ function init(roomPixels) {
     pauseAnimation:()=>{
       if (inspection?.capturing()) skinVfx?.drawGuide(camera, false);
       return animation.pause();
-    }, resumeAnimation:state=>animation.resume(state), invalidate:invalidateFrame});
+    }, resumeAnimation:state=>animation.resume(state), resetModelArrival, withUnscaledModel, invalidate:invalidateFrame});
   skinVfx = createSkinVfxEditor(projectFetch, invalidateFrame);
   assembly = createAssemblyView({
     state:()=>({data:matData, edited, selected:selectedMaterial, objects, metadata:meshMeta, project:viewportProject, loading:modelLoading || !!materialTask}),
@@ -711,6 +766,9 @@ function init(roomPixels) {
   $('viewport-blender-send').addEventListener('click', sendToBlenderLive);
   $('viewport-load-lobby-forms').addEventListener('click', loadLobbyForms);
   $('viewport-lobby-form').addEventListener('change', switchLobbyForm);
+  $('viewport-animation')?.addEventListener('change', resetModelArrival);
+  $('viewport-scrub')?.addEventListener('input', resetModelArrival);
+  $('viewport-play')?.addEventListener('click', resetModelArrival);
   $('viewport-show-all').addEventListener('click', showAllObjects);
   $('viewport-show-hidden').addEventListener('click', showAllObjects);
   $('viewport-ability-weapons').addEventListener('click', toggleAbilityWeapons);
@@ -773,11 +831,12 @@ function stopFrames() {
   if (raf) cancelAnimationFrame(raf);
   raf = 0;
   lastFrame = 0;
+  resetModelArrival();
 }
 
 function animate(now) {
   raf = 0;
-  if (!canRender()) { lastFrame = 0; return; }
+  if (!canRender()) { lastFrame = 0; resetModelArrival(); return; }
   if (modelLoading && !modelRoot.children.length) {
     // Keep the loading glyph responsive while geometry is still in flight.
     // Clear the old scene without linking grid and floor shaders in isolation.
@@ -786,6 +845,7 @@ function animate(now) {
     return;
   }
   animation.update(lastFrame ? Math.min((now-lastFrame)/1000,.05) : 0); lastFrame = now;
+  const arriving = advanceModelArrival(now);
   for (const object of objects) if (object.kind === 'weapon') {
     if(object.paired)object.paired.root.visible=object.root.visible && object.hand==='both' && !!object.paired.binding;
     if(object.root.visible)updateWeapon(object, object.binding);
@@ -794,7 +854,7 @@ function animate(now) {
   controls.update();
   const moving = surfaceIsolation.run(() => inspection.render());
   skinVfx.drawGuide(camera, $('viewport-showcase').getAttribute('aria-pressed') !== 'true');
-  if (moving || textureScan || animation.playing()) invalidateFrame();
+  if (moving || arriving || textureScan || animation.playing()) invalidateFrame();
   if (!raf) lastFrame = 0;
 }
 document.addEventListener('visibilitychange', () => {
@@ -921,6 +981,7 @@ function setViewportLoaderState(state) {
 }
 
 function clearModel() {
+  resetModelArrival();
   $('viewport-canvas')?.classList.remove('is-variant-carried');
   surfaceIsolation.clear();
   artwork.unmount();
@@ -1242,6 +1303,7 @@ function layoutPeniForms() {
 }
 
 function selectPreviewMesh(value) {
+  resetModelArrival();
   const pair = peniForms();
   if (value === 'both' && !pair) return;
   const selected = value === 'both' ? [pair.mech,pair.pilot] : [Number(value)];
@@ -1820,6 +1882,7 @@ function editAssemblyMesh(gameRel, hairSwap = false) {
 }
 
 async function refreshAssemblyMeshes(changed, handoff) {
+  resetModelArrival();
   surfaceIsolation.clear();
   const gen = generation;
   const replacements = [];
@@ -3154,6 +3217,7 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
     }
     body.root.visible=true;
     frameCamera();
+    if (!intent?.variantCarry) triggerModelArrivalSpring();
     assembly?.sync();
     setViewportLoaderState('ready');destroyViewportLoader();$('viewport-loading').style.display='none';
     note('Geometry ready · Loading equipped parts…','info');
@@ -3245,6 +3309,7 @@ async function openMesh(gameRel, name, skinId, angleRequest = null) {
     buildObjectPanel();
     assembly?.sync();
     frameCamera();
+    if (!angleRequest) triggerModelArrivalSpring();
     $('viewport-status').textContent = name || '';
     setViewportLoaderState('ready');
     destroyViewportLoader();
@@ -3346,6 +3411,7 @@ function rememberWorkspace() {
 async function close({navigate=true, current:external, preserveRosterIntent=false}={}) {
   const current = beginSceneIntent(external);
   if (!current() || !(await canLeave()) || !current()) return false;
+  resetModelArrival();
   if (!preserveRosterIntent) window.atelierCancelRosterOpen?.();
   if (inited) { clearModel(); trimTextureCache(0); }
   window.AtelierMotion?.viewportPoster?.end();

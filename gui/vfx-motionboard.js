@@ -166,11 +166,41 @@
       if (!visible()) { cancelAnimationFrame(raf); raf = 0; last = 0; }
       else schedule();
     }
+    function popTransportButton(btn) {
+      const motion = window.AtelierMotion;
+      if (!motion?.isExpressive?.() || typeof motion.animate !== 'function' || !btn?.isConnected) return null;
+      return motion.animate(btn, [
+        { transform: 'scale(0.84)', offset: 0 },
+        { transform: 'scale(1.12)', offset: 0.42 },
+        { transform: 'scale(0.985)', offset: 0.74 },
+        { transform: 'scale(1)', offset: 1 },
+      ], {
+        duration: 320,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      }, 'mb-play-pop');
+    }
+    function popSelectedStop(key) {
+      const motion = window.AtelierMotion;
+      if (!motion?.isExpressive?.() || typeof motion.animate !== 'function') return null;
+      const selected = rows.get(key)?.svg?.querySelector('.mb-key-selected');
+      if (!selected?.isConnected) return null;
+      const ring = selected.querySelector('.mb-key-ring');
+      const core = selected.querySelector('.mb-key-core');
+      // Animate strokeWidth so SVG transform="translate(x y)" and round caps stay exact.
+      const opts = { duration: 280, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' };
+      if (ring) motion.animate(ring, [{ strokeWidth: '7px', offset: 0 }, { strokeWidth: '15px', offset: 0.38 }, { strokeWidth: '10.5px', offset: 0.74 }, { strokeWidth: '11px', offset: 1 }], opts, 'mb-stop-ring');
+      if (core) motion.animate(core, [{ strokeWidth: '4px', offset: 0 }, { strokeWidth: '9.5px', offset: 0.38 }, { strokeWidth: '6.7px', offset: 0.74 }, { strokeWidth: '7px', offset: 1 }], opts, 'mb-stop-core');
+      return selected;
+    }
     function setPlaying(value) {
+      const changed = state.playing !== value;
       state.playing = value;
       if (value && state.time >= 1) state.time = 0;
-      get('mb-play').textContent = value ? 'Pause' : 'Play';
-      get('mb-play').setAttribute('aria-pressed', String(value)); last = 0; schedule();
+      const playBtn = get('mb-play');
+      playBtn.textContent = value ? 'Pause' : 'Play';
+      playBtn.setAttribute('aria-pressed', String(value));
+      if (changed) popTransportButton(playBtn);
+      last = 0; schedule();
     }
     function seek(value, continuous = false) {
       if (state.playing) setPlaying(false);
@@ -266,8 +296,11 @@
     }
     function choose(key, point = 0, channel = state.channel) {
       if (!byKey.has(key)) return;
-      const old = state.selected; state.selected = key; state.point = point; state.channel = channel;
-      refreshInspector(true); if (rows.has(old)) plot(old); plot(key); updateTrackValue(key); schedule();
+      const old = state.selected, oldPoint = state.point, oldChannel = state.channel;
+      state.selected = key; state.point = point; state.channel = channel;
+      refreshInspector(true); if (rows.has(old)) plot(old); plot(key); updateTrackValue(key);
+      if (old !== key || oldPoint !== point || oldChannel !== channel) popSelectedStop(key);
+      schedule();
     }
     function setValue(value) {
       if (!Number.isFinite(value) || Math.abs(value) > 3.4028234663852886e38) {

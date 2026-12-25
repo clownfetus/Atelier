@@ -210,7 +210,8 @@
     let yaw = DEFAULT_YAW, pitch = 0, viewRevision = 0, lastView = -1, drag = null, orbitReturn = null;
     let peekWipe = null, lightSweep = null, stillLight = false;
     const allowFullMotion = () => !document.hidden && !stillMedia?.matches &&
-      window.AtelierMotionPolicy?.mode?.() === 'full';
+      window.AtelierMotionPolicy?.mode?.() === 'full' &&
+      document.documentElement?.dataset?.palette !== 'contrast';
     const owner = {project, refresh, snapshot, undoRoughness, snapbackDraft, update(changed) {
       dirty = changed;
       settleLight();
@@ -466,20 +467,20 @@
         const [a, b] = changed.tint;
         const targetRow = findTint(values);
         if (targetRow) {
-          const rgb = a.map((v, i) => v + (b[i] - v) * ease);
+          const rgb = a.map((v, i) => Math.max(0, Math.min(8, v + (b[i] - v) * ease)));
           colors = values.colors.map(row => row === targetRow ? {...row, rgba:[rgb[0], rgb[1], rgb[2], row.rgba?.[3] ?? 1]} : row);
         }
       }
       const scalarDefs = [
-        ['roughness', ['roughness']],
-        ['metallic', ['metallic', 'metailic']],
-        ['normalIntensity', ['normalintensity']],
+        ['roughness', ['roughness'], 1],
+        ['metallic', ['metallic', 'metailic'], 1],
+        ['normalIntensity', ['normalintensity'], 2],
       ];
       const replacements = new Map();
-      for (const [field, names] of scalarDefs) {
+      for (const [field, names, maxVal] of scalarDefs) {
         if (!changed[field]) continue;
         const row = findScalar(values, names);
-        if (row) replacements.set(row, changed[field][0] + (changed[field][1] - changed[field][0]) * ease);
+        if (row) replacements.set(row, Math.max(0, Math.min(maxVal, changed[field][0] + (changed[field][1] - changed[field][0]) * ease)));
       }
       if (replacements.size) {
         scalars = values.scalars.map(row => replacements.has(row) ? {...row, value:replacements.get(row)} : row);
@@ -508,12 +509,22 @@
             }
             syncResetAngle();
           }
+          const springSolve = window.AtelierMotion?.isExpressive?.() ? window.AtelierMotion?.springs?.solve : null;
           if (lightSweep && !allowFullMotion()) { lightSweep = null; viewRevision++; }
           let light = stillLight ? .72 : 0;
           if (lightSweep) {
             lightSweep.start ??= now;
             const t = Math.min(1,Math.max(0,(now-lightSweep.start)/620));
-            light = t < 1 ? Math.sin(Math.PI*t) ** 2 : 0;
+            if (t >= 1) {
+              light = 0;
+            } else if (typeof springSolve === 'function') {
+              // Keep peak spring overshoot (1.0813 * 0.92 ≈ 0.995) inside the shader's [0, 1] range.
+              light = t < 0.5
+                ? Math.max(0, Math.min(1, 0.92 * springSolve(t * 2, 0.62, 17)))
+                : Math.max(0, Math.min(1, 0.92 * (1 - springSolve((t - 0.5) * 2, 0.62, 17))));
+            } else {
+              light = Math.sin(Math.PI*t) ** 2;
+            }
             viewRevision++;
             if (t === 1) lightSweep = null;
             else schedule();
@@ -522,8 +533,9 @@
           if (snapback && (snapback.signature !== signature || !allowFullMotion() || peekMode)) snapback = null;
           if (snapback) {
             snapback.start ??= now;
-            const t = Math.min(1, Math.max(0, (now - snapback.start) / 180));
-            const ease = 1 - (1 - t) ** 3;
+            const useSpring = typeof springSolve === 'function';
+            const t = Math.min(1, Math.max(0, (now - snapback.start) / (useSpring ? 280 : 180)));
+            const ease = t === 1 ? 1 : (useSpring ? springSolve(t, 0.62, 17) : 1 - (1 - t) ** 3);
             const currentDraft = t === 1 ? values : interpolateDraft(values, snapback.changed, ease);
             live.draw(currentDraft, view);
             paintedState = liveValues(currentDraft);

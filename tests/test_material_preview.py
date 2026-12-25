@@ -543,5 +543,28 @@ class EyeRoutes(unittest.TestCase):
             self.assertEqual(status, 400)
 
 
+class MaterialBallSpringContract(unittest.TestCase):
+    def test_material_ball_spring_easing_contract(self):
+        ui = (ROOT / 'gui/material-ball-ui.js').read_text(encoding='utf-8')
+        self.assertIn('0.62, 17', ui)
+        self.assertIn('isExpressive', ui)
+        self.assertIn('springs?.solve', ui)
+        self.assertIn('clamp(0, 1', ui) if 'clamp(0, 1' in ui else self.assertIn('Math.max(0, Math.min(1', ui)
+        import subprocess
+        script = (
+            "const fs=require('fs'),vm=require('vm');"
+            "const w={AtelierMotion:{},matchMedia:()=>({matches:false,addEventListener(){}}),"
+            "document:{hidden:false,documentElement:{dataset:{}},addEventListener(){},querySelectorAll:()=>[]},"
+            "addEventListener(){},MutationObserver:class{observe(){}}};"
+            "w.window=w;vm.createContext(w);"
+            f"vm.runInContext(fs.readFileSync({json.dumps(str(ROOT / 'gui/motion/springs.js'))},'utf8'),w);"
+            "const solve=w.AtelierMotion.springs.solve;"
+            "let peak=0;for(let i=0;i<=100;i++)peak=Math.max(peak,0.92*solve(i/100,0.62,17));"
+            "if(!(peak>0.92&&peak<=1.0))throw Error('lightSweep peak '+peak);"
+        )
+        result = subprocess.run(['node', '-e', script], capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
 if __name__ == '__main__':
     unittest.main()

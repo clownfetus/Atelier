@@ -199,6 +199,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
 
   function stopPlayback({ keepPosition = false } = {}) {
     closeSkim();
+    dlg?.querySelectorAll('.as-seek-pop').forEach(node => node.remove());
     state.auditionTime = keepPosition ? auditionPosition() : 0;
     pendingSeek = null;
     ++audioVersion;
@@ -513,10 +514,51 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     }, 100);
   }
 
+  function popPlayButton(btn = dlg?.querySelector('#as-play-btn')) {
+    const motion = window.AtelierMotion;
+    if (!motion?.isExpressive?.() || typeof motion.animate !== 'function' || !btn?.isConnected) return null;
+    return motion.animate(btn, [
+      { transform: 'scale(0.84)', offset: 0 },
+      { transform: 'scale(1.12)', offset: 0.42 },
+      { transform: 'scale(0.985)', offset: 0.74 },
+      { transform: 'scale(1)', offset: 1 },
+    ], {
+      duration: 320,
+      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+    }, 'as-play-pop');
+  }
+
+  function popSeekPoint(wrap, fraction) {
+    const motion = window.AtelierMotion;
+    if (!motion?.isExpressive?.() || typeof motion.animate !== 'function' || !wrap?.isConnected) return null;
+    wrap.querySelectorAll('.as-seek-pop').forEach(node => node.remove());
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(fraction) ? fraction : 0));
+    const usableW = Math.max(1, (wrap.clientWidth || 0) - WAVE_INSET * 2);
+    const x = WAVE_INSET + clamped * usableW;
+    const pop = document.createElement('span');
+    pop.className = 'as-seek-pop';
+    pop.setAttribute('aria-hidden', 'true');
+    pop.style.cssText = `position:absolute;left:${x.toFixed(1)}px;top:6px;width:12px;height:12px;border-radius:999px;border:2px solid var(--acc);pointer-events:none;transform-origin:center;transform:translate(-50%,-50%);will-change:transform,opacity;z-index:3;`;
+    wrap.appendChild(pop);
+    const anim = motion.animate(pop, [
+      { transform: 'translate(-50%, -50%) scale(0.45)', opacity: 0.95, offset: 0 },
+      { transform: 'translate(-50%, -50%) scale(1.45)', opacity: 0.55, offset: 0.55 },
+      { transform: 'translate(-50%, -50%) scale(1.9)', opacity: 0, offset: 1 },
+    ], {
+      duration: 320,
+      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+    }, 'as-seek-pop');
+    if (!anim) { pop.remove(); return null; }
+    const cleanup = () => pop.remove();
+    anim.finished.then(cleanup, cleanup);
+    return anim;
+  }
+
   async function togglePlay() {
     closeSkim();
     const el = ensureAudioEl();
     if (!el.paused && !el.error) {
+      popPlayButton();
       state.auditionTime = auditionPosition();
       ++auditionRevision;
       el.pause();
@@ -527,6 +569,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       setPlaybackIssue('No preview audio is available for this recording yet.');
       return;
     }
+    popPlayButton();
     if (el.ended || auditionPosition() >= auditionDuration()) {
       state.auditionTime = 0;
       if (el.readyState && el.dataset.srcKey === auditionKey()) el.currentTime = 0;
@@ -2370,7 +2413,9 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       if (!e.isPrimary || e.button !== 0 || wrap.dataset.seekAvailable !== 'true') return;
       stopSkimSample();
       wrap.setPointerCapture(e.pointerId);
-      seekPointer(e);
+      const frac = pointerFraction(e);
+      seekToFraction(frac);
+      popSeekPoint(wrap, frac);
     });
     wrap.addEventListener('pointermove', e => {
       if (wrap.hasPointerCapture(e.pointerId)) seekPointer(e);
