@@ -31,21 +31,22 @@ body[data-page=library] {
 /* Only the current destination gets a solid plate. Honour detent motion:
    in Full mode its own moving element paints the same selection colour. */
 body[data-page=library] #app-pages {
-  background: transparent;
-  border-color: transparent;
-  padding: 0;
-  gap: var(--control-gap, 8px);
+  background: var(--studio-surface-recessed, var(--md-sys-color-surface-container));
+  border: 1px solid var(--border);
+  border-radius: var(--studio-shape-full);
+  padding: 3px;
+  gap: 2px;
 }
 body[data-page=library] #app-pages button {
   min-height: var(--control-height, var(--studio-control-height));
-  border-radius: var(--shape-destination, var(--studio-shape-full));
+  border-radius: var(--studio-shape-full);
   font-weight: 500;
 }
 body[data-page=library] #app-pages button[aria-current=page],
 body[data-page=library] #app-pages.at-detent-host.is-detent-active .at-detent-plate {
   background: var(--library-selection);
   border-color: transparent;
-  border-radius: var(--shape-destination, var(--studio-shape-full));
+  border-radius: var(--studio-shape-full);
   box-shadow: none;
   color: var(--library-on-selection);
   font-weight: 650;
@@ -223,7 +224,13 @@ body[data-page=library] #tray-composition .mod-comp-legend {
   font: var(--type-secondary, var(--studio-type-detail));
   font-variant-numeric: tabular-nums;
 }
-body[data-page=library] #tray-composition .mod-comp-bar:has(:only-child) { opacity: .3; }
+body[data-page=library] #tray-composition .mod-comp-bar {
+  height: 6px;
+  gap: 2px;
+  border-radius: var(--studio-shape-full);
+  opacity: 1;
+}
+body[data-page=library] #tray-composition .mod-comp-bar:has(:only-child) { opacity: 1; }
 body[data-page=library] #sidebar .mod-tray-actions .btn:not(:hover) { text-decoration: none; }
 body[data-page=library] #sidebar-footer {
   background: var(--library-panel);

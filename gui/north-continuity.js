@@ -47,7 +47,9 @@
     stop(node);
     const final = node?.offsetHeight;
     if (!initial || !final || Math.abs(initial - final) < 2 || node.scrollHeight > final + 1) return;
-    move(node, [{height:initial+'px'}, {height:final+'px'}], 180);
+    const delta = Math.max(0, final - initial);
+    if (!delta) return;
+    move(node, [{clipPath:`inset(0 0 ${delta}px 0)`}, {clipPath:'inset(0)'}], 180);
   }
   function fromCard(overlay, card) {
     const panel = overlay.querySelector('.mat-modal');
@@ -66,24 +68,6 @@
     ], 205);
     if (!animation) delete overlay.dataset.northOpen;
   }
-  function trackSelection(group, selected) {
-    if (!group) return;
-    let previous = group.querySelector(selected);
-    new MutationObserver(() => {
-      const next = group.querySelector(selected);
-      if (previous === next) return;
-      previous = next;
-      // A tiny accent on the owning selection; the labels, focus ring and
-      // hit targets do not travel. Use the existing theme's accent.
-      if (mode() !== 'off') move(next, [
-        {boxShadow:'inset 0 -2px 0 var(--acc)'},
-        {boxShadow:'inset 0 -2px 0 transparent'},
-      ], 230);
-    }).observe(group,{subtree:true,attributes:true,attributeFilter:['aria-pressed','aria-current','aria-selected']});
-  }
-  trackSelection(document.getElementById('app-pages'), '[aria-current=page]');
-  trackSelection(document.querySelector('#viewport-inspect-tools .vp-segment'), '[aria-pressed=true]');
-  trackSelection(document.getElementById('settings-tabs'), '[aria-selected=true]');
   window.addEventListener('atelier:preferences', stopAll);
   window.addEventListener('pagehide', stopAll);
   document.addEventListener('visibilitychange', stopAll);

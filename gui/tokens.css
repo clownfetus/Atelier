@@ -107,8 +107,8 @@
   --studio-shape-xs: 4px;
   --studio-shape-small: 8px;
   --studio-shape-medium: 12px;
-  --studio-shape-large: 12px;
-  --studio-shape-dialog: 18px;
+  --studio-shape-large: 14px;
+  --studio-shape-dialog: 20px;
   --studio-workspace-gutter:var(--bg);
   --studio-shape-full: 999px;
 

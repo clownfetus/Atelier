@@ -139,6 +139,12 @@
   transition: none;
 }
 .overlay[data-asset-composed]:not(.active):not(.mounted) * { pointer-events: none !important; }
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) .overlay.active:not(.mounted) {
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .overlay, .overlay > :first-child, dialog, .library-hero-art, #library-hero::before { transition: none !important; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }

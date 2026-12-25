@@ -59,7 +59,7 @@ body:has(.export-review-overlay.active) #toast-area [data-review-feedback] { dis
 .export-review-stage:empty, .export-review-stage[hidden] { display: none; }
 .export-review-stage {
   grid-column: 2; grid-row: 1;
-  position: relative; margin: 0; align-self: start; overflow: clip;
+  position: relative; margin: 0; align-self: start; overflow: visible;
   width: 100% !important; height: auto !important;
   aspect-ratio: 440 / 310;
   border-radius: var(--studio-shape-small);
