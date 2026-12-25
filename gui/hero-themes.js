@@ -283,7 +283,9 @@
       window.toast?.(`Applied theme to ${res.applied_count} asset${res.applied_count === 1 ? '' : 's'}`, 'success', 4500);
       window.loadSidebar?.();
       window.AtelierViewport?.reloadMaterials?.();
+      const opener = active.opener;
       dialog.close();
+      if (opener?.isConnected) window.AtelierPolish?.confirmAction?.(opener);
     } catch (err) {
       if (!isCurrent(active)) return;
       status.textContent = err.message;

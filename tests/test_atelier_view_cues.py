@@ -129,6 +129,22 @@ class StudioViewCues(unittest.TestCase):
             self.assertEqual(q['rig'], q['persist'])
             self.assertFalse(q['camera']['moving'])
             self.assertEqual(q['camera'], q['later'])
+            # Confirm Studio's Send to Blender button ignores confirmAction under reduced motion and fires in Full mode.
+            reduced_confirm = page.evaluate("""() => {
+              const btn = document.getElementById('viewport-blender-send');
+              if (!btn) return {missing: true};
+              AtelierPolish.confirmAction(btn);
+              return {missing: false, flagged: btn.dataset.confirmed || null};
+            }""")
+            self.assertFalse(reduced_confirm.get('missing'), reduced_confirm)
+            self.assertIsNone(reduced_confirm['flagged'], reduced_confirm)
+            page.emulate_media(reduced_motion='no-preference', forced_colors='none')
+            confirm = page.evaluate("""() => {
+              const btn = document.getElementById('viewport-blender-send');
+              AtelierPolish.confirmAction(btn);
+              return {flagged: btn.dataset.confirmed || null};
+            }""")
+            self.assertEqual(confirm['flagged'], 'true', confirm)
             self.assertEqual(errors, [])
 
 if __name__ == '__main__':

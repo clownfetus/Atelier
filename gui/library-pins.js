@@ -163,7 +163,10 @@
     control.append(glyph('pin'));
     updateButton(control);
     control.addEventListener('click', () => {
-      if (toggle(pin)) window.AtelierAIMotion?.pinArc?.(control, pin.path);
+      if (toggle(pin)) {
+        window.AtelierAIMotion?.pinArc?.(control, pin.path);
+        window.AtelierFoley?.pop?.();
+      }
     });
     wrapper.append(button, control);
     window.AtelierIcons?.createIcons({nodes: [control]});
@@ -190,7 +193,38 @@
     container.setAttribute('role', 'navigation');
     container.setAttribute('aria-label', 'Pinned folders');
     if (animate) departures.set(container, [...previous].filter(([path]) => !isPinned(path))
-      .map(([, entry]) => window.AtelierPolish?.foldAway(entry.row, entry.rect, container.closest('#body')) || (() => {})));
+      .map(([, entry]) => {
+        if (window.AtelierMotion?.isExpressive?.() && entry.rect?.width && entry.rect?.height && typeof entry.row.animate === 'function') {
+          const ghost = entry.row.cloneNode(true);
+          ghost.inert = true; ghost.setAttribute('aria-hidden', 'true');
+          ghost.classList.add('polish-ghost');
+          Object.assign(ghost.style, {
+            left: `${entry.rect.left}px`, top: `${entry.rect.top}px`,
+            width: `${entry.rect.width}px`, height: `${entry.rect.height}px`,
+            margin: '0', pointerEvents: 'none', transformOrigin: 'center',
+          });
+          document.body.append(ghost);
+          let anim = null, timer = 0, done = false;
+          const dispose = () => {
+            if (done) return; done = true;
+            clearTimeout(timer);
+            try { anim?.cancel(); } catch (_) {}
+            ghost.remove();
+          };
+          try {
+            anim = ghost.animate([
+              {transform: 'scale(1, 1)'},
+              {transform: 'scale(1.12, 0.86)', offset: 0.25},
+              {transform: 'scale(0.18, 0.18)'},
+            ], {duration: 210, easing: 'cubic-bezier(0.3, 0, 1, 1)', fill: 'forwards'});
+            anim.finished.then(dispose, dispose);
+            timer = setTimeout(dispose, 260);
+          } catch (_) { dispose(); }
+          window.AtelierFoley?.pop?.();
+          return dispose;
+        }
+        return window.AtelierPolish?.foldAway(entry.row, entry.rect, container.closest('#body')) || (() => {});
+      }));
     if (!shown.length) return;
     const heading = document.createElement('span');
     heading.className = 'library-pins-label';

@@ -165,6 +165,13 @@
       if (!current()) return;
       host.dataset.kind = image.getAttribute('src').includes('/spray/') ? 'spray' : 'prestige';
       host.hidden = false;
+      if (window.AtelierMotion?.isExpressive?.() && window.AtelierMotion?.springs?.frames) {
+        const frames = window.AtelierMotion.springs.frames(v => ({
+          translate: `${((1 - v) * 14).toFixed(2)}px ${((1 - v) * 6).toFixed(2)}px`,
+          scale: (0.94 + 0.06 * v).toFixed(4),
+        }), {preset: 'snappy', steps: 18});
+        window.AtelierMotion.animate(image, frames, {duration: 340, easing: 'linear'}, 'corner-reveal');
+      }
     };
     host.append(image); next();
   }

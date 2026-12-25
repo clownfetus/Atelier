@@ -257,9 +257,48 @@
   window.addEventListener('atelier:catalogue-updated',()=>{if(bannerArgs)banner(...bannerArgs);});
   window.addEventListener('atelier:identities-updated',()=>{if(bannerArgs)banner(...bannerArgs);});
 
+  const waveAnims = [];
+  function stopWave() {
+    while (waveAnims.length) {
+      try { waveAnims.pop().cancel(); } catch (_) {}
+    }
+  }
   function stopMovement() {
     movement?.cancel();
     movement = null;
+    stopWave();
+  }
+
+  function waveCards(area) {
+    if (!window.AtelierMotion?.isExpressive?.() || !area) return;
+    const grid = area.querySelector('.grid');
+    if (!grid) return;
+    const bounds = area.getBoundingClientRect();
+    const cards = [...grid.querySelectorAll(':scope > .card, :scope > .folder-card-wrap, :scope > [data-library-card]')];
+    const pool = cards.length ? cards : [...grid.querySelectorAll('.card')];
+    const visibleCards = pool.filter(el => {
+      if (!el.getClientRects().length) return false;
+      if (!bounds.height) return true;
+      const r = el.getBoundingClientRect();
+      return r.bottom > bounds.top && r.top < bounds.bottom;
+    });
+    const targets = (visibleCards.length ? visibleCards : pool).slice(0, 18);
+    if (!targets.length || !window.AtelierMotion?.springs?.frames) return;
+    const frames = window.AtelierMotion.springs.frames(v => ({
+      translate: `0 ${((1 - v) * 14).toFixed(2)}px`,
+      scale: (0.90 + 0.10 * v).toFixed(4),
+    }), {preset: 'pop', steps: 16});
+    targets.forEach((el, idx) => {
+      if (typeof el.animate !== 'function') return;
+      const delay = Math.min(idx * 16, 112);
+      const anim = window.AtelierMotion.animate(el, frames, {
+        duration: 148,
+        delay,
+        easing: 'linear',
+        fill: 'backwards',
+      }, 'library-wave');
+      if (anim) waveAnims.push(anim);
+    });
   }
 
   function library(from, to, direction, update) {
@@ -267,19 +306,38 @@
     // and the grid hittable throughout; the direction belongs to this surface alone.
     const area = document.getElementById('grid-area');
     const still = reduced.matches || document.hidden || !area?.animate;
-    const current = !still && movement ? getComputedStyle(area).translate : null;
+    const expressive = !still && !!window.AtelierMotion?.isExpressive?.();
+    let currentX = null;
+    let currentScale = null;
+    if (!still && movement) {
+      const cs = getComputedStyle(area);
+      if (cs.translate && cs.translate !== 'none') currentX = parseFloat(cs.translate) || 0;
+      if (cs.scale && cs.scale !== 'none') currentScale = parseFloat(cs.scale) || 1;
+    }
     stopMovement();
     update();
     if (!area) return;
     area.dataset.libraryDirection = direction;
     if (still || !area.querySelector('.grid')) return;
-    const start = direction === 'back' ? '-6px 0' : '6px 0';
-    const frames = [{translate:start}, {translate:'0 0'}];
-    if (current && current !== 'none') frames.unshift({translate:current});
-    const animation = movement = area.animate(frames, {
-      duration:window.AtelierMotion?.fastMs || 120,
-      easing:window.AtelierMotion?.ease?.standard || 'cubic-bezier(.2,0,0,1)',
-    });
+    let animation;
+    if (expressive && window.AtelierMotion?.springs?.frames) {
+      const startX = currentX !== null ? currentX : (direction === 'back' ? -22 : 22);
+      const startScale = currentScale !== null ? currentScale : 0.985;
+      const frames = window.AtelierMotion.springs.frames(v => ({
+        translate: `${(startX * (1 - v)).toFixed(2)}px 0`,
+        scale: (startScale + (1 - startScale) * v).toFixed(4),
+      }), {preset: 'snappy', steps: 20});
+      animation = movement = area.animate(frames, {duration: 260, easing: 'linear'});
+      if (from !== null && from !== undefined && from !== to) waveCards(area);
+    } else {
+      const start = direction === 'back' ? '-6px 0' : '6px 0';
+      const frames = [{translate:start}, {translate:'0 0'}];
+      if (currentX !== null) frames.unshift({translate:`${currentX}px 0`});
+      animation = movement = area.animate(frames, {
+        duration:window.AtelierMotion?.fastMs || 120,
+        easing:window.AtelierMotion?.ease?.standard || 'cubic-bezier(.2,0,0,1)',
+      });
+    }
     const clear = () => { if (movement === animation) movement = null; };
     animation.finished.then(clear, clear);
   }
@@ -290,6 +348,7 @@
     origins.set(overlay, {path, card, project:window.atelierProject?.()});
     overlay.classList.add('active');
     if (overlay.id === 'material-overlay') window.AtelierNorthContinuity?.fromCard(overlay, card);
+    else if (window.AtelierMotion?.isExpressive?.()) window.AtelierFoley?.pop?.();
     return Promise.resolve();
   }
   function closeEditor(overlay) {

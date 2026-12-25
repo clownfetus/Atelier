@@ -106,6 +106,7 @@ body {
 }
 /* Keep meaningful names readable; exceptionally deep paths scroll instead of squeezing each name. */
 .crumb { flex: 0 0 auto; min-width: 0; }
+.library-header .crumb { min-height: 36px; }
 .crumb.active { flex-shrink: 0; min-width: 0; }
 .crumb.crumb-home { flex-shrink: 0; min-width: 0; }
 .crumb-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2008,6 +2009,7 @@ select:focus-visible { border-color: var(--acc); }
 #search-results[aria-busy=true] { overflow:hidden; cursor:progress; }
 .search-group { margin: 12px 8px 4px; color: var(--muted); font-size: var(--studio-text-detail); font-weight: 600; letter-spacing: 0; }
 .search-result { display: flex; flex-direction: row; align-items: center; width: 100%; padding: 7px 10px; gap: 10px; text-align: left; border: 0; border-left: 2px solid transparent; border-radius: var(--studio-shape-xs); color: var(--text); background: transparent; font: inherit; cursor: pointer; transition: background-color var(--studio-motion-fast) var(--studio-easing), border-color var(--studio-motion-fast) var(--studio-easing); }
+@media (max-height: 360px) { #search-results { padding-block: 4px; scroll-padding-block: 0 4px; } .search-result { padding-block: 4px; } }
 .search-thumb { width: 30px; height: 30px; flex: none; display: grid; place-items: center; border-radius: var(--studio-shape-xs); background: var(--bg); border: 1px solid var(--border); overflow: hidden; }
 .search-thumb-art { width: 100%; height: 100%; object-fit: cover; object-position: center 20%; }
 .search-thumb-emblem { width: 17px; height: 17px; fill: currentColor; }
@@ -2052,6 +2054,71 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
   .card:active, .card:hover .hero-portrait { transform: none; }
+}
+
+/* Expressive Pixel tactile chrome (Full mode only, zero High-Contrast/reduced-motion/forced-colours leakage). */
+@keyframes pixel-check-pop {
+  0%   { transform: scale(0.75); }
+  55%  { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+@keyframes pixel-details-open {
+  from { transform: translateY(-4px) scale(0.99); }
+  to   { transform: none; }
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) .switch-track::before {
+    transition: transform 360ms var(--spring-jelly), width 240ms var(--spring-snappy), background 160ms var(--studio-easing);
+  }
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) input[type="checkbox"]:not(.switch input):checked {
+    animation: pixel-check-pop 280ms var(--studio-easing-unfold);
+  }
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) .sb-item.selected .sb-check::before {
+    animation: pixel-check-pop 260ms var(--studio-easing-unfold);
+  }
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) input[type=range]::-webkit-slider-thumb,
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) input[type=range]::-moz-range-thumb {
+    transition: transform 240ms var(--spring-snappy), background-color var(--studio-motion-fast) var(--studio-easing), box-shadow var(--studio-motion-fast) var(--studio-easing);
+  }
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) input[type=range]:not(:disabled):is(:hover, :active)::-webkit-slider-thumb,
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) input[type=range]:not(:disabled):is(:hover, :active)::-moz-range-thumb {
+    transform: scale(1.18);
+  }
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) #tray-controls-toggle svg,
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) summary svg {
+    transition: transform 260ms var(--spring-snappy);
+  }
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) details[open] > :not(summary) {
+    animation: pixel-details-open 220ms var(--spring-snappy);
+  }
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) :is(.btn, .at-btn, .project-chip, .library-pin-open, .crumb:not(.active)) {
+    transition: transform 260ms var(--spring-snappy), border-color var(--studio-motion-fast) var(--studio-easing), background-color var(--studio-motion-fast) var(--studio-easing), color var(--studio-motion-fast) var(--studio-easing);
+  }
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) :is(.btn, .at-btn, .project-chip, .library-pin-open, .crumb:not(.active)):not(:disabled):active {
+    transform: scale(0.92, 0.90);
+    transition-duration: 70ms;
+    transition-timing-function: var(--studio-easing);
+  }
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) .card {
+    transition: transform 220ms var(--spring-snappy), box-shadow 200ms var(--studio-easing), border-color var(--studio-motion-fast) var(--studio-easing), background-color var(--studio-motion-fast) var(--studio-easing);
+  }
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) .card:active {
+    transform: translateY(0) scale(0.96);
+    transition-duration: 70ms;
+    transition-timing-function: var(--studio-easing);
+  }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) .card:hover {
+    transform: translateY(-3px) scale(1.015);
+    box-shadow: var(--studio-elevation-card-hover);
+  }
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) :is(.btn, .at-btn, .project-chip, .library-pin-open, .crumb:not(.active)):not(:disabled):hover {
+    transform: translateY(-1px);
+  }
+}
+:root:is([data-motion-mode="calm"], [data-motion-mode="off"], [data-palette="contrast"], [data-motion="reduce"]) .card:is(:hover, :active) {
+  transform: none;
 }
 
 /* Studio colours (P4b.5). The texture, mesh and material studios take their piece's colour on the

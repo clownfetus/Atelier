@@ -113,6 +113,35 @@
     render(data);
     overlay.classList.add('active');
     body.scrollTop = 0;
+    if (window.AtelierMotion?.isExpressive?.() && window.AtelierMotion?.springs?.frames) {
+      const badge = document.getElementById('changelog-version');
+      if (badge) {
+        badge.classList.remove('is-shimmering');
+        void badge.offsetWidth;
+        badge.classList.add('is-shimmering');
+        const badgeFrames = window.AtelierMotion.springs.frames(v => ({
+          scale: (0.84 + 0.16 * v).toFixed(4),
+          translate: `0 ${((1 - v) * 8).toFixed(2)}px`,
+        }), {preset: 'bouncy', steps: 20});
+        window.AtelierMotion.animate(badge, badgeFrames, {duration: 360, easing: 'linear'}, 'version-pop');
+      }
+      const bullets = [...document.querySelectorAll('#changelog-highlights > li')];
+      if (bullets.length) {
+        const bulletFrames = window.AtelierMotion.springs.frames(v => ({
+          translate: `${((1 - v) * 12).toFixed(2)}px 0`,
+          scale: (0.96 + 0.04 * v).toFixed(4),
+        }), {preset: 'snappy', steps: 14});
+        bullets.forEach((li, idx) => {
+          window.AtelierMotion.animate(li, bulletFrames, {
+            duration: 180,
+            delay: Math.min(idx * 40, 80),
+            easing: 'linear',
+            fill: 'backwards',
+          }, 'bullet-cascade');
+        });
+      }
+      window.AtelierFoley?.pop?.();
+    }
     document.addEventListener('keydown', keys, true);
     document.addEventListener('focusin', focus, true);
     done.focus();

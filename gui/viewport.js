@@ -1026,6 +1026,7 @@ async function sendToBlenderLive() {
     note(identity + ' · Sent ' + blenderCount(result.meshes, 'mesh') + ' to Blender. Save the Blender project to keep the edits.' +
       (result.warnings?.length ? ' ' + blenderCount(result.warnings.length, 'warning') + '; see Activity.' : ''),
       result.warnings?.length?'warning':'success');
+    if (!result.warnings?.length) window.AtelierPolish?.confirmAction?.($('viewport-blender-send'));
   } catch(error) {if(current())note(identity + ' · ' + error.message,'warning');}
   finally {blenderExportPending=false;refreshBlenderBtn();}
 }

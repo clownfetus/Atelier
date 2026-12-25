@@ -400,6 +400,8 @@ class VisualPolishTests(unittest.TestCase):
                             ov.classList.add('active');
                             body.scrollTop = 0;
                             await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+                            await Promise.allSettled(ov.firstElementChild.getAnimations().map(a => a.finished));
+                            await new Promise(r => requestAnimationFrame(r));
                             const at0 = parseFloat(getComputedStyle(head, '::before').opacity);
                             const headBottom0 = head.getBoundingClientRect().bottom;
                             body.scrollTop = 48;

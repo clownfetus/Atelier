@@ -229,7 +229,8 @@
   flex-shrink: 0;
 }
 /* The bible's horizontal lockup (p.12): mark 2.7 x cap height, gap 1.3 x cap height. */
-.at-proj-lockup { --lockup-mark: 64.8px; position: relative; display: inline-flex; align-items: center; gap: 31.2px; color: var(--text); }
+.at-proj-lockup { --lockup-mark: 64.8px; position: relative; display: inline-flex; align-items: center; gap: 31.2px; color: var(--text); transform-origin: left center; }
+.at-proj-lockup.is-setup-locked > .at-setup-check { filter: none; }
 .at-proj-lockup > img { display: block; width: auto; height: var(--lockup-mark); }
 .at-proj-lockup > svg { display: block; width: calc(24px * 9265 / 1490); height: 24px; }
 /* ── Launch check and first-run setup (#setup-overlay outside Settings) ──────────────────── */

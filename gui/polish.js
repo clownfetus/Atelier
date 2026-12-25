@@ -52,7 +52,7 @@
         slot.dataset.previous = previous[index];
         slot.classList.add('rolling-change');
         if (rollingDown) slot.classList.add('rolling-down');
-        setTimeout(() => { delete slot.dataset.previous; slot.classList.remove('rolling-change', 'rolling-down'); }, 220);
+        setTimeout(() => { delete slot.dataset.previous; slot.classList.remove('rolling-change', 'rolling-down'); }, 350);
       }
       host.append(slot);
     });
@@ -473,6 +473,194 @@
       set(next) { rangeValueDesc.set.call(this, next); if (this.type === 'range') syncRange(this); },
     });
   }
+  const confirmStates = new WeakMap();
+  const activeConfirms = new Set();
+  function clearConfirm(btn) {
+    const state = confirmStates.get(btn);
+    if (!state) return;
+    clearTimeout(state.timer);
+    state.cleanupSparks?.();
+    state.check?.remove();
+    if (state.hiddenIcon) state.hiddenIcon.style.display = state.prevDisplay;
+    if (state.changedPosition) btn.style.position = state.prevPosition;
+    if (state.hadConfirmed) btn.dataset.confirmed = state.prevConfirmed;
+    else delete btn.dataset.confirmed;
+    confirmStates.delete(btn);
+    activeConfirms.delete(btn);
+  }
+  function clearAllConfirms() {
+    for (const btn of [...activeConfirms]) clearConfirm(btn);
+  }
+  function confirmAction(button) {
+    if (!(button instanceof Element) || !button.isConnected) return;
+    if (!window.AtelierMotion?.isExpressive?.()) return;
+    clearConfirm(button);
+    const existingIcon = button.querySelector(':scope > svg:not([data-confirm-check]), :scope > i[data-lucide]');
+    const check = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    check.setAttribute('viewBox', '0 0 24 24');
+    check.setAttribute('fill', 'none');
+    check.setAttribute('stroke', 'currentColor');
+    check.setAttribute('stroke-width', '2.8');
+    check.setAttribute('stroke-linecap', 'round');
+    check.setAttribute('stroke-linejoin', 'round');
+    check.setAttribute('aria-hidden', 'true');
+    check.dataset.confirmCheck = 'true';
+    check.innerHTML = '<polyline points="20 6 9 17 4 12"></polyline>';
+    const state = {
+      hadConfirmed: button.hasAttribute('data-confirmed'),
+      prevConfirmed: button.dataset.confirmed,
+      hiddenIcon: null,
+      prevDisplay: '',
+      changedPosition: false,
+      prevPosition: '',
+      check,
+      cleanupSparks: null,
+      timer: 0,
+    };
+    button.dataset.confirmed = 'true';
+    if (existingIcon) {
+      const box = existingIcon.getBoundingClientRect();
+      const size = Math.max(14, Math.min(22, Math.round(box.width || 16)));
+      check.setAttribute('width', String(size));
+      check.setAttribute('height', String(size));
+      state.hiddenIcon = existingIcon;
+      state.prevDisplay = existingIcon.style.display;
+      existingIcon.style.display = 'none';
+      existingIcon.before(check);
+    } else {
+      check.classList.add('is-badge');
+      if (getComputedStyle(button).position === 'static') {
+        state.changedPosition = true;
+        state.prevPosition = button.style.position;
+        button.style.position = 'relative';
+      }
+      button.append(check);
+    }
+    const rect = button.getBoundingClientRect();
+    const iconRect = check.getBoundingClientRect();
+    const cx = iconRect.width ? iconRect.left + iconRect.width / 2 : rect.left + rect.width / 2;
+    const cy = iconRect.height ? iconRect.top + iconRect.height / 2 : rect.top + rect.height / 2;
+    if (window.AtelierMotion?.springs?.frames) {
+      const frames = window.AtelierMotion.springs.frames(v => ({
+        transform: `scale(${(0.4 + 0.6 * v).toFixed(4)})`,
+      }), {preset: 'bouncy', steps: 20});
+      window.AtelierMotion.animate(check, frames, {duration: 360, easing: 'linear'}, 'confirm-pop');
+    }
+    state.cleanupSparks = window.AtelierMotion?.sparks?.burst?.({
+      x: cx, y: cy, count: 4, radius: 22,
+      colours: ['var(--status-complete, #419145)', 'var(--energy-emerald, #00C868)', 'var(--energy-sky, #69C9FF)', 'var(--energy-amber, #FFD014)'],
+      host: button.closest('dialog[open]') || undefined,
+    }) || null;
+    window.AtelierFoley?.pop?.();
+    state.timer = setTimeout(() => clearConfirm(button), 450);
+    confirmStates.set(button, state);
+    activeConfirms.add(button);
+  }
+
+  function nudge(target, direction = 'undo') {
+    if (!(target instanceof Element) || !target.isConnected) return;
+    if (!window.AtelierMotion?.isExpressive?.() || !window.AtelierMotion?.springs?.frames) return;
+    const sign = direction === 'redo' ? 1 : -1;
+    const frames = window.AtelierMotion.springs.frames(v => ({
+      translate: `${(sign * 8 * (1 - v)).toFixed(2)}px 0`,
+      scale: (0.97 + 0.03 * v).toFixed(4),
+    }), {preset: 'snappy', steps: 18});
+    window.AtelierMotion.animate(target, frames, {duration: 280, easing: 'linear'}, 'history-nudge');
+    window.AtelierFoley?.pop?.();
+  }
+
+  const bannerStates = new WeakMap();
+  const clearBannerState = banner => {
+    const prev = bannerStates.get(banner);
+    if (!prev) return;
+    bannerStates.delete(banner);
+    prev();
+  };
+  function bannerToggle(banner, visible) {
+    if (!(banner instanceof Element)) return;
+    const show = Boolean(visible);
+    clearBannerState(banner);
+    if (!window.AtelierMotion?.isExpressive?.()) {
+      banner.hidden = !show;
+      return;
+    }
+    if (show) {
+      const wasHidden = banner.hidden;
+      banner.hidden = false;
+      if (wasHidden && banner.getClientRects().length && window.AtelierMotion?.springs?.frames) {
+        const frames = window.AtelierMotion.springs.frames(v => ({
+          clipPath: `inset(${Math.max(0, (1 - v) * 100).toFixed(1)}% -12px -12px -12px)`,
+          translate: `0 ${((v - 1) * 100).toFixed(1)}%`,
+        }), {preset: 'snappy', steps: 20});
+        const anim = window.AtelierMotion.animate(banner, frames, {duration: 300, easing: 'linear'}, 'banner-toggle');
+        if (anim) {
+          const dispose = () => {
+            if (bannerStates.get(banner) === dispose) bannerStates.delete(banner);
+            drains.delete(dispose);
+            try { anim.cancel(); } catch (_) {}
+          };
+          bannerStates.set(banner, dispose);
+          drains.add(dispose);
+          anim.finished.then(() => {
+            if (bannerStates.get(banner) === dispose) bannerStates.delete(banner);
+            drains.delete(dispose);
+          }, dispose);
+        }
+      }
+      return;
+    }
+    if (banner.hidden) return;
+    const rect = banner.getBoundingClientRect();
+    banner.hidden = true;
+    if (!rect.width || !rect.height || typeof banner.animate !== 'function') return;
+    const ghost = banner.cloneNode(true);
+    ghost.hidden = false;
+    ghost.inert = true;
+    ghost.setAttribute('aria-hidden', 'true');
+    ghost.dataset.bannerGhost = 'true';
+    ghost.classList.remove('notice-banner');
+    for (const node of [ghost, ...ghost.querySelectorAll('*')]) {
+      for (const attr of [...node.attributes]) {
+        if (attr.name === 'id' || attr.name === 'name' || attr.name === 'role' || attr.name.startsWith('aria-') || (node !== ghost && attr.name.startsWith('data-'))) {
+          node.removeAttribute(attr.name);
+        }
+      }
+    }
+    const cs = getComputedStyle(banner);
+    Object.assign(ghost.style, {
+      position: 'fixed', left: `${rect.left}px`, top: `${rect.top}px`,
+      width: `${rect.width}px`, height: `${rect.height}px`,
+      margin: '0', display: cs.display, alignItems: cs.alignItems, gap: cs.gap,
+      padding: cs.padding, background: cs.background, borderBottom: cs.borderBottom,
+      color: cs.color, font: cs.font, overflow: 'hidden', pointerEvents: 'none',
+      zIndex: 'calc(var(--studio-layer-float, 150) + 10)',
+    });
+    document.body.append(ghost);
+    let anim = null, timer = 0, cleaned = false;
+    const dispose = () => {
+      if (cleaned) return;
+      cleaned = true;
+      clearTimeout(timer);
+      if (bannerStates.get(banner) === dispose) bannerStates.delete(banner);
+      drains.delete(dispose);
+      try { anim?.cancel(); } catch (_) {}
+      ghost.remove();
+    };
+    bannerStates.set(banner, dispose);
+    drains.add(dispose);
+    try {
+      anim = ghost.animate([
+        {clipPath: 'inset(0 0 0 0)', transform: 'translate3d(0, 0, 0)'},
+        {clipPath: 'inset(0 0 100% 0)', transform: 'translate3d(0, -100%, 0)'},
+      ], {duration: 160, easing: 'cubic-bezier(0.3, 0, 1, 1)', fill: 'forwards'});
+      anim.finished.then(dispose, dispose);
+      timer = setTimeout(dispose, 220);
+    } catch (_) { dispose(); }
+  }
+
+  window.addEventListener('atelier:preferences', () => { if (!window.AtelierMotion?.isExpressive?.()) clearAllConfirms(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) clearAllConfirms(); });
+  window.addEventListener('pagehide', clearAllConfirms);
   window.addEventListener('pagehide', () => { rangeObserver.disconnect(); });
-  window.AtelierPolish=Object.freeze({count,sample,samplePalette,accent,artwork,fly,seat,catchBounce,foldAway,swapImage,sidebarBefore,sidebarAfter,swatchesBefore,swatchesAfter,empty,importStart,importProgress,startup,startupDone,play,leave});
+  window.AtelierPolish=Object.freeze({count,sample,samplePalette,accent,artwork,fly,seat,catchBounce,foldAway,swapImage,sidebarBefore,sidebarAfter,swatchesBefore,swatchesAfter,empty,importStart,importProgress,startup,startupDone,play,leave,confirmAction,nudge,bannerToggle});
 })();

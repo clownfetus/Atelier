@@ -88,10 +88,19 @@
       edge = from.left + from.width;
       const dx = from.left - box.left;
       if (!dx && from.width === box.width) return;
-      const animation = seg.animate([
-        {transform: `translateX(${dx}px) scaleX(${from.width / box.width})`},
-        {transform: 'translateX(0) scaleX(1)'},
-      ], {duration: AtelierMotion.standardMs, easing: AtelierMotion.ease.standard});
+      const fromScale = from.width / box.width;
+      const expressive = !!window.AtelierMotion?.isExpressive?.() && !!window.AtelierMotion?.springs?.frames;
+      const animation = expressive
+        ? seg.animate(
+            window.AtelierMotion.springs.frames(v => ({
+              transform: `translateX(${(dx * (1 - v)).toFixed(2)}px) scaleX(${(fromScale + (1 - fromScale) * v).toFixed(4)})`,
+            }), {preset: 'snappy', steps: 18}),
+            {duration: 300, easing: 'linear'},
+          )
+        : seg.animate([
+            {transform: `translateX(${dx}px) scaleX(${fromScale})`},
+            {transform: 'translateX(0) scaleX(1)'},
+          ], {duration: AtelierMotion.standardMs, easing: AtelierMotion.ease.standard});
       segmentMotion.set(seg, animation);
       const clear = () => { if (segmentMotion.get(seg) === animation) segmentMotion.delete(seg); };
       animation.finished.then(clear, clear);
@@ -207,16 +216,19 @@
     let lastRect = null;
     let anim = null;
     let rafId = 0;
+    let pendingAnimate = false;
 
     function measureTarget(target) {
       const cRect = container.getBoundingClientRect();
       const tRect = target.getBoundingClientRect();
       if (!cRect.width || !tRect.width) return null;
+      const sx = container.offsetWidth ? cRect.width / container.offsetWidth : 1;
+      const sy = container.offsetHeight ? cRect.height / container.offsetHeight : 1;
       return {
-        x: tRect.left - cRect.left - container.clientLeft + container.scrollLeft,
-        y: tRect.top - cRect.top - container.clientTop + container.scrollTop,
-        w: tRect.width,
-        h: tRect.height,
+        x: (tRect.left - cRect.left) / sx - container.clientLeft + container.scrollLeft,
+        y: (tRect.top - cRect.top) / sy - container.clientTop + container.scrollTop,
+        w: tRect.width / sx,
+        h: tRect.height / sy,
       };
     }
 
@@ -244,24 +256,43 @@
       if (shouldAnimate) {
         const dx = next.x - lastRect.x;
         const dy = next.y - lastRect.y;
-        const recoilX = mode === 'full' ? Math.sign(dx) * Math.min(2.2, Math.abs(dx) * 0.03) : 0;
-        const recoilY = mode === 'full' ? Math.sign(dy) * Math.min(1.5, Math.abs(dy) * 0.03) : 0;
-        const dur = mode === 'full' ? 210 : 140;
-        const frames = mode === 'full'
-          ? [
-              { transform: `translate3d(${lastRect.x}px, ${lastRect.y}px, 0)`, width: `${lastRect.w}px`, height: `${lastRect.h}px` },
-              { transform: `translate3d(${next.x + recoilX}px, ${next.y + recoilY}px, 0)`, width: `${next.w}px`, height: `${next.h}px`, offset: 0.78 },
-              { transform: `translate3d(${next.x}px, ${next.y}px, 0)`, width: `${next.w}px`, height: `${next.h}px` },
-            ]
-          : [
-              { transform: `translate3d(${lastRect.x}px, ${lastRect.y}px, 0)`, width: `${lastRect.w}px`, height: `${lastRect.h}px` },
-              { transform: `translate3d(${next.x}px, ${next.y}px, 0)`, width: `${next.w}px`, height: `${next.h}px` },
-            ];
-        plate.classList.add('is-gliding');
-        anim = plate.animate(frames, {
-          duration: dur,
-          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-        });
+        const expressive = mode === 'full' && !!window.AtelierMotion?.isExpressive?.() && !!window.AtelierMotion?.springs?.frames;
+        if (expressive) {
+          const dist = Math.hypot(dx, dy);
+          const stretchCap = Math.min(1.18, 1 + (Math.abs(dx) / Math.max(40, next.w)) * 0.18);
+          const frames = window.AtelierMotion.springs.frames((v, p) => {
+            const bell = p * 1.35 >= 1 ? 0 : Math.sin(Math.PI * p * 1.35);
+            const baseW = lastRect.w + (next.w - lastRect.w) * v;
+            const w = Math.max(12, baseW * (1 + (Math.max(1.06, stretchCap) - 1) * bell));
+            const sy = 1 - 0.06 * bell * Math.min(1, dist / 24);
+            const x = lastRect.x + dx * v - (w - baseW) * 0.5;
+            const y = lastRect.y + dy * v;
+            return {
+              transform: `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) scaleY(${sy.toFixed(4)})`,
+              width: `${w.toFixed(2)}px`,
+              height: `${next.h.toFixed(2)}px`,
+            };
+          }, {zeta: 0.78, omega: 20, steps: 22});
+          plate.classList.add('is-gliding');
+          anim = plate.animate(frames, {duration: 240, easing: 'linear'});
+          window.AtelierFoley?.tab?.();
+        } else {
+          const dur = mode === 'full' ? 210 : 140;
+          const frames = mode === 'full'
+            ? [
+                { transform: `translate3d(${lastRect.x}px, ${lastRect.y}px, 0)`, width: `${lastRect.w}px`, height: `${lastRect.h}px` },
+                { transform: `translate3d(${next.x}px, ${next.y}px, 0)`, width: `${next.w}px`, height: `${next.h}px` },
+              ]
+            : [
+                { transform: `translate3d(${lastRect.x}px, ${lastRect.y}px, 0)`, width: `${lastRect.w}px`, height: `${lastRect.h}px` },
+                { transform: `translate3d(${next.x}px, ${next.y}px, 0)`, width: `${next.w}px`, height: `${next.h}px` },
+              ];
+          plate.classList.add('is-gliding');
+          anim = plate.animate(frames, {
+            duration: dur,
+            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          });
+        }
         anim.onfinish = () => { anim = null; plate.classList.remove('is-gliding'); };
         anim.oncancel = () => { plate.classList.remove('is-gliding'); };
       }
@@ -270,8 +301,14 @@
     }
 
     function scheduleSync(animate = true) {
+      pendingAnimate = pendingAnimate || animate;
       if (rafId) cancelAnimationFrame(rafId);
-      rafId = requestAnimationFrame(() => { rafId = 0; sync(animate); });
+      rafId = requestAnimationFrame(() => {
+        const shouldAnimate = pendingAnimate;
+        pendingAnimate = false;
+        rafId = 0;
+        sync(shouldAnimate);
+      });
     }
 
     const mo = new MutationObserver(records => {
@@ -317,17 +354,39 @@
     }
     container.append(overlay);
     if (typeof overlay.animate === 'function') {
-      const dist = mode === 'full' ? 6 : 3;
-      const dur = mode === 'full' ? 280 : 180;
-      const anim = overlay.animate([
-        { transform: `scale(1.03) translateY(-${dist}px)` },
-        { transform: 'scale(1) translateY(0)', offset: 0.45 },
-        { transform: 'scale(1) translateY(0)' },
-      ], {
-        duration: dur,
-        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-      });
-      anim.onfinish = () => overlay.remove();
+      const expressive = mode === 'full' && !!window.AtelierMotion?.isExpressive?.() && !!window.AtelierMotion?.springs?.frames;
+      if (expressive) {
+        const dirs = { tl: [-8, -8], tr: [8, -8], bl: [-8, 8], br: [8, 8] };
+        const anims = [];
+        for (const tick of overlay.querySelectorAll('.at-register-tick')) {
+          const key = ['tl', 'tr', 'bl', 'br'].find(k => tick.classList.contains(k));
+          const [ox, oy] = dirs[key] || [0, 0];
+          const frames = window.AtelierMotion.springs.frames(v => ({
+            transform: `translate3d(${(ox * (1 - v)).toFixed(2)}px, ${(oy * (1 - v)).toFixed(2)}px, 0) scale(${(1.22 - 0.22 * v).toFixed(4)})`,
+          }), {preset: 'bouncy', steps: 20});
+          anims.push(tick.animate(frames, {duration: 340, easing: 'linear'}));
+        }
+        const hostAnim = overlay.animate(
+          window.AtelierMotion.springs.frames(v => ({
+            transform: `scale(${(1.06 - 0.06 * v).toFixed(4)})`,
+          }), {preset: 'bouncy', steps: 20}),
+          {duration: 340, easing: 'linear'},
+        );
+        anims.push(hostAnim);
+        Promise.allSettled(anims.map(a => a.finished)).then(() => overlay.remove());
+      } else {
+        const dist = mode === 'full' ? 6 : 3;
+        const dur = mode === 'full' ? 280 : 180;
+        const anim = overlay.animate([
+          { transform: `scale(1.03) translateY(-${dist}px)` },
+          { transform: 'scale(1) translateY(0)', offset: 0.45 },
+          { transform: 'scale(1) translateY(0)' },
+        ], {
+          duration: dur,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        });
+        anim.onfinish = () => overlay.remove();
+      }
     } else {
       setTimeout(() => overlay.remove(), 220);
     }
@@ -354,31 +413,50 @@
     const sy = a.top + a.height / 2 - 9;
     const ex = b.left + b.width / 2 - 9;
     const ey = b.top + b.height / 2 - 9;
+    const expressive = mode === 'full' && !!window.AtelierMotion?.isExpressive?.();
+    const dist = Math.hypot(ex - sx, ey - sy);
+    const arcLift = expressive ? Math.min(96, Math.max(36, dist * 0.34)) : Math.min(64, Math.max(22, dist * 0.22));
     const mx = (sx + ex) / 2;
-    const my = Math.min(sy, ey) - Math.min(64, Math.max(22, Math.hypot(ex - sx, ey - sy) * 0.22));
+    const my = Math.min(sy, ey) - arcLift;
     const angle = Math.atan2(ey - sy, ex - sx) * (180 / Math.PI);
 
     if (typeof token.animate !== 'function') {
       token.remove();
       return;
     }
-    const frames = mode === 'full'
+    const frames = expressive
       ? [
-          { transform: `translate3d(${sx}px, ${sy}px, 0) scale(0.95)` },
-          { transform: `translate3d(${mx}px, ${my}px, 0) rotate(${angle.toFixed(1)}deg) scale(1.18, 0.84)`, offset: 0.48 },
-          { transform: `translate3d(${ex}px, ${ey}px, 0) scale(0.86, 1.14)`, offset: 0.84 },
-          { transform: `translate3d(${ex}px, ${ey}px, 0) scale(1.04, 0.96)`, offset: 0.93 },
-          { transform: `translate3d(${ex}px, ${ey}px, 0) scale(0.6)` },
+          { transform: `translate3d(${sx}px, ${sy}px, 0) scale(0.92)` },
+          { transform: `translate3d(${mx}px, ${my}px, 0) rotate(${angle.toFixed(1)}deg) scale(1.28, 0.78)`, offset: 0.46 },
+          { transform: `translate3d(${ex}px, ${ey}px, 0) scale(0.78, 1.24)`, offset: 0.80 },
+          { transform: `translate3d(${ex}px, ${ey}px, 0) scale(1.12, 0.90)`, offset: 0.91 },
+          { transform: `translate3d(${ex}px, ${ey}px, 0) scale(0.55)` },
         ]
-      : [
-          { transform: `translate3d(${sx}px, ${sy}px, 0) scale(0.95)` },
-          { transform: `translate3d(${ex}px, ${ey}px, 0) scale(0.75)` },
-        ];
+      : mode === 'full'
+        ? [
+            { transform: `translate3d(${sx}px, ${sy}px, 0) scale(0.95)` },
+            { transform: `translate3d(${mx}px, ${my}px, 0) rotate(${angle.toFixed(1)}deg) scale(1.18, 0.84)`, offset: 0.48 },
+            { transform: `translate3d(${ex}px, ${ey}px, 0) scale(0.86, 1.14)`, offset: 0.84 },
+            { transform: `translate3d(${ex}px, ${ey}px, 0) scale(1.04, 0.96)`, offset: 0.93 },
+            { transform: `translate3d(${ex}px, ${ey}px, 0) scale(0.6)` },
+          ]
+        : [
+            { transform: `translate3d(${sx}px, ${sy}px, 0) scale(0.95)` },
+            { transform: `translate3d(${ex}px, ${ey}px, 0) scale(0.75)` },
+          ];
     const anim = token.animate(frames, {
-      duration: mode === 'full' ? 320 : 180,
+      duration: expressive ? 360 : (mode === 'full' ? 320 : 180),
       easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
     });
-    anim.onfinish = () => token.remove();
+    const sparkTimer = expressive ? setTimeout(() => {
+      if (document.hidden || !window.AtelierMotion?.isExpressive?.()) return;
+      window.AtelierMotion?.sparks?.burst?.({
+        x: ex + 9, y: ey + 9, count: 6, radius: 26,
+        colours: [hex, 'var(--energy-sky, #69C9FF)', 'var(--energy-amber, #FFD014)'],
+      });
+    }, 280) : 0;
+    anim.onfinish = () => { clearTimeout(sparkTimer); token.remove(); };
+    anim.oncancel = () => { clearTimeout(sparkTimer); token.remove(); };
   }
 
   // ── 09 · Brand-Bible "Spec Sheet" Mod Export Card (1200×675 PNG) ──────────

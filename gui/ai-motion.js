@@ -53,6 +53,20 @@
       if (!chip) return;
       window.AtelierMotion?.elasticSwatch?.(fromBtn, chip, colour);
       pulseClass(chip, 'is-pin-arrived', 480);
+      if (window.AtelierMotion?.isExpressive?.() && window.AtelierMotion?.springs?.frames) {
+        const frames = window.AtelierMotion.springs.frames(v => ({
+          scale: (0.82 + 0.18 * v).toFixed(4),
+        }), {preset: 'bouncy', steps: 20});
+        window.AtelierMotion.animate(chip, frames, {duration: 360, easing: 'linear'}, 'pin-pop');
+        const r = chip.getBoundingClientRect();
+        if (r.width && r.height) {
+          window.AtelierMotion.sparks?.burst?.({
+            x: r.left + r.width / 2, y: r.top + r.height / 2,
+            count: 6, radius: 28,
+            colours: [colour, 'var(--energy-sky, #69C9FF)', 'var(--energy-amber, #FFD014)'],
+          });
+        }
+      }
     });
   }
 

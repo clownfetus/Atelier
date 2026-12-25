@@ -19,7 +19,22 @@
     return animation;
   }
   function acknowledge(node) {
-    if (mode() === 'full') move(node, [{translate:'0 4px'}, {translate:'0 0'}], 150);
+    if (mode() !== 'full') return;
+    if (window.AtelierMotion?.isExpressive?.() && window.AtelierMotion?.springs?.frames) {
+      const frames = window.AtelierMotion.springs.frames(v => ({
+        translate: `0 ${((1 - v) * 10).toFixed(2)}px`,
+        scale: (0.90 + 0.10 * v).toFixed(4),
+      }), {preset: 'pop', steps: 20});
+      const animation = node.animate(frames, {duration: 280, easing: 'linear'});
+      stop(node);
+      tracked.set(node, animation);
+      animation.onfinish = animation.oncancel = () => {
+        if (tracked.get(node) === animation) tracked.delete(node);
+      };
+      window.AtelierFoley?.pop?.();
+      return;
+    }
+    move(node, [{translate:'0 4px'}, {translate:'0 0'}], 150);
   }
   // Deliberate jumps already moved focus; acknowledge the destination without
   // moving either the control or its focus ring. The next interaction wins.
@@ -62,10 +77,28 @@
     const left = Math.max(0, x - from.width/2), right = Math.max(0, to.width-x-from.width/2);
     const top = Math.max(0, y - from.height/2), bottom = Math.max(0, to.height-y-from.height/2);
     overlay.dataset.northOpen = '';
-    const animation = move(panel, [
-      {clipPath:`inset(${top}px ${right}px ${bottom}px ${left}px round 14px)`},
-      {clipPath:'inset(0 round 14px)'}
-    ], 205);
+    let animation;
+    if (window.AtelierMotion?.isExpressive?.() && window.AtelierMotion?.springs?.frames) {
+      const frames = window.AtelierMotion.springs.frames(v => {
+        const k = Math.max(0, 1 - v);
+        return {
+          clipPath: `inset(${(top * k).toFixed(1)}px ${(right * k).toFixed(1)}px ${(bottom * k).toFixed(1)}px ${(left * k).toFixed(1)}px round 14px)`,
+          scale: (0.94 + 0.06 * v).toFixed(4),
+        };
+      }, {preset: 'pop', steps: 22});
+      stop(panel);
+      animation = panel.animate(frames, {duration: 280, easing: 'linear'});
+      tracked.set(panel, animation);
+      animation.onfinish = animation.oncancel = () => {
+        if (tracked.get(panel) === animation) tracked.delete(panel);
+      };
+      window.AtelierFoley?.pop?.();
+    } else {
+      animation = move(panel, [
+        {clipPath:`inset(${top}px ${right}px ${bottom}px ${left}px round 14px)`},
+        {clipPath:'inset(0 round 14px)'}
+      ], 205);
+    }
     if (!animation) delete overlay.dataset.northOpen;
   }
   window.addEventListener('atelier:preferences', stopAll);

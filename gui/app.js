@@ -411,8 +411,12 @@ document.getElementById('btn-back').addEventListener('click', () => travelLibrar
 document.getElementById('btn-forward').addEventListener('click', () => travelLibrary(1));
 
 // ── breadcrumbs ───────────────────────────────────────────────────────────────
+let _lastBreadcrumbPath = null;
 function renderBreadcrumbs() {
   const bc = document.getElementById("breadcrumbs");
+  const prevPath = _lastBreadcrumbPath;
+  const nextPath = nav.path || "";
+  _lastBreadcrumbPath = nextPath;
   bc.innerHTML = "";
 
   const crumb = (label, navState) => {
@@ -463,6 +467,24 @@ function renderBreadcrumbs() {
   }
 
   lucide.createIcons({ nodes: [bc] });
+  if (prevPath !== null && prevPath !== nextPath && window.AtelierMotion?.isExpressive?.() && window.AtelierMotion?.springs?.frames) {
+    const prevParts = prevPath ? prevPath.split("/") : [];
+    const activeCrumb = bc.querySelector(".crumb.active");
+    if (activeCrumb) {
+      if (parts.length > prevParts.length) {
+        const frames = window.AtelierMotion.springs.frames(v => ({
+          translate: `${((1 - v) * 14).toFixed(2)}px 0`,
+          scale: (0.88 + 0.12 * v).toFixed(4),
+        }), {preset: 'pop', steps: 18});
+        window.AtelierMotion.animate(activeCrumb, frames, {duration: 280, easing: 'linear'}, 'crumb-pop');
+      } else if (parts.length < prevParts.length) {
+        const frames = window.AtelierMotion.springs.frames(v => ({
+          scale: (0.90 + 0.10 * v).toFixed(4),
+        }), {preset: 'bouncy', steps: 18});
+        window.AtelierMotion.animate(activeCrumb, frames, {duration: 300, easing: 'linear'}, 'crumb-pop');
+      }
+    }
+  }
   requestAnimationFrame(() => { bc.scrollLeft = bc.scrollWidth; });
 }
 
@@ -679,8 +701,14 @@ async function findAnimatedNameplateTexture(path) {
       toast('Atelier could not read the installed animated nameplate atlas.', 'warning');
   } finally { button.disabled = false; }
 }
-document.getElementById('library-specimen-copy').addEventListener('click', () => {
-  if (librarySpecimen) copyLibraryPath(librarySpecimen.path);
+document.getElementById('library-specimen-copy').addEventListener('click', async event => {
+  if (!librarySpecimen) return;
+  const btn = event.currentTarget;
+  const beforeToasts = document.querySelectorAll('#toast-area .toast.warning').length;
+  await copyLibraryPath(librarySpecimen.path);
+  const warnings = [...document.querySelectorAll('#toast-area .toast.warning')];
+  const failed = warnings.length > beforeToasts && warnings.some(t => /could not copy/i.test(t.textContent || ''));
+  if (!failed) window.AtelierPolish?.confirmAction?.(btn);
 });
 const libraryLoading = document.querySelector('#grid-area > .library-loading');
 function renderLibraryBanner(path) {
@@ -3394,7 +3422,8 @@ function handleSSE(d) {
         '. Saving a different mapping will replace this update.';
       pending.hidden = false;
     }
-    banner.hidden = false;
+    if (window.AtelierPolish?.bannerToggle) window.AtelierPolish.bannerToggle(banner, true);
+    else banner.hidden = false;
     window.AtelierSurfaces?.updateDrop('usmap',()=>{banner.scrollIntoView({block:'nearest'});document.getElementById('usmap-update-dismiss')?.focus();});
     lucide.createIcons({ nodes: [banner] });
     return;
@@ -3458,7 +3487,9 @@ function handleSSE(d) {
 
 connectSSE();
 document.getElementById("usmap-update-dismiss").addEventListener("click", () => {
-  document.getElementById("usmap-update-banner").hidden = true;
+  const banner = document.getElementById("usmap-update-banner");
+  if (window.AtelierPolish?.bannerToggle) window.AtelierPolish.bannerToggle(banner, false);
+  else banner.hidden = true;
 });
 
 // ── sidebar / export ──────────────────────────────────────────────────────────
@@ -3899,6 +3930,7 @@ function _toggleTrayInclusion(token) {
     row.classList.toggle('selected', item.selected);
     row.querySelector('.sb-check').setAttribute('aria-checked', String(item.selected));
     row._sidebarSignature = _trayRowSignature(item);
+    window.AtelierFoley?.toggle?.(item.selected);
     window.dispatchEvent(new CustomEvent('atelier:project-assets', {detail:{project:_activeProjectName}}));
     _renderTrayComposition(Object.values(sidebarData), projectAssetsReady(_activeProjectName) ? _activeProjectName : null);
     updateInstallBtn();
@@ -3913,6 +3945,9 @@ function syncLibraryTrayFilter() {
   if (_libraryQuery().toLowerCase() !== trayLibraryQuery) renderSidebar({filterOnly:true});
 }
 
+let _prevSbMarked = new Set();
+let _prevSbBulkVisible = false;
+let _cascadeTrayOnNextRender = false;
 function renderSidebar({filterOnly = false, quietTrayPath, savedPath} = {}) {
   if (filterOnly) window.AtelierAIMotion?.stopArrival();
   // Local filters change the visible rows, not the project, dock or export selection.
@@ -4007,13 +4042,19 @@ function renderSidebar({filterOnly = false, quietTrayPath, savedPath} = {}) {
     return;
   }
   [..._sbMarked].forEach(t => { if (!sidebarData[t]) _sbMarked.delete(t); });
-  if (_sbMarked.size) {
-    const bar = document.createElement("div");
-    bar.className = "sb-bulk";
-    bar.innerHTML = `<span>${_sbMarked.size} selected</span><span class="grow"></span>
+  const newlyMarked = new Set([..._sbMarked].filter(t => !_prevSbMarked.has(t)));
+  const bulkVisible = _sbMarked.size > 0;
+  let bulkBar = null;
+  if (bulkVisible) {
+    bulkBar = document.createElement("div");
+    bulkBar.className = "sb-bulk";
+    bulkBar.innerHTML = `<span class="sb-bulk-count"></span><span class="grow"></span>
       <button onclick="sbMarkClear()">Clear</button>
       <button class="danger" onclick="sbDeleteMarked()">Delete</button>`;
-    nextRows.push(bar);
+    const countLabel = `${_sbMarked.size} selected`;
+    if (window.AtelierPolish?.count) window.AtelierPolish.count(bulkBar.querySelector('.sb-bulk-count'), countLabel);
+    else bulkBar.querySelector('.sb-bulk-count').textContent = countLabel;
+    nextRows.push(bulkBar);
   }
   items.forEach(item => {
     const link = textureLinkLabel(item);
@@ -4089,6 +4130,47 @@ function renderSidebar({filterOnly = false, quietTrayPath, savedPath} = {}) {
   _bindTrayPeek();
   if (_trayPeekToken && !sidebarData[_trayPeekToken]) _hideTrayPeek();
   lucide.createIcons({ nodes: [list] });
+  if (window.AtelierMotion?.isExpressive?.() && window.AtelierMotion?.springs?.frames) {
+    if (bulkBar && !_prevSbBulkVisible) {
+      const frames = window.AtelierMotion.springs.frames(v => ({
+        translate: `0 ${((v - 1) * 10).toFixed(2)}px`,
+        scale: (0.92 + 0.08 * v).toFixed(4),
+      }), {preset: 'pop', steps: 18});
+      window.AtelierMotion.animate(bulkBar, frames, {duration: 280, easing: 'linear'}, 'bulk-enter');
+    }
+    if (newlyMarked.size) {
+      window.AtelierFoley?.toggle?.(true);
+      const markFrames = window.AtelierMotion.springs.frames(v => ({
+        scale: (0.96 + 0.04 * v).toFixed(4),
+      }), {preset: 'pop', steps: 14});
+      for (const tok of newlyMarked) {
+        const row = list.querySelector(`.sb-item[data-token="${CSS.escape(tok)}"]`);
+        if (row) window.AtelierMotion.animate(row, markFrames, {duration: 220, easing: 'linear'}, 'mark-pop');
+      }
+    }
+    if (_cascadeTrayOnNextRender && !filterOnly) {
+      _cascadeTrayOnNextRender = false;
+      const rows = [...list.querySelectorAll('.sb-item')].slice(0, 10);
+      if (rows.length) {
+        const cascadeFrames = window.AtelierMotion.springs.frames(v => ({
+          translate: `0 ${((1 - v) * 12).toFixed(2)}px`,
+          scale: (0.95 + 0.05 * v).toFixed(4),
+        }), {preset: 'snappy', steps: 14});
+        rows.forEach((row, i) => {
+          window.AtelierMotion.animate(row, cascadeFrames, {
+            duration: 110,
+            delay: Math.min(i * 18, 90),
+            easing: 'linear',
+            fill: 'backwards',
+          }, 'tray-cascade');
+        });
+      }
+    }
+  } else if (!filterOnly) {
+    _cascadeTrayOnNextRender = false;
+  }
+  _prevSbMarked = new Set(_sbMarked);
+  _prevSbBulkVisible = bulkVisible;
   updateInstallBtn();
 }
 
@@ -4833,7 +4915,9 @@ async function checkPrereqs() {
     if (request !== _prereqGeneration || !Array.isArray(res.issues)) return;
     const errors = res.issues.filter(issue => issue.level === 'error').map(issue => issue.message);
     document.getElementById('setup-issues-detail').textContent = errors.join('\n');
-    document.getElementById('setup-issues').hidden = !errors.length;
+    const issueBanner = document.getElementById('setup-issues');
+    if (window.AtelierPolish?.bannerToggle) window.AtelierPolish.bannerToggle(issueBanner, errors.length > 0);
+    else issueBanner.hidden = !errors.length;
     for (const issue of res.issues) {
       if (issue.level === 'error') continue;
       const warning = issue.level === 'warning';
@@ -4844,7 +4928,9 @@ async function checkPrereqs() {
 document.getElementById('setup-issues-open').addEventListener('click', () =>
   openPaths({field: 'setup-path', onSave: () => void checkPrereqs()}));
 document.getElementById('setup-issues-dismiss').addEventListener('click', () => {
-  document.getElementById('setup-issues').hidden = true;
+  const issueBanner = document.getElementById('setup-issues');
+  if (window.AtelierPolish?.bannerToggle) window.AtelierPolish.bannerToggle(issueBanner, false);
+  else issueBanner.hidden = true;
   document.getElementById('menu-btn').focus();
 });
 
@@ -5614,6 +5700,17 @@ async function _selectProject(name, workspace=null) {
   suppressChangeToastUntil = Date.now() + 2500;
   toast(`Project: ${name}`, "success");
   _applyActiveProject(name);
+  if (window.AtelierMotion?.isExpressive?.() && window.AtelierMotion?.springs?.frames) {
+    const chip = document.getElementById('project-chip');
+    if (chip && !chip.hidden) {
+      const frames = window.AtelierMotion.springs.frames(v => ({
+        scale: (0.82 + 0.18 * v).toFixed(4),
+      }), {preset: 'bouncy', steps: 20});
+      window.AtelierMotion.animate(chip, frames, {duration: 380, easing: 'linear'}, 'project-pop');
+      window.AtelierFoley?.pop?.();
+    }
+    _cascadeTrayOnNextRender = true;
+  }
   if (!workspace) await window.AtelierWorkspace?.library({closed:true});
   document.getElementById("project-overlay").classList.remove("active");
   if (_projPickerResolve) {

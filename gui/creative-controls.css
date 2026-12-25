@@ -46,6 +46,16 @@
   #audio-studio-dialog #as-status:empty { display:none; }
   #audio-studio-dialog .as-foot-actions .btn { gap:3px; padding-inline:4px; font-size:var(--studio-text-detail); }
 }
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) :is(#audio-studio-dialog, #vfx-overlay.has-motionboard) :is(.as-foot-actions, .vfx-actions, .as-transport, .mb-transport) button:not(:disabled) {
+    transition: transform 240ms var(--spring-snappy), background-color var(--studio-motion-fast) var(--studio-easing), border-color var(--studio-motion-fast) var(--studio-easing);
+  }
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) :is(#audio-studio-dialog, #vfx-overlay.has-motionboard) :is(.as-foot-actions, .vfx-actions, .as-transport, .mb-transport) button:not(:disabled):active {
+    transform: scale(0.92, 0.90);
+    transition-duration: 70ms;
+    transition-timing-function: var(--studio-easing);
+  }
+}
 @media (max-height:300px) {
   /* Keep the transport reachable even while the error lane shows a long path.
      The asset heading and source keep one line each; the status stays scrollable. */

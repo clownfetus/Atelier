@@ -581,6 +581,21 @@
 .vp-advanced .vp-source-name { font-size:var(--studio-text-micro); overflow-wrap:anywhere; user-select:text; }
 #viewport-box .vp-material-edit, #viewport-box .vp-mat-dl { font-size:var(--studio-text-detail); width:100%; margin:4px 0; padding:7px; float:none; }
 #viewport-box .vp-revert-material { color:var(--acc); border:0; background:transparent; padding:16px 0; font-size:var(--studio-text-label); }
+#viewport-box .vp-recolour-curve > summary svg,
+#viewport-box .vp-advanced > summary svg { transition: transform var(--studio-motion-fast) var(--studio-easing); }
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) :is(.vp-recolour-curve, .vp-curve-custom, .vp-advanced) > summary svg {
+    transition: transform 260ms var(--spring-snappy);
+  }
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) #viewport-box button:not(:disabled) {
+    transition: transform 240ms var(--spring-snappy), background-color var(--studio-motion-fast) var(--studio-easing), border-color var(--studio-motion-fast) var(--studio-easing);
+  }
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) #viewport-box button:not(:disabled):active {
+    transform: scale(0.92, 0.90);
+    transition-duration: 70ms;
+    transition-timing-function: var(--studio-easing);
+  }
+}
 #viewport-mat-foot { border:0; padding:4px 24px 12px; flex:none; }
 #viewport-box #viewport-mat-reset { color:var(--muted); font-size:var(--studio-text-micro); min-height:26px; padding:4px 0; border:0; background:transparent; justify-content:flex-start; }
 #viewport-mat-foot:has(button:disabled) { display:none; }

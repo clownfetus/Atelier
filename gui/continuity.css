@@ -136,6 +136,8 @@
 }
 .overlay[data-asset-composed]:not(.active):not(.mounted) > :first-child {
   translate: none;
+  scale: none;
+  opacity: 1;
   transition: none;
 }
 .overlay[data-asset-composed]:not(.active):not(.mounted) * { pointer-events: none !important; }
@@ -144,9 +146,92 @@
     backdrop-filter: blur(4px);
     -webkit-backdrop-filter: blur(4px);
   }
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) #library-hero:is(.has-art-colour, .has-banner-edges)::before {
+    transition: clip-path 340ms var(--spring-snappy);
+  }
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) .library-hero-art {
+    translate: 14px 0;
+    transition: clip-path 340ms var(--spring-snappy), translate 340ms var(--spring-snappy);
+  }
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) .has-art .library-hero-art {
+    translate: 0 0;
+  }
+  @supports (transition-behavior: allow-discrete) and (interactivity: inert) {
+    :root[data-motion-mode="full"]:not([data-palette="contrast"]) .overlay:not(.mounted) {
+      transition: display 150ms allow-discrete, background-color 150ms cubic-bezier(0.2, 0, 0, 1),
+        backdrop-filter 150ms cubic-bezier(0.2, 0, 0, 1), -webkit-backdrop-filter 150ms cubic-bezier(0.2, 0, 0, 1);
+    }
+    :root[data-motion-mode="full"]:not([data-palette="contrast"]) .overlay.active:not(.mounted) {
+      transition: display 150ms allow-discrete, background-color 200ms cubic-bezier(0.2, 0, 0, 1),
+        backdrop-filter 200ms cubic-bezier(0.2, 0, 0, 1), -webkit-backdrop-filter 200ms cubic-bezier(0.2, 0, 0, 1);
+    }
+    :root[data-motion-mode="full"]:not([data-palette="contrast"]) .overlay:not(.active):not(.mounted) {
+      backdrop-filter: blur(0px);
+      -webkit-backdrop-filter: blur(0px);
+    }
+    :root[data-motion-mode="full"]:not([data-palette="contrast"]) .overlay:not(.mounted) > :first-child {
+      transform-origin: 50% 42%;
+      transition: translate 150ms cubic-bezier(0.2, 0, 0.8, 1), scale 150ms cubic-bezier(0.2, 0, 0.8, 1), opacity 140ms ease-out;
+    }
+    :root[data-motion-mode="full"]:not([data-palette="contrast"]) .overlay.active:not(.mounted) > :first-child {
+      opacity: 1;
+      transition: translate 260ms cubic-bezier(0.16, 1.06, 0.3, 1), scale 260ms cubic-bezier(0.16, 1.06, 0.3, 1), opacity 140ms ease-out;
+    }
+    :root[data-motion-mode="full"]:not([data-palette="contrast"]) .overlay:not(.active):not(.mounted) > :first-child {
+      translate: 0 8px;
+      scale: 0.96 0.93;
+      opacity: 0;
+    }
+    @starting-style {
+      :root[data-motion-mode="full"]:not([data-palette="contrast"]) .overlay.active:not(.mounted) {
+        backdrop-filter: blur(0px);
+        -webkit-backdrop-filter: blur(0px);
+      }
+      :root[data-motion-mode="full"]:not([data-palette="contrast"]) .overlay.active:not(.mounted) > :first-child {
+        translate: 0 12px;
+        scale: 0.95 0.92;
+        opacity: 0;
+      }
+    }
+    :root[data-motion-mode="full"]:not([data-palette="contrast"]) #material-overlay[data-north-open] > .mat-modal {
+      translate: none;
+      scale: none;
+      opacity: 1;
+      transition: none;
+    }
+    :root[data-motion-mode="full"]:not([data-palette="contrast"]) dialog:is(#library-preview, #asset-refs-dialog, #audio-studio-dialog, #hero-theme-dialog, #patch-radar-dialog):not([data-preview-local]) {
+      transform-origin: 50% 42%;
+      transition: translate 150ms cubic-bezier(0.2, 0, 0.8, 1), scale 150ms cubic-bezier(0.2, 0, 0.8, 1), opacity 140ms ease-out,
+        display 150ms allow-discrete, overlay 150ms allow-discrete;
+    }
+    :root[data-motion-mode="full"]:not([data-palette="contrast"]) dialog[open]:is(#library-preview, #asset-refs-dialog, #audio-studio-dialog, #hero-theme-dialog, #patch-radar-dialog):not([data-preview-local]) {
+      opacity: 1;
+      transition: translate 260ms cubic-bezier(0.16, 1.06, 0.3, 1), scale 260ms cubic-bezier(0.16, 1.06, 0.3, 1), opacity 140ms ease-out,
+        display 150ms allow-discrete, overlay 150ms allow-discrete;
+    }
+    :root[data-motion-mode="full"]:not([data-palette="contrast"]) dialog:not([open]):is(#library-preview, #asset-refs-dialog, #audio-studio-dialog, #hero-theme-dialog, #patch-radar-dialog):not([data-preview-local]) {
+      translate: 0 8px;
+      scale: 0.96 0.93;
+      opacity: 0;
+    }
+    @starting-style {
+      :root[data-motion-mode="full"]:not([data-palette="contrast"]) dialog[open]:is(#library-preview, #asset-refs-dialog, #audio-studio-dialog, #hero-theme-dialog, #patch-radar-dialog):not([data-preview-local]) {
+        translate: 0 12px;
+        scale: 0.95 0.92;
+        opacity: 0;
+      }
+    }
+  }
+}
+:root:is([data-motion-mode="off"], [data-palette="contrast"], [data-motion="reduce"]) .overlay > :first-child,
+:root:is([data-motion-mode="off"], [data-palette="contrast"], [data-motion="reduce"]) dialog:is(#library-preview, #asset-refs-dialog, #audio-studio-dialog, #hero-theme-dialog, #patch-radar-dialog) {
+  transition: none !important;
+  translate: none;
+  scale: none;
+  opacity: 1;
 }
 @media (prefers-reduced-motion: reduce) {
-  .overlay, .overlay > :first-child, dialog, .library-hero-art, #library-hero::before { transition: none !important; }
+  .overlay, .overlay > :first-child, dialog, .library-hero-art, #library-hero::before { transition: none !important; translate: none; scale: none; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
 :root[data-motion=reduce] .library-hero-art, :root[data-motion=reduce] #library-hero::before { transition: none; }

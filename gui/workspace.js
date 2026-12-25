@@ -73,7 +73,40 @@
     $('workspace-help').textContent=state==='error'
       ? 'Your saved edits are still in this project.' : 'Loading the costume you last worked on.';
   }
+  let lastPage = null, lastStep = 0;
+  function updateStepper(step) {
+    const items = [...document.querySelectorAll('.workspace-steps > li')];
+    if (items.length < 3) return;
+    items.forEach((li, idx) => {
+      const done = idx < step;
+      const wasDone = li.classList.contains('is-step-done');
+      li.classList.toggle('is-step-done', done);
+      const badge = li.querySelector(':scope > span');
+      if (badge) {
+        if (done && !badge.querySelector('svg')) {
+          badge.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+        } else if (!done && badge.querySelector('svg')) {
+          badge.textContent = String(idx + 1);
+        }
+        if (done && !wasDone && window.AtelierMotion?.isExpressive?.() && window.AtelierMotion?.springs?.frames) {
+          const popFrames = window.AtelierMotion.springs.frames(v => ({
+            scale: (0.62 + 0.38 * v).toFixed(4),
+          }), {preset: 'bouncy', steps: 18});
+          window.AtelierMotion.animate(badge, popFrames, {duration: 320, easing: 'linear'}, 'step-badge');
+        }
+      }
+      if (idx === step && lastStep !== step && window.AtelierMotion?.isExpressive?.() && window.AtelierMotion?.springs?.frames) {
+        const activeFrames = window.AtelierMotion.springs.frames(v => ({
+          scale: (0.84 + 0.16 * v).toFixed(4),
+        }), {preset: 'pop', steps: 16});
+        if (badge) window.AtelierMotion.animate(badge, activeFrames, {duration: 280, easing: 'linear'}, 'step-active');
+      }
+    });
+    lastStep = step;
+  }
   function page(name) {
+    const prevPage = lastPage;
+    lastPage = name;
     if (name !== 'library') window.atelierCancelRosterOpen?.();
     window.AtelierRoster?.hideHoverCard?.();
     document.body.dataset.page=name;
@@ -84,11 +117,43 @@
     $('workspace-advanced').hidden=!window.atelierProject?.();
     $('workspace-step-choose').toggleAttribute('aria-current',choosing);
     $('workspace-step-edit').toggleAttribute('aria-current',!choosing);
+    const hasEdits = (window.AtelierAssetEditors?.projectAssets?.() || []).length > 0;
+    const stepIdx = choosing ? 0 : (hasEdits ? 2 : 1);
     if(choosing)$('workspace-step-choose').setAttribute('aria-current','step');
     else $('workspace-step-edit').setAttribute('aria-current','step');
+    const reviewStep = document.querySelector('.workspace-steps > li:nth-child(3)');
+    if (reviewStep) {
+      if (stepIdx === 2) reviewStep.setAttribute('aria-current', 'step');
+      else reviewStep.removeAttribute('aria-current');
+    }
+    updateStepper(stepIdx);
     $('workspace-help').hidden=choosing;
     $('workspace-help').textContent='Click a part on the model or choose it in the editor. Pick a new colour, then save.';
+    if (prevPage !== null && prevPage !== name && window.AtelierMotion?.isExpressive?.() && window.AtelierMotion?.springs?.frames) {
+      const frames = window.AtelierMotion.springs.frames(v => ({
+        translate: `0 ${((1 - v) * 14).toFixed(2)}px`,
+        scale: (0.985 + 0.015 * v).toFixed(4),
+      }), {preset: 'snappy', steps: 16});
+      const incoming = name === 'workspace'
+        ? [document.querySelector('.workspace-heading'), document.querySelector('.workspace-steps'), $('workspace-choice').hidden ? $('workspace-stage') : $('workspace-choice')]
+        : [document.querySelector('.library-location'), $('library-hero'), $('grid-area')];
+      incoming.filter(el => el && !el.hidden).forEach((el, idx) => {
+        window.AtelierMotion.animate(el, frames, {
+          duration: 210,
+          delay: idx * 35,
+          easing: 'linear',
+          fill: 'backwards',
+        }, 'page-enter');
+      });
+      window.AtelierFoley?.tab?.();
+    }
   }
+  window.addEventListener('atelier:project-assets', () => {
+    if (document.body.dataset.page === 'workspace' && !choosing) {
+      const hasEdits = (window.AtelierAssetEditors?.projectAssets?.() || []).length > 0;
+      updateStepper(hasEdits ? 2 : 1);
+    }
+  });
   function present() {
     opening();
     creating=false; choosing=false; page('workspace');

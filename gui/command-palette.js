@@ -238,8 +238,16 @@
     path.textContent = asset.game_rel || '';
 
     pane.append(typeRow, stage, title, meta, path);
-    // The preview opens from the list divider once, not again on each arrow key.
-    if (wasHidden && pane.getClientRects().length) window.AtelierMotion?.unfold?.(pane, 'left');
+    // The preview opens from the list divider once; changing selection pops only the inner content.
+    if (wasHidden && pane.getClientRects().length) {
+      window.AtelierMotion?.unfold?.(pane, 'left');
+    } else if (!wasHidden && window.AtelierMotion?.isExpressive?.() && window.AtelierMotion?.springs?.frames) {
+      const frames = window.AtelierMotion.springs.frames(v => ({
+        scale: (0.90 + 0.10 * v).toFixed(4),
+      }), {preset: 'pop', steps: 18});
+      window.AtelierMotion.animate(stage, frames, {duration: 240, easing: 'linear'}, 'preview-pop');
+      window.AtelierMotion.animate(title, frames, {duration: 220, easing: 'linear'}, 'preview-pop');
+    }
   }
 
   function syncActive() {
@@ -259,7 +267,7 @@
     updatePreview(filtered[activeIndex] || null);
   }
 
-  function renderCommands(rawQuery = '') {
+  function renderCommands(rawQuery = '', { cascade = false } = {}) {
     const list = cmdOverlay.querySelector('#cmd-list');
     const q = rawQuery.trim().toLowerCase();
     const terms = q ? q.split(/\s+/).filter(Boolean) : [];
@@ -368,6 +376,23 @@
       list.append(btn);
     });
     if (window.lucide) window.lucide.createIcons({ nodes: [list] });
+    if (cascade && window.AtelierMotion?.isExpressive?.() && window.AtelierMotion?.springs?.frames) {
+      const top = [...list.querySelectorAll('.cmd-item')].slice(0, 8);
+      if (top.length) {
+        const frames = window.AtelierMotion.springs.frames(v => ({
+          translate: `0 ${((1 - v) * 10).toFixed(2)}px`,
+          scale: (0.94 + 0.06 * v).toFixed(4),
+        }), {preset: 'snappy', steps: 14});
+        top.forEach((btn, idx) => {
+          window.AtelierMotion.animate(btn, frames, {
+            duration: 160,
+            delay: idx * 14,
+            easing: 'linear',
+            fill: 'backwards',
+          }, 'cmd-cascade');
+        });
+      }
+    }
     syncActive();
   }
 
@@ -377,8 +402,9 @@
     root.classList.add('active');
     const input = root.querySelector('#cmd-input');
     input.value = '';
-    renderCommands('');
+    renderCommands('', { cascade: true });
     input.focus();
+    window.AtelierFoley?.pop?.();
   }
 
   function closePalette() {

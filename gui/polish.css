@@ -93,4 +93,42 @@
 [data-density=compact] .mat-row { padding-top:4px; padding-bottom:4px; }
 [data-motion=reduce] *, [data-motion=reduce] *::before, [data-motion=reduce] *::after { animation:none !important; transition:none !important; scroll-behavior:auto !important; }
 [data-motion=reduce] .polish-ghost { display:none; }
-@media (prefers-reduced-motion:reduce) { .rolling-change,.activity-ring.indeterminate,.toast-timed::after { animation:none; } }
+@keyframes toast-spring-scale {
+  from { translate: 0 22px; scale: 0.9; }
+  to { translate: 0 0; scale: 1; }
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) .toast {
+    animation-name: toast-unfold, toast-spring-scale;
+    animation-duration: 340ms, 340ms;
+    animation-timing-function: var(--spring-pop), var(--spring-pop);
+  }
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) .rolling-change {
+    animation-duration: 320ms;
+    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+[data-confirm-check="true"] {
+  display: inline-block;
+  flex-shrink: 0;
+  color: var(--status-complete, #419145);
+  pointer-events: none;
+}
+[data-confirm-check="true"].is-badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 16px;
+  height: 16px;
+  padding: 2px;
+  border-radius: 50%;
+  background: var(--bg2);
+  border: 1px solid var(--status-complete, #419145);
+  box-shadow: var(--studio-elevation-card);
+  z-index: 4;
+}
+.changelog-version.is-shimmering {
+  position: relative;
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: reduce) { .rolling-change,.activity-ring.indeterminate,.toast-timed::after { animation:none; } }

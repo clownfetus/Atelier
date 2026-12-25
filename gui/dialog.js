@@ -50,6 +50,18 @@
     } else {
       overlay.append(panel);
       document.body.append(overlay);
+      if (window.AtelierMotion?.isExpressive?.()) {
+        panel.style.transformOrigin = '50% 42%';
+        window.AtelierMotion.animate(panel, [
+          {translate: '0 12px', scale: '0.95 0.92'},
+          {translate: '0 0', scale: '1 1'},
+        ], {duration: 260, easing: 'cubic-bezier(0.16, 1.06, 0.3, 1)'}, 'modal-pop');
+        window.AtelierMotion.animate(panel, [
+          {opacity: 0},
+          {opacity: 1},
+        ], {duration: 140, easing: 'ease-out'}, 'modal-fade');
+        window.AtelierFoley?.pop?.();
+      }
     }
     return new Promise(resolve => {
       const finish = answer => {

@@ -14,6 +14,12 @@
     try {
       const glyph = window.AtelierMotion.glyph.mount(host, {state: ['success', 'warning', 'error'].includes(type) ? type : 'info'});
       slot.dataset.glyphMounted = 'true';
+      if (window.AtelierMotion?.isExpressive?.() && window.AtelierMotion?.springs?.frames) {
+        const frames = window.AtelierMotion.springs.frames(v => ({
+          transform: `scale(${(0.6 + 0.4 * v).toFixed(4)})`,
+        }), {preset: 'bouncy', steps: 20});
+        window.AtelierMotion.animate(slot, frames, {duration: 360, easing: 'linear'}, 'toast-glyph-pop');
+      }
       const remove = toast.remove.bind(toast);
       toast.remove = () => {
         try { glyph.destroy(); } catch (_) { /* The toast still goes. */ }

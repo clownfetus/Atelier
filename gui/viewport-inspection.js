@@ -1758,7 +1758,10 @@ export function createViewportInspection(api) {
           const length = new Uint8Array(4); new DataView(length.buffer).setUint32(0,blob.size,true);
           frames.push(length,blob);
           handoff.progress(`Capturing ${i+1} of 48 turntable frames…`);
-        } else handoff.deliver(blob, shareCard ? '-share-card.png' : '.png');
+        } else {
+          handoff.deliver(blob, shareCard ? '-share-card.png' : '.png');
+          window.AtelierPolish?.confirmAction?.($(shareCard ? 'viewport-share-card' : 'viewport-poster'));
+        }
         await new Promise(requestAnimationFrame);
       }
       if (turntable) {
@@ -1890,6 +1893,7 @@ export function createViewportInspection(api) {
       });
       const blob = await toBlob(sheet, 'image/png');
       handoff.deliver(blob, '-spec-sheet.png');
+      window.AtelierPolish?.confirmAction?.($('viewport-spec-sheet'));
     } catch (error) {
       handoff.fail(error);
     } finally {
