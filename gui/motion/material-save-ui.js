@@ -385,7 +385,7 @@
         if (rows.length === 1) {
           const thumb = rows[0].querySelector(thumbnail) || rows[0];
           const pt = motion.visiblePoint(thumb, {clip:[list]});
-          if (pt) return {to: pt, targetEl: rows[0], isRow: true};
+          if (pt) return {to: pt, targetEl: rows[0], anchorEl: thumb, isRow: true};
         }
       }
       const landmarks = [
@@ -398,7 +398,7 @@
       ];
       for (const el of landmarks) {
         const pt = el && motion.visiblePoint(el);
-        if (pt) return {to: pt, targetEl: el, isRow: false};
+        if (pt) return {to: pt, targetEl: el, anchorEl: el, isRow: false};
       }
       return null;
     };
@@ -413,12 +413,16 @@
       const from = sample?.from || {x: liveBounds.left + liveBounds.width / 2, y: liveBounds.top + liveBounds.height / 2};
       if (Math.hypot(target.to.x - from.x, target.to.y - from.y) < 12) { abandon(); return; }
       finishWait();
+      const anchorStillValid = () => {
+        const pt = motion.visiblePoint(target.anchorEl, target.isRow && list ? {clip: [list]} : undefined);
+        return !!pt && Math.hypot(pt.x - target.to.x, pt.y - target.to.y) <= 2;
+      };
       flight = motion.fly({
         piece, from, to: target.to, packageBounds: liveBounds, sample: sample || undefined,
         destination: gameRel, targetEl: target.targetEl, onDone: release,
-        valid: () => current() && !!target.targetEl?.isConnected,
+        valid: () => current() && !!target.targetEl?.isConnected && anchorStillValid(),
         stateValid: () => currentState(),
-        observe: [document.getElementById('toast-area')].filter(Boolean),
+        observe: [document.getElementById('toast-area'), target.targetEl].filter(Boolean),
       });
       if (!flight) release();
     };

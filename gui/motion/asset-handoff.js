@@ -602,7 +602,6 @@
       if (!activePool.has(interrupt)) return;
       if (!enabled() || !shape.isConnected || (ownsRetirement && !isRetired()) || !valid()) interrupt();
     };
-    window.addEventListener('scroll', checkFull, {capture: true, passive: true, signal: lifecycle.signal});
     const watched = new Set([...observe, ...(ownsRetirement ? [retiring] : [])].filter(node => node?.isConnected));
     if (watched.size) {
       const mutation = new MutationObserver(checkFull);
@@ -661,6 +660,7 @@
   }
 
   for (const event of ['pointerdown', 'keydown', 'wheel']) document.addEventListener(event, stop, {capture: true, passive: true});
+  window.addEventListener('scroll', stop, {capture: true, passive: true});
   for (const event of ['resize', 'pagehide', 'atelier:preferences']) window.addEventListener(event, stop);
   systemOff.addEventListener('change', stop);
   document.addEventListener('visibilitychange', stop);

@@ -330,7 +330,12 @@
               piece,
               from: {x: from.x + (i - (count - 1) / 2) * 8, y: from.y},
               to, targetEl,
-              valid: () => project === window.atelierProject() && !!targetEl?.isConnected,
+              valid: () => {
+                if (project !== window.atelierProject() || !targetEl?.isConnected) return false;
+                const pt = handoff.visiblePoint(targetEl);
+                return !!pt && Math.hypot(pt.x - to.x, pt.y - to.y) <= 2;
+              },
+              observe: [targetEl],
             }));
             handoff.flyCascade(specs, 60);
           }

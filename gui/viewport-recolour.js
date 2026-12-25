@@ -493,7 +493,11 @@ export function createViewportRecolour(api) {
         }
         api.retint(panel.name);
       }
-      if (stateKey(textureOf(info)) === key) await window.loadSidebar?.();
+      const texRel = textureOf(info);
+      const willFly = completed && current() && !drafts.has(name) && stateKey(texRel) === key &&
+        !!window.AtelierAssetHandoff?.enabled?.() && !!texRel;
+      if (willFly) window.AtelierAIMotion?.claimTrayLanding?.(texRel, 1200);
+      if (stateKey(texRel) === key) await window.loadSidebar?.(willFly ? {quietTrayPath: texRel} : undefined);
     } catch (error) {
       if (current() && !saved && drafts.get(name) === draft) {
         saveFailure = {key, draft, message:error.message};
@@ -525,12 +529,22 @@ export function createViewportRecolour(api) {
           const localBadge = !dockPt ? [document.getElementById('viewport-status'), document.getElementById('viewport-save-feedback'), document.getElementById('viewport-head')]
             .find(node => node && motion.visiblePoint?.(node)) : null;
           const targetEl = dockPt ? matchedRow : localBadge;
+          const anchorEl = dockPt ? thumb : localBadge;
+          const anchorClip = dockPt && list ? [list] : undefined;
           const to = dockPt || (localBadge && motion.visiblePoint?.(localBadge));
           const from = flightOrigin || motion.visiblePoint?.(controls.heading) || motion.visiblePoint?.(document.getElementById('viewport-stage'));
+          const vpOverlay = document.getElementById('viewport-overlay');
+          const flightProject = api.project?.();
           if (from && to && Math.hypot(to.x - from.x, to.y - from.y) >= 12) {
             motion.fly({
               piece: 'texture', from, to, destination: texRel, targetEl,
-              valid: () => !document.hidden && !!targetEl?.isConnected,
+              valid: () => {
+                if (document.hidden || session !== startedIn || api.project?.() !== flightProject ||
+                    !vpOverlay?.classList.contains('active') || !anchorEl?.isConnected) return false;
+                const pt = motion.visiblePoint?.(anchorEl, anchorClip ? {clip: anchorClip} : undefined);
+                return !!pt && Math.hypot(pt.x - to.x, pt.y - to.y) <= 2;
+              },
+              observe: [vpOverlay, targetEl, list].filter(Boolean),
             });
           }
         }

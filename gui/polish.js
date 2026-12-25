@@ -114,7 +114,7 @@
     if (!curves || !thumb || typeof row.animate !== 'function' || reduced() || document.hidden || !row.getClientRects().length) return;
     const squash = window.AtelierMotionPolicy?.allows(3) !== false;
     const bouncy = getComputedStyle(document.documentElement).getPropertyValue('--spring-bouncy').trim() || curves.recoil;
-    const lead = fresh ? 450 : 0, T = lead + 360 + (squash ? 60 : 0), at = ms => ms / T;
+    const lead = fresh ? 450 : 35, T = lead + 360 + (squash ? 60 : 0), at = ms => ms / T;
     const run = (el, frames) => el.animate(frames, {duration: T, fill: 'backwards'});
     // The library sits to one side of the tray; the piece travels from it.
     const grid = document.getElementById('grid-area')?.getBoundingClientRect(), box = row.getBoundingClientRect();
@@ -184,26 +184,25 @@
     const grid = document.getElementById('grid-area')?.getBoundingClientRect();
     const box = row.getBoundingClientRect();
     const dir = grid && grid.width && grid.left > box.left ? -1 : 1;
-    const easing = getComputedStyle(document.documentElement).getPropertyValue('--spring-bouncy').trim() ||
-      window.AtelierMotion?.assembly?.curves?.recoil || 'cubic-bezier(.34, 1.56, .64, 1)';
+    const segEase = 'cubic-bezier(0.22, 1, 0.36, 1)';
     const rowFrames = [
-      {transform: 'translate3d(0px, 0px, 0px) scale(1, 1)', offset: 0},
-      {transform: `translate3d(${dir * 4}px, 0px, 0px) scale(1.03, 0.97)`, offset: 0.28},
-      {transform: `translate3d(${-dir * 1.2}px, 0px, 0px) scale(0.99, 1.01)`, offset: 0.64},
+      {transform: 'translate3d(0px, 0px, 0px) scale(1, 1)', offset: 0, easing: segEase},
+      {transform: `translate3d(${dir * 4}px, 0px, 0px) scale(1.03, 0.97)`, offset: 0.28, easing: segEase},
+      {transform: `translate3d(${-dir * 1.2}px, 0px, 0px) scale(0.99, 1.01)`, offset: 0.64, easing: segEase},
       {transform: 'translate3d(0px, 0px, 0px) scale(1, 1)', offset: 1},
     ];
     if (window.AtelierMotion?.animate) {
-      window.AtelierMotion.animate(row, rowFrames, {duration: 360, easing}, 'catch-bounce');
+      window.AtelierMotion.animate(row, rowFrames, {duration: 360, easing: 'linear'}, 'catch-bounce');
       if (thumb) {
         window.AtelierMotion.animate(thumb, [
-          {transform: 'scale(1, 1)', offset: 0},
-          {transform: 'scale(0.80, 1.24)', offset: 0.22},
-          {transform: 'scale(1.08, 0.94)', offset: 0.56},
+          {transform: 'scale(1, 1)', offset: 0, easing: segEase},
+          {transform: 'scale(0.80, 1.24)', offset: 0.22, easing: segEase},
+          {transform: 'scale(1.08, 0.94)', offset: 0.56, easing: segEase},
           {transform: 'scale(1, 1)', offset: 1},
-        ], {duration: 380, easing}, 'catch-thumb');
+        ], {duration: 380, easing: 'linear'}, 'catch-thumb');
       }
     } else {
-      row.animate(rowFrames, {duration: 360, easing});
+      row.animate(rowFrames, {duration: 360, easing: 'linear'});
     }
   }
   // A removed slot leaves the live controls immediately; its inert copy completes the tray's fold.

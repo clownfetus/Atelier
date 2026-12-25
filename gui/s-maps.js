@@ -100,10 +100,17 @@
           const targetEl = (thumb && handoff.visiblePoint(thumb, {clip: [list]})) ? rowEl : fallbackEl;
           const to = targetEl === rowEl ? handoff.visiblePoint(thumb, {clip: [list]}) : (targetEl && handoff.visiblePoint(targetEl));
           if (!to || Math.hypot(to.x - from.x, to.y - from.y) < 12) return null;
+          const anchorEl = targetEl === rowEl ? thumb : targetEl;
+          const clip = targetEl === rowEl && list ? [list] : undefined;
           return {
             piece: 'texture', destination: item?.s, targetEl,
             from: {x: from.x + i * 6, y: from.y}, to,
-            valid: () => project === window.atelierProject() && !!targetEl?.isConnected,
+            valid: () => {
+              if (project !== window.atelierProject() || !anchorEl?.isConnected) return false;
+              const pt = handoff.visiblePoint(anchorEl, clip ? {clip} : undefined);
+              return !!pt && Math.hypot(pt.x - to.x, pt.y - to.y) <= 2;
+            },
+            observe: [targetEl, list].filter(Boolean),
           };
         }).filter(Boolean);
         if (specs.length) handoff.flyCascade(specs, 60);

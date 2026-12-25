@@ -1106,7 +1106,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     dlg.querySelector('#as-save-btn')?.append(pulse);
   }
 
-  function flySavedClip(gameRel) {
+  function flySavedClip(gameRel, project) {
     const motion = window.AtelierAssetHandoff;
     if (!dlg?.open || !motion?.enabled?.()) return;
     const fromEl = dlg.querySelector('#as-save-btn') || dlg.querySelector('#as-wave-card');
@@ -1117,8 +1117,12 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     if (!from || !to || Math.hypot(to.x - from.x, to.y - from.y) < 12) return;
     motion.fly({
       piece: 'audio', from, to, host: dlg, destination: gameRel, targetEl: toEl,
-      valid: () => dlg?.open && !!toEl?.isConnected,
-      observe: [dlg],
+      valid: () => {
+        if (!dlg?.open || !toEl?.isConnected || project !== window.atelierProject?.()) return false;
+        const pt = motion.visiblePoint?.(toEl, {clip: [dlg]});
+        return !!pt && Math.hypot(pt.x - to.x, pt.y - to.y) <= 2;
+      },
+      observe: [dlg, toEl],
     });
   }
 
@@ -1178,7 +1182,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
         if (!newerReplacement && newerMix) queueMix();
         if (!newerReplacement && !newerMix) {
           pulseSavedClip();
-          flySavedClip(clip.game_rel);
+          flySavedClip(clip.game_rel, project);
         }
       }
       if (sameProject()) notify('Audio edit applied to project', 'success');

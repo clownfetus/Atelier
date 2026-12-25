@@ -169,6 +169,16 @@ def check_asset_packages(page, report):
     assert not cascade_check.get('missing'), 'AtelierAssetHandoff.flyCascade must exist'
     assert cascade_check['activeCount'] == 3 and cascade_check['remaining'] == 0, cascade_check
     assert cascade_check['maxJump'] <= 45, cascade_check
+    # 2A review fix: capture-phase scroll cancels active flights synchronously.
+    scroll_cancel = page.evaluate("""() => {
+      const c = AtelierAssetHandoff.fly({piece:'texture', from:{x:200, y:260}, to:{x:700, y:260}});
+      const before = document.querySelectorAll('[data-asset-flight]').length;
+      window.dispatchEvent(new Event('scroll', {bubbles: true}));
+      const after = document.querySelectorAll('[data-asset-flight],[data-pixel-spark]').length;
+      c?.();
+      return {before, after};
+    }""")
+    assert scroll_cancel == {'before': 1, 'after': 0}, scroll_cancel
     page.emulate_media(reduced_motion='reduce')
     assert page.evaluate("!AtelierAssetHandoff.enabled()")
     assert page.evaluate("AtelierAssetHandoff.fly({piece:'material',from:{x:120,y:120},to:{x:320,y:120}})") is None
@@ -212,8 +222,9 @@ def check_asset_package_routes(context, url, report, checks):
         if(this.matches('[data-asset-flight]')){
           const hasCanvas = !!(this.querySelector('canvas')||document.querySelector('[data-asset-contour] canvas'));
           const hasPlate = !!document.querySelector('[data-asset-contour] [data-asset-sample]');
+          const endFrame = frames?.at(-1)?.transform || '';
           __flights.push({piece:this.dataset.piece,path:this.dataset.destination,sample:hasCanvas,plate:hasPlate,
-            package:!!document.querySelector('[data-asset-package]')});
+            package:!!document.querySelector('[data-asset-package]'),endFrame});
           a.updatePlaybackRate(.3);
         }
         return a;
@@ -222,6 +233,23 @@ def check_asset_package_routes(context, url, report, checks):
         if(path==='/api/mesh_replace')return {ok:true,state:'fit-preview',fit_token:'package-fit',validation:{lods:1}};
         if(path==='/api/mesh_fit_accept')return {ok:true,game_rel:mesh,state:'replacement'};
         if(path==='/api/assets/add')return {ok:true,game_rel:'Custom/Meshes/SK_ContourTest',name:'SK_ContourTest',file_type:'mesh'};
+        if(path==='/api/bulk/preview')return {
+          ok:true, preview_id:'bulk-fx', changed_assets:3, changed_values:3,
+          assets:[1,2,3].map(i=>({game_rel:`Fixture/MI_Bulk${i}`, changes:1, sample:{before:'1', after:'2'}})),
+        };
+        if(path==='/api/bulk/apply')return {
+          ok:true, changed_assets:3,
+          assets:[1,2,3].map(i=>`Fixture/MI_Bulk${i}`),
+        };
+        if(path==='/api/s_maps/plan')return {
+          ok:true, plan_id:'smap-fx',
+          pairs:[{d:'Fixture/T_One_D', s:'Fixture/T_One_S', candidates:['Fixture/T_One_D']},
+                 {d:'Fixture/T_Two_D', s:'Fixture/T_Two_S', candidates:['Fixture/T_Two_D']}],
+          skipped:[],
+        };
+        if(path==='/api/s_maps/process')return {
+          ok:true, processed:[{d:'Fixture/T_One_D', s:'Fixture/T_One_S'}, {d:'Fixture/T_Two_D', s:'Fixture/T_Two_S'}], skipped:[],
+        };
         throw Error('Unexpected fixture job '+path);
       };
       AtelierJobs.run=(...args)=>__allowMesh(...args);
@@ -244,7 +272,8 @@ def check_asset_package_routes(context, url, report, checks):
     page.wait_for_selector('[data-token="texture-package"] .sb-thumb', state='visible')
     page.evaluate('__textureSave()')
     assert page.evaluate('__flights.length') == 1
-    assert page.evaluate('__flights[0]') == {'piece':'texture','path':texture,'sample':True,'plate':False,'package':False}
+    meta = lambda i: {k: v for k, v in page.evaluate(f'__flights.at({i})').items() if k != 'endFrame'}
+    assert meta(0) == {'piece':'texture','path':texture,'sample':True,'plate':False,'package':False}
     capture('asset-texture-library-fold')
     assert page.locator('[data-asset-borrowed]').evaluate("node=>getComputedStyle(node).visibility==='visible'")
     page.keyboard.press('Tab')
@@ -267,7 +296,7 @@ def check_asset_package_routes(context, url, report, checks):
     rows.append({'token':'mesh-package','game_rel':mesh,'name':'Receipt mesh','file_type':'mesh','selected':True})
     page.get_by_role('button',name='Use replacement',exact=True).click()
     page.wait_for_function('__flights.length===2', timeout=5000)
-    assert page.evaluate('__flights[1]') == {'piece':'mesh','path':mesh,'sample':True,'plate':True,'package':True}
+    assert meta(1) == {'piece':'mesh','path':mesh,'sample':True,'plate':True,'package':True}
     assert not page.locator('#mesh-edit-overlay.active').count()
     assert page.evaluate('_gridRequest') == grid_request, 'Library artwork reload interrupted the mesh contour'
     retired=page.locator('#mesh-edit-overlay')
@@ -297,7 +326,7 @@ def check_asset_package_routes(context, url, report, checks):
     assert page.locator('#mesh-edit-overlay.active').count() == 1
     page.wait_for_function('__flights.length===3', timeout=2500)
     assert page.evaluate('_gridRequest') == grid_request, 'Library banner rerendered underneath the live sample'
-    assert page.evaluate('__flights[2]') == {'piece':'mesh','path':mesh,'sample':True,'plate':False,'package':False}
+    assert meta(2) == {'piece':'mesh','path':mesh,'sample':True,'plate':False,'package':False}
     assert retired.evaluate("node=>getComputedStyle(node).display!=='none' && !!node.getClientRects().length")
     assert retired.get_attribute('data-asset-package-retired') is None
     assert not page.locator('[data-asset-package]').count()
@@ -328,7 +357,7 @@ def check_asset_package_routes(context, url, report, checks):
     page.locator('#curve-overlay.active .curve-key').first.wait_for()
     page.evaluate("curveAddKey('R'); saveCurve();")
     page.wait_for_function('n => __flights.length === n + 1', arg=before, timeout=4000)
-    assert page.evaluate('__flights.at(-1)') == {'piece': 'vfx', 'path': 'Fixture/C_Test', 'sample': False, 'plate': True, 'package': True}
+    assert meta(-1) == {'piece': 'vfx', 'path': 'Fixture/C_Test', 'sample': False, 'plate': True, 'package': True}
     assert not page.locator('#curve-overlay.active').count()
     assert page.locator('#curve-overlay').get_attribute('data-asset-package-retired') == ''
     page.keyboard.press('Escape')
@@ -341,7 +370,7 @@ def check_asset_package_routes(context, url, report, checks):
     page.locator('#texopt-overlay.active #opt-blank').wait_for()
     page.evaluate("texOptSet('blank', true); saveTexOpts();")
     page.wait_for_function('n => __flights.length === n + 1', arg=before, timeout=4000)
-    assert page.evaluate('__flights.at(-1)') == {'piece': 'texture', 'path': 'Fixture/T_PackageReceipt', 'sample': False, 'plate': True, 'package': True}
+    assert meta(-1) == {'piece': 'texture', 'path': 'Fixture/T_PackageReceipt', 'sample': False, 'plate': True, 'package': True}
     assert not page.locator('#texopt-overlay.active').count()
     page.locator('#grid-area').click(position={'x': 10, 'y': 10})
     assert page.locator('#texopt-overlay').get_attribute('data-asset-package-retired') is None
@@ -360,7 +389,7 @@ def check_asset_package_routes(context, url, report, checks):
       document.querySelector('.add-asset-form').requestSubmit();
     }""")
     page.wait_for_function('n => __flights.length === n + 1', arg=before, timeout=4000)
-    assert page.evaluate('__flights.at(-1)') == {'piece': 'mesh', 'path': 'Custom/Meshes/SK_ContourTest', 'sample': False, 'plate': True, 'package': True}
+    assert meta(-1) == {'piece': 'mesh', 'path': 'Custom/Meshes/SK_ContourTest', 'sample': False, 'plate': True, 'package': True}
     assert not page.locator('#add-asset-overlay.active').count()
     page.keyboard.press('Escape')
     assert page.locator('#add-asset-overlay').get_attribute('data-asset-package-retired') is None
@@ -400,6 +429,128 @@ def check_asset_package_routes(context, url, report, checks):
 
     # Settings preview flight button
     assert page.locator('[data-preview-flight]').count() == 1, 'Settings must expose [data-preview-flight]'
+
+    # 2A review fix: catchBounce effect easing is monotonic (no overshooting linear(...))
+    # and non-fresh seat() preserves its 3 px anticipation frame at offset > 0.
+    polish_check = page.evaluate("""() => {
+      const row = document.querySelector('#sidebar-list .sb-item');
+      row.getAnimations({subtree:true}).forEach(a => a.cancel());
+      AtelierPolish.catchBounce(row);
+      const bounceAnim = row.getAnimations()[0];
+      const bounceEasing = bounceAnim?.effect.getTiming().easing || '';
+      row.getAnimations({subtree:true}).forEach(a => a.cancel());
+      AtelierPolish.seat(row, false);
+      const thumb = row.querySelector('.sb-thumb');
+      const seatFrames = thumb?.getAnimations()[0]?.effect.getKeyframes() || [];
+      row.getAnimations({subtree:true}).forEach(a => a.cancel());
+      return {
+        bounceEasing,
+        hasAnticipation: seatFrames.length >= 2 && seatFrames[0].offset === 0 && seatFrames[1].offset > 0 && seatFrames[0].transform !== seatFrames[1].transform,
+        seatHead: seatFrames.slice(0, 2).map(f => ({offset: f.offset, transform: f.transform})),
+      };
+    }""")
+    assert polish_check['bounceEasing'] == 'linear' and polish_check['hasAnticipation'], polish_check
+
+    # 2A review fix: real Model Studio Recolour covered-tray occlusion fallback + quietTrayPath race prevention.
+    tiny_png = BytesIO()
+    Image.new('RGB', (4, 4), '#4488cc').save(tiny_png, 'PNG')
+    page.route('**/api/texture_recolour?*', lambda route: route.fulfill(json={'ok': True, 'edited': True, 'recipe': None}))
+    page.route('**/api/texture_recolour/preview', lambda route: route.fulfill(body=tiny_png.getvalue(), content_type='image/png'))
+    page.route('**/api/texture_recolour', lambda route: route.fulfill(json={'ok': True, 'recipe': {'colour': '#3F6FD8', 'mode': 'color', 'strength': 1}, 'token': 'texture-package', 'ver': 'v2'}))
+    recolour_check = page.evaluate("""async (texture) => {
+      const { createViewportRecolour } = await import('/static/viewport-recolour.js');
+      const vp = document.getElementById('viewport-overlay');
+      vp.classList.add('active');
+      vp.style.cssText = 'display:flex;position:fixed;inset:0;z-index:200;background:#14161d;';
+      const head = document.getElementById('viewport-head');
+      const status = document.getElementById('viewport-status');
+      status.textContent = 'Ready';
+      const mount = document.createElement('div');
+      mount.style.cssText = 'position:fixed;left:40px;bottom:80px;width:360px;z-index:220;';
+      vp.append(mount);
+      const fakeTex = {dispose(){}, colorSpace:'', flipY:false, wrapS:0, wrapT:0};
+      const fakeMat = {map:null, needsUpdate:false};
+      const origLoad = window.loadSidebar;
+      const loadCalls = [];
+      window.loadSidebar = async (opts) => { loadCalls.push(opts || null); return true; };
+      let rc;
+      rc = createViewportRecolour({
+        project: () => atelierProject(),
+        modelScope: () => 1,
+        fetch: (url, opts) => fetch(url, opts),
+        materials: () => [fakeMat],
+        baseline: () => fakeTex,
+        loader: {loadAsync: async () => ({...fakeTex})},
+        retint: () => {},
+        applied: async () => {},
+        rebuild: () => { mount.replaceChildren(); const s = rc.section('Body', info); if (s) mount.append(s); },
+        reload: () => {},
+      });
+      const info = {texture_roles: {basecolor: texture}, dyeable: false, eye_preview: false};
+      mount.append(rc.section('Body', info));
+      await new Promise(r => setTimeout(r, 80));
+      const wholeTab = mount.querySelector('[data-recolour-tab="whole"]');
+      wholeTab.click();
+      await new Promise(r => setTimeout(r, 20));
+      const range = mount.querySelector('input[type="range"]');
+      range.value = '80';
+      range.dispatchEvent(new Event('input', {bubbles: true}));
+      const before = __flights.length;
+      const thumb = document.querySelector('#sidebar-list [data-token="texture-package"] .sb-thumb');
+      const thumbRect = thumb?.getBoundingClientRect();
+      const hitAtThumb = thumbRect && document.elementFromPoint(thumbRect.left + thumbRect.width/2, thumbRect.top + thumbRect.height/2);
+      const occluded = !!(thumb && hitAtThumb && !thumb.contains(hitAtThumb));
+      mount.querySelector('.vp-recolour-apply').click();
+      await new Promise(r => setTimeout(r, 150));
+      const launched = __flights.slice(before);
+      const targetRect = (status.getBoundingClientRect().width ? status : head).getBoundingClientRect();
+      const endMatch = launched[0] && /translate3d\\((-?[\\d.]+)px,\\s*(-?[\\d.]+)px/.exec(launched[0].endFrame);
+      const endX = endMatch ? parseFloat(endMatch[1]) + 8 : null;
+      const nearBadge = endX !== null && Math.abs(endX - (targetRect.left + targetRect.width/2)) < 40;
+      const nearThumb = thumbRect && endX !== null && Math.abs(endX - (thumbRect.left + thumbRect.width/2)) < 20;
+      window.dispatchEvent(new Event('scroll', {bubbles: true}));
+      const remaining = document.querySelectorAll('[data-asset-flight],[data-pixel-spark]').length;
+      mount.remove();
+      vp.classList.remove('active');
+      vp.style.cssText = '';
+      window.loadSidebar = origLoad;
+      return {occluded, loadCalls, count: launched.length, piece: launched[0]?.piece, nearBadge, nearThumb, remaining};
+    }""", texture)
+    assert recolour_check['occluded'] and recolour_check['count'] == 1 and recolour_check['piece'] == 'texture', recolour_check
+    assert recolour_check['loadCalls'] and recolour_check['loadCalls'][0] == {'quietTrayPath': texture}, recolour_check
+    assert recolour_check['nearBadge'] and not recolour_check['nearThumb'] and recolour_check['remaining'] == 0, recolour_check
+
+    # 2A review fix: real Bulk Edit apply() cascade launch and Escape cancellation.
+    before = page.evaluate('__flights.length')
+    page.evaluate("""() => {
+      AtelierBulkEdit.open({
+        edited: [1,2,3].map(i => ({name:`MI_Bulk${i}`, game_rel:`Fixture/MI_Bulk${i}`, file_type:'material'})),
+        folder: [],
+      }, atelierProject(), {kind:'material'});
+    }""")
+    page.locator('#bulk-overlay.active #bulk-preview').click()
+    page.locator('#bulk-apply:not([disabled])').wait_for(timeout=4000)
+    page.locator('#bulk-apply').click()
+    page.wait_for_function('() => document.querySelectorAll(\'[data-asset-flight][data-piece="material"]\').length === 3', timeout=4000)
+    assert page.evaluate('__flights.length') == before + 3
+    page.keyboard.press('Escape')
+    assert page.evaluate("document.querySelectorAll('[data-asset-flight],[data-pixel-spark]').length") == 0
+    if page.locator('#bulk-overlay.active').count():
+        page.locator('#bulk-close').click()
+
+    # 2A review fix: real S-Maps apply() cascade launch and pointerdown cancellation.
+    before = page.evaluate('__flights.length')
+    page.evaluate("""() => {
+      AtelierSMapsUI.update([
+        {file_type:'texture', game_rel:'Fixture/T_One_D'},
+        {file_type:'texture', game_rel:'Fixture/T_Two_D'},
+      ]);
+      void AtelierSMapsUI.process();
+    }""")
+    page.wait_for_function('() => document.querySelectorAll(\'[data-asset-flight][data-piece="texture"]\').length === 2', timeout=4000)
+    assert page.evaluate('__flights.length') == before + 2
+    page.evaluate("document.body.dispatchEvent(new PointerEvent('pointerdown', {bubbles:true}))")
+    assert page.evaluate("document.querySelectorAll('[data-asset-flight],[data-pixel-spark]').length") == 0
 
     # Contrast/Calm/Off negative safety
     for mode, palette in (('calm', 'graphite'), ('off', 'graphite'), ('full', 'contrast')):
