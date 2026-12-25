@@ -103,7 +103,7 @@
     }
     host.appendChild(svg);
 
-    let ring = null, bands = null, cuts = null, shine = null, chroma = null, lastChromaLight = null;
+    let ring = null, bands = null, cuts = null, shine = null, chroma = null, sparks = null, lastChromaLight = null;
     let lastPunch = 1, lastBox = '', lastOpacity = 1;
 
     function drawRing(fx) {
@@ -119,14 +119,58 @@
     }
     function drawShape(id, o) {
       const part = parts[id], side = id === 'blue' ? o.taper : o.dx;
-      if (o.w !== part.w || o.h !== part.h || o.k !== part.k || o.m !== part.m || side !== part.side || o.small !== part.small) {
-        part.w = o.w; part.h = o.h; part.k = o.k; part.m = o.m; part.side = side; part.small = o.small;
+      const morph = o.morph && (o.morphAmt ?? 0) > .001 ? o.morph : '';
+      const morphAmt = morph ? o.morphAmt : 0;
+      if (o.w !== part.w || o.h !== part.h || o.k !== part.k || o.m !== part.m || side !== part.side || o.small !== part.small || morph !== part.morph || morphAmt !== part.morphAmt) {
+        part.w = o.w; part.h = o.h; part.k = o.k; part.m = o.m; part.side = side; part.small = o.small; part.morph = morph; part.morphAmt = morphAmt;
         part.d = piecePath(id, o, shapeKey(id, o));
         part.el.setAttribute('d', part.d);
       }
-      if (o.x !== part.x || o.y !== part.y || o.rot !== part.rot) {
-        part.x = o.x; part.y = o.y; part.rot = o.rot;
-        part.el.setAttribute('transform', `translate(${f(o.x)} ${f(o.y)}) rotate(${f(o.rot)})`);
+      const sx = o.sx ?? 1, sy = o.sy ?? 1;
+      if (o.x !== part.x || o.y !== part.y || o.rot !== part.rot || sx !== part.sx || sy !== part.sy) {
+        part.x = o.x; part.y = o.y; part.rot = o.rot; part.sx = sx; part.sy = sy;
+        let tf = `translate(${f(o.x)} ${f(o.y)}) rotate(${f(o.rot)})`;
+        if (sx !== 1 || sy !== 1) tf += ` scale(${sx.toFixed(3)} ${sy.toFixed(3)})`;
+        part.el.setAttribute('transform', tf);
+      }
+    }
+    function drawSparks(fx) {
+      const list = fx.sparks;
+      if (!list || !list.length) {
+        if (sparks) {
+          sparks.group.replaceChildren();
+          sparks.nodes.length = 0;
+          sparks.group.setAttribute('display', 'none');
+        }
+        return;
+      }
+      if (!sparks) {
+        const group = mk('g', {'pointer-events': 'none', 'aria-hidden': 'true'}, g, 'glyph-sparks');
+        sparks = {group, nodes: []};
+      }
+      sparks.group.removeAttribute('display');
+      const count = Math.min(16, list.length);
+      for (let i = 0; i < count; i++) {
+        const s = list[i], life = Math.max(1, s.life || 600), p = clamp01((s.age || 0) / life);
+        const scale = p < 0.65 ? (0.4 + 0.65 * smooth01(p / 0.2)) : Math.max(0.05, 1.05 * (1 - (p - 0.65) / 0.35));
+        const sz = s.size || 12;
+        let slot = sparks.nodes[i];
+        if (!slot || slot.kind !== s.kind) {
+          const el = s.kind === 'pill'
+            ? mk('rect', {x: f(-sz * 0.9), y: f(-sz * 0.34), width: f(sz * 1.8), height: f(sz * 0.68), rx: f(sz * 0.34), stroke: 'none'})
+            : s.kind === 'diamond'
+              ? mk('polygon', {points: `0,${f(-sz * 0.72)} ${f(sz * 0.62)},0 0,${f(sz * 0.72)} ${f(-sz * 0.62)},0`, stroke: 'none'})
+              : mk('circle', {cx: 0, cy: 0, r: f(sz * 0.5), stroke: 'none'});
+          if (slot) sparks.group.replaceChild(el, slot.el);
+          else sparks.group.appendChild(el);
+          slot = sparks.nodes[i] = {kind: s.kind, el};
+        }
+        slot.el.setAttribute('fill', s.colour || '#FFD014');
+        slot.el.setAttribute('transform', `translate(${f(s.x)} ${f(s.y)}) rotate(${f(s.rot || 0)}) scale(${scale.toFixed(3)})`);
+      }
+      while (sparks.nodes.length > count) {
+        const extra = sparks.nodes.pop();
+        extra.el.remove();
       }
     }
     // The disc's own stretch or squash (its gait) runs along the way it's heading; the click's squash is upright.
@@ -381,6 +425,7 @@
         drawColours(cols);
         drawRing(fx);
         drawChroma(fx);
+        drawSparks(fx);
         drawLoad(cur, load);
         if (opacity !== lastOpacity) { lastOpacity = opacity; svg.style.opacity = opacity === 1 ? '' : opacity.toFixed(3); }
       },
@@ -404,6 +449,7 @@
   }) : null;
   const visible = new WeakMap();
   let listening = false;
+  let rootObs = null;
   function listen() {
     if (listening) return;
     listening = true;
@@ -411,6 +457,10 @@
     window.addEventListener('atelier:preferences', () => { for (const engine of live) engine.policyChanged(); });
     window.addEventListener('atelier:inks', () => { for (const engine of live) engine.themeChanged(); });
     if (!window.AtelierMotionPolicy) window.matchMedia?.('(prefers-reduced-motion: reduce)').addEventListener('change', () => { for (const engine of live) engine.policyChanged(); });
+    if (typeof MutationObserver === 'function' && document.documentElement) {
+      rootObs = new MutationObserver(() => { for (const engine of live) engine.policyChanged(); });
+      rootObs.observe(document.documentElement, {attributes: true, attributeFilter: ['data-palette', 'data-motion-mode']});
+    }
   }
   const sizes = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => {
     for (const entry of entries) resized.get(entry.target)?.(entry.contentRect.height, entry.contentRect.width);
@@ -512,7 +562,9 @@
     let told = false;
     const onDone = () => { if (!told) { told = true; opts.onDone?.(); } };
     const mode = window.AtelierMotionPolicy ? window.AtelierMotionPolicy.mode() : 'full';
-    if ((entered && !opts.preview) || mode !== 'full' || document.hidden) { onDone(); return null; }
+    const rootData = document.documentElement?.dataset;
+    const blocked = mode !== 'full' || rootData?.palette === 'contrast' || rootData?.motionMode === 'off' || rootData?.motionMode === 'calm';
+    if ((entered && !opts.preview) || blocked || document.hidden) { onDone(); return null; }
     if (!opts.preview) entered = true;
     const size = opts.size || 32, frame = assembly.pieces.frameOf(assembly.pieces.POSES.master);
     host.style.height = `${size}px`;

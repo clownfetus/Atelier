@@ -86,14 +86,15 @@ def _earned(context, url, report, checks):
 def _compact(context, url, report, checks):
     tab, errors = open_glyph_page(context, url, clock=True)
     tab.evaluate(HELPERS)
-    # Working from 32 to 47 px is the row and a nudge: no fit, and every piece within about 1.5 px of its seat.
+    # In Full mode, Working from 32 to 47 px is the sequential Pixel hop wave (2.5-3.5 px arc + landing squash).
     for size in (32, 47):
-        r = tab.evaluate("""async([size,dt])=>{const g=__mount(size,{state:'busy'}),e=g.engine,R=AtelierMotion.assembly.pieces.rest();let far=0,moved=0,A=0;
+        r = tab.evaluate("""async([size,dt])=>{const g=__mount(size,{state:'busy'}),e=g.engine,R=AtelierMotion.assembly.pieces.rest();let far=0,moved=0,A=0,squash=false;
           const each=()=>{let most=0;for(const id of ['blue','teal','disc'])most=Math.max(most,Math.hypot(e.cur[id].x-R[id].x,e.cur[id].y-R[id].y));return most};
-          for(let i=0;i<200;i++){await __step(dt);const m=each();far=Math.max(far,m);if(m>0)moved++;if(__isA(e.cur))A++}
-          const scale=Math.min(size/e.box[3],e.width/e.box[2]);const out={px:far*scale,moved,A,fit:e.lastFit,settled:e.settled,tier:e.tier,box:e.box.join()};g.destroy();return out}""", [size, FRAME])
+          for(let i=0;i<200;i++){await __step(dt);const m=each();far=Math.max(far,m);if(m>0)moved++;if(__isA(e.cur))A++;
+            if((e.cur.teal.sy??1)<0.95||(e.fx.dsy??1)<0.95)squash=true;}
+          const scale=Math.min(size/e.box[3],e.width/e.box[2]);const out={px:far*scale,moved,A,squash,fit:e.lastFit,settled:e.settled,tier:e.tier,box:e.box.join()};g.destroy();return out}""", [size, FRAME])
         assert r['tier'] == 'inline' and r['fit'] == -1 and not r['settled'] and r['A'] == 0, (size, r)
-        assert r['moved'] > 100 and 1.2 < r['px'] < 1.6 and r['box'] == '38,84,440,216', (size, r)
+        assert r['moved'] > 100 and 2.4 <= r['px'] <= 3.6 and r['squash'] and r['box'] == '38,84,440,216', (size, r)
     moves = tab.evaluate("""async dt=>{const out={};
       const a=__mount(48,{state:'busy'});await __step(dt,60);out.fits=a.engine.lastFit!==-1;a.destroy();
       const b=__mount(40,{state:'busy',asset:'mesh'});await __step(dt,20);out.loader=b.engine.load&&b.engine.load.kind;b.destroy();
@@ -104,12 +105,19 @@ def _compact(context, url, report, checks):
     assert moves['grown'] == [-1, True], moves
     assert not errors, errors
     tab.close()
+    tab, errors = open_glyph_page(context, url, clock=True, motion='calm')
+    calm_compact = tab.evaluate("""async dt=>{const g=__mount(40,{state:'busy'}),e=g.engine,R=AtelierMotion.assembly.pieces.rest();let far=0;
+      for(let i=0;i<120;i++){await __step(dt);for(const id of ['blue','teal','disc'])far=Math.max(far,Math.hypot(e.cur[id].x-R[id].x,e.cur[id].y-R[id].y))}
+      const scale=Math.min(40/e.box[3],e.width/e.box[2]);g.destroy();return far*scale}""", FRAME)
+    assert 1.2 < calm_compact < 1.6, calm_compact
+    assert not errors, errors
+    tab.close()
     tab, errors = open_glyph_page(context, url, clock=True, motion='off')
     still = tab.evaluate("""async dt=>{const g=__mount(40,{state:'busy'}),R=JSON.stringify(AtelierMotion.assembly.pieces.rest());await __step(dt,30);return {row:JSON.stringify(g.engine.cur)===R,settled:g.engine.settled}}""", FRAME)
     assert still['row'] and still['settled'], still
     assert not errors, errors
     tab.close()
-    checks.append('Glyph: Working from 32 to 47 px is the row and a nudge, loaders and results still run, and it follows the host across 48 px')
+    checks.append('Glyph: Working from 32 to 47 px is a 2.5-3.5 px hop wave in Full, 1.5 px nudge in Calm, loaders and results run, and it follows the host across 48 px')
 
 
 def _rim(context, url, report, checks):
@@ -250,34 +258,37 @@ def _hidden(context, url, report, checks):
 def _entrance(context, url, report, checks):
     tab, errors = open_glyph_page(context, url, clock=True)
     tab.evaluate(HELPERS)
-    # One piece at a time on the Brand mark route, in its own colours, with no flourish, and it ends on the mark.
+    # Miniature ~1.1 s B1 Twin-Jaw Side Clamp entrance: category colours only, no green/click/ripple/sparks, ends exactly on master.
     r = tab.evaluate("""async dt=>{window.AtelierFoley={click(){window.__clicks=(window.__clicks||0)+1}};
       const host=document.createElement('div');document.getElementById('root').append(host);let done=0,t=0;
       const g=AtelierMotion.glyph.entrance(host,{size:32,onDone:()=>{done++}}),e=g.engine,box=()=>{const r=host.getBoundingClientRect();return [r.x,r.y,r.width,r.height].join()},first=box();
-      let colour=true,flourish=false,shifted=false,together=false,seq=[],was=JSON.stringify(e.cur);const snap=()=>Object.fromEntries(['blue','teal','disc'].map(id=>[id,JSON.stringify(e.cur[id])]));let prev=snap();
-      while(!done&&t<4000){await __step(dt);t+=dt;colour=colour&&__cat(e);flourish=flourish||e.fx.punch!==1||e.fx.ringOp>0;shifted=shifted||box()!==first;
-        const now=snap(),moved=Object.keys(now).filter(id=>now[id]!==prev[id]);prev=now;if(moved.length>1)together=true;if(moved.length===1&&seq[seq.length-1]!==moved[0])seq.push(moved[0])}
+      let colour=true,flourish=false,shifted=false,jawWide=false,pinched=false;
+      while(!done&&t<4000){await __step(dt);t+=dt;colour=colour&&__cat(e);flourish=flourish||e.fx.punch!==1||e.fx.ringOp>0||(e.fx.sparks&&e.fx.sparks.length>0);shifted=shifted||box()!==first;
+        if(e.cur.blue.x<e.cur.disc.x-80&&e.cur.teal.x>e.cur.disc.x+80)jawWide=true;
+        if(e.fx.dsx<=0.80&&e.fx.dsy>=1.22)pinched=true;}
       await __step(dt,3);const before=window.__frames;await __step(dt,20);
-      const M=AtelierMotion.assembly.pieces.POSES.master,out={t,done,colour,flourish,shifted,together,seq,clicks:window.__clicks||0,exact:JSON.stringify(e.cur)===JSON.stringify(M),frames:window.__frames-before,size:first.split(',').slice(2),order:__order(e.view.svg)};
+      const M=AtelierMotion.assembly.pieces.POSES.master,out={t,done,colour,flourish,shifted,jawWide,pinched,clicks:window.__clicks||0,exact:JSON.stringify(e.cur)===JSON.stringify(M),frames:window.__frames-before,size:first.split(',').slice(2),order:__order(e.view.svg)};
       let again=0;out.second=AtelierMotion.glyph.entrance(document.createElement('div'),{onDone:()=>{again++}})===null;out.again=again;
       __setMotion('calm');await __step(dt,3);out.doneOnce=done;return out}""", FRAME)
-    assert r['done'] == 1 and r['doneOnce'] == 1 and r['t'] <= 1600, r
+    assert r['done'] == 1 and r['doneOnce'] == 1 and r['t'] <= 1250, r
     assert r['colour'] and not r['flourish'] and r['clicks'] == 0, r
     assert not r['shifted'] and r['size'] == ['49', '32'], r
-    assert not r['together'] and r['seq'] == ['blue', 'teal', 'disc', 'teal'], r
+    assert r['jawWide'] and r['pinched'], r
     assert r['exact'] and r['frames'] == 0 and r['order'] == 'blue,teal,disc', r
     assert r['second'] and r['again'] == 1, r
     assert not errors, errors
     tab.close()
-    # Calm, Off and a hidden window: nothing plays, and the still logo is simply there.
-    for motion, hide in (('calm', False), ('off', False), ('full', True)):
+    # Calm, Off, High Contrast and a hidden window: nothing plays, and the still logo is simply there.
+    for motion, hide, palette in (('calm', False, ''), ('off', False, ''), ('full', False, 'contrast'), ('full', True, '')):
         tab, errors = open_glyph_page(context, url, clock=True, motion=motion)
-        skip = tab.evaluate("""hide=>{if(hide)Object.defineProperty(document,'hidden',{get:()=>true});const host=document.createElement('div');let done=0;
-          const g=AtelierMotion.glyph.entrance(host,{onDone:()=>{done++}});return {none:g===null,done,empty:!host.hasChildNodes()}}""", hide)
-        assert skip['none'] and skip['done'] == 1 and skip['empty'], (motion, hide, skip)
+        skip = tab.evaluate("""([hide,palette])=>{if(hide)Object.defineProperty(document,'hidden',{get:()=>true});
+          if(palette)document.documentElement.dataset.palette=palette;
+          const host=document.createElement('div');let done=0;
+          const g=AtelierMotion.glyph.entrance(host,{onDone:()=>{done++}});return {none:g===null,done,empty:!host.hasChildNodes()}}""", [hide, palette])
+        assert skip['none'] and skip['done'] == 1 and skip['empty'], (motion, hide, palette, skip)
         assert not errors, errors
         tab.close()
-    checks.append(f"Glyph: logo entrance runs once in {r['t']:.0f} ms, one piece at a time, never green or clicks, ends on the mark, and skips Calm, Off and a hidden window")
+    checks.append(f"Glyph: miniature B1 logo entrance runs once in {r['t']:.0f} ms, never green/clicks/sparks, ends on the mark, and skips Calm, Off, contrast and hidden windows")
 
 
 def _sound(context, url, report, checks):
@@ -359,7 +370,154 @@ def _chroma(context, url, report, checks):
     checks.append('Glyph: Contact Light (D21) ignites at Stage Full success, settles cleanly to flat CAT, and stays off at Inline/Micro/Calm/Off')
 
 
+def _morphs(context, url, report, checks):
+    tab, errors = open_glyph_page(context, url)
+    res = tab.evaluate("""()=>{
+      const P=AtelierMotion.assembly.pieces, M=P.MORPH_SHAPES;
+      if(!M)return {missing:true};
+      const names=['circle','squircle','pill','star4','bar'];
+      const area=pts=>{let s=0;for(let i=0;i<pts.length;i++){const a=pts[i],b=pts[(i+1)%pts.length];s+=a[0]*b[1]-b[0]*a[1]}return s/2};
+      const stats={};
+      for(const name of names){
+        const pts=M[name];
+        if(!Array.isArray(pts)||pts.length!==84)return {badLen:name,len:pts&&pts.length};
+        const nan=pts.some(p=>!Number.isFinite(p[0])||!Number.isFinite(p[1]));
+        stats[name]={len:pts.length,area:+area(pts).toFixed(3),topX:+pts[0][0].toFixed(3),topY:+pts[0][1].toFixed(3),nan};
+      }
+      const interpOk=[];
+      for(const id of ['blue','teal']){
+        const base=P.POSES.master[id];
+        for(const name of names){
+          for(const amt of [0,0.25,0.5,0.75,1]){
+            const o={...base,morph:name,morphAmt:amt};
+            const d=P.piecePath(id,o,P.shapeKey(id,o));
+            const ok=typeof d==='string'&&d.startsWith('M')&&d.endsWith('Z')&&!/NaN|Infinity/.test(d);
+            interpOk.push({id,name,amt,ok});
+          }
+          const oSmall={...P.micro().info[id],morph:name,morphAmt:0.6};
+          const ds=P.piecePath(id,oSmall,P.shapeKey(id,oSmall));
+          interpOk.push({id,name,amt:'small',ok:typeof ds==='string'&&!/NaN|Infinity/.test(ds)});
+        }
+      }
+      const sameKey=P.shapeKey('blue',{...P.POSES.master.blue,morph:'circle',morphAmt:0})===P.shapeKey('blue',P.POSES.master.blue);
+      const diffKey=P.shapeKey('blue',{...P.POSES.master.blue,morph:'circle',morphAmt:0.5})!==P.shapeKey('blue',P.POSES.master.blue);
+      return {stats,badInterp:interpOk.filter(x=>!x.ok),sameKey,diffKey};
+    }""")
+    assert not res.get('missing') and not res.get('badLen'), res
+    for name, st in res['stats'].items():
+        assert st['len'] == 84 and st['area'] > 0 and not st['nan'] and abs(st['topX']) < 0.05 and st['topY'] < 0, (name, st)
+    assert not res['badInterp'] and res['sameKey'] and res['diffKey'], res
+    assert not errors, errors
+    tab.close()
+    checks.append('Glyph: pieces.MORPH_SHAPES exports 84-point clockwise contours for circle/squircle/pill/star4/bar with finite interpolation')
+
+
+def _b1_pixel(context, url, report, checks):
+    tab, errors = open_glyph_page(context, url, clock=True, motion='full')
+    tab.evaluate(HELPERS)
+    res = tab.evaluate("""async dt=>{
+      const P=AtelierMotion.assembly.pieces;
+      // 1. Working -> success retargets mid-orbit immediately, hits twin-jaw spread + disc pinch + Stage SVG sparks, settles to 0 frames.
+      const g=__mount(128,{state:'busy'}),e=g.engine,svg=e.view.svg;
+      let sawMorph=false;
+      for(let i=0;i<24;i++){await __step(dt);if((e.cur.blue.morphAmt??0)>0.1||(e.cur.teal.morphAmt??0)>0.1)sawMorph=true}
+      const startTok=e.token;
+      g.set('success');
+      const retargetedNow=e.token!==startTok;
+      let jawSpread=false,pinch=false,sparksPeak=0,sparkDomPeak=0,t=0;
+      while(!e.settled&&t<6000){
+        await __step(dt);t+=dt;
+        if(e.cur.blue.x<e.cur.disc.x-80&&e.cur.teal.x>e.cur.disc.x+80)jawSpread=true;
+        if(e.fx.dsx<=0.80&&e.fx.dsy>=1.22)pinch=true;
+        sparksPeak=Math.max(sparksPeak,(e.fx.sparks||[]).length);
+        sparkDomPeak=Math.max(sparkDomPeak,svg.querySelectorAll('.glyph-sparks > *').length);
+      }
+      await __step(dt,3);const bf=window.__frames;await __step(dt,30);
+      const suc={sawMorph,retargetedNow,t,jawSpread,pinch,sparksPeak,sparkDomPeak,
+        sparksEnd:(e.fx.sparks||[]).length,sparkDomEnd:svg.querySelectorAll('.glyph-sparks > *').length,
+        frames:window.__frames-bf,A:__isA(e.cur),cat:__cat(e)};
+      g.destroy();
+
+      // 2. Working -> error clamps bars to +-42 deg with horizontal rattle and settles to 0 frames.
+      const ge=__mount(128,{state:'busy'}),ee=ge.engine;
+      await __step(dt,18);ge.set('error');
+      let maxRattle=0,sawBar=false,sawClamp=false,te=0;
+      while(!ee.settled&&te<6000){
+        await __step(dt);te+=dt;
+        if(ee.cur.blue.morph==='bar'&&(ee.cur.blue.morphAmt??0)>0.3)sawBar=true;
+        if(Math.abs(ee.cur.blue.rot+42)<0.5&&Math.abs(ee.cur.teal.rot-42)<0.5){
+          sawClamp=true;maxRattle=Math.max(maxRattle,Math.abs(ee.cur.blue.x-240));
+        }
+      }
+      await __step(dt,3);const bfe=window.__frames;await __step(dt,30);
+      const err={sawBar,sawClamp,maxRattle,frames:window.__frames-bfe,
+        rotB:ee.cur.blue.rot,rotT:ee.cur.teal.rot,xB:ee.cur.blue.x};
+      ge.destroy();
+
+      // 3. Working -> warning shows rubbery +-8 deg damped swing before standing Stage wobble (and Inline settles).
+      const gw=__mount(128,{state:'busy'}),ew=gw.engine;
+      await __step(dt,18);gw.set('warning');
+      let maxSwing=0,tw=0;
+      while(tw<2200){await __step(dt);tw+=dt;maxSwing=Math.max(maxSwing,Math.abs(ew.cur.teal.rot-P.WREST.th))}
+      gw.destroy();
+      const gwi=__mount(48,{state:'busy'}),ewi=gwi.engine;
+      await __step(dt,18);gwi.set('warning');let twi=0,inlineSwing=0;
+      while(!ewi.settled&&twi<5000){await __step(dt);twi+=dt;inlineSwing=Math.max(inlineSwing,Math.abs(ewi.cur.teal.rot-P.WREST.th))}
+      await __step(dt,3);const bfw=window.__frames;await __step(dt,25);
+      const warn={maxSwing,inlineSwing,inlineSettled:ewi.settled,inlineFrames:window.__frames-bfw};
+      gwi.destroy();
+
+      // 4. Mid-orbit switch to data-palette="contrast" and data-motion-mode="off" cancels tasks & sparks on same turn with 0 rAF frames.
+      const gc=__mount(128,{state:'busy'}),ec=gc.engine;
+      await __step(dt,20);
+      document.documentElement.dataset.palette='contrast';
+      await Promise.resolve();
+      const cMode=ec.mode(),cTasks=ec.tasks.length,cSparks=(ec.fx.sparks||[]).length;
+      const bfc=window.__frames;await __step(dt,15);const cFrames=window.__frames-bfc;
+      delete document.documentElement.dataset.palette;
+      gc.destroy();
+
+      const gm=__mount(128,{state:'busy'}),em=gm.engine;
+      await __step(dt,20);
+      document.documentElement.dataset.motionMode='off';
+      await Promise.resolve();
+      const mMode=em.mode(),mTasks=em.tasks.length,mSparks=(em.fx.sparks||[]).length;
+      const bfm=window.__frames;await __step(dt,15);const mFrames=window.__frames-bfm;
+      delete document.documentElement.dataset.motionMode;
+      gm.destroy();
+
+      // Mid-celebration spark cancellation on contrast switch.
+      const gs=__mount(128,{state:'busy'}),es=gs.engine;
+      await __step(dt,12);gs.set('success');let ts=0;
+      while((es.fx.sparks||[]).length===0&&ts<3000){await __step(dt);ts+=dt}
+      const hadSparks=(es.fx.sparks||[]).length;
+      document.documentElement.dataset.palette='contrast';
+      await Promise.resolve();
+      const afterSparks=(es.fx.sparks||[]).length,afterDom=es.view.svg.querySelectorAll('.glyph-sparks > *').length;
+      const bfs=window.__frames;await __step(dt,15);const sFrames=window.__frames-bfs;
+      delete document.documentElement.dataset.palette;
+      gs.destroy();
+
+      return {suc,err,warn,contrast:{cMode,cTasks,cSparks,cFrames},motionOff:{mMode,mTasks,mSparks,mFrames},sparkCut:{hadSparks,afterSparks,afterDom,sFrames}};
+    }""", FRAME)
+    assert res['suc']['sawMorph'] and res['suc']['retargetedNow'], res['suc']
+    assert res['suc']['jawSpread'] and res['suc']['pinch'], res['suc']
+    assert res['suc']['sparksPeak'] > 0 and res['suc']['sparkDomPeak'] > 0, res['suc']
+    assert res['suc']['sparksEnd'] == 0 and res['suc']['sparkDomEnd'] == 0 and res['suc']['frames'] == 0, res['suc']
+    assert res['suc']['A'] and res['suc']['cat'], res['suc']
+    assert res['err']['sawBar'] and res['err']['sawClamp'] and res['err']['maxRattle'] >= 3 and res['err']['frames'] == 0, res['err']
+    assert abs(res['err']['rotB'] + 42) < 0.01 and abs(res['err']['rotT'] - 42) < 0.01, res['err']
+    assert res['warn']['maxSwing'] >= 6.5 and res['warn']['inlineSwing'] >= 6.5 and res['warn']['inlineSettled'] and res['warn']['inlineFrames'] == 0, res['warn']
+    assert res['contrast'] == {'cMode': 'off', 'cTasks': 0, 'cSparks': 0, 'cFrames': 0}, res['contrast']
+    assert res['motionOff'] == {'mMode': 'off', 'mTasks': 0, 'mSparks': 0, 'mFrames': 0}, res['motionOff']
+    assert res['sparkCut']['hadSparks'] > 0 and res['sparkCut']['afterSparks'] == 0 and res['sparkCut']['afterDom'] == 0 and res['sparkCut']['sFrames'] == 0, res['sparkCut']
+    assert not errors, errors
+    tab.close()
+    checks.append('Glyph: Full B1 twin-jaw clamp, mid-orbit retarget, SVG sparks, ±42° error rattle, ±8° warning swing, and contrast/off mid-orbit cuts all hold')
+
+
 def run_assembly_state_checks(context, url, report, checks):
+    _morphs(context, url, report, checks)
     _api(context, url, report, checks)
     _earned(context, url, report, checks)
     _compact(context, url, report, checks)
@@ -367,6 +525,7 @@ def run_assembly_state_checks(context, url, report, checks):
     _lands(context, url, report, checks)
     _settles(context, url, report, checks)
     _chroma(context, url, report, checks)
+    _b1_pixel(context, url, report, checks)
     _policy(context, url, report, checks)
     _hidden(context, url, report, checks)
     _entrance(context, url, report, checks)

@@ -148,11 +148,109 @@
     const Q = plainRing(id, o);
     return B.map((p, i) => [Q[i][0] + (p[0] - Q[i][0]) * m, Q[i][1] + (p[1] - Q[i][1]) * m]);
   }
+  // ---------- geometric morph library (84-point clockwise contours from top-centre) ----------
+  const MORPH_N = 84;
+  function signedArea(pts) {
+    let s = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length];
+      s += a[0] * b[1] - b[0] * a[1];
+    }
+    return s * 0.5;
+  }
+  function alignTopCW(pts) {
+    const ring = signedArea(pts) < 0 ? [...pts].reverse() : pts;
+    const sampled = sampleOf([...ring, ring[0]], MORPH_N);
+    let best = 0, bestAng = Infinity;
+    for (let i = 0; i < sampled.length; i++) {
+      const ang = Math.abs(Math.atan2(sampled[i][0], -sampled[i][1]));
+      if (ang < bestAng) { bestAng = ang; best = i; }
+    }
+    return best ? [...sampled.slice(best), ...sampled.slice(0, best)] : sampled;
+  }
+  function roundedRectDense(hw, hh, r) {
+    const q = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]];
+    const A = i => cornerArc(q[(i + 3) % 4], q[i], q[(i + 1) % 4], r, 10);
+    return [...A(0), ...A(1), ...A(2), ...A(3)];
+  }
+  function freezePts(pts) {
+    return Object.freeze(pts.map(([x, y]) => Object.freeze([+x.toFixed(4), +y.toFixed(4)])));
+  }
+  const MORPH_SHAPES = Object.freeze((() => {
+    const circle = [], squircle = [], star4 = [];
+    const nSq = 3.8;
+    for (let i = 0; i < MORPH_N; i++) {
+      const a = (2 * Math.PI * i) / MORPH_N, s = Math.sin(a), c = Math.cos(a);
+      circle.push([s, -c]);
+      squircle.push([Math.sign(s) * Math.pow(Math.abs(s), 2 / nSq), -Math.sign(c) * Math.pow(Math.abs(c), 2 / nSq)]);
+      const sr = 0.50 + 0.50 * Math.pow(Math.abs(Math.cos(2 * a)), 1.65);
+      star4.push([sr * s, -sr * c]);
+    }
+    return {
+      circle: freezePts(circle),
+      squircle: freezePts(squircle),
+      pill: freezePts(alignTopCW(roundedRectDense(0.56, 1.0, 0.56))),
+      star4: freezePts(star4),
+      bar: freezePts(alignTopCW(roundedRectDense(0.30, 1.0, 0.15))),
+    };
+  })());
+  const BASE_MORPH = {
+    tile: alignTopCW(BRAND.tile),
+    mesh: alignTopCW(BRAND.mesh),
+    tileS: alignTopCW(BRAND_SMALL.tile),
+    meshS: alignTopCW(BRAND_SMALL.mesh),
+  };
+  function morphScale(name, o) {
+    if (name === 'circle' || name === 'squircle') { const r = Math.min(o.w, o.h) * 0.48; return [r, r]; }
+    if (name === 'star4') { const r = Math.min(o.w, o.h) * 0.56; return [r, r]; }
+    if (name === 'pill') return [Math.min(o.w, o.h) * 0.50, o.h * 0.45];
+    return [o.h * 0.48, o.h * 0.50]; // bar
+  }
+  function morphRing(id, o, morphName, amount) {
+    const target = MORPH_SHAPES[morphName];
+    const amt = Math.max(0, Math.min(1, amount ?? 0));
+    if (!target || amt <= .001) return ringOf(id, o);
+    const [sx, sy] = morphScale(morphName, o);
+    if (amt >= .999) return target.map(([x, y]) => [x * sx, y * sy]);
+    const m = o.m ?? 0;
+    let base;
+    if (m >= .999) {
+      const brand = brandOf(o), bw = id === 'blue' ? brand.tw : brand.mw;
+      const bsx = o.w / bw, bsy = o.h / brand.h;
+      const src = BASE_MORPH[(id === 'blue' ? 'tile' : 'mesh') + (o.small ? 'S' : '')];
+      base = src.map(([x, y]) => [x * bsx, y * bsy]);
+    } else {
+      base = alignTopCW(ringOf(id, {...o, morph: undefined, morphAmt: 0}));
+    }
+    return base.map((p, i) => [lerp(p[0], target[i][0] * sx, amt), lerp(p[1], target[i][1] * sy, amt)]);
+  }
+  function morphPath(id, o, morphName, amount) {
+    return dOf(morphRing(id, o, morphName, amount));
+  }
+
   // Path strings are expensive and most frames only move a piece, so they're cached by shape.
   // A morph runs through thousands of shapes it will never see again, so it isn't cached.
   const SHAPES = new Map();
-  const shapeKey = (id, o) => id + o.w + '|' + o.h + '|' + o.k + '|' + (o.m ?? 0) + '|' + (id === 'blue' ? o.taper : o.dx) + (o.small ? 's' : '');
+  const shapeKey = (id, o) => {
+    const ma = o.morph && MORPH_SHAPES[o.morph] ? Math.max(0, Math.min(1, o.morphAmt ?? 0)) : 0;
+    const base = id + o.w + '|' + o.h + '|' + o.k + '|' + (o.m ?? 0) + '|' + (id === 'blue' ? o.taper : o.dx) + (o.small ? 's' : '');
+    return ma > .001 ? base + '|' + o.morph + ':' + ma.toFixed(3) : base;
+  };
   function piecePath(id, o, key = shapeKey(id, o)) {
+    const ma = o.morph && MORPH_SHAPES[o.morph] ? Math.max(0, Math.min(1, o.morphAmt ?? 0)) : 0;
+    if (ma > .001) {
+      const still = ma >= .999;
+      if (still) {
+        const hit = SHAPES.get(key);
+        if (hit) return hit;
+      }
+      const d = morphPath(id, o, o.morph, ma);
+      if (still) {
+        if (SHAPES.size >= 256) SHAPES.delete(SHAPES.keys().next().value);
+        SHAPES.set(key, d);
+      }
+      return d;
+    }
     const m = o.m ?? 0, still = m <= .001 || m >= .999;
     if (still) {
       const hit = SHAPES.get(key);
@@ -342,7 +440,7 @@
   const PATTERNS = [[-14, 12, -6, 14, -10], [10, -12, 14, -8, 6], [-8, 14, -14, 6, 12], [12, -6, 8, -14, 14]];
 
   assembly.pieces = Object.freeze({
-    CAT, STATUS, PLATES, SHINE, VB, G, DOCK, IDS, SMALL_GAP, BRAND, BRAND_SMALL, E, RISE, POSES, OUT, WREST, STRAIGHT, CONFIGS, PATTERNS,
-    lerp, lerpObj, clone, mixC, all, quadOf, plainRing, brandRing, ringOf, shapeKey, piecePath, P, bake, warningPose, standOff, nudge, dockAll, boundsOf, fits, rest, atRest, raised, micro, logoStart, FRAME, frameOf,
+    CAT, STATUS, PLATES, SHINE, VB, G, DOCK, IDS, SMALL_GAP, BRAND, BRAND_SMALL, E, RISE, POSES, OUT, WREST, STRAIGHT, CONFIGS, PATTERNS, MORPH_SHAPES,
+    lerp, lerpObj, clone, mixC, all, quadOf, plainRing, brandRing, ringOf, morphPath, shapeKey, piecePath, P, bake, warningPose, standOff, nudge, dockAll, boundsOf, fits, rest, atRest, raised, micro, logoStart, FRAME, frameOf,
   });
 })();

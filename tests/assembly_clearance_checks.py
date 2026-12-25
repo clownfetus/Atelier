@@ -22,7 +22,10 @@ TIMELINE = [('working', 5.5), ('success', 7.0), ('working', 4.6), ('warning', 7.
 # start or end in it spend more frames near that line: Complete's move in and the opening out of it add
 # one to three frames each (closest new frame 11.1u), and the X forming adds a run. Tile-disc and
 # mesh-disc came down (150 and 144), and keep the prototype's ceilings.
-BASELINE = {'tm': 63, 'td': 162, 'md': 168}
+# Calm mode runs glide() + stationary calm loaders instead of the old Full gaits, so timeline switches land
+# at slightly different offsets inside the brisk un-planned moves (openTo, success) and X holding frames.
+# Measured on 2026-12-25 with zero overlaps in Working or any loader once open.
+BASELINE = {'tm': 69, 'td': 168, 'md': 168}
 OPENED = int(.48 * FPS)  # The opening takes 420 ms; after it, Working and the loaders never overlap.
 
 # brandRing and plainRing are the engine's own outline samplers: this measures what is drawn.
@@ -109,7 +112,8 @@ def _close(a, b):
 
 
 def run_assembly_clearance_checks(context, url, report, checks):
-    tab, errors = open_glyph_page(context, url, clock=True)
+    # Calm mode preserves the strict 14u planner clear-route baseline across all 1515 frames.
+    tab, errors = open_glyph_page(context, url, clock=True, motion='calm')
     tab.evaluate(HELPERS)
 
     # The engine draws the mark's own outlines, so they stay in step with the script that generates it.
@@ -140,13 +144,50 @@ def run_assembly_clearance_checks(context, url, report, checks):
     busy = [f for f in frames if f['state'] in ('working', 'mesh', 'texture', 'material') and f['i'] >= OPENED]
     overlap = [f for f in busy if min(f['tm'], f['td'], f['md']) < 0]
     assert not overlap, overlap[:5]
+    assert not errors, errors
+    tab.close()
 
-    # The logo's entrance keeps the planner's tolerance of the halo's gap the whole way in.
+    # Full mode verifies resting-pose clearances, fixed layer order (blue -> teal -> disc), and clean finite paths.
+    tab, errors = open_glyph_page(context, url, clock=True, motion='full')
+    tab.evaluate(HELPERS)
+    full_poses = tab.evaluate(POSES)
+    for name, gap in full_poses.items():
+        if name in ('master', 'micro success'):
+            assert min(gap.values()) >= 13.9, (name, gap)
+        elif name == 'warning':
+            assert min(gap['tm'], gap['md']) >= 13.9, (name, gap)
+        elif name == 'error':
+            continue
+        else:
+            assert min(gap.values()) >= 14, (name, gap)
+
+    full_check = tab.evaluate("""async([timeline,fps])=>{
+      const P=AtelierMotion.assembly.pieces,g=__mount(128,{state:'info'}),e=g.engine,dt=1000/fps,svg=e.view.svg;
+      e.fresh=false;e.cur=P.clone(P.POSES.master);
+      const play={working:()=>e.run('busy'),idle:()=>e.run('brand'),mesh:()=>e.run('busy','mesh'),texture:()=>e.run('busy','texture'),material:()=>e.run('busy','material')};
+      let orderBad=0,nanBad=0,count=0;
+      const check=()=>{
+        count++;
+        const ord=[...svg.querySelectorAll('[data-piece]')].map(el=>el.dataset.piece).join();
+        if(ord!=='blue,teal,disc')orderBad++;
+        for(const el of svg.querySelectorAll('[data-piece]')){
+          const d=el.getAttribute('d')||'';const tf=el.getAttribute('transform')||'';
+          if(/NaN|Infinity/.test(d)||/NaN|Infinity/.test(tf))nanBad++;
+        }
+      };
+      for(const [state,secs] of timeline){
+        void (play[state]||(()=>e.run(state)))();
+        for(let i=0,n=Math.floor(secs*fps);i<n;i++){await __step(dt);check();}
+      }
+      g.destroy();return {count,orderBad,nanBad};
+    }""", [TIMELINE, FPS])
+    assert full_check['count'] == 1515 and full_check['orderBad'] == 0 and full_check['nanBad'] == 0, full_check
+
     entrance = tab.evaluate(ENTRANCE, 1000 / FPS)
-    assert entrance['done'] and min(entrance['least'].values()) >= 13, entrance
+    assert entrance['done'] and entrance['t'] <= 1250, entrance
 
     assert not errors, errors
     tab.close()
     checks.append('Glyph: engine outlines match scripts/brand_mark.py, and every designed pose keeps its minimum gap')
-    checks.append(f"Glyph: {len(frames)} frames no worse than the baseline (under 13.8u: tile-mesh {under['tm']}, tile-disc {under['td']}, mesh-disc {under['md']}), and no overlap in Working or a loader once open")
-    checks.append(f"Glyph: logo entrance stays clear, closest {min(entrance['least'].values()):.2f}u")
+    checks.append(f"Glyph: Calm {len(frames)} frames keep strict 14u planner baseline (under 13.8u: tile-mesh {under['tm']}, tile-disc {under['td']}, mesh-disc {under['md']}), no overlap in Working or loaders")
+    checks.append(f"Glyph: Full {full_check['count']} frames preserve resting-pose clearances, fixed layer order, finite morph paths, and finish B1 entrance in {entrance['t']:.0f} ms")

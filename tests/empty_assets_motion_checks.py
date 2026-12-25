@@ -32,11 +32,40 @@ def run_empty_assets_motion_checks(page, context, url, report, checks):
         assert glyphs.get_attribute('data-glyph-state') == 'info'
         assert glyphs.get_attribute('data-glyph-tier') == 'inline'
         assert glyphs.get_attribute('aria-hidden') == 'true'
+        # Expressive Full mode plays one staggered mini-hop (mesh -> tile -> disc) on initial mount, then settles to 0 animations.
+        hop = empty_page.evaluate("""async selector => {
+          const host = document.querySelector(selector);
+          const waitRaf = () => new Promise(r => requestAnimationFrame(() => r()));
+          await waitRaf(); await waitRaf();
+          const active = host.getAnimations({subtree: true});
+          const seenPieces = active.map(a => a.effect?.target?.dataset?.piece);
+          const delays = active.map(a => a.effect?.getTiming?.().delay ?? 0).sort((a, b) => a - b);
+          await new Promise(r => setTimeout(r, 600));
+          const left = host.getAnimations({subtree: true}).length;
+          return {count: active.length, seenPieces, delays, left};
+        }""", GLYPH)
+        assert hop['count'] == 3 and set(hop['seenPieces']) == {'teal', 'blue', 'disc'}, hop
+        assert hop['delays'] == [0, 45, 90] and hop['left'] == 0, hop
         assert empty_page.evaluate(STILL, GLYPH)
-        empty_page.evaluate('renderSidebar(); renderSidebar()')
+        # Calm, Off, and High Contrast stay completely still on mount (no hop).
+        for mode_js in (
+            "document.getElementById('settings-motion').value='calm'; document.getElementById('settings-motion').dispatchEvent(new Event('change'));",
+            "document.getElementById('settings-motion').value='off'; document.getElementById('settings-motion').dispatchEvent(new Event('change'));",
+            "document.getElementById('settings-motion').value='full'; document.getElementById('settings-motion').dispatchEvent(new Event('change')); document.documentElement.dataset.palette='contrast';",
+        ):
+            still_hop = empty_page.evaluate("""async ([js, selector]) => {
+              eval(js);
+              renderSidebar();
+              await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+              const host = document.querySelector(selector);
+              return host ? host.getAnimations({subtree: true}).length : -1;
+            }""", [mode_js, GLYPH])
+            assert still_hop == 0, (mode_js, still_hop)
+        empty_page.evaluate("document.documentElement.dataset.palette='studio'; document.getElementById('settings-motion').value='full'; document.getElementById('settings-motion').dispatchEvent(new Event('change')); renderSidebar(); renderSidebar()")
+        empty_page.wait_for_timeout(600)
         assert glyphs.count() == 1
         assert empty_page.evaluate(STILL, GLYPH)
-        checks.append('A confirmed empty project shows the three pieces at rest, and they stay still through repeat renders')
+        checks.append('A confirmed empty project plays one staggered mini-hop in Full, stays still in Calm/Off/High Contrast, and settles cleanly')
 
         empty_page.set_viewport_size({'width': 819, 'height': 614})
         # The packaged smoke gate checks the 130px host. Compact screens

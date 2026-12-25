@@ -301,7 +301,8 @@ def run_glyph_surfaces_checks(page, context, url, report, checks):
             await new Promise(resolve => setTimeout(resolve, 50));
             if (svg.innerHTML !== first || svg.getAnimations().length) return false;
           }
-          return true;
+          const host = document.querySelector(selector);
+          return host.getAnimations({subtree: true}).length === 0;
         }""", still_glyph)
         tab.locator('#search-scope').click()
         tab.locator('#search-input').fill('no such asset anywhere')

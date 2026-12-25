@@ -12,12 +12,45 @@
     if (!live.size) watcher.disconnect();
   });
 
+  const HOP_ORDER = ['teal', 'blue', 'disc'];
+  const HOP_FRAMES = [
+    {translate: '0px 0px', scale: '1 1', offset: 0},
+    {translate: '0px 3px', scale: '1.08 0.90', offset: 0.14},
+    {translate: '0px -24px', scale: '0.94 1.07', offset: 0.44},
+    {translate: '0px 0px', scale: '1.09 0.91', offset: 0.72},
+    {translate: '0px -4px', scale: '0.97 1.03', offset: 0.86},
+    {translate: '0px 0px', scale: '1 1', offset: 1},
+  ];
+
+  function playHop(host) {
+    const motion = window.AtelierMotion;
+    if (!motion?.isExpressive?.() || typeof motion.animate !== 'function') return;
+    HOP_ORDER.forEach((piece, idx) => {
+      const el = host.querySelector(`[data-piece="${piece}"]`);
+      if (!el) return;
+      el.style.transformBox = 'fill-box';
+      el.style.transformOrigin = 'center bottom';
+      motion.animate(el, HOP_FRAMES, {
+        duration: 360,
+        delay: idx * 45,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      }, 'empty-hop');
+    });
+  }
+
+  function cancelHop(host) {
+    for (const el of host.querySelectorAll('[data-piece]')) {
+      for (const anim of el.getAnimations?.() || []) anim.cancel();
+    }
+  }
+
   function mount(container, state = 'info') {
     const glyph = window.AtelierMotion?.glyph;
     if (!container || !glyph) return null;
     const host = document.createElement('span');
     host.className = 'empty-state-glyph';
     host.setAttribute('aria-hidden', 'true');
+    let destroyed = false;
     try {
       container.prepend(host);
       const handle = glyph.mount(host, {state, still: true});
@@ -32,17 +65,33 @@
         svg.style.transform = `translate(${(dx / view.width * 100).toFixed(2)}%, ${(dy / view.height * 100).toFixed(2)}%)`;
         return true;
       };
-      requestAnimationFrame(() => { if (host.isConnected && !centre()) requestAnimationFrame(centre); });
+      const settleAndHop = () => {
+        if (destroyed || !host.isConnected) return;
+        if (!centre()) {
+          requestAnimationFrame(() => {
+            if (destroyed || !host.isConnected) return;
+            centre();
+            if (state === 'info') playHop(host);
+          });
+          return;
+        }
+        if (state === 'info') playHop(host);
+      };
+      requestAnimationFrame(settleAndHop);
       if (!live.size) watcher.observe(document.documentElement, {childList: true, subtree: true});
       live.set(host, {glyph: handle, attached: host.isConnected});
       return {
         destroy() {
+          if (destroyed) return;
+          destroyed = true;
+          cancelHop(host);
           live.delete(host);
           handle.destroy();
           host.remove();
         },
       };
     } catch (error) {
+      destroyed = true;
       host.remove();
       console.warn('Empty state glyph unavailable', error);
       return null;
