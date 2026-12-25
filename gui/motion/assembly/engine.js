@@ -226,6 +226,7 @@
         this.settled = true;
       }
       this.flush();
+      if (targetState === 'entrance') this.onEntrance?.();
     }
     // A change to the Motion setting, palette, or system reduced motion: cutting to Off/High Contrast
     // cancels synchronously with zero active rAF frames. Other changes let Calm land then apply.
@@ -235,6 +236,15 @@
       if (next === 'off') {
         this.cancelNow(this.state);
         return;
+      }
+      if (this.modeNow === 'full' && next !== 'full') {
+        this.unbend();
+        this.fx.dsx = this.fx.dsy = 1;
+        this.fx.chroma = 0;
+        this.fx.chromaAge = 0;
+        this.clearSparks();
+        this.cur = cleanPose(this.cur);
+        this.touch();
       }
       this.modeNow = next;
       if (this.state === 'busy' || !this.formed) this.run(this.state, this.asset);
@@ -525,6 +535,15 @@
         await this.moving; // Calm/Off: let the piece in flight land first
       }
       if (tk !== this.token) return;
+      if (wasMode === 'full' && nextMode !== 'full') {
+        this.unbend();
+        this.fx.dsx = this.fx.dsy = 1;
+        this.fx.chroma = 0;
+        this.fx.chromaAge = 0;
+        this.clearSparks();
+        this.cur = cleanPose(this.cur);
+        this.touch();
+      }
       if (state !== 'success') { this.fx.chroma = 0; this.fx.chromaAge = 0; this.clearSparks(); }
       // A nudge isn't a move in flight: the pieces just step back to their seats, at most 3 px.
       if (this.nudging) { this.place(cleanPose(this.nudging)); this.nudging = null; }

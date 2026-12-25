@@ -19,14 +19,14 @@
   motion.unfoldLargeMs = milliseconds('--studio-motion-unfold-large', 400);
   motion.springMs = Object.freeze({
     snappy: milliseconds('--studio-spring-snappy-duration', 340),
-    bouncy: milliseconds('--studio-spring-bouncy-duration', 610),
+    bouncy: milliseconds('--studio-spring-bouncy-duration', 420),
   });
   motion.ease = Object.freeze({
     standard: tokens.getPropertyValue('--studio-easing').trim() || 'cubic-bezier(0.2, 0, 0, 1)',
     exit: tokens.getPropertyValue('--studio-easing-exit').trim() || 'cubic-bezier(0.3, 0, 1, 1)',
     emphasized: tokens.getPropertyValue('--studio-easing-emphasized').trim() || 'cubic-bezier(0.05, 0.7, 0.1, 1)',
     snappy: tokens.getPropertyValue('--studio-spring-snappy').trim() || 'cubic-bezier(0.22, 0.8, 0.32, 1.12)',
-    bouncy: tokens.getPropertyValue('--studio-spring-bouncy').trim() || 'cubic-bezier(0.34, 1.56, 0.64, 1)',
+    bouncy: tokens.getPropertyValue('--studio-spring-bouncy').trim() || 'cubic-bezier(0.24, 1.32, 0.36, 1)',
     unfold: tokens.getPropertyValue('--studio-easing-unfold').trim() || 'cubic-bezier(0.16, 1, 0.3, 1)',
   });
   // The glyph's curves (move, out, snap, recoil and the rest) live in assembly/pieces.js, as assembly.curves.
@@ -43,6 +43,7 @@
   const OPEN = 'inset(-40px)';
   const playing = new Map();
   const reduced = window.AtelierMotionPolicy?.query?.() || matchMedia('(prefers-reduced-motion: reduce)');
+  const isContrast = () => document.documentElement?.dataset?.palette === 'contrast';
   const springPop = () => getComputedStyle(document.documentElement).getPropertyValue('--spring-pop').trim() || motion.ease.bouncy;
 
   // Reopening abandons the previous close, including its callback and safety timer.
@@ -54,7 +55,7 @@
     current.animation.cancel();
   }
   function run(el, frames, duration, easing, done) {
-    if (!el?.isConnected || typeof el.animate !== 'function' || reduced.matches || document.hidden) {
+    if (!el?.isConnected || typeof el.animate !== 'function' || reduced.matches || isContrast() || document.hidden) {
       stop(el);
       done?.();
       return null;
@@ -84,9 +85,13 @@
   function settle() {
     for (const handle of [...playing.values()]) handle.finish();
   }
-  reduced.addEventListener('change', () => { if (reduced.matches) settle(); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) settle(); });
-  window.addEventListener('pagehide', settle);
+  const settleIfStill = () => { if (reduced.matches || isContrast() || document.hidden) settle(); };
+  const paletteObs = new MutationObserver(() => { if (isContrast()) settle(); });
+  paletteObs.observe(document.documentElement, {attributes: true, attributeFilter: ['data-palette']});
+  reduced.addEventListener('change', settleIfStill);
+  window.addEventListener('atelier:inks', settleIfStill);
+  document.addEventListener('visibilitychange', settleIfStill);
+  window.addEventListener('pagehide', () => { paletteObs.disconnect(); settle(); });
 
   const UNFOLD_EASE = 'cubic-bezier(0.16, 1.06, 0.3, 1)';
   const FOLD_EASE = 'cubic-bezier(0.2, 0, 0.8, 1)';

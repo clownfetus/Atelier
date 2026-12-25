@@ -72,7 +72,7 @@ expressive `Full` launches play the full-viewport `#atelier-boot-stage` 1A boot 
 `STAGE_FIT = 1180 ms` when relayed pieces arrived) while its live `data-glyph-tier` is `stage`.
 See the [North Star](../../docs/north-star/README.md).
 
-`AtelierFoley` (`foley.js`) holds optional synthesized motion sounds, off by default and gated by
+`AtelierFoley` (`foley.js`) holds optional synthesised motion sounds, off by default and gated by
 `AtelierMotion.isExpressive()`. `click()` uses a dual-transient twin-jaw clack (`0 ms + 24 ms`
 hitstop sync); additional voices cover `seat`, `texture`, `mesh`, `material`, `whoosh`, `catch`,
 `pop`, `toggle`, `tab` and `complete100`. Glyphs finishing together click once.
@@ -87,7 +87,7 @@ hitstop sync); additional voices cover `seat`, `texture`, `mesh`, `material`, `w
 | `asset-handoff.js` | 4-phase parabolic Bézier window-to-tray flights (`sealAt 0.44`, `launchAt 0.58`, `landAt 0.92`; `680–740 ms` morph/fold, `480 ms` pop, `280 ms` return) wired across all 11 saving editors. Retiring contour plates are pixel-optional, flights host inside the top open `<dialog>` (falling back to `body`), `flyCascade(specs, staggerMs)` runs up to 3 concurrent flights, and `audio` uses its own `#AA98E8` pill-waveform piece silhouette. An overdue tray refresh cannot resurrect a retired window. |
 | `toast-glyph.js` | A plain toast's icon becomes the small glyph, with the icon kept as the fallback |
 | `spinner-glyph.js` / `.css` | Every `.spinner` is the Micro glyph, working; the plain ring in `style.css` shows only if it can't mount |
-| `empty-glyph.js` / `.css` | The still glyph in empty places: the three pieces at rest (with a one-shot `3 px` sequential hop `teal → blue → disc`, `45 ms` stagger, under expressive `Full`), or the X when a place couldn't load |
+| `empty-glyph.js` / `.css` | The still glyph in empty places: the three pieces at rest (with a one-shot `12 px` sequential hop `teal → blue → disc`, `45 ms` stagger, under expressive `Full`), or the X when a place couldn't load |
 | `empty-assets-ui.js` | The Mod tray's empty state, shown only when the application confirms the project is empty |
 | `config-discovery.js` / `.css` | The setup-status check in Settings: the working glyph, Inline, while the request runs |
 | `logo-entrance-ui.js` | Plays the `2200 ms` `#atelier-boot-stage` 1A boot overlay once on expressive `Full` launches (skipping any duplicate 32 px entrance and handing off cleanly to `#startup-splash` on cold indexing); falls back to the miniature ~1.1 s B1 header entrance if North Star boot is absent |

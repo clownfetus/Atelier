@@ -9,6 +9,7 @@
 
   function isFull() {
     if (document.hidden) return false;
+    if (document.documentElement?.dataset?.palette === 'contrast') return false;
     const mode = window.AtelierMotionPolicy?.mode?.() || document.documentElement.dataset.motionMode || 'full';
     if (mode !== 'full') return false;
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return false;
@@ -123,7 +124,9 @@
   }
 
   // Each cue owns a single clipped layer. The checked state, artwork, row box and text stay put.
-  const canTrace = () => !document.hidden && window.AtelierNorthStar?.mode() === 'full';
+  const canTrace = () => !document.hidden &&
+    document.documentElement?.dataset?.palette !== 'contrast' &&
+    window.AtelierNorthStar?.mode() === 'full';
   function trace(owner, kind, scroller, colour) {
     if (!owner?.isConnected || !owner.animate || !canTrace()) return;
     const linked = kind === 'links', update = kind === 'update';
@@ -332,11 +335,23 @@
       }).observe(setupRows, { attributes: true, subtree: true, attributeFilter: ['data-state'], attributeOldValue: true });
     }
 
-    const cutArrival = () => { if (!canTrace()) stopArrival(); };
+    const cutArrival = () => {
+      if (!canTrace()) stopArrival();
+      if (!isFull()) {
+        document.querySelectorAll('.ai-head-sweep').forEach(node => node.remove());
+        document.querySelectorAll('.is-wiping, .is-recording, .is-sending, .is-region-highlight, .is-region-linked, .is-drop-hover').forEach(node => {
+          node.classList.remove('is-wiping', 'is-recording', 'is-sending', 'is-region-highlight', 'is-region-linked', 'is-drop-hover');
+        });
+      }
+    };
     window.addEventListener('atelier:inks', cutArrival);
     window.AtelierMotionPolicy?.query?.().addEventListener('change', cutArrival);
     matchMedia('(forced-colors: active)').addEventListener('change', cutArrival);
     document.addEventListener('visibilitychange', cutArrival);
+    new MutationObserver(cutArrival).observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-palette', 'data-motion-mode'],
+    });
 
     // VFX Motionboard channel tint sync on toolbar rim
     document.getElementById('vfx-overlay')?.addEventListener('click', event => {

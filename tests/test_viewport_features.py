@@ -372,16 +372,16 @@ class WorkbenchMotion(unittest.TestCase):
             "w.performance={now:()=>now};w.invalidateFrame=()=>{invalidations++;};"
             "w.requestAnimationFrame=()=>{rafCalls++;return 1;};"
             "vm.runInContext(src.slice(start,end),w);"
-            # Fresh expressive reveal animates 0.95 -> ~1.0042 -> 1.0 using existing loop (zero extra rAF).
+            # Fresh expressive reveal animates 0.95 -> ~1.0027 -> 1.0 over 280 ms using existing loop (zero extra rAF).
             "w.triggerModelArrivalSpring();"
             "assert.strictEqual(rafCalls,0,'arrival must not spawn its own rAF');"
             "assert.strictEqual(invalidations,1);"
             "let peak=0,s0=null;"
-            "for(let dt=0;dt<=320;dt+=8){"
+            "for(let dt=0;dt<=280;dt+=7){"
             "  const active=w.advanceModelArrival(1000+dt);"
             "  if(dt===0){s0=modelRoot.scale.x;assert.strictEqual(active,true);}"
             "  peak=Math.max(peak,modelRoot.scale.x);"
-            "  if(dt===320)assert.strictEqual(active,false);"
+            "  if(dt===280)assert.strictEqual(active,false);"
             "}"
             "assert(Math.abs(s0-0.95)<1e-9,'start scale '+s0);"
             "assert(peak>1.0 && peak<=1.01,'peak '+peak);"
@@ -448,20 +448,25 @@ class WorkbenchMotion(unittest.TestCase):
             "w._yAxis=new Vec3(0,1,0);w._weightedOff=new Vec3();"
             "w.performance={now:()=>now};"
             "vm.runInContext(src.slice(camFnStart,camFnEnd)+src.slice(updStart,updEnd)+src.slice(runStart,runEnd),w);"
-            # Expressive Full linear frame() move: overshoot in (1, 1.03] and exact settle at 360 ms.
+            # Expressive Full linear frame() move: overshoot in (1, 1.02] and exact settle at 340 ms.
             "now=0;w.cameraMove={start:0,from:new Vec3(0,0,0),to:new Vec3(10,0,0),fromTarget:new Vec3(0,0,0),target:new Vec3(2,0,0),fromUp:new Vec3(0,1,0),up:new Vec3(0,1,0),damping:true,spring:true};"
-            "let peak=0;for(let t=0;t<=360;t+=9){now=t;w.updateCamera();if(w.cameraMove)peak=Math.max(peak,w.camera.position.x/10);}"
-            "assert(peak>1.0 && peak<=1.03,'linear camera overshoot '+peak);"
+            "let peak=0;for(let t=0;t<=340;t+=10){now=t;w.updateCamera();if(w.cameraMove)peak=Math.max(peak,w.camera.position.x/10);}"
+            "assert(peak>1.0 && peak<=1.02,'linear camera overshoot '+peak);"
             "assert.strictEqual(w.cameraMove,null);"
             "assert.strictEqual(w.camera.position.x,10);assert.strictEqual(w.controls.target.x,2);"
-            # Expressive Full arc preset move: slerp overshoot in (1, 1.03] and exact settle at 360 ms.
-            "now=0;lastSlerpT=null;w.cameraMove={start:0,to:new Vec3(0,0,5),target:new Vec3(0,0,0),up:new Vec3(0,1,0),damping:true,arc:{from:new Quat(),to:new Quat(),distance:5}};"
-            "let arcPeak=0;for(let t=0;t<360;t+=9){now=t;w.updateCamera();arcPeak=Math.max(arcPeak,lastSlerpT);}"
-            "now=360;w.updateCamera();"
-            "assert(arcPeak>1.0 && arcPeak<=1.03,'arc overshoot '+arcPeak);"
+            # Expressive Full arc preset move: slerp overshoot in (1, 1.02] and exact settle at 340 ms.
+            "now=0;lastSlerpT=null;w.cameraMove={start:0,to:new Vec3(0,0,5),target:new Vec3(0,0,0),up:new Vec3(0,1,0),damping:true,spring:true,arc:{from:new Quat(),to:new Quat(),distance:5}};"
+            "let arcPeak=0;for(let t=0;t<340;t+=10){now=t;w.updateCamera();arcPeak=Math.max(arcPeak,lastSlerpT);}"
+            "now=340;w.updateCamera();"
+            "assert(arcPeak>1.0 && arcPeak<=1.02,'arc overshoot '+arcPeak);"
             "assert.strictEqual(w.cameraMove,null);assert.strictEqual(w.camera.position.z,5);"
-            # Calm mode falls back to monotonic cubic ease (<= 1.0, 260 ms).
-            "state.mode='calm';now=0;w.cameraMove={start:0,from:new Vec3(0,0,0),to:new Vec3(10,0,0),fromTarget:new Vec3(0,0,0),target:new Vec3(0,0,0),fromUp:new Vec3(0,1,0),up:new Vec3(0,1,0),damping:true,spring:true};"
+            # Mid-flight Full -> Calm keeps the captured spring flag without jumping curves.
+            "state.mode='full';now=0;w.cameraMove={start:0,from:new Vec3(0,0,0),to:new Vec3(10,0,0),fromTarget:new Vec3(0,0,0),target:new Vec3(0,0,0),fromUp:new Vec3(0,1,0),up:new Vec3(0,1,0),damping:true,spring:true};"
+            "now=170;w.updateCamera();const fullMid=w.camera.position.x;"
+            "state.mode='calm';w.updateCamera();const calmSameTick=w.camera.position.x;"
+            "assert(Math.abs(fullMid-calmSameTick)<1e-9,'mid-flight curve jumped '+fullMid+' vs '+calmSameTick);"
+            # Calm mode falls back to monotonic cubic ease (<= 1.0, 260 ms) when started in Calm.
+            "state.mode='calm';now=0;w.cameraMove={start:0,from:new Vec3(0,0,0),to:new Vec3(10,0,0),fromTarget:new Vec3(0,0,0),target:new Vec3(0,0,0),fromUp:new Vec3(0,1,0),up:new Vec3(0,1,0),damping:true,spring:false};"
             "let calmPeak=0;for(let t=0;t<=260;t+=10){now=t;w.updateCamera();calmPeak=Math.max(calmPeak,w.camera.position.x/10);}"
             "assert(calmPeak<=1.0+1e-9,'calm overshot '+calmPeak);assert.strictEqual(w.cameraMove,null);"
             # Contrast / Off snap immediately to exact target.

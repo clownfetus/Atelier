@@ -615,7 +615,7 @@ frames at rest). All expressive behaviour is strictly gated by
   expressive `Full`, glyph transitions may briefly morph pieces into squircle
   or pill contours and travel through playful orbiting crossings before
   settling strictly back to the canonical opaque geometry. Fresh empty-state
-  `info` glyphs (`gui/motion/empty-glyph.js`) play one sequential `3 px` hop
+  `info` glyphs (`gui/motion/empty-glyph.js`) play one sequential `12 px` hop
   (`teal → blue → disc`, `45 ms` stagger, `340 ms`) on mount.
 - **Counted progress (§4.10 amendment).** Under expressive `Full`, straight-bar
   discs stretch up to `34%` (`0.34`) along the track with a `400 ms` `jelly`
@@ -631,9 +631,10 @@ frames at rest). All expressive behaviour is strictly gated by
   `complete100`.
 - **Expressive chrome and pixel-optional flights.** Floating modal overlays
   and dialogs (excluding `#viewport-overlay`, the full-screen 3D workspace)
-  unfold with `scale(0.95 0.92)` and `translate(0 12px)` over `260 ms` behind
-  a `backdrop-filter: blur(4px)` scrim strictly in expressive `Full`
-  non-contrast mode. Editor-to-tray flights (`gui/motion/asset-handoff.js`) use
+  unfold with `scale(0.97 0.955)` and `translate(0 10px)` over `260 ms` behind
+  a static `backdrop-filter: blur(4px)` scrim strictly in expressive `Full`
+  non-contrast mode (fading the overlay via `opacity` with zero `backdrop-filter`
+  transition). Editor-to-tray flights (`gui/motion/asset-handoff.js`) use
   a 4-phase parabolic Bézier arc (`sealAt 0.44`, `launchAt 0.58`, `landAt 0.92`),
   pixel-optional retiring contour plates, a 3-flight concurrent cascade pool
   (`flyCascade`), top-layer `<dialog>` hosting, and an `audio` piece silhouette

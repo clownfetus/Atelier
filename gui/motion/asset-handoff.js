@@ -293,6 +293,7 @@
       emblem.style.width = '56%';
       emblem.style.height = '56%';
       emblem.style.color = 'var(--bg, #14161d)';
+      if (piece === 'audio') emblem.style.setProperty('--at-audio-bar', 'var(--atelier-audio, #AA98E8)');
       emblem.removeAttribute('data-asset-flight');
       sampleEl.append(emblem);
       shell.append(sampleEl);
@@ -444,14 +445,27 @@
     const ownsRetirement = !!shell && isRetired();
     if (ownsRetirement) retiring.setAttribute('data-asset-package-retired', '');
 
-    let animation, raf, finished = false, borrowing = false;
+    let animation, raf, finished = false, borrowing = false, landed = false;
     let whooshTimer = 0, catchTimer = 0, clearSparks = null;
     const layers = [];
     const lifecycle = new AbortController();
     const observers = [];
 
+    function fireLanding() {
+      if (landed || !enabled()) return;
+      landed = true;
+      window.AtelierFoley?.catch?.();
+      const col = pieceColour(normPiece);
+      clearSparks = window.AtelierMotion?.sparks?.burst?.({
+        x: to.x, y: to.y, count: 5, radius: 24, host: targetHost,
+        colours: [col, 'var(--energy-sky, #69C9FF)', 'var(--energy-amber, #FFD014)', col, 'var(--energy-cobalt, #2B7FFF)'],
+      }) || null;
+      if (targetEl?.isConnected) window.AtelierPolish?.catchBounce?.(targetEl);
+    }
+
     function cancel(interrupted = true) {
       if (finished) return;
+      if (!interrupted) fireLanding();
       finished = true;
       activePool.delete(interrupt);
       clearTimeout(whooshTimer);
@@ -586,13 +600,7 @@
 
       catchTimer = setTimeout(() => {
         if (finished || !enabled()) return;
-        window.AtelierFoley?.catch?.();
-        const col = pieceColour(normPiece);
-        clearSparks = window.AtelierMotion?.sparks?.burst?.({
-          x: to.x, y: to.y, count: 5, radius: 24, host: targetHost,
-          colours: [col, 'var(--energy-sky, #69C9FF)', 'var(--energy-amber, #FFD014)', col, 'var(--energy-cobalt, #2B7FFF)'],
-        }) || null;
-        if (targetEl?.isConnected) window.AtelierPolish?.catchBounce?.(targetEl);
+        fireLanding();
       }, Math.round(duration * arcEnd));
     } catch (_) { cancel(); return null; }
 

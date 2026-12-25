@@ -553,19 +553,6 @@
   position: relative;
 }
 
-.workspace-steps li:has(~ li[aria-current="step"])::after,
-#workspace:has(#workspace-review:not(:disabled)) .workspace-steps li::after {
-  content: "";
-  position: absolute;
-  left: 36px;
-  right: 12px;
-  bottom: -2px;
-  height: 1.5px;
-  background: linear-gradient(90deg, var(--energy-cobalt), var(--energy-emerald), transparent);
-  opacity: 0.65;
-  pointer-events: none;
-}
-
 .workspace-steps li[aria-current="step"] > span {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--energy-cobalt) 22%, transparent);
 }
@@ -1175,7 +1162,6 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) .card.texture-drop-target::after,
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) #hero-theme-dialog .ht-head::after,
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) .at-setup-row::after,
-:root:is([data-motion-mode="off"], [data-motion="reduce"]) .workspace-steps li::after,
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) #patch-radar-banner::after,
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) #usmap-update-banner::after,
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) #changelog-overlay .setup-head::after,
@@ -1229,7 +1215,6 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
   .card.texture-drop-target::after,
   #hero-theme-dialog .ht-head::after,
   .at-setup-row::after,
-  .workspace-steps li::after,
   #patch-radar-banner::after,
   #usmap-update-banner::after,
   #changelog-overlay .setup-head::after,
@@ -1285,7 +1270,6 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
   .card.texture-drop-target::after,
   #hero-theme-dialog .ht-head::after,
   .at-setup-row::after,
-  .workspace-steps li::after,
   #patch-radar-banner::after,
   #usmap-update-banner::after,
   #changelog-overlay .setup-head::after,
@@ -1332,10 +1316,10 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
   from { clip-path: inset(0 0 65% 0); }
   to { clip-path: inset(0 0 0 0); }
 }
-:root[data-motion-mode="full"] :is(.is-editor-focus-return,.is-export-fix-target) {
+:root[data-motion-mode="full"]:not([data-palette="contrast"]) :is(.is-editor-focus-return,.is-export-fix-target) {
   position: relative;
 }
-:root[data-motion-mode="full"] :is(.is-editor-focus-return,.is-export-fix-target)::after {
+:root[data-motion-mode="full"]:not([data-palette="contrast"]) :is(.is-editor-focus-return,.is-export-fix-target)::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -1344,7 +1328,7 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
   pointer-events: none;
   animation: confirmed-destination 230ms ease-out both;
 }
-:root[data-motion-mode="full"] .is-confirmed-tray-undo {
+:root[data-motion-mode="full"]:not([data-palette="contrast"]) .is-confirmed-tray-undo {
   animation: confirmed-tray-undo 190ms cubic-bezier(.2,.7,.2,1);
 }
 @media (prefers-reduced-motion: reduce), (forced-colors: active) {

@@ -38,8 +38,8 @@
     sig.src = '/api/catalogue/hero/' + enc(cid) + '/signature';
     ornament.append(logo, sig);
     const sources = [
-      '/api/catalogue/hero/' + enc(cid) + '/story',
       window.AtelierCatalogueArt?.bannerUrl('/api/catalogue/banner/' + enc(cid)),
+      '/api/catalogue/hero/' + enc(cid) + '/story',
     ].filter(Boolean);
     const probe = new Image(); probe.decoding = 'async';
     const next = () => {
@@ -264,6 +264,7 @@
   function costumeButton(hero, skin) {
     const button=document.createElement('button');button.className='workspace-costume';button.type='button';
     const full=showFullSkin && window.AtelierCatalogueArt?.costumeCutout(skin);
+    if(full) button.classList.add('is-fullskin');
     if(full||skin.icon||skin.badge){
       const image=document.createElement('img');image.alt='';image.loading='lazy';image.decoding='async';button.append(image);
       window.AtelierCatalogueArt.load(image,[full,skin.icon,skin.badge]);

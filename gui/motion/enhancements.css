@@ -15,11 +15,7 @@
   :root[data-motion-mode="full"]:not([data-palette="contrast"]) .card .card-thumb svg[data-emblem],
   :root[data-motion-mode="full"]:not([data-palette="contrast"]) .card .card-thumb svg.folder-icon,
   :root[data-motion-mode="full"]:not([data-palette="contrast"]) .card .card-thumb svg[data-emblem] > *,
-  :root[data-motion-mode="full"]:not([data-palette="contrast"]) .card .card-thumb svg.folder-icon > *,
-  :root[data-motion-mode="calm"]:not([data-palette="contrast"]) .card .card-thumb svg[data-emblem],
-  :root[data-motion-mode="calm"]:not([data-palette="contrast"]) .card .card-thumb svg.folder-icon,
-  :root[data-motion-mode="calm"]:not([data-palette="contrast"]) .card .card-thumb svg[data-emblem] > *,
-  :root[data-motion-mode="calm"]:not([data-palette="contrast"]) .card .card-thumb svg.folder-icon > * {
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) .card .card-thumb svg.folder-icon > * {
     transform-box: fill-box;
     transform-origin: center;
     transition: transform 240ms var(--spring-snappy);
@@ -28,30 +24,32 @@
   :root[data-motion-mode="calm"]:not([data-palette="contrast"]) .card .card-thumb svg.folder-icon,
   :root[data-motion-mode="calm"]:not([data-palette="contrast"]) .card .card-thumb svg[data-emblem] > *,
   :root[data-motion-mode="calm"]:not([data-palette="contrast"]) .card .card-thumb svg.folder-icon > * {
+    transform-box: fill-box;
+    transform-origin: center;
     transition: transform var(--studio-motion-normal, 220ms) var(--studio-easing-register, cubic-bezier(0.22, 1, 0.36, 1));
   }
 
-  /* Texture tile: crisp registration drop + gentle settle (~4–7 CSS px at 4× scale) */
+  /* Texture tile: crisp interruptible registration lift */
   :root[data-motion-mode="full"]:not([data-palette="contrast"]) .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="texture-folder-icon"] > path {
-    animation: at-emb-register 320ms var(--studio-easing-register, cubic-bezier(0.22, 1, 0.36, 1)) both;
+    transform: translateY(-1.5px);
   }
   :root[data-motion-mode="calm"]:not([data-palette="contrast"]) .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="texture-folder-icon"] > path {
     transform: translateY(-1px);
   }
 
-  /* Mesh block: proportional weighted pivot rock around base */
+  /* Mesh block: proportional weighted pivot tilt around base */
   :root[data-motion-mode="full"]:not([data-palette="contrast"]) .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="mesh-folder-icon"] > path {
     transform-origin: 55% 88%;
-    animation: at-emb-weighted 360ms var(--studio-easing-weighted, cubic-bezier(0.32, 0.72, 0, 1)) both;
+    transform: rotate(-3.5deg) translateY(-0.8px);
   }
   :root[data-motion-mode="calm"]:not([data-palette="contrast"]) .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="mesh-folder-icon"] > path {
     transform-origin: 55% 88%;
     transform: rotate(-2deg);
   }
 
-  /* Material copper disc: controlled elastic pop + opaque clipped inner-rim shine sweep */
+  /* Material copper disc: controlled elastic scale + GPU-composited inner gleam */
   :root[data-motion-mode="full"]:not([data-palette="contrast"]) .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="material-folder-icon"] > circle {
-    animation: at-emb-elastic 340ms var(--studio-easing-register, cubic-bezier(0.22, 1, 0.36, 1)) both;
+    transform: scale(1.06) translateY(-1px);
   }
   :root[data-motion-mode="calm"]:not([data-palette="contrast"]) .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="material-folder-icon"] > circle {
     transform: scale(1.03);
@@ -64,23 +62,13 @@
     position: absolute;
     inset: 0;
     margin: auto;
-    width: 62%;
-    aspect-ratio: 1;
-    border-radius: 50%;
+    width: 10%;
+    height: 34%;
+    border-radius: 2px;
     pointer-events: none;
     visibility: hidden;
-    background: linear-gradient(
-      115deg,
-      transparent 0%,
-      transparent 38%,
-      #f0bea6 38.5%,
-      #f0bea6 54%,
-      transparent 54.5%,
-      transparent 100%
-    );
-    background-size: 260% 100%;
-    background-position: 140% 0;
-    background-repeat: no-repeat;
+    background: #f0bea6;
+    transform: translate3d(-140%, 0, 0) skewX(-18deg) scaleX(0);
   }
   :root[data-motion-mode="full"]:not([data-palette="contrast"]) .card:is(:hover, :focus-visible) .card-thumb:has(svg[data-emblem="material-folder-icon"])::after {
     visibility: visible;
@@ -238,27 +226,11 @@
   }
 }
 
-@keyframes at-emb-register {
-  0%   { transform: translateY(0) scale(1); }
-  40%  { transform: translateY(-1.8px) scale(1.03, 0.97); }
-  72%  { transform: translateY(0.5px) scale(0.99, 1.01); }
-  100% { transform: translateY(-0.8px) scale(1); }
-}
-@keyframes at-emb-weighted {
-  0%   { transform: rotate(0deg) translateY(0); }
-  40%  { transform: rotate(-5deg) translateY(-1.2px); }
-  72%  { transform: rotate(1.6deg) translateY(0.3px); }
-  100% { transform: rotate(-1.5deg) translateY(0); }
-}
-@keyframes at-emb-elastic {
-  0%   { transform: translateY(0) scale(1, 1); }
-  40%  { transform: translateY(-1.6px) scale(1.07, 0.94); }
-  72%  { transform: translateY(0.4px) scale(0.98, 1.02); }
-  100% { transform: translateY(-0.6px) scale(1.03, 1.03); }
-}
 @keyframes at-emb-copper-shine {
-  0%   { background-position: 140% 0; }
-  100% { background-position: -60% 0; }
+  0%   { transform: translate3d(-140%, 0, 0) skewX(-18deg) scaleX(0); }
+  22%  { transform: translate3d(-85%, 0, 0) skewX(-18deg) scaleX(1); }
+  78%  { transform: translate3d(85%, 0, 0) skewX(-18deg) scaleX(1); }
+  100% { transform: translate3d(140%, 0, 0) skewX(-18deg) scaleX(0); }
 }
 
 :root:is([data-motion-mode="off"], [data-palette="contrast"], [data-motion="reduce"]) .card .card-thumb svg,
@@ -344,9 +316,9 @@
   border-radius: var(--studio-shape-xs, 4px);
   background: var(--acc);
   box-shadow: inset 0 1px 0 color-mix(in srgb, white 22%, transparent);
-  will-change: transform, width, height;
 }
 .at-detent-plate.is-gliding {
+  will-change: transform;
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, white 42%, transparent),
     0 0 12px color-mix(in srgb, var(--energy-sky, var(--acc)) 24%, transparent);

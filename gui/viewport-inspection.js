@@ -641,15 +641,14 @@ export function createViewportInspection(api) {
   const _arcOffset = new THREE.Vector3();
   const _arcBack = new THREE.Vector3(0,0,1);
   function updateCamera() {
-    const expressive = !!window.AtelierMotion?.isExpressive?.();
     const solve = window.AtelierMotion?.springs?.solve;
     if (cameraMove?.arc) {
       const arc = cameraMove.arc;
       if (capture || !reviewMotionAllowed(3) || document.documentElement?.dataset?.palette === 'contrast') { finishCamera(); return; }
-      const useSpring = expressive && typeof solve === 'function';
-      const t = Math.min(1, (performance.now() - cameraMove.start) / (useSpring ? 360 : 220));
+      const useSpring = !!cameraMove.spring && typeof solve === 'function';
+      const t = Math.min(1, (performance.now() - cameraMove.start) / (useSpring ? 340 : 220));
       if (t >= 1) { finishCamera(); return; }
-      const eased = useSpring ? solve(t, 0.78, 13) : t*t*(3-2*t);
+      const eased = useSpring ? solve(t, 0.82, 7.5) : t*t*(3-2*t);
       _arcOrientation.slerpQuaternions(arc.from, arc.to, eased);
       // Orbit around the current subject target, never chord through it.
       camera.position.copy(cameraMove.target).add(_arcOffset.copy(_arcBack)
@@ -659,9 +658,9 @@ export function createViewportInspection(api) {
     }
     if (cameraMove) {
       if (capture || !cameraMotionAllowed()) { finishCamera(); return; }
-      const useSpring = !!(cameraMove.spring && expressive && typeof solve === 'function');
-      const t = Math.min(1,(performance.now()-cameraMove.start)/(useSpring ? 360 : 260));
-      const eased = t >= 1 ? 1 : (useSpring ? solve(t, 0.78, 13) : 1-(1-t)**3);
+      const useSpring = !!cameraMove.spring && typeof solve === 'function';
+      const t = Math.min(1,(performance.now()-cameraMove.start)/(useSpring ? 340 : 260));
+      const eased = t >= 1 ? 1 : (useSpring ? solve(t, 0.82, 7.5) : 1-(1-t)**3);
       camera.position.lerpVectors(cameraMove.from,cameraMove.to,eased);
       controls.target.lerpVectors(cameraMove.fromTarget,cameraMove.target,eased);
       camera.up.lerpVectors(cameraMove.fromUp,cameraMove.up,eased).normalize(); controls.update();
@@ -1195,6 +1194,7 @@ export function createViewportInspection(api) {
     if (reviewMotionAllowed(3) && document.documentElement?.dataset?.palette !== 'contrast' && fromQ.angleTo(toQ) > 1e-4) {
       camera.position.copy(start); camera.quaternion.copy(fromQ);
       cameraMove = {start:performance.now(),to,target,up,damping,
+        spring:!!window.AtelierMotion?.isExpressive?.() && typeof window.AtelierMotion?.springs?.solve === 'function',
         arc:{from:fromQ,to:toQ,distance}};
     } else {
       camera.position.copy(to); camera.up.copy(up); controls.update(); controls.enableDamping = damping;

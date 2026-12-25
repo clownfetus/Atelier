@@ -64,14 +64,14 @@
   left: 8px;
   top: 0;
   width: 3px;
-  height: 0;
+  height: 24px;
+  transform-origin: top left;
   border-radius: 2px;
   background: var(--acc);
   pointer-events: none;
   z-index: 2;
-  will-change: transform, height;
-  transition: transform 170ms var(--studio-easing-register, cubic-bezier(0.22, 1, 0.36, 1)),
-              height 170ms var(--studio-easing-register, cubic-bezier(0.22, 1, 0.36, 1));
+  will-change: transform;
+  transition: transform 170ms var(--studio-easing-register, cubic-bezier(0.22, 1, 0.36, 1));
 }
 .cmd-rail[hidden] {
   display: none;
@@ -83,8 +83,7 @@
 }
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   :root[data-motion-mode="full"]:not([data-palette="contrast"]) .cmd-rail {
-    transition: transform 220ms linear(0, 0.401, 0.822, 0.99, 1.02, 1.012, 1.004, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1),
-                height 200ms linear(0, 0.401, 0.822, 0.99, 1.02, 1.012, 1.004, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1);
+    transition: transform 200ms var(--spring-snappy);
   }
 }
 

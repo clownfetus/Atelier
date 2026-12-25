@@ -148,10 +148,13 @@
     const cs = getComputedStyle(host);
     const createsBlock =
       (cs.transform && cs.transform !== 'none') ||
+      (cs.translate && cs.translate !== 'none') ||
+      (cs.scale && cs.scale !== 'none') ||
+      (cs.rotate && cs.rotate !== 'none') ||
       (cs.filter && cs.filter !== 'none') ||
       (cs.perspective && cs.perspective !== 'none') ||
       (cs.backdropFilter && cs.backdropFilter !== 'none') ||
-      (cs.willChange && /\b(?:transform|filter|perspective|backdrop-filter)\b/.test(cs.willChange)) ||
+      (cs.willChange && /\b(?:transform|translate|scale|rotate|filter|perspective|backdrop-filter)\b/.test(cs.willChange)) ||
       (cs.contain && /\b(?:paint|layout|strict|content)\b/.test(cs.contain));
     if (!createsBlock) return { x: 0, y: 0 };
     const rect = host.getBoundingClientRect();

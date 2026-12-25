@@ -1,7 +1,8 @@
 // Truthful, optional presentation. Every transient effect owns a disposable mount.
 (() => {
   'use strict';
-  const reduced = () => (window.AtelierMotionPolicy?.query() || matchMedia('(prefers-reduced-motion: reduce)')).matches;
+  const reduced = () => document.documentElement?.dataset?.palette === 'contrast' ||
+    (window.AtelierMotionPolicy?.query() || matchMedia('(prefers-reduced-motion: reduce)')).matches;
   const mounts = new Map();
   const seating = new Map();
   const drains = new Set();
@@ -31,11 +32,22 @@
     setTimeout(() => instance.destroy(), duration + 20); return instance;
   };
   window.AtelierMotion ||= {}; window.AtelierMotion.polish = Object.freeze({mount});
-  window.AtelierMotionPolicy?.query().addEventListener('change', () => { if (reduced()) for (const instance of mounts.values()) instance.destroy(); });
-  window.AtelierMotionPolicy?.query().addEventListener('change', () => { if (!window.AtelierMotionPolicy.allows(1)) clearDrains(); });
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){clearDrains();for(const instance of mounts.values())instance.destroy();}});
-  window.addEventListener('pagehide',()=>{clearDrains();});
-  window.addEventListener('pagehide', () => { removals.disconnect(); for (const instance of mounts.values()) instance.destroy(); });
+  const cutPolishPolicy = () => {
+    if (reduced()) {
+      for (const instance of [...mounts.values()]) instance.destroy();
+      clearDrains();
+    } else if (!window.AtelierMotionPolicy?.allows?.(1)) {
+      clearDrains();
+    }
+    if (!window.AtelierMotion?.isExpressive?.()) clearAllConfirms();
+  };
+  const policyObs = new MutationObserver(cutPolishPolicy);
+  policyObs.observe(document.documentElement, {attributes: true, attributeFilter: ['data-palette', 'data-motion-mode']});
+  window.addEventListener('atelier:inks', cutPolishPolicy);
+  window.AtelierMotionPolicy?.query().addEventListener('change', cutPolishPolicy);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){clearDrains();for(const instance of [...mounts.values()])instance.destroy();}});
+  window.addEventListener('pagehide',()=>{clearDrains();policyObs.disconnect();});
+  window.addEventListener('pagehide', () => { removals.disconnect(); for (const instance of [...mounts.values()]) instance.destroy(); });
 
   function count(host, value) {
     if (!host) return;
@@ -44,11 +56,12 @@
     const prevNum = parseFloat(previous?.match(/-?\d+(?:\.\d+)?/)?.[0] ?? '');
     const nextNum = parseFloat(text.match(/-?\d+(?:\.\d+)?/)?.[0] ?? '');
     const rollingDown = Number.isFinite(prevNum) && Number.isFinite(nextNum) && nextNum < prevNum;
+    const animateDigits = !reduced() && !document.hidden;
     host.replaceChildren(); host.classList.add('rolling-count');
     [...text].forEach((digit,index) => {
       if (!/\d/.test(digit)) { host.append(document.createTextNode(digit)); return; }
       const slot = document.createElement('span'); slot.className = 'rolling-digit'; slot.textContent = digit;
-      if (previous && previous[index] !== digit && /\d/.test(previous[index] || '')) {
+      if (animateDigits && previous && previous[index] !== digit && /\d/.test(previous[index] || '')) {
         slot.dataset.previous = previous[index];
         slot.classList.add('rolling-change');
         if (rollingDown) slot.classList.add('rolling-down');

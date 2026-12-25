@@ -4006,6 +4006,7 @@ function renderSidebar({filterOnly = false, quietTrayPath, savedPath} = {}) {
   }
   window.AtelierTrayFilters?.updateControls(all, items, q);
   if (!all.length) {
+    if (!filterOnly) _cascadeTrayOnNextRender = false;
     if (_sidebarUnavailable === _activeProjectName) {
       list.innerHTML = '<div class="sidebar-empty"><strong role="status">Could not load the Mod tray.</strong><span>You can still browse the Library.</span><button type="button" class="btn tray-retry">Retry Mod tray</button></div>';
       const retry = list.querySelector('.tray-retry');

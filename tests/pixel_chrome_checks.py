@@ -153,11 +153,13 @@ class PixelChromeTests(unittest.TestCase):
                         ]""")
                         self.assertEqual(apis, ['function', 'function', 'function'])
 
-                        # 1. Dialog/overlay unfold uses crisp scale(0.95 0.92) + translate(0 12px) + opacity in Full;
-                        #    backdrop-filter transitions smoothly to blur(0px) on close; flat in contrast/Off.
+                        # 1. Dialog/overlay unfold uses crisp scale(0.97 0.955) + translate(0 10px) in Full;
+                        #    overlay fades via opacity with static blur(4px) when active (NO backdrop-filter transition).
                         dlg_full = page.evaluate("""() => {
                             const p = AtelierDialog.confirm({title: 'Unfold check', body: 'Testing modal unfold.'});
+                            const ov = document.getElementById('atelier-confirm');
                             const panel = document.querySelector('#atelier-confirm .modal');
+                            const openBlur = getComputedStyle(ov).backdropFilter || '';
                             const anims = panel.getAnimations().map(a => ({
                                 dur: a.effect.getTiming().duration,
                                 frames: a.effect.getKeyframes().map(f => ({scale: f.scale, translate: f.translate, opacity: f.opacity, transform: f.transform})),
@@ -165,24 +167,27 @@ class PixelChromeTests(unittest.TestCase):
                             document.getElementById('atelier-confirm-cancel').click();
                             const closedOv = document.getElementById('changelog-overlay');
                             const ovCs = closedOv ? getComputedStyle(closedOv) : null;
-                            const ovPanelCs = closedOv?.firstElementChild ? getComputedStyle(closedOv.firstElementChild) : null;
                             return {
                                 anims,
+                                openBlur,
                                 closedBlur: ovCs?.backdropFilter || '',
                                 closedTrans: ovCs?.transitionProperty || '',
-                                closedPanelOpacity: ovPanelCs?.opacity || '',
+                                closedOpacity: ovCs?.opacity || '',
                             };
                         }""")
                         self.assertTrue(dlg_full['anims'], 'Expected modal unfold animation in Full mode')
                         first_frame = dlg_full['anims'][0]['frames'][0]
                         self.assertTrue(
-                            '0.95' in str(first_frame.get('scale', '')) or '0.95' in str(first_frame.get('transform', '')),
-                            f'Expected scale(0.95 0.92) unfold start frame, got {first_frame}',
+                            '0.97' in str(first_frame.get('scale', '')) and '0.955' in str(first_frame.get('scale', ''))
+                            or ('0.97' in str(first_frame.get('transform', '')) and '0.955' in str(first_frame.get('transform', ''))),
+                            f'Expected scale(0.97 0.955) unfold start frame, got {first_frame}',
                         )
                         self.assertGreaterEqual(dlg_full['anims'][0]['dur'], 240)
-                        self.assertEqual(dlg_full['closedBlur'], 'blur(0px)')
-                        self.assertIn('backdrop-filter', dlg_full['closedTrans'])
-                        self.assertEqual(dlg_full['closedPanelOpacity'], '0')
+                        self.assertEqual(dlg_full['openBlur'], 'blur(4px)')
+                        self.assertEqual(dlg_full['closedBlur'], 'none')
+                        self.assertIn('opacity', dlg_full['closedTrans'])
+                        self.assertNotIn('backdrop-filter', dlg_full['closedTrans'])
+                        self.assertEqual(dlg_full['closedOpacity'], '0')
 
                         # Off & contrast stay flat
                         for mode_js in [
@@ -598,6 +603,113 @@ class PixelChromeTests(unittest.TestCase):
                         }""")
                         self.assertTrue(shimmer_state['present'], shimmer_state)
                         self.assertEqual(shimmer_state['animName'], 'changelog-version-shimmer', shimmer_state)
+
+                        # 11. Final Fix Wave: High Contrast suppresses secondary motion layers
+                        contrast_gate = page.evaluate("""async () => {
+                            const root = document.documentElement;
+                            root.dataset.motionMode = 'full';
+                            root.dataset.palette = 'contrast';
+                            const counter = document.createElement('span');
+                            counter.textContent = '1';
+                            document.body.appendChild(counter);
+                            AtelierPolish.count(counter, '2');
+                            const rollingAnims = counter.querySelectorAll('.rolling-change').length;
+                            counter.remove();
+
+                            const undo = document.createElement('div');
+                            undo.className = 'is-confirmed-tray-undo';
+                            document.body.appendChild(undo);
+                            const undoAnim = getComputedStyle(undo).animationName;
+                            undo.remove();
+
+                            let unfoldDone = false;
+                            const pop = document.createElement('div');
+                            document.body.appendChild(pop);
+                            const unfoldRes = AtelierMotion.fold(pop, 'top', () => { unfoldDone = true; });
+                            pop.remove();
+
+                            const choiceHost = document.createElement('button');
+                            document.body.appendChild(choiceHost);
+                            AtelierMotion.choiceDetent.mark('hc-test', choiceHost, 'pin');
+                            const choiceAnims = choiceHost.getAnimations({subtree: true}).length;
+                            choiceHost.remove();
+
+                            const pulseHost = document.createElement('div');
+                            document.body.appendChild(pulseHost);
+                            AtelierAIMotion.pulseClass(pulseHost, 'is-pin-arrived', 400);
+                            const pulsed = pulseHost.classList.contains('is-pin-arrived');
+                            pulseHost.remove();
+
+                            root.dataset.palette = 'studio';
+                            return {rollingAnims, undoAnim, unfoldRes, unfoldDone, choiceAnims, pulsed};
+                        }""")
+                        self.assertEqual(contrast_gate['rollingAnims'], 0, contrast_gate)
+                        self.assertEqual(contrast_gate['undoAnim'], 'none', contrast_gate)
+                        self.assertIsNone(contrast_gate['unfoldRes'], contrast_gate)
+                        self.assertTrue(contrast_gate['unfoldDone'], contrast_gate)
+                        self.assertEqual(contrast_gate['choiceAnims'], 0, contrast_gate)
+                        self.assertFalse(contrast_gate['pulsed'], contrast_gate)
+
+                        # 12. Final Fix Wave: compositor-clean .cmd-rail (transform-only, no height transition/will-change)
+                        page.keyboard.press('Control+k')
+                        page.wait_for_selector('#command-overlay .cmd-rail')
+                        rail_state = page.evaluate("""() => {
+                            const rail = document.querySelector('#command-overlay .cmd-rail');
+                            const cs = getComputedStyle(rail);
+                            return {
+                                height: cs.height,
+                                willChange: cs.willChange,
+                                transitionProperty: cs.transitionProperty,
+                                transform: rail.style.transform,
+                            };
+                        }""")
+                        page.keyboard.press('Escape')
+                        self.assertEqual(rail_state['height'], '24px', rail_state)
+                        self.assertEqual(rail_state['willChange'], 'transform', rail_state)
+                        self.assertIn('transform', rail_state['transitionProperty'], rail_state)
+                        self.assertNotIn('height', rail_state['transitionProperty'], rail_state)
+                        self.assertIn('scaleY(', rail_state['transform'], rail_state)
+
+                        # 13. Final Fix Wave: no mount pop on pre-checked checkboxes or <details open>; user check and summary click animate
+                        mount_pop = page.evaluate("""async () => {
+                            const wrap = document.createElement('div');
+                            wrap.innerHTML = '<input id="pre-cb" type="checkbox" checked><details id="pre-det" open><summary>S</summary><p id="pre-p">Body</p></details>';
+                            document.body.appendChild(wrap);
+                            await new Promise(requestAnimationFrame);
+                            await new Promise(requestAnimationFrame);
+                            const preCbAnims = wrap.querySelector('#pre-cb').getAnimations().length;
+                            const preDetAnims = wrap.querySelector('#pre-p').getAnimations().length;
+                            const cb = document.createElement('input');
+                            cb.type = 'checkbox';
+                            document.body.appendChild(cb);
+                            cb.checked = true;
+                            cb.dispatchEvent(new Event('change', {bubbles: true}));
+                            const userCbAnims = cb.getAnimations().length;
+                            const det = document.createElement('details');
+                            det.innerHTML = '<summary>Open</summary><p id="user-p">Body</p>';
+                            document.body.appendChild(det);
+                            det.querySelector('summary').click();
+                            await new Promise(requestAnimationFrame);
+                            const userDetAnims = det.querySelector('#user-p').getAnimations().length;
+                            wrap.remove();
+                            cb.remove();
+                            det.remove();
+                            return {preCbAnims, preDetAnims, userCbAnims, userDetAnims};
+                        }""")
+                        self.assertEqual(mount_pop['preCbAnims'], 0, mount_pop)
+                        self.assertEqual(mount_pop['preDetAnims'], 0, mount_pop)
+                        self.assertGreater(mount_pop['userCbAnims'], 0, mount_pop)
+                        self.assertGreater(mount_pop['userDetAnims'], 0, mount_pop)
+
+                        # 14. Final Fix Wave: theme switch clears data-theme-switching synchronously
+                        theme_attr = page.evaluate("""() => {
+                            document.querySelector('[data-theme-preset="darcula"]')?.click();
+                            const afterDarcula = document.documentElement.dataset.themeSwitching || '';
+                            document.querySelector('[data-theme-preset="studio"]')?.click();
+                            const afterStudio = document.documentElement.dataset.themeSwitching || '';
+                            return {afterDarcula, afterStudio};
+                        }""")
+                        self.assertEqual(theme_attr, {'afterDarcula': '', 'afterStudio': ''}, theme_attr)
 
                         # Zero console errors / page errors
                         self.assertEqual(console_errors, [], console_errors)

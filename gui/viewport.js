@@ -83,14 +83,14 @@ function advanceModelArrival(now) {
     resetModelArrival();
     return false;
   }
-  modelRoot.scale.setScalar(0.95 + 0.05 * solve(p, 0.62, 18));
+  modelRoot.scale.setScalar(0.95 + 0.05 * solve(p, 0.68, 9.5));
   return true;
 }
 function triggerModelArrivalSpring() {
   resetModelArrival();
   if (!modelRoot || !inited || inspection?.capturing?.()) return;
   if (!window.AtelierMotion?.isExpressive?.() || typeof window.AtelierMotion?.springs?.solve !== 'function') return;
-  modelArrival = { start: performance.now(), dur: 320 };
+  modelArrival = { start: performance.now(), dur: 280 };
   invalidateFrame();
 }
 function withUnscaledModel(measure) {

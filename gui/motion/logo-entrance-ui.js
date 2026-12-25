@@ -94,9 +94,9 @@
       showMark();
       didBoot = true;
       stopBoot = window.AtelierNorthStar.playBoot({
-        onDone: () => {
+        onDone: ({cancelled} = {}) => {
           stopBoot = null;
-          window.AtelierAIMotion?.igniteLogo?.();
+          if (!cancelled) window.AtelierAIMotion?.igniteLogo?.();
         },
       });
       return;

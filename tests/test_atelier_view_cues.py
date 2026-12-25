@@ -81,8 +81,8 @@ class StudioViewCues(unittest.TestCase):
               select('lighting','flat'); select('lighting','wakanda');
               const reference=p.rig();
               const canvas=document.getElementById('viewport-canvas'); canvas.focus(); const cameraStart=p.camera();
-              const view=document.getElementById('viewport-view'); view.value='back'; view.dispatchEvent(new Event('change')); frame(41); const cameraMiddle=p.camera();
-              frame(319); const cameraEnd=p.camera();
+              const view=document.getElementById('viewport-view'); view.value='back'; view.dispatchEvent(new Event('change')); frame(69); const cameraMiddle=p.camera();
+              frame(291); const cameraEnd=p.camera();
               select('view','right'); frame(75); const beforeDrag=p.camera();
               p.cancelOrbit(); frame(300); const afterDrag=p.camera();
               return {studio,before,middle,captured,noPipelineCue,exact,retargetFrom,retargetAt,final,reference,

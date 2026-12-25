@@ -128,11 +128,15 @@
 }
 /* A verified tray flight can own the visual exit of an already retired
    editor. Reopening is always authoritative, even before the cue cleans up. */
-.overlay[data-asset-composed]:not(.active):not(.mounted) {
+.overlay[data-asset-composed]:not(.active):not(.mounted),
+:root[data-motion-mode="full"]:not([data-palette="contrast"]) .overlay[data-asset-composed]:not(.active):not(.mounted):where(:not(#viewport-overlay)) {
   display: flex;
+  opacity: 1;
   pointer-events: none;
   background-color: transparent;
-  transition: background-color var(--studio-motion-exit) var(--studio-easing);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transition: none;
 }
 .overlay[data-asset-composed]:not(.active):not(.mounted) > :first-child {
   translate: none;
@@ -142,7 +146,7 @@
 }
 .overlay[data-asset-composed]:not(.active):not(.mounted) * { pointer-events: none !important; }
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  :root[data-motion-mode="full"]:not([data-palette="contrast"]) .overlay.active:not(.mounted):where(:not(#viewport-overlay)) {
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) .overlay.active:not(.mounted):where(:not(#viewport-overlay)):not([data-asset-composed]) {
     backdrop-filter: blur(4px);
     -webkit-backdrop-filter: blur(4px);
   }
@@ -158,39 +162,35 @@
   }
   @supports (transition-behavior: allow-discrete) and (interactivity: inert) {
     :root[data-motion-mode="full"]:not([data-palette="contrast"]) .overlay:not(.mounted):where(:not(#viewport-overlay)) {
-      transition: display 150ms allow-discrete, background-color 150ms cubic-bezier(0.2, 0, 0, 1),
-        backdrop-filter 150ms cubic-bezier(0.2, 0, 0, 1), -webkit-backdrop-filter 150ms cubic-bezier(0.2, 0, 0, 1);
+      transition: display 150ms allow-discrete, opacity 150ms cubic-bezier(0.3, 0, 1, 1);
     }
     :root[data-motion-mode="full"]:not([data-palette="contrast"]) .overlay.active:not(.mounted):where(:not(#viewport-overlay)) {
-      transition: display 150ms allow-discrete, background-color 200ms cubic-bezier(0.2, 0, 0, 1),
-        backdrop-filter 200ms cubic-bezier(0.2, 0, 0, 1), -webkit-backdrop-filter 200ms cubic-bezier(0.2, 0, 0, 1);
+      opacity: 1;
+      transition: display 150ms allow-discrete, opacity 180ms cubic-bezier(0.2, 0, 0, 1);
     }
     :root[data-motion-mode="full"]:not([data-palette="contrast"]) .overlay:not(.active):not(.mounted):where(:not(#viewport-overlay)) {
-      backdrop-filter: blur(0px);
-      -webkit-backdrop-filter: blur(0px);
+      opacity: 0;
+      background-color: var(--studio-scrim);
     }
     :root[data-motion-mode="full"]:not([data-palette="contrast"]) .overlay:not(.mounted):where(:not(#viewport-overlay)) > :first-child {
       transform-origin: 50% 42%;
-      transition: translate 150ms cubic-bezier(0.2, 0, 0.8, 1), scale 150ms cubic-bezier(0.2, 0, 0.8, 1), opacity 140ms ease-out;
+      transition: translate 150ms cubic-bezier(0.3, 0, 1, 1), scale 150ms cubic-bezier(0.3, 0, 1, 1);
     }
     :root[data-motion-mode="full"]:not([data-palette="contrast"]) .overlay.active:not(.mounted):where(:not(#viewport-overlay)) > :first-child {
       opacity: 1;
-      transition: translate 260ms cubic-bezier(0.16, 1.06, 0.3, 1), scale 260ms cubic-bezier(0.16, 1.06, 0.3, 1), opacity 140ms ease-out;
+      transition: translate 260ms cubic-bezier(0.16, 1, 0.3, 1), scale 260ms cubic-bezier(0.16, 1, 0.3, 1);
     }
     :root[data-motion-mode="full"]:not([data-palette="contrast"]) .overlay:not(.active):not(.mounted):where(:not(#viewport-overlay)) > :first-child {
-      translate: 0 8px;
-      scale: 0.96 0.93;
-      opacity: 0;
+      translate: 0 6px;
+      scale: 0.985 0.975;
     }
     @starting-style {
       :root[data-motion-mode="full"]:not([data-palette="contrast"]) .overlay.active:not(.mounted):where(:not(#viewport-overlay)) {
-        backdrop-filter: blur(0px);
-        -webkit-backdrop-filter: blur(0px);
+        opacity: 0;
       }
       :root[data-motion-mode="full"]:not([data-palette="contrast"]) .overlay.active:not(.mounted):where(:not(#viewport-overlay)) > :first-child {
-        translate: 0 12px;
-        scale: 0.95 0.92;
-        opacity: 0;
+        translate: 0 10px;
+        scale: 0.97 0.955;
       }
     }
     :root[data-motion-mode="full"]:not([data-palette="contrast"]) #material-overlay[data-north-open] > .mat-modal,
@@ -202,28 +202,29 @@
     }
     :root[data-motion-mode="full"]:not([data-palette="contrast"]) dialog:is(#library-preview, #asset-refs-dialog, #audio-studio-dialog, #hero-theme-dialog, #patch-radar-dialog):not([data-preview-local]) {
       transform-origin: 50% 42%;
-      transition: translate 150ms cubic-bezier(0.2, 0, 0.8, 1), scale 150ms cubic-bezier(0.2, 0, 0.8, 1), opacity 140ms ease-out,
+      transition: translate 150ms cubic-bezier(0.3, 0, 1, 1), scale 150ms cubic-bezier(0.3, 0, 1, 1), opacity 140ms ease-out,
         display 150ms allow-discrete, overlay 150ms allow-discrete;
     }
     :root[data-motion-mode="full"]:not([data-palette="contrast"]) dialog[open]:is(#library-preview, #asset-refs-dialog, #audio-studio-dialog, #hero-theme-dialog, #patch-radar-dialog):not([data-preview-local]) {
       opacity: 1;
-      transition: translate 260ms cubic-bezier(0.16, 1.06, 0.3, 1), scale 260ms cubic-bezier(0.16, 1.06, 0.3, 1), opacity 140ms ease-out,
+      transition: translate 260ms cubic-bezier(0.16, 1, 0.3, 1), scale 260ms cubic-bezier(0.16, 1, 0.3, 1), opacity 140ms ease-out,
         display 150ms allow-discrete, overlay 150ms allow-discrete;
     }
     :root[data-motion-mode="full"]:not([data-palette="contrast"]) dialog:not([open]):is(#library-preview, #asset-refs-dialog, #audio-studio-dialog, #hero-theme-dialog, #patch-radar-dialog):not([data-preview-local]) {
-      translate: 0 8px;
-      scale: 0.96 0.93;
+      translate: 0 6px;
+      scale: 0.985 0.975;
       opacity: 0;
     }
     @starting-style {
       :root[data-motion-mode="full"]:not([data-palette="contrast"]) dialog[open]:is(#library-preview, #asset-refs-dialog, #audio-studio-dialog, #hero-theme-dialog, #patch-radar-dialog):not([data-preview-local]) {
-        translate: 0 12px;
-        scale: 0.95 0.92;
+        translate: 0 10px;
+        scale: 0.97 0.955;
         opacity: 0;
       }
     }
   }
 }
+:root:is([data-motion-mode="off"], [data-palette="contrast"], [data-motion="reduce"]) .overlay,
 :root:is([data-motion-mode="off"], [data-palette="contrast"], [data-motion="reduce"]) .overlay > :first-child,
 :root:is([data-motion-mode="off"], [data-palette="contrast"], [data-motion="reduce"]) dialog:is(#library-preview, #asset-refs-dialog, #audio-studio-dialog, #hero-theme-dialog, #patch-radar-dialog) {
   transition: none !important;

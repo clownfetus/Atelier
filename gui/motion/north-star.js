@@ -960,9 +960,9 @@
   let activeBootStop = null;
   function playBoot({preview = false, onDone} = {}) {
     let told = false;
-    const notify = () => { if (!told) { told = true; onDone?.(); } };
+    const notify = (cancelled = false) => { if (!told) { told = true; onDone?.({cancelled}); } };
     if (document.hidden || mode() !== 'full' || (!preview && document.querySelector('#setup-overlay.active'))) {
-      notify();
+      notify(true);
       return () => {};
     }
     if (activeBootStop) activeBootStop();
@@ -973,7 +973,7 @@
     const canvas = document.createElement('canvas');
     canvas.className = 'atelier-boot-canvas';
     const context = canvas.getContext('2d');
-    if (!context) { notify(); return () => {}; }
+    if (!context) { notify(true); return () => {}; }
     overlay.append(canvas);
     root.setAttribute('data-boot-active', '');
     document.body.append(overlay);
@@ -998,7 +998,7 @@
       size = {w, h, scale, DPR};
     }
 
-    function teardown() {
+    function teardown(cancelled = true) {
       if (!active) return;
       active = false;
       cancelAnimationFrame(frame);
@@ -1014,7 +1014,7 @@
       root.removeAttribute('data-boot-active');
       if (activeBootStop === teardown) activeBootStop = null;
       window.dispatchEvent(new Event('atelier:boot-done'));
-      notify();
+      notify(cancelled);
     }
 
     function dissolve() {
@@ -1028,12 +1028,13 @@
             {opacity: 1, transform: 'scale(1)'},
             {opacity: 0, transform: 'scale(1.03)'},
           ], {duration: 180, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'forwards'});
-          dissolveAnim.finished.then(teardown, teardown);
-          dissolveTimer = setTimeout(teardown, 240);
+          const complete = () => teardown(false);
+          dissolveAnim.finished.then(complete, complete);
+          dissolveTimer = setTimeout(complete, 240);
           return;
         } catch (_) {}
       }
-      teardown();
+      teardown(false);
     }
 
     const policy = () => { if (mode() !== 'full' || document.hidden) teardown(); };

@@ -51,8 +51,8 @@
     transition: transform 240ms var(--spring-snappy), background-color var(--studio-motion-fast) var(--studio-easing), border-color var(--studio-motion-fast) var(--studio-easing);
   }
   :root[data-motion-mode="full"]:not([data-palette="contrast"]) :is(#audio-studio-dialog, #vfx-overlay.has-motionboard) :is(.as-foot-actions, .vfx-actions, .as-transport, .mb-transport) button:not(:disabled):active {
-    transform: scale(0.92, 0.90);
-    transition-duration: 70ms;
+    transform: scale(0.96);
+    transition-duration: 90ms;
     transition-timing-function: var(--studio-easing);
   }
 }

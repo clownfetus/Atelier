@@ -16,7 +16,7 @@
     mesh: '<path d="M4.2 1.2h4.2l5.8 13.6H9.6l-1.3-3.1a2.2 2.2 0 0 0 0-3.4z"/>',
     material: '<circle cx="8" cy="8" r="6.2"/>',
     vfx: '<path d="M7.1 2.2l1.6 4.2 4.2 1.6-4.2 1.6-1.6 4.2-1.6-4.2-4.2-1.6 4.2-1.6z"/><circle cx="12.7" cy="3.3" r="1.8"/>',
-    audio: '<rect x="2" y="3.5" width="12" height="9" rx="4.5"/><rect x="5" y="6.3" width="1.4" height="3.4" rx=".7" fill="var(--bg, #14161d)"/><rect x="7.3" y="4.9" width="1.4" height="6.2" rx=".7" fill="var(--bg, #14161d)"/><rect x="9.6" y="6.3" width="1.4" height="3.4" rx=".7" fill="var(--bg, #14161d)"/>',
+    audio: '<rect x="2" y="3.5" width="12" height="9" rx="4.5"/><rect x="5" y="6.3" width="1.4" height="3.4" rx=".7" fill="var(--at-audio-bar, var(--bg, #14161d))"/><rect x="7.3" y="4.9" width="1.4" height="6.2" rx=".7" fill="var(--at-audio-bar, var(--bg, #14161d))"/><rect x="9.6" y="6.3" width="1.4" height="3.4" rx=".7" fill="var(--at-audio-bar, var(--bg, #14161d))"/>',
     other: '<rect x="3" y="3" width="10" height="10" rx="2"/>',
   });
 
@@ -67,13 +67,44 @@
   const compositions = new WeakMap();
   const segmentMotion = new Map();
   const forced = matchMedia('(forced-colors: active)');
-  const canShift = () => !document.hidden && !forced.matches && motionMode() === 'full' && !reducedMotion();
+  const canShift = () => !document.hidden && !forced.matches &&
+    document.documentElement?.dataset?.palette !== 'contrast' &&
+    motionMode() === 'full' && !reducedMotion();
+  const activeDetentCancels = new Set();
+  const activeSwatchCancels = new Set();
   function settleSegments() {
     if (!canShift()) for (const animation of segmentMotion.values()) animation.cancel();
   }
-  window.AtelierMotionPolicy?.query?.().addEventListener('change', settleSegments);
-  forced.addEventListener('change', settleSegments);
-  document.addEventListener('visibilitychange', settleSegments);
+  function cutTransientEnhancements() {
+    settleSegments();
+    if (reducedMotion()) {
+      for (const cancel of [...activeDetentCancels]) cancel();
+      for (const cancel of [...activeSwatchCancels]) cancel();
+    }
+  }
+  window.AtelierMotionPolicy?.query?.().addEventListener('change', cutTransientEnhancements);
+  window.addEventListener('atelier:preferences', cutTransientEnhancements);
+  window.addEventListener('atelier:inks', cutTransientEnhancements);
+  forced.addEventListener('change', cutTransientEnhancements);
+  document.addEventListener('visibilitychange', () => {
+    settleSegments();
+    if (document.hidden) {
+      for (const cancel of [...activeDetentCancels]) cancel();
+      for (const cancel of [...activeSwatchCancels]) cancel();
+    }
+  });
+  const palettePolicyObs = new MutationObserver(() => {
+    if (document.documentElement?.dataset?.palette === 'contrast') {
+      cutTransientEnhancements();
+      clearChoices();
+    }
+  });
+  palettePolicyObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-palette'] });
+  window.addEventListener('pagehide', () => {
+    palettePolicyObs.disconnect();
+    for (const cancel of [...activeDetentCancels]) cancel();
+    for (const cancel of [...activeSwatchCancels]) cancel();
+  });
 
   // Flex sets the final layout once. Invert only the visible change between those two layouts.
   // Collect all bounds before starting any of the at most five transform animations.
@@ -258,39 +289,39 @@
       if (shouldAnimate) {
         const dx = next.x - lastRect.x;
         const dy = next.y - lastRect.y;
+        const heightChanged = Math.abs(next.h - lastRect.h) > 0.5;
         const expressive = mode === 'full' && !!window.AtelierMotion?.isExpressive?.() && !!window.AtelierMotion?.springs?.frames;
         if (expressive) {
           const dist = Math.hypot(dx, dy);
-          const stretchCap = Math.min(1.18, 1 + (Math.abs(dx) / Math.max(40, next.w)) * 0.18);
+          const stretch = Math.abs(dx) >= 1;
+          const stretchCap = stretch ? Math.min(1.18, 1 + (Math.abs(dx) / Math.max(40, next.w)) * 0.18) : 1;
           const frames = window.AtelierMotion.springs.frames((v, p) => {
             const bell = p * 1.35 >= 1 ? 0 : Math.sin(Math.PI * p * 1.35);
             const baseW = lastRect.w + (next.w - lastRect.w) * v;
-            const w = Math.max(12, baseW * (1 + (Math.max(1.06, stretchCap) - 1) * bell));
+            const w = stretch ? Math.max(12, baseW * (1 + (Math.max(1.06, stretchCap) - 1) * bell)) : baseW;
             const sy = 1 - 0.06 * bell * Math.min(1, dist / 24);
             const x = lastRect.x + dx * v - (w - baseW) * 0.5;
             const y = lastRect.y + dy * v;
-            return {
+            const frame = {
               transform: `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) scaleY(${sy.toFixed(4)})`,
               width: `${w.toFixed(2)}px`,
-              height: `${next.h.toFixed(2)}px`,
             };
+            if (heightChanged) frame.height = `${(lastRect.h + (next.h - lastRect.h) * v).toFixed(2)}px`;
+            return frame;
           }, {zeta: 0.78, omega: 20, steps: 22});
           plate.classList.add('is-gliding');
           anim = plate.animate(frames, {duration: 240, easing: 'linear'});
           window.AtelierFoley?.tab?.();
         } else {
           const dur = mode === 'full' ? 210 : 140;
-          const frames = mode === 'full'
-            ? [
-                { transform: `translate3d(${lastRect.x}px, ${lastRect.y}px, 0)`, width: `${lastRect.w}px`, height: `${lastRect.h}px` },
-                { transform: `translate3d(${next.x}px, ${next.y}px, 0)`, width: `${next.w}px`, height: `${next.h}px` },
-              ]
-            : [
-                { transform: `translate3d(${lastRect.x}px, ${lastRect.y}px, 0)`, width: `${lastRect.w}px`, height: `${lastRect.h}px` },
-                { transform: `translate3d(${next.x}px, ${next.y}px, 0)`, width: `${next.w}px`, height: `${next.h}px` },
-              ];
+          const startFrame = { transform: `translate3d(${lastRect.x}px, ${lastRect.y}px, 0)`, width: `${lastRect.w}px` };
+          const endFrame = { transform: `translate3d(${next.x}px, ${next.y}px, 0)`, width: `${next.w}px` };
+          if (heightChanged) {
+            startFrame.height = `${lastRect.h}px`;
+            endFrame.height = `${next.h}px`;
+          }
           plate.classList.add('is-gliding');
-          anim = plate.animate(frames, {
+          anim = plate.animate([startFrame, endFrame], {
             duration: dur,
             easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
           });
@@ -322,13 +353,22 @@
       ro = new ResizeObserver(() => scheduleSync(false));
       ro.observe(container);
     }
+    const cancelActive = () => {
+      if (anim) {
+        try { anim.cancel(); } catch (_) {}
+        anim = null;
+      }
+      plate.classList.remove('is-gliding');
+    };
+    activeDetentCancels.add(cancelActive);
     const api = {
       sync,
       destroy() {
+        activeDetentCancels.delete(cancelActive);
         if (rafId) cancelAnimationFrame(rafId);
         mo.disconnect();
         ro?.disconnect();
-        if (anim) try { anim.cancel(); } catch (_) {}
+        cancelActive();
         plate.remove();
         container.classList.remove('at-detent-host', 'is-detent-active');
         attachedDetents.delete(container);
@@ -457,8 +497,15 @@
         colours: [hex, 'var(--energy-sky, #69C9FF)', 'var(--energy-amber, #FFD014)'],
       });
     }, 280) : 0;
-    anim.onfinish = () => { clearTimeout(sparkTimer); token.remove(); };
-    anim.oncancel = () => { clearTimeout(sparkTimer); token.remove(); };
+    const cancelSwatch = () => {
+      clearTimeout(sparkTimer);
+      activeSwatchCancels.delete(cancelSwatch);
+      try { anim.cancel(); } catch (_) {}
+      token.remove();
+    };
+    activeSwatchCancels.add(cancelSwatch);
+    anim.onfinish = () => { clearTimeout(sparkTimer); activeSwatchCancels.delete(cancelSwatch); token.remove(); };
+    anim.oncancel = () => { clearTimeout(sparkTimer); activeSwatchCancels.delete(cancelSwatch); token.remove(); };
   }
 
   // ── 09 · Brand-Bible "Spec Sheet" Mod Export Card (1200×675 PNG) ──────────
@@ -722,7 +769,9 @@
   }
   function markChoice(owner, target, kind = 'pin') {
     clearChoice(owner);
-    if (!target?.isConnected || !target.animate || motionMode() !== 'full' || document.hidden || stillChoice.matches) return;
+    if (!target?.isConnected || !target.animate ||
+        document.documentElement?.dataset?.palette === 'contrast' ||
+        motionMode() !== 'full' || document.hidden || stillChoice.matches) return;
     const motion = window.AtelierMotion;
     const swatch = kind === 'swatch';
     const pseudoElement = swatch ? '::before' : '::after';
@@ -741,9 +790,56 @@
   }
   const clearChoices = () => { for (const owner of choices.keys()) clearChoice(owner); };
   window.addEventListener('atelier:preferences', clearChoices);
+  window.addEventListener('atelier:inks', clearChoices);
   document.addEventListener('visibilitychange', clearChoices);
   stillChoice.addEventListener('change', clearChoices);
   window.addEventListener('pagehide', clearChoices);
+
+  // Delegated tactile pop on user checkbox toggles and user <details> opens (avoids initial-mount pops).
+  const detailsUserToggle = new WeakMap();
+  document.addEventListener('click', event => {
+    const summary = event.target?.closest?.('summary');
+    const details = summary?.parentElement;
+    if (details instanceof HTMLDetailsElement && !details.open) {
+      detailsUserToggle.set(details, performance.now());
+    }
+  }, true);
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    const summary = event.target?.closest?.('summary');
+    const details = summary?.parentElement;
+    if (details instanceof HTMLDetailsElement && !details.open) {
+      detailsUserToggle.set(details, performance.now());
+    }
+  }, true);
+  document.addEventListener('change', event => {
+    const cb = event.target;
+    if (!(cb instanceof HTMLInputElement) || cb.type !== 'checkbox' || !cb.checked || cb.closest('.switch')) return;
+    if (!window.AtelierMotion?.isExpressive?.() || typeof window.AtelierMotion?.animate !== 'function') return;
+    window.AtelierMotion.animate(
+      cb,
+      [{ transform: 'scale(0.84)' }, { transform: 'scale(1.10)', offset: 0.55 }, { transform: 'scale(1)' }],
+      { duration: 240, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' },
+      'check-pop',
+    );
+  });
+  document.addEventListener('toggle', event => {
+    const el = event.target;
+    if (!(el instanceof HTMLDetailsElement) || !el.open) return;
+    const armedAt = detailsUserToggle.get(el);
+    detailsUserToggle.delete(el);
+    if (!armedAt || performance.now() - armedAt > 250) return;
+    if (!window.AtelierMotion?.isExpressive?.() || typeof window.AtelierMotion?.animate !== 'function') return;
+    for (const child of el.children) {
+      if (child.tagName === 'SUMMARY') continue;
+      window.AtelierMotion.animate(
+        child,
+        [{ transform: 'translateY(-4px) scale(0.99)' }, { transform: 'none' }],
+        { duration: 200, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' },
+        'details-open',
+      );
+    }
+  }, true);
 
   // Auto-attach physical detent plates to top-level segmented controls on ready.
   function initDetents() {

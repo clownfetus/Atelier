@@ -171,8 +171,8 @@
     }
     list.classList.add('has-rail');
     rail.hidden = false;
-    rail.style.height = `${Math.max(16, selected.offsetHeight - 8)}px`;
-    rail.style.transform = `translateY(${selected.offsetTop + 4}px)`;
+    const scaleY = (Math.max(16, selected.offsetHeight - 8) / 24).toFixed(4);
+    rail.style.transform = `translate3d(0, ${selected.offsetTop + 4}px, 0) scaleY(${scaleY})`;
   }
 
   function updatePreview(cmd) {
@@ -238,15 +238,14 @@
     path.textContent = asset.game_rel || '';
 
     pane.append(typeRow, stage, title, meta, path);
-    // The preview opens from the list divider once; changing selection pops only the inner content.
+    // The preview opens from the list divider once; changing selection settles cleanly.
     if (wasHidden && pane.getClientRects().length) {
       window.AtelierMotion?.unfold?.(pane, 'left');
-    } else if (!wasHidden && window.AtelierMotion?.isExpressive?.() && window.AtelierMotion?.springs?.frames) {
-      const frames = window.AtelierMotion.springs.frames(v => ({
-        scale: (0.90 + 0.10 * v).toFixed(4),
-      }), {preset: 'pop', steps: 18});
-      window.AtelierMotion.animate(stage, frames, {duration: 240, easing: 'linear'}, 'preview-pop');
-      window.AtelierMotion.animate(title, frames, {duration: 220, easing: 'linear'}, 'preview-pop');
+    } else if (!wasHidden && window.AtelierMotion?.isExpressive?.()) {
+      const frames = [{scale: '0.975', opacity: 0.75}, {scale: '1', opacity: 1}];
+      const opts = {duration: 140, easing: 'cubic-bezier(0.2, 0, 0, 1)'};
+      window.AtelierMotion.animate(stage, frames, opts, 'preview-pop');
+      window.AtelierMotion.animate(title, frames, opts, 'preview-pop');
     }
   }
 

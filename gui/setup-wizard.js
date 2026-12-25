@@ -27,7 +27,7 @@
   const join=items=>items.length<2?items.join(''):items.slice(0,-1).join(', ')+' and '+items[items.length-1];
   const capital=text=>text.charAt(0).toUpperCase()+text.slice(1);
   const value=name=>($(ROWS[name].input)?.value||'').trim();
-  const full=()=>window.AtelierMotionPolicy?window.AtelierMotionPolicy.allows(3):true;
+  const full=()=>document.documentElement?.dataset?.palette!=='contrast'&&(window.AtelierMotionPolicy?window.AtelierMotionPolicy.allows(3):true);
 
   function init() {
     if(initialized)return; initialized=true;
@@ -235,7 +235,7 @@
     landed(row,running,()=>specks.forEach(s=>s.remove()));
   }
   function arriveBlock(row) {
-    if(document.hidden||!row.block.animate){drawBlock(row);return;}
+    if(document.hidden||!row.block.animate||document.documentElement?.dataset?.palette==='contrast'){drawBlock(row);return;}
     const motion=window.AtelierMotionPolicy?window.AtelierMotionPolicy.mode():'full';
     if(motion==='full'){condense(row);return;}
     const svg=drawBlock(row);

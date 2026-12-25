@@ -1899,8 +1899,9 @@ select:focus-visible { border-color: var(--acc); }
    OS picker; supported engines also expose its selected/hover/menu surface. */
 @supports (appearance: base-select) {
   select:not([multiple]):not([size]), select:not([multiple]):not([size])::picker(select) { appearance: base-select; }
+  select:not([multiple]):not([size]) { align-items: center; }
   select::picker(select) { background: var(--bg2); color: var(--text); border: 1px solid var(--border); border-radius: var(--studio-shape-medium); box-shadow: var(--studio-shadow); padding: 4px; max-height: min(360px, 65vh); }
-  select::picker-icon { color: var(--muted); }
+  select::picker-icon { color: var(--muted); display: inline-flex; align-items: center; line-height: 1; }
   select option { min-height: 32px; padding: 6px 12px; border-radius: var(--studio-shape-xs); gap: 8px; font: var(--studio-type-label); }
   select option:checked { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); font-weight: 600; }
   select option:hover, select option:focus { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
@@ -2056,22 +2057,17 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
   .card:active, .card:hover .hero-portrait { transform: none; }
 }
 
+/* Prevent colour smearing on non-ViewTransition theme switches. */
+:root[data-theme-switching="true"] *,
+:root[data-theme-switching="true"] *::before,
+:root[data-theme-switching="true"] *::after {
+  transition: none !important;
+}
+
 /* Expressive Pixel tactile chrome (Full mode only, zero High-Contrast/reduced-motion/forced-colours leakage). */
-@keyframes pixel-check-pop {
-  0%   { transform: scale(0.75); }
-  55%  { transform: scale(1.12); }
-  100% { transform: scale(1); }
-}
-@keyframes pixel-details-open {
-  from { transform: translateY(-4px) scale(0.99); }
-  to   { transform: none; }
-}
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   :root[data-motion-mode="full"]:not([data-palette="contrast"]) .switch-track::before {
     transition: transform 360ms var(--spring-jelly), width 240ms var(--spring-snappy), background 160ms var(--studio-easing);
-  }
-  :root[data-motion-mode="full"]:not([data-palette="contrast"]) input[type="checkbox"]:not(.switch input):checked {
-    animation: pixel-check-pop 280ms var(--studio-easing-unfold);
   }
   :root[data-motion-mode="full"]:not([data-palette="contrast"]) input[type=range]::-webkit-slider-thumb,
   :root[data-motion-mode="full"]:not([data-palette="contrast"]) input[type=range]::-moz-range-thumb {
@@ -2085,15 +2081,12 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
   :root[data-motion-mode="full"]:not([data-palette="contrast"]) summary svg {
     transition: transform 260ms var(--spring-snappy);
   }
-  :root[data-motion-mode="full"]:not([data-palette="contrast"]) details[open] > :not(summary) {
-    animation: pixel-details-open 220ms var(--spring-snappy);
-  }
   :root[data-motion-mode="full"]:not([data-palette="contrast"]) :is(.btn, .at-btn, .project-chip, .library-pin-open, .crumb:not(.active)) {
     transition: transform 260ms var(--spring-snappy), border-color var(--studio-motion-fast) var(--studio-easing), background-color var(--studio-motion-fast) var(--studio-easing), color var(--studio-motion-fast) var(--studio-easing);
   }
   :root[data-motion-mode="full"]:not([data-palette="contrast"]) :is(.btn, .at-btn, .project-chip, .library-pin-open, .crumb:not(.active)):not(:disabled):active {
-    transform: scale(0.92, 0.90);
-    transition-duration: 70ms;
+    transform: scale(0.96);
+    transition-duration: 90ms;
     transition-timing-function: var(--studio-easing);
   }
   :root[data-motion-mode="full"]:not([data-palette="contrast"]) .card {
