@@ -31,11 +31,16 @@ window.__assembly.watchDraw = () => {
   if (window.__assembly.restoreDraw) return;
   const render = renderer.render;
   renderer.render = function(...args) {
-    const names = [];
+    const names = [], geometry = {};
     modelRoot.traverseVisible(node => {
-      if (node.isMesh && node.layers.test(camera.layers)) names.push(node.name);
+      if (node.isMesh && node.layers.test(camera.layers)) {
+        names.push(node.name);
+        geometry[node.name] = {mesh:node.uuid, geometry:node.geometry.uuid,
+          uv:Array.from(node.geometry.attributes.uv?.array || [])};
+      }
     });
     window.__assembly.drawn = names;
+    window.__assembly.geometry = geometry;
     return render.apply(this, args);
   };
   window.__assembly.restoreDraw = () => { renderer.render = render; window.__assembly.restoreDraw = null; };
@@ -61,6 +66,22 @@ loader.loadAsync = async url=>{
 def check_surface_isolation(tab, report, checks, material_saves):
     tab.evaluate('__assembly.watchDraw()')
     writes = len(material_saves)
+    dismiss = tab.get_by_role('button', name='Deselect material', exact=True)
+    if dismiss.is_visible():
+        dismiss.click()
+    browse = tab.locator('#assembly-material-browse')
+    if browse.get_attribute('aria-expanded') != 'true':
+        browse.click()
+    # Body, both arm pieces and the torso use one material. Choosing the
+    # material itself must not choose a geometry group on the user's behalf.
+    body = tab.locator('#viewport-mat-list .vp-mat').filter(has_text='Body').locator('.vp-material-select').first
+    body.click()
+    expect(tab.get_by_role('button', name='Isolate material preview', exact=True)).to_have_count(0)
+    tab.wait_for_function("__assembly.drawn?.includes('Torso fixture') && __assembly.drawn?.includes('Arm fixture 1')")
+    geometry = tab.evaluate("__assembly.geometry['Torso fixture']")
+    assert len(geometry['uv']) > 0
+    if browse.get_attribute('aria-expanded') == 'true':
+        browse.click()
     torso = tab.get_by_role('button', name='Body 01', exact=True)
     torso.focus()
     tab.keyboard.press('Enter')
@@ -90,6 +111,7 @@ def check_surface_isolation(tab, report, checks, material_saves):
     material_preview.click()
     expect(restore).to_be_focused()
     tab.wait_for_function("JSON.stringify(__assembly.drawn) === JSON.stringify(['Torso fixture'])")
+    assert tab.evaluate("__assembly.geometry['Torso fixture']") == geometry, 'Isolation must preserve authored mesh and UVs'
     restore.click()
     tab.wait_for_function("__assembly.drawn?.includes('Arm fixture 1')")
     assert len(material_saves) == writes

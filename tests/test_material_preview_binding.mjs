@@ -21,4 +21,8 @@ test('exact material section requires verified binding, an explicit texture and 
   assert.equal(isolatedMaterialSection([section,other], 'Exact', info), null);
   assert.equal(isolatedMaterialSection([section,other], 'Exact', info, hit), section);
   assert.equal(isolatedMaterialSection([section,other], 'Exact', info, {...hit, object:{}}), null);
+  // Reopening the same package or another form creates different mesh/group identities.
+  const reopened = [{...section, id:'new-one', object:{}}, {...other, id:'new-two', object:{}}];
+  assert.equal(isolatedMaterialSection(reopened, 'Exact', info, hit), null);
+  assert.equal(isolatedMaterialSection(reopened, 'Exact', info), null);
 });
