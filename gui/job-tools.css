@@ -154,9 +154,16 @@
    single-package settings have a separate reading surface. */
 #repatch-overlay { --repatch-inset: clamp(8px, 4dvh, 40px); }
 #repatch-overlay .repatch-modal { width: min(680px, 96vw); max-width: 96vw; }
-/* A fast check can finish during the shared dialog entrance. Keep the
-   working edge still from first layout; only the report unfolds. */
-#repatch-overlay[data-scope="folder"] .repatch-modal { align-self: flex-start; translate: none; }
+/* Live job controls are actionable from their first layout. Keep the
+   working edge and Skip/Cancel targets stationary while the scrim fades
+   and the report unfolds, including the shared Full-motion entrance. */
+#repatch-overlay[data-scope="folder"] .repatch-modal { align-self: flex-start; }
+#repatch-overlay[data-scope="folder"] > .repatch-modal,
+#job-overlay > .job-modal {
+  translate: none;
+  scale: none;
+  transition: none;
+}
 #repatch-overlay .repatch-head { flex: none; flex-wrap: wrap; padding: 12px 18px; }
 #repatch-overlay .repatch-head h2 { font: var(--type-pane, 600 20px/28px Inter, sans-serif); }
 #repatch-overlay .repatch-head .sb-clear { margin: 0; }
