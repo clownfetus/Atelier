@@ -59,7 +59,7 @@ At `64b95a98`, 52 costumes across 24 heroes opened in the Windows GPU-backed Chr
 | --- | --- |
 | Design System | No guidance change. The existing North Star, controls, motion dial and [asset handoffs](asset-handoffs.md) still apply. |
 | Mod Workflows | Updated the [costume capture procedure](../../.agents/skills/atelier-mod-workflows/references/hero-audit.md), its viewer probe, the [surface guide](../../.agents/skills/atelier-mod-workflows/references/surfaces.md) and [user guide](../USER_GUIDE.md). |
-| Release Verification | No guidance change. This is a draft review. Existing checks and the release hold remain in force. |
+| Release Verification | No guidance change. At the time of this draft review, the existing checks and release hold were in force. |
 
 ### Follow-up prototype: authored geometry before a sphere
 
@@ -71,4 +71,4 @@ The standalone editor cannot yet safely embed the same isolated model scene beca
 
 The follow-up acceptance fixtures distinguish selecting a shared material from selecting a particular geometry group. Reopening the same costume must discard the previous picked object identity; the material-only selection must not silently reuse it. A synthetic asymmetric 2×2 texture and nontrivial UVs check that render-only geometry isolation preserves the same material, map data and UV attribute during the draw callback. The browser mannequin supplies synthetic shader data, so this is not a pixel-match or seam-fidelity claim about real cooked costume textures.
 
-No texture-independent property-only shader has been established against this audit, so this prototype does **not** claim new sphere coverage. The same 97-path native audit needs to be re-run with separate measures for verified property-only spheres, exact model sections, and genuinely unsupported surfaces; the old 43 is not interchangeable with those new measures. The release remains on hold.
+No texture-independent property-only shader has been established against this audit, so this prototype does **not** claim new sphere coverage. The same 97-path native audit needs to be re-run with separate measures for verified property-only spheres, exact model sections, and genuinely unsupported surfaces; the old 43 is not interchangeable with those new measures. The prototype was reviewed under a release hold; subsequent release approval does not establish the outstanding native or in-game evidence.

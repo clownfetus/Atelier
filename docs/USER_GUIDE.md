@@ -683,15 +683,18 @@ is needed by a material in the Mod tray.
 3. **Save changes** copies just the changed values that match in Lobby.
    Check both paths in the Mod tray and tick both to export them together.
 
-On supported materials, the sphere shows your draft under preview lighting.
-Check the caption for omitted effects or cut-outs. Use **Retry preview** if
-loading fails. For a material that needs the model, inspect it in **Model
-Studio**. The small sphere in the Studio inspector and any cached Library
-thumbnail show the saved version.
+Textured materials need the model with its original UV layout. Open
+**Model Studio** in Assembly, select a verified material surface and choose
+**Isolate material preview**. When several parts share the material, click
+the exact part first. **Restore view** brings back the whole model without
+changing the camera or your edits. A material without a verified model
+binding cannot be isolated this way.
 
-When the sphere has a verified saved preview, focus **Peek at saved** and
-hold **P**, or click the button to toggle. Release **P** or press **Escape**
-to return to the draft. Peeking changes only the sphere preview.
+The standalone material editor reports when it cannot show a verified
+preview. A sphere is reserved for verified property-only materials; no
+such recipe is established in this release. If a preview fails to load
+and offers **Retry preview**, you can retry without saving. Preview lighting
+and shading can differ from the game.
 
 Editing the Lobby file directly leaves Gameplay alone. Restoring game defaults,
 replacing a material, assigning a texture and changing the dye switch apply

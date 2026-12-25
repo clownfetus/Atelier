@@ -5,6 +5,27 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+This patch is mostly about making Atelier feel more cohesive. The animations now follow what you're actually working on, without getting in the way of editing.
+
+### Motion and interface
+
+- **The Atelier mark has a new startup animation.** You can preview the startup, logo entrance and window-to-tray animations in Settings, or turn the motion down.
+- **Watch an edit become part of your mod.** When an editor closes after a successful save, the asset bundles into its mark piece and travels into the Mod tray. Texture, mesh, material, VFX and audio handoffs have their own cues.
+- Windows, menus, Library folders and progress indicators react more smoothly. The Mod tray and Library have more consistent controls, clearer counts and more room for filenames, including in smaller windows. Repatch stays centred as results arrive.
+- Atelier has a refreshed app icon. The actual brand mark hasn't changed.
+
+### Model Studio and materials
+
+- **Preview textures on the part that actually uses them.** In Assembly, select a material surface and choose **Isolate material preview**. If the material is shared by several parts, Atelier needs you to click the exact part first. It keeps the original geometry and UVs, and you can restore the full model without losing your edits or camera.
+- Material preview requests clean up old previews when you switch assets. Textured materials need their model rather than being stretched over a sphere. When Atelier can't verify a preview, it tells you instead of guessing. The preview can still differ from the game's final appearance.
+- Recovered missing costume options and Lobby previews for newer skins, and fixed incorrect equipment, material overrides and inactive effects in Model Studio.
+
+### Editing and exporting
+
+- Recolour drafts and undo history stay with you when switching tasks. Failed actions show their own retry feedback instead of announcing success.
+- Shared texture actions, Mod tray selections and deletion marks stay tied to the current project and asset. Export reviews keep your included and excluded edits separate.
+- Fixed some smaller issues with keyboard focus, menus, batch choices and import fields.
+
 ## 1.2.27 — 2026-12-23
 
 - Wait for the material editor to settle before checking both save animations
