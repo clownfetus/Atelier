@@ -5,6 +5,8 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+## 1.2.28 — 2026-12-25
+
 This patch is mostly about making Atelier feel more cohesive. The animations now follow what you're actually working on, without getting in the way of editing.
 
 ### Motion and interface
