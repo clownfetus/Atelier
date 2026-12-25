@@ -37,6 +37,24 @@ def _url(value):
     return source.path + "?" + urlencode(query)
 
 
+def contextual_preview(payload, indexed, revision):
+    """Choose truthful geometry rather than wrapping authored UVs around a ball.
+
+    No texture-free master has yet been verified for this preview. The prior
+    exact UV0 sample manifest remains available for diagnostic regression tests,
+    but a production material preview does not substitute it for baked mesh UVs.
+    """
+    slots = [name for name, path in (payload.get("textures") or {}).items() if path]
+    sources = payload.get("texture_sources") or ()
+    if slots or sources:
+        has_colour_id = any(_canon(name) == _COLOUR_ID for name in slots) or any(
+            _canon(source.get("slot")) == _COLOUR_ID for source in sources)
+        return {"ok": False, "previewKind": "model", "hasColourId": has_colour_id,
+                "reason": "This material uses textures. View its verified surface in Model Studio; a sphere would not preserve its UVs."}
+    return {"ok": False, "previewKind": "unavailable", "hasColourId": False,
+            "reason": "No verified property-only shader is available for a sphere preview."}
+
+
 def preview(payload, indexed, revision):
     """Return exact UV0 maps or an explicit fallback, never a guessed sphere."""
     surface = payload.get("surface") or {}

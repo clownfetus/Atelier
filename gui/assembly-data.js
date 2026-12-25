@@ -74,6 +74,18 @@ export function modelSections(objects, metadata) {
   return sections;
 }
 
+export function isolatedMaterialSection(sections, name, info, hit = null) {
+  // A texture source is evidence that this surface depends on authored UVs.
+  if (!Object.values(info?.textures || {}).some(Boolean) && !info?.texture_sources?.length) return null;
+  const matches = sections.filter(section => section.name === name && libraryBinding(section, info));
+  if (hit) {
+    const picked = hitSection(matches, hit);
+    return picked || null;
+  }
+  // No first-match guess when several model pieces share the material.
+  return matches.length === 1 ? matches[0] : null;
+}
+
 export function hitSection(sections, hit) {
   if (!hit) return null;
   return sections.find(section => section.object === hit.object && section.face.materialIndex === (hit.face?.materialIndex || 0)

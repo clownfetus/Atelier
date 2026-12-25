@@ -1,4 +1,4 @@
-import {assetKey, verifiedBinding, bindingNotice, boundTextures, libraryBinding, relatedMaterials, textureUsers, modelSections, hitSection} from './assembly-data.js';
+import {assetKey, verifiedBinding, bindingNotice, boundTextures, libraryBinding, relatedMaterials, textureUsers, modelSections, hitSection, isolatedMaterialSection} from './assembly-data.js';
 import {drawWorklight, worklightTarget} from './assembly-worklight.js';
 
 const $ = id => document.getElementById(id);
@@ -1033,5 +1033,17 @@ export function createAssemblyView(api) {
     schedule();
   },
     invalidateReferences() {effectsRequest?.abort();effectsRequest=null;effectResults.clear();},
+    materialPreviewSection(name, info) {
+      const {objects, metadata} = api.state();
+      return isolatedMaterialSection(modelSections(objects, metadata), name, info, surface);
+    },
+    isolateMaterialPreview(name, info) {
+      const target = this.materialPreviewSection(name, info);
+      if (!target || !api.previewIsolation?.set(target)) return false;
+      isolationOpener = target.id;
+      clearLink(); clearSurfaceLabel();
+      restorePreview.focus({preventScroll:true});
+      return true;
+    },
     active:() => active, selectedTexture:() => texture, selectedSurface:() => hitSection(sections, surface) ? surface : currentSection()};
 }

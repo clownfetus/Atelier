@@ -2602,7 +2602,27 @@ function buildMaterialInspector(names = Object.keys(matData)) {
   });
   heading.append(dismiss); editor.append(heading);
   const stamp = generation, project = viewportProject, gameRel = info.game_rel;
-  const ball = editableLink(info) && window.AtelierMaterialBallUI?.panel(oldBall, {gameRel, project,
+  const textureDriven = Object.values(info.textures || {}).some(Boolean) || !!info.texture_sources?.length;
+  const modelPreview = textureDriven && assembly?.active() && assembly.materialPreviewSection(name, info);
+  if (textureDriven && assembly?.active()) {
+    const hint = document.createElement('p');
+    hint.className = 'vp-inspector-hint';
+    hint.textContent = modelPreview && surfaceIsolation.canSet(modelPreview)
+      ? 'Preview this texture on its actual model surface.'
+      : 'This material uses textures. Select a verified model surface to isolate it.';
+    editor.append(hint);
+    if (modelPreview && surfaceIsolation.canSet(modelPreview)) {
+      const isolate = document.createElement('button');
+      isolate.type = 'button'; isolate.className = 'btn btn-small';
+      isolate.textContent = 'Isolate material preview';
+      isolate.addEventListener('click', () => {
+        if (generation !== stamp || selectedMaterial !== name || viewportProject !== project) return;
+        assembly.isolateMaterialPreview(name, matData[name]);
+      });
+      editor.append(isolate);
+    }
+  }
+  const ball = !textureDriven && editableLink(info) && window.AtelierMaterialBallUI?.panel(oldBall, {gameRel, project,
     current:() => stamp === generation && selectedMaterial === name && matData[name]?.game_rel === gameRel &&
       $('viewport-overlay').classList.contains('active')});
   if (!ball) window.AtelierMaterialBallUI?.unmount(oldBall);

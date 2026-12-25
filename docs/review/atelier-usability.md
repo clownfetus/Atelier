@@ -60,3 +60,13 @@ At `64b95a98`, 52 costumes across 24 heroes opened in the Windows GPU-backed Chr
 | Design System | No guidance change. The existing North Star, controls, motion dial and [asset handoffs](asset-handoffs.md) still apply. |
 | Mod Workflows | Updated the [costume capture procedure](../../.agents/skills/atelier-mod-workflows/references/hero-audit.md), its viewer probe, the [surface guide](../../.agents/skills/atelier-mod-workflows/references/surfaces.md) and [user guide](../USER_GUIDE.md). |
 | Release Verification | No guidance change. This is a draft review. Existing checks and the release hold remain in force. |
+
+### Follow-up prototype: authored geometry before a sphere
+
+The 24 December result (43/97 exact approximate UV0 sphere recipes) remains a historical **surface-sample** diagnostic, not proof that the materials are UV-independent. The production preview now defers textured materials to the model; it does not stretch their authored colour, normal, packed, custom or Colour ID textures over an arbitrary sphere. The layered Cosmic Warlock remains a model-only case. Model Studio already interprets its verified XKTex2/base/mask parameters using its own material logic; no new layer or mask packing is inferred by this prototype.
+
+In Assembly, use **Isolate material preview** on a verified material surface. It uses the existing render-only isolation filter, exact cooked component/import binding, mesh path, slot identity and chosen geometry group. A unique visible group may be used; several candidate groups require an explicit surface hit. Shared/unverified slots, stale bindings and hidden/effect-only geometry do not earn a preview shortcut. The existing restore control preserves camera, draft, project data and the existing model-renderer behaviour.
+
+The standalone editor cannot yet safely embed the same isolated model scene because it does not have an authoritative owning mesh/slot context for arbitrary Library materials. Its status tells the truth rather than inventing a model or sphere. Existing verified Library-to-Assembly handoffs remain available. A future dedicated embedded scene needs an exact reverse asset-to-mesh binding proof, isolated skinning and framing, cancellation/resource cleanup, and saved/draft parity. That is a separate architectural step.
+
+No texture-independent property-only shader has been established against this audit, so this prototype does **not** claim new sphere coverage. The same 97-path native audit needs to be re-run with separate measures for verified property-only spheres, exact model sections, and genuinely unsupported surfaces; the old 43 is not interchangeable with those new measures. The release remains on hold.
