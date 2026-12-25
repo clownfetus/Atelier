@@ -528,17 +528,21 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     }, 'as-play-pop');
   }
 
-  function popSeekPoint(wrap, fraction) {
+  function popSeekPoint(wrap, fraction, localY = null) {
     const motion = window.AtelierMotion;
     if (!motion?.isExpressive?.() || typeof motion.animate !== 'function' || !wrap?.isConnected) return null;
     wrap.querySelectorAll('.as-seek-pop').forEach(node => node.remove());
     const clamped = Math.max(0, Math.min(1, Number.isFinite(fraction) ? fraction : 0));
     const usableW = Math.max(1, (wrap.clientWidth || 0) - WAVE_INSET * 2);
     const x = WAVE_INSET + clamped * usableW;
+    const h = wrap.clientHeight || 0;
+    const topCss = Number.isFinite(localY) && h > 0
+      ? `${Math.max(14, Math.min(Math.max(14, h - 14), localY)).toFixed(1)}px`
+      : '50%';
     const pop = document.createElement('span');
     pop.className = 'as-seek-pop';
     pop.setAttribute('aria-hidden', 'true');
-    pop.style.cssText = `position:absolute;left:${x.toFixed(1)}px;top:6px;width:12px;height:12px;border-radius:999px;border:2px solid var(--acc);pointer-events:none;transform-origin:center;transform:translate(-50%,-50%);will-change:transform,opacity;z-index:3;`;
+    pop.style.cssText = `position:absolute;box-sizing:border-box;left:${x.toFixed(1)}px;top:${topCss};width:12px;height:12px;border-radius:999px;border:2px solid var(--acc);pointer-events:none;transform-origin:center;transform:translate(-50%,-50%);will-change:transform,opacity;z-index:3;`;
     wrap.appendChild(pop);
     const anim = motion.animate(pop, [
       { transform: 'translate(-50%, -50%) scale(0.45)', opacity: 0.95, offset: 0 },
@@ -2413,9 +2417,10 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       if (!e.isPrimary || e.button !== 0 || wrap.dataset.seekAvailable !== 'true') return;
       stopSkimSample();
       wrap.setPointerCapture(e.pointerId);
-      const frac = pointerFraction(e);
+      const r = wrap.getBoundingClientRect();
+      const frac = (e.clientX - r.left - WAVE_INSET) / Math.max(1, r.width - WAVE_INSET * 2);
       seekToFraction(frac);
-      popSeekPoint(wrap, frac);
+      popSeekPoint(wrap, frac, e.clientY - r.top);
     });
     wrap.addEventListener('pointermove', e => {
       if (wrap.hasPointerCapture(e.pointerId)) seekPointer(e);

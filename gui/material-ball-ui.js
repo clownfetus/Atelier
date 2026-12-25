@@ -518,10 +518,11 @@
             if (t >= 1) {
               light = 0;
             } else if (typeof springSolve === 'function') {
-              // Keep peak spring overshoot (1.0813 * 0.92 ≈ 0.995) inside the shader's [0, 1] range.
+              // Rising half springs crisply to 1.08353 * 0.92 ≈ 0.997 (inside shader [0, 1]);
+              // falling half uses a smooth monotonic decay so it never clamps flat at 0 early.
               light = t < 0.5
                 ? Math.max(0, Math.min(1, 0.92 * springSolve(t * 2, 0.62, 17)))
-                : Math.max(0, Math.min(1, 0.92 * (1 - springSolve((t - 0.5) * 2, 0.62, 17))));
+                : 0.92 * Math.pow(1 - (t - 0.5) * 2, 2.2);
             } else {
               light = Math.sin(Math.PI*t) ** 2;
             }

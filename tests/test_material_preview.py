@@ -543,24 +543,57 @@ class EyeRoutes(unittest.TestCase):
             self.assertEqual(status, 400)
 
 
-class MaterialBallSpringContract(unittest.TestCase):
-    def test_material_ball_spring_easing_contract(self):
-        ui = (ROOT / 'gui/material-ball-ui.js').read_text(encoding='utf-8')
-        self.assertIn('0.62, 17', ui)
-        self.assertIn('isExpressive', ui)
-        self.assertIn('springs?.solve', ui)
-        self.assertIn('clamp(0, 1', ui) if 'clamp(0, 1' in ui else self.assertIn('Math.max(0, Math.min(1', ui)
+class MaterialBallSpringBehavior(unittest.TestCase):
+    def test_interpolate_draft_clamps_overshoot_and_light_sweep_decays_smoothly(self):
         import subprocess
+        ui_path = json.dumps(str(ROOT / 'gui/material-ball-ui.js'))
+        springs_path = json.dumps(str(ROOT / 'gui/motion/springs.js'))
         script = (
-            "const fs=require('fs'),vm=require('vm');"
-            "const w={AtelierMotion:{},matchMedia:()=>({matches:false,addEventListener(){}}),"
-            "document:{hidden:false,documentElement:{dataset:{}},addEventListener(){},querySelectorAll:()=>[]},"
+            "const fs=require('fs'),vm=require('vm'),assert=require('assert');"
+            "const state={mode:'full',palette:'studio',hidden:false,reduced:false,forced:false};"
+            "const w={AtelierMotion:{},"
+            "AtelierMotionPolicy:{mode:()=>state.mode,query:()=>({matches:false,addEventListener(){}})},"
+            "matchMedia:()=>({matches:false,addEventListener(){}}),"
+            "document:{get hidden(){return state.hidden;},documentElement:{dataset:{get palette(){return state.palette;},get motionMode(){return state.mode;}}},addEventListener(){},querySelectorAll:()=>[]},"
             "addEventListener(){},MutationObserver:class{observe(){}}};"
             "w.window=w;vm.createContext(w);"
-            f"vm.runInContext(fs.readFileSync({json.dumps(str(ROOT / 'gui/motion/springs.js'))},'utf8'),w);"
+            f"vm.runInContext(fs.readFileSync({springs_path},'utf8'),w);"
+            f"const ui=fs.readFileSync({ui_path},'utf8');"
+            "const helpers=ui.slice(ui.indexOf('const paramKey ='),ui.indexOf('function liveSignature('));"
+            "const interp=ui.slice(ui.indexOf('function interpolateDraft('),ui.indexOf('function schedule('));"
+            "const sweepStart=ui.indexOf('light = t < 0.5');"
+            "const sweepExpr=ui.slice(sweepStart,ui.indexOf(';',sweepStart));"
+            "vm.runInContext(helpers+interp,w);"
+            "const tintRow={name:'BaseColorTint',rgba:[8,0,1,1]};"
+            "const roughRow={name:'Roughness',value:1};"
+            "const metalRow={name:'Metallic',value:0};"
+            "const normRow={name:'NormalIntensity',value:2};"
+            "const target={colors:[tintRow],scalars:[roughRow,metalRow,normRow]};"
+            "const changed={tint:[[0,1,0],[8,0,1]],roughness:[0,1],metallic:[1,0],normalIntensity:[0,2]};"
+            "const overshoot=w.AtelierMotion.springs.solve(0.24,0.62,17);"
+            "assert(overshoot>1.07,'expected overshoot, got '+overshoot);"
+            "const mid=w.interpolateDraft(target,changed,overshoot);"
+            "assert.strictEqual(mid.colors[0].rgba[0],8);"
+            "assert.strictEqual(mid.colors[0].rgba[1],0);"
+            "assert.strictEqual(mid.scalars[0].value,1);"
+            "assert.strictEqual(mid.scalars[1].value,0);"
+            "assert.strictEqual(mid.scalars[2].value,2);"
+            "const settled=w.interpolateDraft(target,changed,1);"
+            "assert.deepStrictEqual([...settled.colors[0].rgba],[8,0,1,1]);"
+            "assert.deepStrictEqual(Array.from(settled.scalars,s=>s.value),[1,0,2]);"
+            # Evaluate the actual lightSweep formula across t in [0, 1].
+            "const evalLight=new Function('t','springSolve','let light=0;'+sweepExpr+';return light;');"
             "const solve=w.AtelierMotion.springs.solve;"
-            "let peak=0;for(let i=0;i<=100;i++)peak=Math.max(peak,0.92*solve(i/100,0.62,17));"
-            "if(!(peak>0.92&&peak<=1.0))throw Error('lightSweep peak '+peak);"
+            "let risePeak=0,prevFall=Infinity;"
+            "for(let i=1;i<=100;i++){"
+            "  const t=i/100;"
+            "  if(t>=1){assert.strictEqual(evalLight(1,solve),0);continue;}"
+            "  const v=evalLight(t,solve);"
+            "  if(t<0.5){risePeak=Math.max(risePeak,v);assert(v>=0 && v<=1);}"
+            "  else{assert(v>0,'falling half clamped to 0 early at t='+t);assert(v<prevFall,'falling half not monotonic at t='+t);prevFall=v;}"
+            "}"
+            "assert(risePeak>0.99 && risePeak<=1.0,'risePeak '+risePeak);"
+            "assert(Math.abs(evalLight(0.5,solve)-0.92)<1e-6);"
         )
         result = subprocess.run(['node', '-e', script], capture_output=True, text=True, timeout=15)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
