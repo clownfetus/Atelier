@@ -270,6 +270,7 @@ def run_material_save_motion_checks(page, context, url, report, checks):
         clear_toasts()
         response['defer'] = True
         open_editor('MI_Save_feedback')
+        wait_for_stationary_editor()
         save = start_save()
         for theme in ('light', 'dark'):
             material_page.locator('#settings-theme').evaluate('(el,value)=>{el.value=value;el.dispatchEvent(new Event("change"));}', theme)
@@ -283,6 +284,11 @@ def run_material_save_motion_checks(page, context, url, report, checks):
             material_page.screenshot(path=str(report / f'material-save-saving-{theme}.png'), animations='disabled')
         save.fulfill(json={'ok': True, 'inten_saved': True})
         material_page.evaluate('materialSavePending')
+        # Wait for the toast's own entrance spring so we measure the settled 59 × 40 CSS slot.
+        material_page.wait_for_function("""() => {
+          const toast = document.querySelector('#toast-area [data-atelier-motion="glyph"][data-glyph-state="success"]')?.closest('.toast');
+          return !!toast && toast.getAnimations().every(a => a.animationName !== 'toast-spring-scale' && a.animationName !== 'toast-unfold');
+        }""", timeout=4000)
         for theme in ('light', 'dark'):
             material_page.locator('#settings-theme').evaluate('(el,value)=>{el.value=value;el.dispatchEvent(new Event("change"));}', theme)
             box = state_toasts('success').bounding_box()
