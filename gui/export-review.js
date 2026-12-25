@@ -59,20 +59,27 @@
     else flushRelay();
   }
   function makeRoom(arriving) {
-    // Give the already landed pieces a small, one-shot physical response to
-    // the new piece. They all settle at the original animation's starting pose.
-    const nudge = {texture:[-12, 7], mesh:[15, -13], material:[5, 15]};
+    // Give the already landed pieces a punchier spring-driven response to the
+    // new piece. They overshoot slightly and settle at the pre-cocked B1 pose.
+    const nudge = {texture:[-16, 9], mesh:[19, -15], material:[7, 18]};
     const moves = [];
+    const springFrames = window.AtelierMotion?.springs?.frames;
     for (const socket of relayLayer.querySelectorAll('[data-docked]')) {
       if (socket === arriving) continue;
       const [x, y] = nudge[socket.dataset.relaySocket];
       const spring = socket.querySelector('[data-relay-spring]');
-      moves.push(spring.animate([
-        {transform:'translate(0px,0px)', easing:'cubic-bezier(.22,.68,.4,1)'},
-        {transform:'translate(' + x + 'px,' + y + 'px)', offset:.42, easing:'ease-in-out'},
-        {transform:'translate(' + -x*.12 + 'px,' + -y*.12 + 'px)', offset:.78, easing:'ease-out'},
-        {transform:'translate(0px,0px)'},
-      ], {duration:184}));
+      const frames = springFrames
+        ? springFrames(v => {
+            const k = v < 0.35 ? v / 0.35 : 1 - (v - 0.35) / 0.65;
+            return {transform:'translate(' + (x * k).toFixed(2) + 'px,' + (y * k).toFixed(2) + 'px)'};
+          }, {preset:'pop', steps:16})
+        : [
+            {transform:'translate(0px,0px)', easing:'cubic-bezier(.22,.68,.4,1)'},
+            {transform:'translate(' + x + 'px,' + y + 'px)', offset:.36, easing:'ease-in-out'},
+            {transform:'translate(' + (-x * .18).toFixed(2) + 'px,' + (-y * .18).toFixed(2) + 'px)', offset:.74, easing:'ease-out'},
+            {transform:'translate(0px,0px)'},
+          ];
+      moves.push(spring.animate(frames, {duration:220}));
     }
     if (!moves.length) return;
     stageHost.dataset.relayFitting = '';
@@ -95,11 +102,20 @@
     const spring = arriving?.querySelector('[data-relay-spring]');
     if (!spring || typeof spring.animate !== 'function') return;
     relaySeat?.cancel();
-    const anim = spring.animate([
-      {transform:'translate(0px,2.2px) scale(1.03)', easing:'cubic-bezier(.22,.68,.4,1)'},
-      {transform:'translate(0px,-0.6px) scale(.992)', offset:.58, easing:'ease-out'},
-      {transform:'translate(0px,0px) scale(1)'},
-    ], {duration:136});
+    const springFrames = window.AtelierMotion?.springs?.frames;
+    const frames = springFrames
+      ? springFrames(v => {
+          const dy = 4.6 * (1 - v);
+          const sx = 1.10 - 0.10 * v;
+          const sy = 0.90 + 0.10 * v;
+          return {transform:'translate(0px,' + dy.toFixed(2) + 'px) scale(' + sx.toFixed(4) + ',' + sy.toFixed(4) + ')'};
+        }, {preset:'pop', steps:16})
+      : [
+          {transform:'translate(0px,4.6px) scale(1.10,0.90)', easing:'cubic-bezier(.22,.68,.4,1)'},
+          {transform:'translate(0px,-1.2px) scale(.97,1.03)', offset:.56, easing:'ease-out'},
+          {transform:'translate(0px,0px) scale(1,1)'},
+        ];
+    const anim = spring.animate(frames, {duration:240});
     relaySeat = anim;
     anim.finished.then(() => { if (relaySeat === anim) relaySeat = null; }, () => {});
   }
@@ -129,17 +145,28 @@
     flight.append(arriving);
     const startScale = Math.min(.55, 17 / Math.max(target.width, target.height));
     const dx = x - point.x, dy = y - point.y;
-    const ctrlX = point.x + dx * .54;
-    const ctrlY = Math.min(point.y, y) - Math.min(34, Math.max(12, dist * .14));
-    const tilt = Math.max(-8.5, Math.min(8.5, (dx >= 0 ? -1 : 1) * Math.min(8, dist / 46)));
+    const ctrlX = point.x + dx * .52;
+    const ctrlY = Math.min(point.y, y) - Math.min(82, Math.max(32, dist * .28));
+    const tilt = Math.max(-10, Math.min(10, (dx >= 0 ? -1 : 1) * Math.min(9.5, dist / 40)));
     const arcFrame = t => {
       const u = 1 - t;
       const bx = u * u * point.x + 2 * u * t * ctrlX + t * t * x;
       const by = u * u * point.y + 2 * u * t * ctrlY + t * t * y;
+      const vx = 2 * u * (ctrlX - point.x) + 2 * t * (x - ctrlX);
+      const vy = 2 * u * (ctrlY - point.y) + 2 * t * (y - ctrlY);
+      const tangDeg = Math.atan2(vy, vx) * 180 / Math.PI;
+      const env = Math.sin(Math.PI * t);
       const s = startScale + (1 - startScale) * (1 - u * u);
+      const stretch = 1 + 0.20 * env;
+      const squash = 1 - 0.16 * env;
       const rot = tilt * u * u;
-      return 'translate3d(' + (bx - x).toFixed(2) + 'px,' + (by - y).toFixed(2) + 'px,0) rotate(' +
-        rot.toFixed(2) + 'deg) scale(' + s.toFixed(4) + ')';
+      const tx = (bx - x).toFixed(2), ty = (by - y).toFixed(2);
+      if (t <= 0 || t >= 1) {
+        return 'translate3d(' + tx + 'px,' + ty + 'px,0) rotate(' + rot.toFixed(2) + 'deg) scale(' +
+          s.toFixed(4) + ',' + s.toFixed(4) + ')';
+      }
+      return 'translate3d(' + tx + 'px,' + ty + 'px,0) rotate(' + tangDeg.toFixed(1) + 'deg) scale(' +
+        (s * stretch).toFixed(4) + ',' + (s * squash).toFixed(4) + ') rotate(' + (-tangDeg + rot).toFixed(1) + 'deg)';
     };
     const origin = arcFrame(0);
     Object.assign(flight.style, {left:box.left+'px', top:box.top+'px', width:box.width+'px', height:box.height+'px',
@@ -168,12 +195,15 @@
     try {
       animation = flight.animate([
         {transform:origin},
-        {transform:arcFrame(.22), offset:.22},
-        {transform:arcFrame(.46), offset:.46},
+        {transform:arcFrame(.14), offset:.14},
+        {transform:arcFrame(.28), offset:.28},
+        {transform:arcFrame(.42), offset:.42},
+        {transform:arcFrame(.56), offset:.56},
         {transform:arcFrame(.70), offset:.70},
-        {transform:arcFrame(.88), offset:.88},
-        {transform:'translate3d(0px,0px,0) rotate(0deg) scale(1)'},
-      ], {duration:290, fill:'forwards', easing:'cubic-bezier(.22,.72,.23,1)'});
+        {transform:arcFrame(.82), offset:.82},
+        {transform:arcFrame(.92), offset:.92},
+        {transform:'translate3d(0px,0px,0) rotate(0deg) scale(1,1)'},
+      ], {duration:340, fill:'forwards', easing:'cubic-bezier(.20,.74,.22,1)'});
       animation.finished.then(() => done(true), () => done());
       const verify = () => {
         if (!stillValid()) return done();
@@ -594,8 +624,8 @@
         clearRelay();
         if (valid() && canRelay()) {
           endNorthStar = contacts.length
-            ? window.AtelierNorthStar?.playStage(stageHost, {contacts})
-            : window.AtelierNorthStar?.playStage(stageHost);
+            ? window.AtelierNorthStar?.playStage(stageHost, {contacts, stageSuccess: true})
+            : window.AtelierNorthStar?.playStage(stageHost, {stageSuccess: true});
         }
       };
       if (relayFlight || relayFit) {
@@ -605,7 +635,7 @@
         relayFlight?.speed();
         relayFit?.speed();
       } else play();
-    } else if (eligible) endNorthStar = window.AtelierNorthStar?.playStage(stageHost);
+    } else if (eligible) endNorthStar = window.AtelierNorthStar?.playStage(stageHost, {stageSuccess: true});
     if (mode === 'calm') panel.dataset.worklight = mode;
   }
   // The glyph is decorative; status text stays the accessible record of the build.

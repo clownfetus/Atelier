@@ -66,13 +66,33 @@
       // An old project's result belongs to its toast, not the newly selected project's button.
       if (project !== window.atelierProject?.()) { run.dispose(); return; }
       run.glyph?.set(state);
+      if (window.AtelierMotion?.isExpressive?.() && button?.isConnected) {
+        const amp = state === 'success' ? 0.08 : 0.045;
+        const frames = [
+          {transform: 'scale(1)', offset: 0, easing: 'cubic-bezier(0.22, 1, 0.36, 1)'},
+          ...window.AtelierMotion.springs.frames(
+            v => ({transform: `scale(${(1 + amp - amp * v).toFixed(4)})`}),
+            {preset: 'pop', steps: 14}
+          ).map((frame, idx, arr) => ({...frame, offset: 0.14 + 0.86 * (idx / (arr.length - 1))})),
+        ];
+        window.AtelierMotion.animate(button, frames, {duration: 300}, 'export-result-pulse');
+      }
       clearTimeout(run.timer);
       run.timer = setTimeout(() => {
         if (runs.get(button) !== run) return;
-        // The glyph doesn't fade: it goes, and the plain icon opens upwards out of its slot's bottom edge (P4b.7).
+        // The glyph doesn't fade: it goes, and the plain icon springs back cleanly in Full (unfolds in Calm).
         run.dispose();
-        if (document.hidden || window.AtelierMotionPolicy?.allows(1) === false) return;
-        try { window.AtelierMotion?.unfold?.(slot?.firstElementChild, 'bottom'); }
+        const icon = slot?.firstElementChild;
+        if (document.hidden || window.AtelierMotionPolicy?.allows(1) === false || !icon) return;
+        if (window.AtelierMotion?.isExpressive?.()) {
+          const frames = window.AtelierMotion.springs.frames(
+            v => ({transform: `scale(${(0.45 + 0.55 * v).toFixed(4)})`}),
+            {preset: 'pop', steps: 16}
+          );
+          window.AtelierMotion.animate(icon, frames, {duration: 280}, 'export-icon-return');
+          return;
+        }
+        try { window.AtelierMotion?.unfold?.(icon, 'bottom'); }
         catch (_) { /* The icon is already showing. */ }
       }, RESULT_HOLD);
     };

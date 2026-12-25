@@ -160,6 +160,28 @@
       }
     }
     root.querySelector('[data-preview-logo]').addEventListener('click', () => playLogo(root));
+    const bootBtn = root.querySelector('[data-preview-boot]');
+    if (bootBtn) {
+      const syncBoot = () => {
+        bootBtn.disabled = window.AtelierNorthStar?.mode?.() !== 'full' || document.hidden;
+      };
+      bootBtn.addEventListener('click', () => {
+        window.AtelierNorthStar?.playBoot?.({preview: true});
+      });
+      const media = window.AtelierMotionPolicy?.query?.() || matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)');
+      const bootObs = new MutationObserver(syncBoot);
+      bootObs.observe(document.documentElement, {attributes: true, attributeFilter: ['data-palette', 'data-motion-mode']});
+      const lifecycle = new AbortController();
+      const {signal} = lifecycle;
+      window.addEventListener('atelier:preferences', syncBoot, {signal});
+      document.addEventListener('visibilitychange', syncBoot, {signal});
+      media.addEventListener('change', syncBoot, {signal});
+      window.addEventListener('pagehide', () => {
+        lifecycle.abort();
+        bootObs.disconnect();
+      }, {once: true});
+      syncBoot();
+    }
     const firstSeen = new IntersectionObserver(entries => {
       if (!entries.some(entry => entry.isIntersecting)) return;
       firstSeen.disconnect();

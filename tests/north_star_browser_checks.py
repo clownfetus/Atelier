@@ -11,6 +11,13 @@ CANON = "a5b5bbe5324a032971234af3dd72c6f75bc7ad4532117c0c3800bbe44fbacd59"
 def run(page, report=None):
     brand = page.locator('#topbar .studio-brand')
     page.evaluate("document.querySelectorAll('#project-overlay,#setup-overlay').forEach(e=>e.classList.remove('active'))")
+    timing = page.evaluate("""() => ({
+      duration: AtelierNorthStar.duration,
+      impactMs: AtelierNorthStar.impactMs,
+      screenMs: AtelierNorthStar.screenMs,
+      hasPlayBoot: typeof AtelierNorthStar.playBoot === 'function',
+    })""")
+    assert timing == {'duration': 2200, 'impactMs': 1670, 'screenMs': 1810, 'hasPlayBoot': True}, timing
     expect(brand).to_have_attribute("role", "button")
     position = brand.bounding_box()
     brand.focus()
@@ -88,8 +95,8 @@ def run(page, report=None):
       return original === document.querySelector('canvas.north-star-stage') && !!original;
     }""", ok), 'Feedback, wheel, click-away and duplicate result must not interrupt the same canvas'
     if report:
-        # Canonical contact is 570 ms into the one-shot replay.
-        page.wait_for_timeout(620)
+        # Canonical B1 contact is 1670 ms into the full one-shot replay.
+        page.wait_for_timeout(1720)
         page.screenshot(path=str(report / 'export-stage-contact.png'))
     expect(stage.locator("canvas.north-star-stage")).to_have_count(0, timeout=4000)
     assert stage.bounding_box() == before, 'The settled mark must keep the same stage'
@@ -215,11 +222,11 @@ def check_contact_frames(page):
           return host.querySelector('canvas')?.toDataURL();
         }
         stop = AtelierNorthStar.playStage(host);
-        const fit = frame(380), impact = frame(570), screen = frame(710);
+        const fit = frame(1180), impact = frame(1670), screen = frame(1810);
         stop();
         stop = AtelierNorthStar.playStage(host, {contacts:['material']});
-        return [frame(0) === fit, frame(375) === impact, frame(687) === screen,
-                frame(1420) === undefined];
+        return [frame(0) === fit, frame(490) === impact, frame(630) === screen,
+                frame(1020) === undefined];
       } finally {
         stop?.();
         host.remove();
@@ -277,6 +284,14 @@ def run_relay(page, report=None):
     event('mesh', 'B/Meshes/Body', 2, 2, 0 if report else None)
     expect(flight).to_have_count(1)
     expect(flight).to_have_attribute('data-export-relay-flight','mesh')
+    relay_arc = flight.evaluate("""node => {
+      const anim = node.getAnimations()[0];
+      if (!anim) return null;
+      const frames = anim.effect.getKeyframes();
+      return {count: frames.length, duration: anim.effect.getTiming().duration,
+        hasStretch: frames.some(k => /scale\\([^,]+,[^)]+\\)/.test(k.transform || ''))};
+    }""")
+    assert relay_arc and relay_arc['count'] >= 7 and relay_arc['hasStretch'], relay_arc
     expect(page.locator('#export-job-stage .export-relay-label')).to_have_attribute('title','B/Meshes/Body')
     if report:
         # Freeze only local visual evidence; production uses live SVG with WAAPI.
@@ -435,36 +450,37 @@ def check_assembly_preview(page):
     page.set_viewport_size({"width": 600, "height": 550})
     view.locator('summary').click()
     expect(view.locator('canvas')).to_be_in_viewport(ratio=0.99)
-    expect(view.locator('[data-time="570"]')).to_be_in_viewport(ratio=0.99)
+    expect(view.locator('[data-time="1670"]')).to_be_in_viewport(ratio=0.99)
+    expect(view.locator('[data-time="1810"]')).to_be_visible()
     page.set_viewport_size(original_size)
     view.scroll_into_view_if_needed()
     canvas = view.locator('canvas')
     play = view.locator('[data-play]')
     slider = view.get_by_role('slider')
     contact = view.get_by_role('button', name='Contact close-up')
-    expect(slider).to_have_value('1800')
+    expect(slider).to_have_value('2200')
     rest = canvas.evaluate("node => node.toDataURL()")
     view.get_by_role('button', name='Impact').click()
-    expect(slider).to_have_value('570')
+    expect(slider).to_have_value('1670')
     impact = canvas.evaluate("node => node.toDataURL()")
     contact.click()
     expect(contact).to_have_attribute('aria-pressed', 'true')
     assert canvas.evaluate("node => node.toDataURL()") != impact
     slider.press("ArrowRight")
-    expect(slider).to_have_value('571')
+    expect(slider).to_have_value('1671')
     view.get_by_role('button', name='Halftone').click()
-    expect(slider).to_have_value('710')
+    expect(slider).to_have_value('1810')
     view.get_by_role('combobox').select_option('0.25')
     contact_x = contact.bounding_box()['x']
     play.click()
     expect(play).to_have_text('Pause')
     assert abs(contact.bounding_box()['x'] - contact_x) < 1
-    page.wait_for_function("document.querySelector('#assembly-preview input').valueAsNumber > 710")
+    page.wait_for_function("document.querySelector('#assembly-preview input').valueAsNumber > 1810")
     play.click()
     expect(play).to_have_text('Resume')
     play.press('Escape')
     expect(play).to_be_focused()
-    expect(slider).to_have_value('1800')
+    expect(slider).to_have_value('2200')
     assert canvas.evaluate("node => node.toDataURL()") == rest
     play.click()
     play.press('Escape')
@@ -473,14 +489,24 @@ def check_assembly_preview(page):
     play.click()
     page.emulate_media(forced_colors='active')
     expect(play).to_be_disabled()
-    expect(slider).to_have_value('1800')
+    expect(slider).to_have_value('2200')
     page.emulate_media(forced_colors='none', reduced_motion='reduce')
     expect(slider).to_be_disabled()
     page.emulate_media(reduced_motion='no-preference')
+    boot_btn = page.locator('#motion-preview [data-preview-boot]')
+    expect(boot_btn).to_have_text('B1 Boot / Clamp')
     for mode in ('calm', 'off', 'full'):
         page.locator('#settings-motion').select_option(mode, force=True)
         expect(play).to_be_enabled(enabled=mode == 'full')
-        expect(slider).to_have_value('1800')
+        expect(boot_btn).to_be_enabled(enabled=mode == 'full')
+        expect(slider).to_have_value('2200')
+    boot_btn.click()
+    expect(page.locator('#atelier-boot-stage')).to_be_visible()
+    dismissed = page.evaluate("""() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true}));
+      return document.getElementById('atelier-boot-stage') === null;
+    }""")
+    assert dismissed, 'B1 Boot / Clamp preview must dismiss synchronously on keydown'
     play.click()
     view.locator('summary').click()
     expect(play).to_have_text('Replay')
