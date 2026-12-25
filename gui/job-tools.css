@@ -157,7 +157,12 @@
 /* Live job controls are actionable from their first layout. Keep the
    working edge and Skip/Cancel targets stationary while the scrim fades
    and the report unfolds, including the shared Full-motion entrance. */
-#repatch-overlay[data-scope="folder"] .repatch-modal { align-self: flex-start; }
+#repatch-overlay[data-scope="folder"] .repatch-modal {
+  align-self: flex-start;
+  /* Keep the same horizontal centre even if the overlay's entrance briefly
+     lays out as a block before its flex alignment becomes available. */
+  margin-inline: auto;
+}
 #repatch-overlay[data-scope="folder"] > .repatch-modal,
 #job-overlay > .job-modal {
   translate: none;
