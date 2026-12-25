@@ -704,11 +704,8 @@ async function findAnimatedNameplateTexture(path) {
 document.getElementById('library-specimen-copy').addEventListener('click', async event => {
   if (!librarySpecimen) return;
   const btn = event.currentTarget;
-  const beforeToasts = document.querySelectorAll('#toast-area .toast.warning').length;
-  await copyLibraryPath(librarySpecimen.path);
-  const warnings = [...document.querySelectorAll('#toast-area .toast.warning')];
-  const failed = warnings.length > beforeToasts && warnings.some(t => /could not copy/i.test(t.textContent || ''));
-  if (!failed) window.AtelierPolish?.confirmAction?.(btn);
+  const copied = await copyLibraryPath(librarySpecimen.path);
+  if (copied) window.AtelierPolish?.confirmAction?.(btn);
 });
 const libraryLoading = document.querySelector('#grid-area > .library-loading');
 function renderLibraryBanner(path) {

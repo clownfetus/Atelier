@@ -127,8 +127,28 @@
   box-shadow: var(--studio-elevation-card);
   z-index: 4;
 }
+@keyframes changelog-version-shimmer {
+  from { transform: translateX(-120%) skewX(-18deg); }
+  to   { transform: translateX(220%) skewX(-18deg); }
+}
 .changelog-version.is-shimmering {
   position: relative;
   overflow: hidden;
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) #changelog-overlay.active .changelog-version::after {
+    content: none;
+    animation: none;
+  }
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) #changelog-overlay.active .changelog-version.is-shimmering::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    width: 55%;
+    pointer-events: none;
+    background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, currentColor 32%, transparent) 50%, transparent 100%);
+    background-size: 100% 100%;
+    animation: changelog-version-shimmer 520ms cubic-bezier(0.22, 1, 0.36, 1) 1 both;
+  }
 }
 @media (prefers-reduced-motion: reduce) { .rolling-change,.activity-ring.indeterminate,.toast-timed::after { animation:none; } }

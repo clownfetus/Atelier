@@ -105,8 +105,14 @@ class PixelChromeTests(unittest.TestCase):
                     }.get(path)
                     if payload is not None:
                         route.fulfill(json=payload)
-                    elif path.startswith('/api/catalogue/'):
-                        route.fulfill(status=404, body='Not found')
+                    elif path.startswith('/api/catalogue/') or path in ('/api/preview', '/api/thumb'):
+                        if route.request.resource_type == 'image' or path in ('/api/preview', '/api/thumb'):
+                            route.fulfill(status=200, content_type='image/png', body=bytes.fromhex(
+                                '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489'
+                                '0000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082'
+                            ))
+                        else:
+                            route.fulfill(json={})
                     else:
                         route.continue_()
 
@@ -124,7 +130,9 @@ class PixelChromeTests(unittest.TestCase):
                         context.route('https://**', lambda route: route.fulfill(json={}))
                         page = context.new_page()
                         errors = []
+                        console_errors = []
                         page.on('pageerror', lambda err: errors.append(str(err)))
+                        page.on('console', lambda msg: console_errors.append(msg.text) if msg.type == 'error' else None)
 
                         page.goto(url)
                         page.wait_for_selector('#grid-area .card')
@@ -263,15 +271,95 @@ class PixelChromeTests(unittest.TestCase):
                             self.assertEqual(tf, 'none', f'Card hover should be flat in {label}, got {tf}')
                         page.evaluate("() => { document.querySelector('[data-theme-preset=\"studio\"]')?.click(); const m = document.getElementById('settings-motion'); m.value = 'full'; m.dispatchEvent(new Event('change')); }")
 
-                        # Folder emblem hover performance in Full vs Off
+                        # Folder emblem hover performance in Full, Calm, Off, and contrast
                         tex_card = page.locator('#grid-area .card[data-library-path="Textures"]').first
                         tex_card.hover()
                         page.wait_for_timeout(60)
-                        emb_anim = tex_card.evaluate("""el => {
+                        emb_full = tex_card.evaluate("""el => {
                             const svg = el.querySelector('svg[data-emblem]');
                             return svg ? svg.getAnimations({subtree: true}).length : 0;
                         }""")
-                        self.assertGreater(emb_anim, 0, 'Expected folder emblem hover animation in Full mode')
+                        self.assertGreater(emb_full, 0, 'Expected folder emblem hover animation in Full mode')
+
+                        page.evaluate("() => { const m = document.getElementById('settings-motion'); m.value = 'calm'; m.dispatchEvent(new Event('change')); }")
+                        tex_card.hover()
+                        page.wait_for_timeout(60)
+                        emb_calm = tex_card.evaluate("""el => {
+                            const svg = el.querySelector('svg[data-emblem]');
+                            return {
+                                keyframeAnims: svg ? svg.getAnimations({subtree: true}).filter(a => a.constructor?.name === 'CSSAnimation').length : 0,
+                                transform: svg ? getComputedStyle(svg.firstElementChild).transform : 'none',
+                            };
+                        }""")
+                        self.assertEqual(emb_calm['keyframeAnims'], 0, emb_calm)
+
+                        for label, switch_js in [
+                            ('off', "() => { const m = document.getElementById('settings-motion'); m.value = 'off'; m.dispatchEvent(new Event('change')); }"),
+                            ('contrast', "() => { const m = document.getElementById('settings-motion'); m.value = 'full'; m.dispatchEvent(new Event('change')); document.querySelector('[data-theme-preset=\"contrast\"]')?.click(); }"),
+                        ]:
+                            page.evaluate(switch_js)
+                            tex_card.hover()
+                            page.wait_for_timeout(60)
+                            emb_still = tex_card.evaluate("""el => {
+                                const svg = el.querySelector('svg[data-emblem]');
+                                return {
+                                    anims: svg ? svg.getAnimations({subtree: true}).length : 0,
+                                    transform: svg ? getComputedStyle(svg.firstElementChild).transform : 'none',
+                                };
+                            }""")
+                            self.assertEqual(emb_still['anims'], 0, (label, emb_still))
+                            self.assertEqual(emb_still['transform'], 'none', (label, emb_still))
+                        page.evaluate("() => { document.querySelector('[data-theme-preset=\"studio\"]')?.click(); const m = document.getElementById('settings-motion'); m.value = 'full'; m.dispatchEvent(new Event('change')); }")
+
+                        # Verify enhancements.js detent stays flat & still in contrast, reduced-motion, and forced-colors
+                        detent_contrast = page.evaluate("""async () => {
+                            document.querySelector('[data-theme-preset="contrast"]')?.click();
+                            const host = document.getElementById('app-pages');
+                            const plate = host.querySelector('.at-detent-plate');
+                            const buttons = [...host.querySelectorAll('button')];
+                            buttons[0].setAttribute('aria-current', 'false');
+                            buttons[1].setAttribute('aria-current', 'page');
+                            await new Promise(requestAnimationFrame);
+                            await new Promise(requestAnimationFrame);
+                            const anims = plate.getAnimations().length;
+                            buttons[1].setAttribute('aria-current', 'false');
+                            buttons[0].setAttribute('aria-current', 'page');
+                            await new Promise(requestAnimationFrame);
+                            await new Promise(requestAnimationFrame);
+                            document.querySelector('[data-theme-preset="studio"]')?.click();
+                            return anims;
+                        }""")
+                        self.assertEqual(detent_contrast, 0, detent_contrast)
+
+                        for media_label, media_kwargs in [
+                            ('reduced_motion', {'reduced_motion': 'reduce', 'forced_colors': 'none'}),
+                            ('forced_colors', {'reduced_motion': 'no-preference', 'forced_colors': 'active'}),
+                        ]:
+                            page.emulate_media(**media_kwargs)
+                            media_state = page.evaluate("""async () => {
+                                const host = document.getElementById('app-pages');
+                                const plate = host.querySelector('.at-detent-plate');
+                                const buttons = [...host.querySelectorAll('button')];
+                                buttons[0].setAttribute('aria-current', 'false');
+                                buttons[1].setAttribute('aria-current', 'page');
+                                await new Promise(requestAnimationFrame);
+                                await new Promise(requestAnimationFrame);
+                                const detentAnims = plate.getAnimations().length;
+                                buttons[1].setAttribute('aria-current', 'false');
+                                buttons[0].setAttribute('aria-current', 'page');
+                                const btn = document.getElementById('library-specimen-copy');
+                                AtelierPolish.confirmAction(btn);
+                                const confirmed = btn.dataset.confirmed || null;
+                                return {detentAnims, confirmed};
+                            }""")
+                            card.hover()
+                            page.wait_for_timeout(80)
+                            card_tf = card.evaluate('el => getComputedStyle(el).transform')
+                            self.assertEqual(media_state['detentAnims'], 0, (media_label, media_state))
+                            self.assertIsNone(media_state['confirmed'], (media_label, media_state))
+                            self.assertEqual(card_tf, 'none', (media_label, card_tf))
+                        page.emulate_media(reduced_motion='no-preference', forced_colors='none')
+                        page.evaluate("() => { document.querySelector('[data-theme-preset=\"studio\"]')?.click(); const m = document.getElementById('settings-motion'); m.value = 'full'; m.dispatchEvent(new Event('change')); }")
 
                         # 4. Breadcrumb pop, project switch chip pop, pinArc + sparks, Ctrl+K <= 8 cascade,
                         #    Mods drawer spring-drop, Mod tray Ctrl+Click .sb-bulk entrance
@@ -297,14 +385,15 @@ class PixelChromeTests(unittest.TestCase):
                             btn.click();
                             await new Promise(requestAnimationFrame);
                             await new Promise(requestAnimationFrame);
-                            await new Promise(r => setTimeout(r, 80));
+                            const immediateSparks = document.querySelectorAll('[data-pixel-spark]').length;
+                            await new Promise(r => setTimeout(r, 320));
                             const chip = document.querySelector('#home-pins .library-pin-chip[data-pin-path="Maps"]');
-                            const tokens = document.querySelectorAll('.at-elastic-token').length;
-                            const sparks = document.querySelectorAll('[data-pixel-spark]').length;
-                            return {hasChip: !!chip, tokens, sparks, chipAnims: chip ? chip.getAnimations().length : 0};
+                            const arrivalSparks = document.querySelectorAll('[data-pixel-spark]').length;
+                            return {hasChip: !!chip, immediateSparks, arrivalSparks};
                         }""")
                         self.assertTrue(pin_sparks['hasChip'], pin_sparks)
-                        self.assertTrue(pin_sparks['tokens'] > 0 or pin_sparks['sparks'] > 0 or pin_sparks['chipAnims'] > 0, pin_sparks)
+                        self.assertEqual(pin_sparks['immediateSparks'], 0, pin_sparks)
+                        self.assertEqual(pin_sparks['arrivalSparks'], 6, pin_sparks)
 
                         # Ctrl+K cascades <= 8 items
                         page.keyboard.press('Control+k')
@@ -415,28 +504,103 @@ class PixelChromeTests(unittest.TestCase):
                         self.assertEqual(banner_state['finalGhosts'], 0, banner_state)
                         self.assertEqual(banner_state['finalAnims'], 0, banner_state)
 
-                        # 7. Rapid Back/Forward folder navigation spam settles cleanly at 1024x768
+                        # 7. Real rapid Back/Forward folder navigation spam settles cleanly at 1024x768
                         spam = page.evaluate("""async () => {
                             const area = document.getElementById('grid-area');
                             const paths = ['Characters', '', 'Characters', 'Characters/1029', 'Characters', ''];
                             for (const p of paths) {
-                                AtelierContinuity.library(_gridRenderedPath, p, p.length >= _gridRenderedPath.length ? 'forward' : 'back', () => { _gridRenderedPath = p; });
+                                pushNav({path: p});
+                                await new Promise(r => setTimeout(r, 20));
                             }
                             const midAnims = area.getAnimations().length;
-                            await new Promise(r => setTimeout(r, 400));
+                            await new Promise(r => setTimeout(r, 420));
+                            const areaRect = area.getBoundingClientRect();
+                            const cards = [...area.querySelectorAll('.card')];
+                            const clipped = cards.filter(c => {
+                                const r = c.getBoundingClientRect();
+                                return r.left < areaRect.left - 2 || r.right > areaRect.right + 2;
+                            }).length;
                             return {
+                                cardCount: cards.length,
+                                clipped,
                                 midAnims,
                                 endAnims: area.getAnimations().filter(a => a.playState === 'running').length,
                                 overflow: document.documentElement.scrollWidth - innerWidth,
                                 focusInsideOverlay: !!document.activeElement?.closest('.overlay.active'),
                             };
                         }""")
+                        self.assertGreater(spam['cardCount'], 0, spam)
+                        self.assertEqual(spam['clipped'], 0, spam)
                         self.assertLessEqual(spam['midAnims'], 1, spam)
                         self.assertEqual(spam['endAnims'], 0, spam)
                         self.assertLessEqual(spam['overflow'], 0, spam)
                         self.assertFalse(spam['focusInsideOverlay'], spam)
 
+                        # 8. Finding #1: single aria-current="step" & completed Step 2 badge ink on Workspace stepper
+                        stepper_state = page.evaluate("""() => {
+                            const ws = document.getElementById('workspace');
+                            const wasHidden = ws.hidden;
+                            const wasPage = document.body.dataset.page;
+                            ws.hidden = false;
+                            document.body.dataset.page = 'workspace';
+                            const orig = window.AtelierAssetEditors?.projectAssets;
+                            window.AtelierAssetEditors = window.AtelierAssetEditors || {};
+                            window.AtelierAssetEditors.projectAssets = () => [{token: 't1'}];
+                            window.dispatchEvent(new CustomEvent('atelier:project-assets', {detail: {project: 'ChromeB'}}));
+                            const steps = [...document.querySelectorAll('.workspace-steps > li')];
+                            const currentIndices = steps.map((li, i) => li.getAttribute('aria-current') === 'step' ? i : -1).filter(i => i >= 0);
+                            const step2Badge = steps[1].querySelector(':scope > span');
+                            const step2Bg = getComputedStyle(step2Badge).backgroundColor;
+                            const step3Badge = steps[2].querySelector(':scope > span');
+                            const step3Bg = getComputedStyle(step3Badge).backgroundColor;
+                            if (orig) window.AtelierAssetEditors.projectAssets = orig;
+                            else delete window.AtelierAssetEditors.projectAssets;
+                            ws.hidden = wasHidden;
+                            document.body.dataset.page = wasPage;
+                            return {currentIndices, step2Done: steps[1].classList.contains('is-step-done'), step2Bg, step3Bg};
+                        }""")
+                        self.assertEqual(stepper_state['currentIndices'], [2], stepper_state)
+                        self.assertTrue(stepper_state['step2Done'], stepper_state)
+                        self.assertNotEqual(stepper_state['step2Bg'], stepper_state['step3Bg'], stepper_state)
+
+                        # 9. Finding #4: repeated copyLibraryPath failure returns false (no false confirmAction)
+                        copy_fail = page.evaluate("""async () => {
+                            const origClip = navigator.clipboard?.writeText;
+                            const origExec = document.execCommand;
+                            try {
+                                if (navigator.clipboard) navigator.clipboard.writeText = () => Promise.reject(new Error('denied'));
+                                document.execCommand = () => false;
+                                const r1 = await copyLibraryPath('Characters/Test');
+                                const r2 = await copyLibraryPath('Characters/Test');
+                                return [r1, r2];
+                            } finally {
+                                if (navigator.clipboard && origClip) navigator.clipboard.writeText = origClip;
+                                document.execCommand = origExec;
+                            }
+                        }""")
+                        self.assertEqual(copy_fail, [False, False], copy_fail)
+
+                        # 10. Finding #5: #changelog-version shimmer animation runs on ::after in Full and clears
+                        shimmer_state = page.evaluate("""async () => {
+                            const badge = document.getElementById('changelog-version');
+                            const ov = document.getElementById('changelog-overlay');
+                            if (!badge || !ov) return {present: false};
+                            const wasActive = ov.classList.contains('active');
+                            ov.classList.add('active');
+                            badge.classList.remove('is-shimmering');
+                            void badge.offsetWidth;
+                            badge.classList.add('is-shimmering');
+                            await new Promise(requestAnimationFrame);
+                            const animName = getComputedStyle(badge, '::after').animationName;
+                            badge.classList.remove('is-shimmering');
+                            if (!wasActive) ov.classList.remove('active');
+                            return {present: true, animName};
+                        }""")
+                        self.assertTrue(shimmer_state['present'], shimmer_state)
+                        self.assertEqual(shimmer_state['animName'], 'changelog-version-shimmer', shimmer_state)
+
                         # Zero console errors / page errors
+                        self.assertEqual(console_errors, [], console_errors)
                         self.assertEqual(errors, [], errors)
                     finally:
                         browser.close()

@@ -79,8 +79,11 @@
     if (items.length < 3) return;
     items.forEach((li, idx) => {
       const done = idx < step;
+      const active = idx === step;
       const wasDone = li.classList.contains('is-step-done');
       li.classList.toggle('is-step-done', done);
+      if (active) li.setAttribute('aria-current', 'step');
+      else li.removeAttribute('aria-current');
       const badge = li.querySelector(':scope > span');
       if (badge) {
         if (done && !badge.querySelector('svg')) {
@@ -115,17 +118,8 @@
     $('page-library').disabled=!window.atelierProject?.();
     $('workspace-title').textContent=creating?'Start a recolour':window.atelierProject?.() || 'Your next creation';
     $('workspace-advanced').hidden=!window.atelierProject?.();
-    $('workspace-step-choose').toggleAttribute('aria-current',choosing);
-    $('workspace-step-edit').toggleAttribute('aria-current',!choosing);
     const hasEdits = (window.AtelierAssetEditors?.projectAssets?.() || []).length > 0;
     const stepIdx = choosing ? 0 : (hasEdits ? 2 : 1);
-    if(choosing)$('workspace-step-choose').setAttribute('aria-current','step');
-    else $('workspace-step-edit').setAttribute('aria-current','step');
-    const reviewStep = document.querySelector('.workspace-steps > li:nth-child(3)');
-    if (reviewStep) {
-      if (stepIdx === 2) reviewStep.setAttribute('aria-current', 'step');
-      else reviewStep.removeAttribute('aria-current');
-    }
     updateStepper(stepIdx);
     $('workspace-help').hidden=choosing;
     $('workspace-help').textContent='Click a part on the model or choose it in the editor. Pick a new colour, then save.';

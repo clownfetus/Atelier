@@ -190,6 +190,8 @@
 
   function reducedMotion() {
     if (motionMode() === 'off') return true;
+    if (document.documentElement?.dataset?.palette === 'contrast') return true;
+    if (window.matchMedia?.('(forced-colors: active)')?.matches) return true;
     return !!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
   }
 

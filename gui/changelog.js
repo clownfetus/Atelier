@@ -5,7 +5,7 @@
   const panel = overlay.querySelector('.changelog-modal');
   const body = document.getElementById('changelog-body');
   const done = document.getElementById('changelog-done');
-  let request, info, ready = false, opened = false, opener;
+  let request, info, ready = false, opened = false, opener, shimmerTimer = 0;
 
   function inline(parent, value) {
     // Keep the small subset used by CHANGELOG.md. Markdown links become their labels;
@@ -116,9 +116,11 @@
     if (window.AtelierMotion?.isExpressive?.() && window.AtelierMotion?.springs?.frames) {
       const badge = document.getElementById('changelog-version');
       if (badge) {
+        clearTimeout(shimmerTimer);
         badge.classList.remove('is-shimmering');
         void badge.offsetWidth;
         badge.classList.add('is-shimmering');
+        shimmerTimer = setTimeout(() => { badge.classList.remove('is-shimmering'); shimmerTimer = 0; }, 560);
         const badgeFrames = window.AtelierMotion.springs.frames(v => ({
           scale: (0.84 + 0.16 * v).toFixed(4),
           translate: `0 ${((1 - v) * 8).toFixed(2)}px`,
@@ -150,6 +152,8 @@
   function dismiss() {
     if (!opened) return;
     opened = false;
+    clearTimeout(shimmerTimer); shimmerTimer = 0;
+    document.getElementById('changelog-version')?.classList.remove('is-shimmering');
     overlay.classList.remove('active');
     document.removeEventListener('keydown', keys, true);
     document.removeEventListener('focusin', focus, true);

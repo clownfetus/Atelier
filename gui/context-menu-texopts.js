@@ -369,10 +369,11 @@ async function copyLibraryPath(path, label = 'Asset path') {
     }
     if (!copied) {
       toast(`Could not copy the ${label.toLowerCase()}.`, 'warning');
-      return;
+      return false;
     }
   }
   toast(`${label} copied.`, 'success');
+  return true;
 }
 
 function _ctxItemsCard(card) {
