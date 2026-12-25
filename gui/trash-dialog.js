@@ -227,6 +227,7 @@
         body: JSON.stringify({ entry: item.entry }),
       }, project);
       const data = await response.json();
+      if (data.game_rels?.length) window.AtelierMaterialBall?.invalidate(project);
       if (data.game_rels?.length && project === window.atelierProject?.()) {
         if (typeof window.loadSidebar === 'function') await window.loadSidebar();
         if (project === window.atelierProject?.()) window.renderGrid?.().catch(() => {});

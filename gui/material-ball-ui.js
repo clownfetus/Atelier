@@ -2,6 +2,17 @@
 (() => {
   'use strict';
   const state = new WeakMap();
+  function retryButton(refresh) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn btn-small material-ball-retry';
+    button.textContent = 'Retry preview';
+    button.hidden = true;
+    button.addEventListener('click', () => {
+      if (!button.hasAttribute('aria-disabled')) refresh();
+    });
+    return button;
+  }
   function unmount(node) {
     if (!node) return;
     state.get(node)?.controller?.abort();
@@ -33,12 +44,16 @@
     const caption = document.createElement('p');
     caption.className = 'material-ball-caption';
     caption.setAttribute('role', 'status');
-    stage.append(figure, caption);
+    const retry = retryButton(() => refresh(true));
+    const details = document.createElement('div');
+    details.append(caption, retry);
+    stage.append(figure, details);
     node.append(summary, stage);
     const owner = {gameRel, project, current, controller:null};
     state.set(node, owner);
 
     function reset() {
+      still.onerror = still.onload = null;
       still.hidden = true;
       still.removeAttribute('src');
       fallback.removeAttribute('hidden');
@@ -49,27 +64,33 @@
     }
     function show(result, controller) {
       if (!owns(controller)) return;
-      stage.removeAttribute('aria-busy');
+      function finish(message, retryable) {
+        stage.removeAttribute('aria-busy');
+        caption.textContent = message;
+        retry.removeAttribute('aria-disabled');
+        if (!retryable && document.activeElement === retry) summary.focus({preventScroll:true});
+        retry.hidden = !retryable;
+      }
       if (!result?.ok || !result.src) {
-        caption.textContent = result?.reason || 'A sphere preview is not available for this material.';
+        finish(result?.reason || 'A sphere preview is not available for this material.', result?.retryable);
         return;
       }
       still.onerror = () => {
         if (!owns(controller)) return;
         reset();
-        caption.textContent = 'The saved material preview could not be displayed.';
+        finish('The saved material preview could not be displayed.', true);
       };
       still.onload = () => {
         if (!owns(controller)) return;
         still.hidden = false; fallback.setAttribute('hidden', '');
+        finish('Saved material · preview lighting. Unsaved edits are not included.' + (result.note ? ' ' + result.note : ''));
+        window.dispatchEvent(new CustomEvent('atelier:material-ball-ready', {detail:{gameRel, project}}));
       };
       still.alt = 'Approximate preview of the saved material on a sphere';
       still.src = result.src;
-      caption.textContent = 'Saved material · preview lighting. Unsaved edits are not included.';
-      window.dispatchEvent(new CustomEvent('atelier:material-ball-ready', {detail:{gameRel, project}}));
     }
 
-    async function refresh() {
+    async function refresh(retryLoad = false) {
       owner.controller?.abort();
       const controller = owner.controller = new AbortController();
       reset();
@@ -77,21 +98,15 @@
       if (!owns(controller)) return;
       const renderer = window.AtelierMaterialBall;
       const cached = renderer?.cached(gameRel, project);
-      if (cached) { show(cached, controller); return; }
+      retry.setAttribute('aria-disabled', 'true');
+      if (cached && !retryLoad) { show(cached, controller); return; }
       if (!renderer) { show(null, controller); return; }
       caption.textContent = 'Preparing the saved material…';
       stage.setAttribute('aria-busy', 'true');
-      try { show(await renderer.open(gameRel, project, {signal:controller.signal}), controller); }
-      catch (error) {
-        if (error?.name === 'AbortError') {
-          if (owns(controller)) {
-            stage.removeAttribute('aria-busy');
-            caption.textContent = 'Close and reopen Material sphere to load the latest saved values.';
-          }
-        } else show(null, controller);
-      }
+      try { show(await renderer.open(gameRel, project, {signal:controller.signal, retryLoad}), controller); }
+      catch (_) { show({reason:'The saved preview could not load.', retryable:true}, controller); }
     }
-    node.addEventListener('toggle', refresh);
+    node.addEventListener('toggle', () => refresh());
     owner.invalidate = () => { if (node.open) refresh(); };
     return node;
   }
@@ -101,16 +116,20 @@
     ? matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)') : null;
   const DEFAULT_YAW = .22;
   const paramKey = name => String(name).toLowerCase().replace(/[^a-z0-9]/g, '');
-  const findScalar = (values, names) => values?.scalars?.findLast(row => names.includes(paramKey(row.name)));
-  const findTint = values => values?.colors?.findLast(row => {
-    const id = paramKey(row.name);
-    return id === 'basecolortint' || id === 'basetint' || id === 'tint';
-  });
+  function findParam(rows, names) {
+    for (const name of names) {
+      const row = rows?.findLast(item => paramKey(item.name) === name);
+      if (row) return row;
+    }
+  }
+  const findScalar = (values, names) => findParam(values?.scalars, names);
+  const normalNames = ['normalintensity', 'normalintensityb'];
+  const findTint = values => findParam(values?.colors, ['basecolortint', 'basetint', 'basecolormul', 'tint']);
   function liveSignature(values) {
     const tint = findTint(values)?.rgba;
     const rough = findScalar(values, ['roughness'])?.value;
     const metal = findScalar(values, ['metallic', 'metailic'])?.value;
-    const normal = findScalar(values, ['normalintensity'])?.value;
+    const normal = findScalar(values, normalNames)?.value;
     return [
       tint ? `${tint[0]},${tint[1]},${tint[2]}` : '',
       rough ?? '',
@@ -122,7 +141,7 @@
     const tintRow = findTint(values);
     const roughRow = findScalar(values, ['roughness']);
     const metalRow = findScalar(values, ['metallic', 'metailic']);
-    const normalRow = findScalar(values, ['normalintensity']);
+    const normalRow = findScalar(values, normalNames);
     return {
       tint: tintRow?.rgba?.slice(0, 3).map(v => Number.isFinite(v) ? Math.max(0, Math.min(8, v)) : 1) || null,
       roughness: Number.isFinite(roughRow?.value) ? Math.max(0, Math.min(1, roughRow.value)) : null,
@@ -169,7 +188,8 @@
     trial.type = 'button';
     trial.className = 'btn btn-small material-hero-light';
     trial.hidden = true;
-    controls.append(resetAngle, peek, trial);
+    const retry = retryButton(refresh);
+    controls.append(resetAngle, peek, trial, retry);
     head.append(heading, controls);
     const plate = document.createElement('div');
     plate.className = 'material-hero-plate';
@@ -178,7 +198,9 @@
     canvas.width = canvas.height = Math.round(384 * dpr);
     canvas.setAttribute('role', 'img');
     canvas.setAttribute('aria-label', 'Live material sphere under preview lighting');
-    canvas.title = 'Drag to inspect lighting angle · double-click to reset';
+    canvas.tabIndex = 0;
+    canvas.setAttribute('aria-keyshortcuts', 'ArrowLeft ArrowRight ArrowUp ArrowDown Home');
+    canvas.title = 'Drag or use the arrow keys to turn. Double-click or press Home to reset.';
     canvas.hidden = true;
     const peekBadge = document.createElement('span');
     peekBadge.className = 'material-peek-badge';
@@ -194,11 +216,12 @@
     status.setAttribute('role', 'status');
     const note = document.createElement('p');
     note.className = 'material-hero-note';
-    note.textContent = 'Preview lighting · supported surface settings only';
+    note.hidden = true;
+    const limits = document.createElement('span');
     const hint = document.createElement('span');
-    hint.textContent = ' · Drag sphere to inspect light · Focus Peek at saved and hold P, or toggle it.';
-    hint.hidden = true;
-    note.append(hint);
+    hint.textContent = 'Drag or use the arrow keys to turn. Hold P on Peek at saved to compare.';
+    canvas.setAttribute('aria-description', canvas.title);
+    note.append(limits, document.createElement('br'), hint);
     stage.append(head, plate, status, note);
     host.append(stage);
     host.hidden = false;
@@ -344,7 +367,7 @@
     window.addEventListener('atelier:preferences', settleLight, events);
     stillMedia?.addEventListener('change', settleLight, events);
 
-    // Interactive on-demand sphere orbit: renders strictly on drag frames, zero idle loop.
+    // Interactive on-demand sphere orbit. No idle render loop.
     function resetSphereView() {
       settleLight();
       if (!isRotated()) return;
@@ -357,7 +380,29 @@
       orbitReturn = {fromYaw:yaw, fromPitch:pitch, start:null};
       schedule();
     }
-    resetAngle.addEventListener('click', resetSphereView, events);
+    resetAngle.addEventListener('click', () => {
+      if (document.activeElement === resetAngle) canvas.focus({preventScroll:true});
+      resetSphereView();
+    }, events);
+    canvas.addEventListener('keydown', event => {
+      if (!ready || drag || event.defaultPrevented || event.isComposing ||
+          event.ctrlKey || event.altKey || event.metaKey || event.shiftKey ||
+          !['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home'].includes(event.key)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === 'Home') { resetSphereView(); return; }
+      settleLight();
+      orbitReturn = null;
+      const step = Math.PI / 12;
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        yaw += event.key === 'ArrowLeft' ? -step : step;
+      } else {
+        pitch = Math.max(-1.05, Math.min(1.05, pitch + (event.key === 'ArrowUp' ? -step : step)));
+      }
+      viewRevision++;
+      syncResetAngle();
+      schedule();
+    }, events);
     canvas.addEventListener('dblclick', () => { if (ready && !canvas.hidden) resetSphereView(); }, events);
     canvas.addEventListener('pointerdown', event => {
       if (!ready || canvas.hidden || event.button !== 0 || !event.isPrimary) return;
@@ -428,9 +473,22 @@
       draftFrame = null;
       drop();
     }
-    function fallbackOnly(message) {
+    function fallbackOnly(message, retryable = false) {
+      const moveFocus = controls.contains(document.activeElement) || document.activeElement === canvas;
+      stopPeek(false);
+      ready = false;
+      drop();
+      stage.dataset.state = retryable ? 'error' : 'unsupported';
+      plate.removeAttribute('aria-busy');
+      retry.hidden = !retryable;
+      retry.removeAttribute('aria-disabled');
+      if (moveFocus && (retryable || document.activeElement !== peek)) {
+        if (!retryable) status.tabIndex = -1;
+        (retryable ? retry : status).focus({preventScroll:true});
+      }
       peek.setAttribute('aria-disabled', 'true');
-      resetAngle.hidden = trial.hidden = true;
+      peek.hidden = document.activeElement !== peek;
+      resetAngle.hidden = trial.hidden = note.hidden = true;
       canvas.hidden = true;
       fallback.removeAttribute('hidden');
       announce(message);
@@ -474,7 +532,7 @@
       const scalarDefs = [
         ['roughness', ['roughness'], 1],
         ['metallic', ['metallic', 'metailic'], 1],
-        ['normalIntensity', ['normalintensity'], 2],
+        ['normalIntensity', normalNames, 2],
       ];
       const replacements = new Map();
       for (const [field, names, maxVal] of scalarDefs) {
@@ -573,15 +631,20 @@
           if (orbitReturn) schedule();
           canvas.hidden = false;
           fallback.setAttribute('hidden', '');
-          if (peek.hidden) peek.hidden = hint.hidden = false;
-          if (peek.hasAttribute('aria-disabled')) peek.removeAttribute('aria-disabled');
+          const firstFrame = stage.dataset.state !== 'ready';
+          if (firstFrame) {
+            stage.dataset.state = 'ready';
+            plate.removeAttribute('aria-busy');
+            peek.hidden = note.hidden = false;
+            peek.removeAttribute('aria-disabled');
+            if (document.activeElement === retry) peek.focus({preventScroll:true});
+            retry.hidden = true;
+          }
           syncResetAngle(); syncTrial();
           announce(peekMode ? 'Saved preview · your draft is unchanged' : draftLabel());
+          if (firstFrame) window.dispatchEvent(new CustomEvent('atelier:material-ball-ready', {detail:{gameRel, project}}));
         } catch (_) {
-          stopPeek(false);
-          ready = false;
-          drop();
-          fallbackOnly('Preview unavailable. Your material edits are unchanged.');
+          if (ready && owns()) fallbackOnly('Preview unavailable. Your material edits are unchanged.', true);
         }
       });
     }
@@ -592,22 +655,33 @@
       drop();
       if (!owns()) return;
       const next = controller = new AbortController();
-      // Keep the last exact frame visible during a save on the same editor.
-      if (canvas.hidden) announce('Preparing material preview…');
+      stage.dataset.state = 'loading';
+      plate.setAttribute('aria-busy', 'true');
+      retry.setAttribute('aria-disabled', 'true');
+      resetAngle.hidden = note.hidden = true;
+      // An invalidated Peek already restored this exact editor's draft.
+      // A different asset always starts with a fresh hidden canvas.
+      announce(canvas.hidden ? 'Preparing material preview…' : 'Refreshing material preview…');
       try {
         const result = await window.AtelierMaterialBall?.live(gameRel, project, {signal:next.signal, canvas});
         if (next.signal.aborted || !owns()) { result?.dispose?.(); return; }
         if (!result?.ok) {
-          fallbackOnly(result?.reason || 'A sphere preview is not available for this material.');
+          fallbackOnly(result?.reason || 'A sphere preview is not available for this material.', result?.retryable);
           return;
         }
         live = result;
+        const lost = () => {
+          if (owns() && !next.signal.aborted)
+            fallbackOnly('The preview lost its graphics context. Your edits are unchanged.', true);
+        };
+        if (live.signal?.aborted) { lost(); return; }
+        live.signal?.addEventListener('abort', lost, {once:true, signal:next.signal});
+        limits.textContent = live.note || 'Preview lighting · supported surface settings only';
         ready = true;
         schedule();
-        window.dispatchEvent(new CustomEvent('atelier:material-ball-ready', {detail:{gameRel, project}}));
-      } catch (error) {
-        if (!next.signal.aborted && owns() && error?.name !== 'AbortError')
-          fallbackOnly('Preview unavailable. Your material edits are unchanged.');
+      } catch (_) {
+        if (!next.signal.aborted && owns())
+          fallbackOnly('Preview unavailable. Your material edits are unchanged.', true);
       }
     }
     refresh();

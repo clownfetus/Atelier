@@ -24,6 +24,11 @@ _BIG_SHOT_HOLOGRAM_MASTERS = {
     'characters/1034/1034commonmaterial/m_1034503_weapon02',
     'characters/1034/1034commonmaterial/m_1034503_weapon03',
 }
+_ARCTIC_WEAPON_ICE = {
+    f'characters/1034/{skin}/weapons/{part}/materials/mi_{skin}_{part}_{suffix}': f'mi_wp_1034003_{part}_01'
+    for skin in ('1034003', '1034005', '1034006')
+    for part, suffix in (('energybeamemitter', 'weapon_02'), ('floatinggun', 'ice_02'))
+}
 _HIDDEN_MATERIALS = {'characters/common/materials/m_hide', 'characters/common/materials/mi_hide'}
 _LUNA_STAGE_PLATFORM = re.compile(
     r'VFX/Materials/Characters/1031/Materials/1031313/MI_1031313_Plane_30_00[12]', re.I,
@@ -228,6 +233,14 @@ def effect_surface(params, read_parent, find_parent, visited=(), *, authored=Non
     if not textures.get('BaseColor'):
         if any(value == 0 for value in switches):
             reason = 'Disabled game effect'
+        elif ((surface.get('parent_path') or '').casefold() in (
+                'characters/1022/1022commonmaterial/m_1022001_vibraniumshield_02',
+                'characters/1022/1022001/materials/m_1022001_vibraniumshield')
+                and textures.get('BaseTexture1') and textures.get('BaseTexture4')
+                and not (params.get('textures') or {}).get('BaseColor')):
+            # These two moving energy passes otherwise draw as opaque bands
+            # over the star and metal rim. The painted shield is a separate slot.
+            reason = 'Animated game effect'
         elif surface.get('parent', '').casefold() in ('m_bpstdmoani', 'm_stdadv'):
             reason = 'Animated game effect'
         elif surface.get('parent', '').lower().startswith('mi_'):
@@ -279,6 +292,17 @@ def standing_body_surface(params, mesh_game_rel):
         r'Characters/1036/(1036505|1036800)/Meshes/SK_1036_\1(?:_Lobby)?', mesh_game_rel, re.I
     ):
         return {**params, 'preview_hidden': True}
+    if (re.fullmatch(r'Characters/1036/(1036002|1036504)/Meshes/SK_1036_\1(?:_Lobby)?', mesh_game_rel, re.I)
+            and (params.get('slot_name') or '').casefold() == 'mi_1036001_punches'
+            and not params.get('shared_slots') and not params.get('mapping_error')):
+        # The web punch covers the gloved forearm only during the attack.
+        # The winter Lobby mesh assigns a local instance of the common hide master.
+        if material.casefold() == 'vfx/materials/characters/1036/materials/mi_punches_2_005':
+            return {**params, 'preview_ability_weapon': True}
+        if (material.casefold() in _HIDDEN_MATERIALS or
+                (material.casefold().endswith('/mi_hide')
+                 and (surface.get('parent_path') or '').casefold() == 'characters/common/materials/m_hide')):
+            return {**params, 'preview_hidden': True}
     if material.casefold() in _HIDDEN_MATERIALS and re.fullmatch(
         r'Characters/(?:(1039|1043|1066)/\1\d{3}/Meshes/SK_\1_\1\d{3}_Lobby|1043/1043502/Meshes/SK_1043_1043502)',
         mesh_game_rel, re.I,
@@ -350,6 +374,13 @@ def standing_body_surface(params, mesh_game_rel):
     master = surface.get('shader_master_path') if surface.get('shader_master') else surface.get('parent_path')
     master = (master or '').casefold()
     blend = surface.get('blend_mode', '').casefold()
+    # The emitter and floating gun each have a separate layer of ice. The
+    # recolours use Opacity instead of DissolveProcess on that layer.
+    if (mesh_game_rel.casefold() == 'characters/1034/1034003/meshes/sk_1034_1034003'
+            and master == 'characters/1034/1034commonmaterial/m_1034003_weapon01'
+            and blend == 'blend_masked' and not params.get('shared_slots')
+            and _ARCTIC_WEAPON_ICE.get(material) == (params.get('slot_name') or '').casefold()):
+        return {**params, 'preview_ability_weapon': True}
     if mesh[1] == '1034503' and master in _BIG_SHOT_HOLOGRAM_MASTERS and blend == 'blend_translucentgreytransmittance':
         # Equip_01_F can share the railgun material. Keep the coat binding and
         # any material shared with an unresolved section outside the toggle.

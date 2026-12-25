@@ -598,7 +598,9 @@ def run_library_workflow_checks(page, context, url, report, checks):
         target.wait_for_function("_gridStatus === 'error'")
         target.locator('#library-status').select_option('edited')
         assert cards.count() == 0
-        assert target.locator('#empty-state').inner_text() == 'Folder unavailable'
+        failure = target.locator('#empty-state')
+        assert failure.get_by_role('alert').inner_text() == 'Folder unavailable'
+        assert failure.get_by_role('button', name='Try again', exact=True).is_enabled()
         target.evaluate('api = librarySavedApi')
         checks.append('Folder entry and parent navigation preserve keyboard focus; loading/error filters cannot resurrect stale cards')
 

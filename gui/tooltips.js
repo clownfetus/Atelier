@@ -56,7 +56,10 @@
     }
     const bounds = owner.getBoundingClientRect(), rect = tooltip.getBoundingClientRect();
     tooltip.style.left = Math.max(8, Math.min(bounds.left, innerWidth - rect.width - 8)) + 'px';
-    const below = bounds.bottom + rect.height + 12 < innerHeight;
+    // At compact heights an editor's fixed action row can sit directly below
+    // the focused field. Open upwards there so the hint leaves Save visible.
+    const bottom = owner.closest('.mat-body')?.getBoundingClientRect().bottom ?? innerHeight;
+    const below = bounds.bottom + rect.height + 12 < Math.min(bottom, innerHeight);
     tooltip.style.top = (below ? bounds.bottom + 6 : Math.max(8, bounds.top - rect.height - 6)) + 'px';
     // Below its owner it opens downwards from its top edge; above, upwards from its bottom edge.
     tooltip.dataset.unfoldEdge = below ? 'top' : 'bottom';

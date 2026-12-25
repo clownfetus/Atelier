@@ -76,11 +76,14 @@ def latest_search(context, url, checks):
         expect(options.first).to_have_attribute('aria-selected', 'true')
         expect(page.locator('#search-status')).to_contain_text('12 results')
         field.fill('new-error')
-        expect(panel).to_have_text('Search could not be loaded. Try again.')
-        expect(options).to_have_count(0)
+        retry = 'Search could not load. Press Enter or click to try again.'
+        expect(panel).to_have_text(retry)
+        expect(options).to_have_count(1)
+        expect(options).to_have_attribute('id', 'search-retry')
+        expect(options).to_have_attribute('aria-selected', 'false')
         assert field.get_attribute('aria-activedescendant') is None
         assert panel.get_attribute('aria-busy') is None and not panel.evaluate('el => el.style.height')
-        expect(page.locator('#search-status')).to_have_text('Search could not be loaded. Try again.')
+        expect(page.locator('#search-status')).to_have_text(retry)
         checks.append('A 503 on a label refresh keeps the selected current result; a 503 on a new query '
                       'clears stale options, their selection and the waiting state')
         field.evaluate("""input => {

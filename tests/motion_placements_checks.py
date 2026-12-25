@@ -477,7 +477,8 @@ def run_editor_motion_placements_checks(context, url, report, checks):
             assert tab.locator('#curve-status').inner_text() == 'Error: Fixture request failed.'
             tab.evaluate("curveEditor=null;document.getElementById('curve-overlay').classList.remove('active')")
             tab.evaluate("""() => {
-              vfxEditor={game_rel:'Fixture/NS_Fixture',name:'Fixture effect',groups:[],scalars:[],vectors:[]};
+              vfxEditor={game_rel:'Fixture/MPC_Fixture',name:'Fixture effect',kind:'mpc',groups:[],
+                         scalars:[{name:'Glow',value:1}],vectors:[]};
               document.getElementById('vfx-overlay').classList.add('active');
             }""")
             busy_while('resetVfx()', 'vfx-overlay', None)

@@ -14,15 +14,17 @@ function scheduleExpiry() {
 function dispose() {
   clearTimeout(expire);
   if (!rig) return;
-  const {ball, render, lighting} = rig;
+  const {ball, render, lighting, lifetime} = rig;
   rig = null;
+  lifetime.abort();
   ball.geometry.dispose();
   lighting.dispose();
   render.dispose();
-  render.forceContextLoss();
+  if (!render.getContext().isContextLost()) render.forceContextLoss();
 }
 
 function studio(pixels) {
+  if (rig?.render.getContext().isContextLost()) dispose();
   if (rig) return rig;
   const render = new THREE.WebGLRenderer({alpha:true, antialias:true, preserveDrawingBuffer:false});
   try {
@@ -45,7 +47,11 @@ function studio(pixels) {
     const ball = new THREE.Mesh(new THREE.SphereGeometry(.97, 40, 32), null);
     ball.rotation.y = .22;
     scene.add(ball);
-    return rig = {render, lighting, scene, camera, ball, key};
+    // A context can disappear while the editor is idle. Stop every owner of
+    // this rig, including Peek, before another preview can acquire a new one.
+    const lifetime = new AbortController();
+    render.domElement.addEventListener('webglcontextlost', dispose, {signal:lifetime.signal});
+    return rig = {render, lighting, scene, camera, ball, key, lifetime};
   } catch (error) {
     render.dispose();
     render.forceContextLoss();
@@ -123,33 +129,50 @@ export async function prepare(spec, get, guard) {
     const pixels = await room;
     guard();
     const failed = results.find(result => result.status === 'rejected');
-    if (failed) throw failed.reason;
+    if (failed || !bitmaps.basecolour)
+      throw new DOMException('Material texture unavailable.', 'MaterialTextureError');
     for (const [role, bitmap] of Object.entries(bitmaps)) maps[role] = texture(bitmap, role);
     material = new THREE.MeshStandardMaterial({map:maps.basecolour, normalMap:maps.normal,
       roughnessMap:maps.orm, metalnessMap:maps.orm, aoMap:maps.orm});
     activeSessions++;
     counted = true;
     clearTimeout(expire);
-    const {render, scene, camera, ball, key:keyLight} = studio(pixels);
+    const {render, scene, camera, ball, key:keyLight, lifetime} = studio(pixels);
+    function checkContext() {
+      if (lifetime.signal.aborted || render.getContext().isContextLost()) {
+        if (rig?.render === render) dispose();
+        throw new Error('Material preview lost its graphics context.');
+      }
+    }
+    checkContext();
     if (render.extensions.has('KHR_parallel_shader_compile')) {
-      // Only the synchronous submission needs the shared sphere. Another
-      // draft may replace it while this shader program is linking.
-      let linked;
+      // Match the viewport's readiness probe. Three's compileAsync keeps
+      // polling after a close or context loss and holds all of the maps.
       ball.material = material;
-      try { linked = render.compileAsync(scene, camera); }
+      try { render.compile(scene, camera); }
       finally { ball.material = null; }
-      await linked;
+      const program = render.properties.get(material).currentProgram;
+      const deadline = performance.now() + 15_000;
+      while (program?.program && program.isReady && !program.isReady()) {
+        guard();
+        checkContext();
+        if (performance.now() >= deadline) throw new Error('Material preview shader did not finish.');
+        await new Promise(resolve => setTimeout(resolve, 16));
+      }
       guard();
+      checkContext();
     }
     function renderFrame(draft, size, view) {
       guard();
       if (closed) throw new Error('Material preview closed.');
+      checkContext();
       const {tint, roughness, metallic, normalStrength} = spec.options;
       const colors = Object.fromEntries((draft?.colors || []).map(row => [key(row.name), row.rgba]));
       const scalars = Object.fromEntries((draft?.scalars || []).map(row => [key(row.name), row.value]));
-      const rgb = colors.basecolortint || colors.basetint || tint;
+      const rgb = colors.basecolortint || colors.basetint || colors.basecolormul || colors.tint || tint;
       material.color.setRGB(...tint.map((base, index) => bound(rgb[index], base, 8)));
-      material.normalScale.setScalar(bound(scalars.normalintensity, normalStrength, 2));
+      const normal = bound(scalars.normalintensity ?? scalars.normalintensityb, normalStrength, 2);
+      material.normalScale.set(normal, -normal); // Match Model Studio's DirectX green channel.
       material.roughness = bound(scalars.roughness, roughness);
       material.metalness = bound(scalars.metallic ?? scalars.metailic, metallic);
       if (render.domElement.width !== size) render.setSize(size, size, false);
@@ -162,7 +185,7 @@ export async function prepare(spec, get, guard) {
         ball.rotation.set(pitch, yaw, 0);
         ball.material = material;
         render.render(scene, camera);
-        if (render.getContext().isContextLost()) { dispose(); throw new Error('Material preview lost its graphics context.'); }
+        checkContext();
         return render.domElement;
       } finally {
         keyLight.position.set(-2.6,3.1,3.8);
@@ -172,6 +195,7 @@ export async function prepare(spec, get, guard) {
       }
     }
     return {
+      signal:lifetime.signal,
       draw(canvas, draft, view) {
         const source = renderFrame(draft, canvas.width, view);
         const context = canvas.getContext('2d', {alpha:true});

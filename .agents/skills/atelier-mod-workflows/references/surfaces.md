@@ -6,6 +6,8 @@ In **Replace model**, distinguish the loose-GLB structure check from the existin
 
 Both Gameplay and Lobby previews try the compatible full-body Lobby idle first. A different idle or the rest pose can indicate a rig mismatch. A preview pose does not change the exported mesh.
 
+In the full material editor, the sphere follows the current draft. **Peek at saved** shows the saved values. Studio’s **Material sphere** and Library stills use the saved revision. Read the caption for omitted effects, and use the model for unsupported materials and form checks. In texture recolour, switching tabs pauses a preview on the same part. Resolve the paused preview before changing parts. Applying the alternative recipe discards it.
+
 A fitted replacement preview is temporary. Check the rest pose and the shared animation scrubber if a clip is available. **Use replacement** stages the reviewed mesh; **Discard fit** leaves the current project untouched. Opening a fitted copy in Blender is not an import or a save. The URL-only UV area recolour experiment does not save to projects or export mods.
 Use **Material slots** in the fit review to map an imported part by name and optionally link an installed donor material. Refresh the preview before saving; a base-colour preview is not evidence of a full game shader. Verify the exact donor import on the staged mesh after packing. The donor and other meshes are not edited.
 In a large Library folder, thumbnail work follows the visible range. A queued or recovered preview is not an import, and seeing it does not change the asset. Check the exact path even when an image appears. [Thumbnail verification](../../../../docs/DEVELOPMENT.md#library-thumbnail-scheduling)

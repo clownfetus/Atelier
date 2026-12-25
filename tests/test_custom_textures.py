@@ -534,6 +534,88 @@ class CustomTextureTests(unittest.TestCase):
             self.assertTrue(dye['hasColourId'])
             self.assertNotIn('maps', dye)
 
+    def test_sphere_reads_character_surface_before_and_after_import(self):
+        """The native reader reports masked, editable JSON can report opaque."""
+        from atelier import index
+        from atelier.texture_history import MOUNT
+        master = 'Characters/Common/Materials/M_Common_Body'
+        maps = {'BaseColor': BASE_TEX, 'Normal': NORMAL_TEX, 'ORM': BASE_TEX[:-1] + 'ORM'}
+        entries = {}
+
+        def register(*paths):
+            for path in paths:
+                entries[(path + '.uasset').casefold()] = (path + '.uasset', 'stock.utoc', MOUNT)
+
+        register(MI, master, *maps.values())
+        surface = {'parent': 'M_Common_Body', 'parent_path': master, 'blend_mode': 'BLEND_Masked'}
+        params = {'surface': surface, 'textures': maps, 'texture_classes': {k: 'Texture2D' for k in maps},
+                  'colors': [{'name': 'BaseTint', 'rgba': [.8, .9, 1, 0]}],
+                  'scalars': [{'name': 'NormalIntensity', 'value': .75},
+                              {'name': 'RoughnessPower', 'value': 0}, {'name': 'Metailic', 'value': .4}]}
+
+        def get():
+            status, data, _ = self.call('GET', '/api/material_ball', {'game_rel': MI}, project='A')
+            self.assertEqual(status, 200)
+            return json.loads(data)
+
+        with (patch.object(index, 'index_lookup', return_value=entries),
+              patch.object(index, '_utoc_key', return_value='stock-revision'),
+              patch.object(R, 'read_material', return_value=params),
+              patch.object(R.import_server, 'available', return_value=False)):
+            first = get()
+            self.assertTrue(first['ok'], first)
+            self.assertEqual(set(first['maps']), {'basecolour', 'normal', 'orm'})
+            self.assertEqual(first['options'], {'normalStrength': .75, 'roughness': 1, 'metallic': .4,
+                                                'tint': [.8, .9, 1]})
+            self.assertIn('surface', first['note'].lower())
+            surface['blend_mode'] = 'BLEND_Opaque'
+            params['colors'][0]['rgba'] = [1, .2, .5, 0]
+            saved = get()
+            self.assertTrue(saved['ok'], saved)
+            self.assertNotEqual(saved['revision'], first['revision'])
+            self.assertEqual(saved['options']['tint'], [1, .2, .5])
+            # Additional shader inputs are not aliases for the base surface.
+            register('Textures/Highlight')
+            maps['SpecularTexture'] = 'Textures/Highlight'
+            params['texture_classes']['SpecularTexture'] = 'Texture2D'
+            self.assertEqual(get()['maps'], first['maps'])
+            maps['DyeingTexture'] = 'Textures/Mask'
+            self.assertTrue(get()['hasColourId'])
+            del maps['DyeingTexture']
+            for change in ({'blend_mode':'BLEND_Translucent'}, {'parent_path':'Other/M_Common_Body'},
+                           {'preview_omitted':True}, {'effect_preview':True}):
+                with patch.dict(surface, change):
+                    self.assertFalse(get()['ok'], change)
+            with patch.dict(maps, {'BaseColor': BASE_TEX.lower()}):
+                self.assertFalse(get()['ok'])
+            with patch.dict(params['texture_classes'], {'Normal': 'TextureCube'}):
+                self.assertFalse(get()['ok'])
+            with patch.dict(maps, {'Diffuse': BASE_TEX}):
+                self.assertFalse(get()['ok'])
+            del maps['ORM']
+            self.assertFalse(get()['ok'])
+
+    def test_standard_sphere_can_show_verified_colour_and_normal_without_decoding_an_unknown_mask(self):
+        from atelier.handlers.material_ball import preview
+        parent = 'Environment/MaterialLibrary/MasterMaterials/M_Standard_PBR'
+        maps = {'BaseColorMap_b': BASE_TEX, 'NormalMap_b': NORMAL_TEX,
+                'CombinedMask_b': 'Textures/Carriage_MRO'}
+        indexed = {parent, *maps.values()}
+        inputs = dict(game_rel=MI, surface=dict(parent='M_Standard_PBR', parent_path=parent, blend_mode='BLEND_Opaque'),
+                      textures=maps, colors=[dict(name='BaseColorMul', rgba=[1, .7, .3, 1])],
+                      scalars=[dict(name='NormalIntensity_b', value=.4)],
+                      texture_sources=[dict(slot=name, texture_class='Texture2D', game_rel=path,
+                                            url='/api/texture_png?game_rel=' + quote(path))
+                                       for name, path in maps.items()])
+        result = preview(inputs, indexed.__contains__, 'version')
+        self.assertTrue(result['ok'], result)
+        self.assertEqual(set(result['maps']), {'basecolour', 'normal'})
+        self.assertEqual(result['options']['tint'], [1, .7, .3])
+        self.assertEqual(result['options']['normalStrength'], .4)
+        self.assertIn('mask', result['note'].lower())
+        indexed.remove(maps['CombinedMask_b'])
+        self.assertFalse(preview(inputs, indexed.__contains__, 'version')['ok'])
+
     def test_colour_id_link_only_adds_material_on_first_edit(self):
         mask = NORMAL_TEX + "_ColorID"
         doc = json.loads(json.dumps(material_json()).replace("T_Body_N", "T_Body_N_ColorID").replace('"Normal"', '"DyeingTexture"'))

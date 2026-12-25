@@ -93,11 +93,16 @@ def actor_record(document, actor, lobby=False):
         direct = entry.get('OuterIndex') == owner and i == fields.get(component)
         is_body = direct and component == field
         properties = gallery_scene._properties(entry.get('Data'))
-        # Magneto's default halo component is parented to the body mesh.
-        ring = (not lobby and component == 'RingMesh' and actor.startswith('Characters/1037/')
+        # Magneto's halo and Captain America's stock shield are named body
+        # components. Their ChildBPs can inherit the mesh but replace its paint.
+        # The scaled Doomsday shield replaces the inherited one. Scale does not
+        # change asset identity. Only the known stock mesh gets a viewer socket.
+        ring = component == 'RingMesh' and actor.startswith('Characters/1037/') and 'RelativeScale3D' not in properties
+        shield = component == 'Shield' and actor.startswith('Characters/1022/')
+        body_gear = (not lobby and (ring or shield)
                 and type(fields.get(field)) is int and properties.get('AttachParent') == fields[field]
-                and not {'AttachSocketName', 'RelativeLocation', 'RelativeRotation', 'RelativeScale3D'} & properties.keys())
-        direct_weapon = direct and (re.fullmatch(r'Weapon[1-9][0-9]*', component) or ring)
+                and not {'AttachSocketName', 'RelativeLocation', 'RelativeRotation'} & properties.keys())
+        direct_weapon = direct and (re.fullmatch(r'Weapon[1-9][0-9]*', component) or body_gear)
         class_template = component.endswith('_GEN_VARIABLE') and entry.get('OuterIndex') == class_index
         if not (is_body or direct_weapon or class_template):
             continue
@@ -150,7 +155,8 @@ def _effective_components(actor, read, installed, hero):
         mesh = installed(data.get('mesh'))
         if not mesh or not mesh.casefold().startswith('characters/' + hero + '/'):
             continue
-        if data['kind'] == 'weapon' and '/weapons/' not in mesh.casefold():
+        if (data['kind'] == 'weapon' and '/weapons/' not in mesh.casefold()
+                and not re.match(r'^Characters/1037/1037003/Weapon/', mesh, re.I)):
             continue
         rows.append({'game_rel': mesh, 'kind': data['kind'], 'materials': data.get('materials', [])})
     return rows
@@ -253,7 +259,7 @@ def installed_components(skin_id, lobby=False):
                     raise RuntimeError('The installed costume actor has no readable class default: ' + actor)
                 return record
 
-            version = 3 if not lobby and actor.startswith('Characters/1037/') else 2
+            version = 2 if lobby else {'1037': 3, '1022': 4}.get(skin_id[:4], 2)
             return gallery_scene._cached(root, f'costume-component-v{version}:{mode}:{actor}', read_record)
 
         result = []
@@ -264,5 +270,6 @@ def installed_components(skin_id, lobby=False):
                     result.append({**row, 'shape': form['shape'], 'actor': actor})
         return result
 
-    version = 4 if (lobby and skin_id == '1068003') or (not lobby and skin_id.startswith('1037')) else 3
+    # Older lobby records may have cached no components for a colour row.
+    version = 6 if lobby else (5 if skin_id.startswith(('1037', '1022')) else 3)
     return gallery_scene._cached(root, f'costume-components-v{version}:{mode}:{skin_id}', build)

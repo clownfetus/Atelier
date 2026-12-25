@@ -39,6 +39,7 @@ async function openCurveEditor(item) {
   const revision = ++_curveOpenRevision, project = _activeProjectName;
   const current = () => revision === _curveOpenRevision && project === _activeProjectName;
   curveEditor = null;
+  _curveSelectedTime = null;
   window.AtelierRoster?.rememberEditor(item.game_rel,'curve',_activeProjectName);
   _syncBulkEditorAction();
   const ov = document.getElementById("curve-overlay");
@@ -55,10 +56,14 @@ async function openCurveEditor(item) {
   const stopWorking = editorWorking('curve-overlay', current, 'loading');
   let res;
   try { res = await api(`/api/curve_params?game_rel=${encodeURIComponent(item.game_rel)}`, {project}); }
-  catch (e) { if (current()) document.getElementById("curve-body").textContent = 'Error: ' + e.message; return; }
+  catch (e) { res = {ok: false, error: e.message}; }
   finally { stopWorking(res?.ok ? 'success' : 'error'); }
   if (!current()) return;
-  if (!res.ok) { document.getElementById("curve-body").textContent = res.error || "Failed to read curve"; return; }
+  if (!res?.ok) {
+    _editorReadError('curve', 'curve', res?.error || 'Could not read this curve.',
+      () => { if (current()) openCurveEditor(item); });
+    return;
+  }
   const channels = res.channels || {};
   curveEditor = { game_rel: item.game_rel, name: item.name, channels, stops: res.stops || [], savedChannels: JSON.parse(_editSnapshot(channels)) };
   _curveHistory?.reset(channels);
@@ -218,7 +223,7 @@ function renderCurveEditor() {
     const keys = c.channels[ch] || [];
     h += `<div class="mat-section curve-ch-head" data-ch="${ch}">
       <span class="curve-ch-label"><i class="curve-ch-dot" aria-hidden="true"></i>${ch} channel — ${keys.length} key${keys.length !== 1 ? "s" : ""}</span>
-      <button class="btn btn-small" onclick="curveAddKey('${ch}')">+ key</button></div>`;
+      <button class="btn btn-small" id="curve-add-${ch}" aria-description="Add a key to the ${ch} channel" onclick="curveAddKey('${ch}')">+ key</button></div>`;
     keys.forEach((k, i) => {
       const cubic = (k.interp || "RCIM_Linear") === "RCIM_Cubic";
       h += `<div class="curve-key" data-ch="${ch}" data-index="${i}">
@@ -231,7 +236,7 @@ function renderCurveEditor() {
         <input class="editor-field" type="number" step="any" title="arrive tangent weight" data-curve-field="arrive tangent weight" aria-label="${ch} key ${i+1} arrive tangent weight" style="width:64px" value="${k.arriveTangentWeight || 0}" oninput="curveKeyField('${ch}',${i},'arriveTangentWeight',this.value)">
         <input class="editor-field" type="number" step="any" title="leave tangent" data-curve-field="leave tangent" aria-label="${ch} key ${i+1} leave tangent" style="width:72px" value="${k.leaveTangent || 0}" oninput="curveKeyField('${ch}',${i},'leaveTangent',this.value)">
         <input class="editor-field" type="number" step="any" title="leave tangent weight" data-curve-field="leave tangent weight" aria-label="${ch} key ${i+1} leave tangent weight" style="width:64px" value="${k.leaveTangentWeight || 0}" oninput="curveKeyField('${ch}',${i},'leaveTangentWeight',this.value)">` : ""}
-        <button class="sb-clear" title="remove key" onclick="curveRemoveKey('${ch}',${i})"><i data-lucide="x" size="13"></i></button>
+        <button class="sb-clear" title="Remove key" aria-label="Remove ${ch} key ${i+1}" onclick="curveRemoveKey('${ch}',${i})"><i data-lucide="x" size="13"></i></button>
       </div>`;
     });
   }
@@ -249,7 +254,13 @@ function _curveTouch() {
 
 function curveKeyField(ch, i, field, v) {
   const c = curveEditor; if (!c || !c.channels[ch] || !c.channels[ch][i]) return;
-  if (field === "interp") { c.channels[ch][i].interp = v; _curveTouch(); _curveHistoryRecord(); renderCurveEditor(); return; }
+  if (field === "interp") {
+    const restore = _historyFocus('curve');
+    c.channels[ch][i].interp = v;
+    _curveTouch(); _curveHistoryRecord(); renderCurveEditor();
+    restore?.();
+    return;
+  }
   const val = parseFloat(v); if (isNaN(val)) return;
   c.channels[ch][i][field] = val;
   _curveTouch();
@@ -261,11 +272,15 @@ function curveAddKey(ch) {
   const t = keys.length ? Math.min(1, (+keys[keys.length - 1].time || 0) + 0.1) : 0;
   keys.push({ time: t, value: 0, interp: "RCIM_Linear", arriveTangent: 0, arriveTangentWeight: 0, leaveTangent: 0, leaveTangentWeight: 0 });
   _curveTouch(); _curveHistoryRecord(); renderCurveEditor();
+  document.getElementById('curve-add-' + ch)?.focus({preventScroll: true});
 }
 
 function curveRemoveKey(ch, i) {
   const c = curveEditor; if (!c.channels[ch]) return;
   c.channels[ch].splice(i, 1); _curveTouch(); _curveHistoryRecord(); renderCurveEditor();
+  const index = Math.min(i, c.channels[ch].length - 1);
+  const next = document.querySelector(`#curve-body .curve-key[data-ch="${ch}"][data-index="${index}"] button`);
+  (next || document.getElementById('curve-add-' + ch))?.focus();
 }
 
 function _curveChangedChannels(editor) {
@@ -420,24 +435,30 @@ async function openVfxEditor(item) {
   document.getElementById("vfx-title").textContent = item.name;
   document.getElementById("vfx-sub").textContent = item.game_rel || "";
   _beginEditorRead("vfx");
+  document.getElementById("vfx-body").inert = false;
   document.getElementById("vfx-tool").textContent = "VFX editor";
   document.getElementById("vfx-body").innerHTML = '<div class="spinner" style="margin:48px auto"></div>';
   if (window.AtelierContinuity) await window.AtelierContinuity.openEditor(ov, item.game_rel);
   else ov.classList.add("active");
+  if (!current()) return;
   const stopWorking = editorWorking('vfx-overlay', current, 'loading');
   let res;
   try { res = await api(`/api/vfx_params?game_rel=${encodeURIComponent(item.game_rel)}`, {project}); }
-  catch (e) { if (current()) document.getElementById("vfx-body").textContent = 'Error: ' + e.message; return; }
+  catch (e) { res = {ok: false, error: e.message}; }
   finally { stopWorking(res?.ok ? 'success' : 'error'); }
   if (!current()) return;
-  if (!res.ok) { document.getElementById("vfx-body").textContent = res.error || 'Failed to read VFX'; return; }
+  if (!res?.ok) {
+    _editorReadError('vfx', 'effect', res?.error || 'Could not read this effect.',
+      () => { if (current()) openVfxEditor(item); });
+    return;
+  }
   vfxEditor = { game_rel: item.game_rel, name: item.name, kind: res.kind || "niagara",
                 scalars: (res.scalars || []).map(x => ({ ...x })),
                 vectors: (res.vectors || []).map(x => ({ ...x, inten: _pickInten(x.rgba, res.inten, x.name) })),
                 groups: (res.groups || []).map(g => ({ ...g, stops:g.stops.map(s=>s.slice()), inten: _vfxInten(g, res.inten) })),
                 unsupportedExports: res.unsupported_exports || [], unmatchedEdits: res.unmatched_edits || 0 };
   document.getElementById("vfx-tool").textContent = vfxEditor.kind === "mpc" ? "Parameter collection" : "VFX curves";
-  document.getElementById("vfx-save").disabled = document.getElementById("vfx-reset").disabled = false;
+  _syncVfxActions(vfxEditor);
   _rememberVfxSaved(vfxEditor);
   _vfxHistory?.reset(_vfxHistoryState());
   _syncHistoryButtons("vfx", _vfxHistory);
@@ -454,9 +475,7 @@ function renderMpcEditor() {
   const v = vfxEditor;
   let h = `<div class="mat-row" style="align-items:flex-start">
       <div style="font-size:12px;line-height:1.5" class="muted">
-        These are <b>global</b> parameters: every material that reads this collection sees the change,
-        not only the skin that led you here. That is also why editing them is enough on its own —
-        no per-material override needed.
+        <b>Global parameters.</b> Changes affect every material that uses this collection, across costumes.
       </div></div>`;
   if (!v.vectors.length && !v.scalars.length)
     return `<div class="mat-empty">This collection exposes no parameters.</div>`;
@@ -683,8 +702,21 @@ function vfxInten(gi, val, fromRange) {
   _vfxHistoryRecord("vfxinten:" + gi);
 }
 
+function _hasVfxInputs(v) {
+  return v.kind === 'mpc' ? !!(v.scalars.length || v.vectors.length) : !!v.groups.length;
+}
+function _syncVfxActions(v) {
+  const editable = _hasVfxInputs(v);
+  document.getElementById('vfx-save').disabled = !editable;
+  // Reset can still remove a saved edit which no longer matches a game track.
+  document.getElementById('vfx-reset').disabled = !editable && !v.unmatchedEdits &&
+    !Object.values(sidebarData).some(row => row.game_rel === v.game_rel);
+  if (!editable && v.unmatchedEdits && !document.getElementById('vfx-status').textContent) {
+    document.getElementById('vfx-status').textContent = 'Some saved edits no longer match this effect. Reset removes them.';
+  }
+}
 async function saveVfx() {
-  const v = vfxEditor; if (!v || _vfxSaving.has(v)) return;
+  const v = vfxEditor; if (!v || !_hasVfxInputs(v) || _vfxSaving.has(v)) return;
   const project = _activeProjectName, submitted = _vfxSnapshot(v);
   const current = () => vfxEditor === v && project === _activeProjectName;
   _vfxHistory?.endStep();
@@ -743,8 +775,7 @@ async function saveVfx() {
   finally {
     stopWorking?.();
     _vfxSaving.delete(v);
-    document.getElementById('vfx-save').disabled = document.getElementById('vfx-reset').disabled = false;
-    if (current()) _syncHistoryButtons("vfx", _vfxHistory);
+    if (current()) { _syncVfxActions(v); _syncHistoryButtons("vfx", _vfxHistory); }
   }
 }
 async function resetVfx() {
@@ -772,9 +803,12 @@ async function resetVfx() {
   } catch (e) { if (current()) document.getElementById("vfx-status").textContent = "Error: " + e.message; }
   finally {
     stopWorking();
-    _vfxSaving.delete(v); document.getElementById('vfx-body').inert = false;
-    document.getElementById('vfx-save').disabled = document.getElementById('vfx-reset').disabled = false;
-    if (current()) _syncHistoryButtons("vfx", _vfxHistory);
+    _vfxSaving.delete(v);
+    if (current()) {
+      document.getElementById('vfx-body').inert = false;
+      _syncVfxActions(v);
+      _syncHistoryButtons("vfx", _vfxHistory);
+    }
   }
 }
 async function closeVfxEditor(force = false) {

@@ -26,12 +26,15 @@
     button.addEventListener('click', () => pick(input, button));
   }
 
+  function editable(input) {
+    return input.isConnected && !input.matches(':disabled') && !input.closest('[inert], [hidden]');
+  }
   async function pick(input, button) {
-    if (picking || !input.isConnected) return;
+    if (picking || !editable(input)) return;
     picking = true; button.setAttribute('aria-pressed', 'true');
     try {
       const {sRGBHex} = await new EyeDropper().open();
-      if (!/^#[0-9a-f]{6}$/i.test(sRGBHex) || !input.isConnected) return;
+      if (!/^#[0-9a-f]{6}$/i.test(sRGBHex) || !editable(input)) return;
       input.value = sRGBHex.toLowerCase();
       input.dispatchEvent(new Event('input', {bubbles: true}));
       input.dispatchEvent(new Event('change', {bubbles: true}));

@@ -490,7 +490,10 @@
       btn.type = 'button';
       btn.className = 'btn';
       btn.textContent = 'Open Settings';
-      btn.addEventListener('click', () => { closeDrawer(); window.openPaths?.(); });
+      btn.addEventListener('click', () => {
+        closeDrawer();
+        window.openPaths?.({field: 'setup-mods', opener: document.getElementById('mods-drawer-btn')});
+      });
       empty.append(btn);
       list.append(empty);
       restoreFocus();

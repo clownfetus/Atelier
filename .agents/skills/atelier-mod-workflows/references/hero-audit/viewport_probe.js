@@ -56,9 +56,24 @@ window.atelierHeroAudit = {
     animation.seek(seconds);
     syncAttachments();
   },
-  png() {
+  async png() {
+    const model = generation;
+    const started = performance.now();
+    // Named views deliberately preserve an artist's zoom. An audit needs
+    // the whole frozen pose, including a new body or an off-centre weapon.
+    inspection.frame(true);
     controls.update();
-    inspection.render();
-    return renderer.domElement.toDataURL('image/png').split(',', 2)[1];
+    // An interactive pass can yield before drawing to prepare shaders and
+    // upload maps. Read back in the same task as the successful draw.
+    for (;;) {
+      if (model !== generation) throw Error('Model changed during capture');
+      if (renderer.getContext().isContextLost()) throw Error('WebGL context lost during capture');
+      const frame = renderer.info.render.frame;
+      inspection.render();
+      if (renderer.info.render.frame !== frame)
+        return renderer.domElement.toDataURL('image/png').split(',', 2)[1];
+      if (performance.now() - started > 15000) throw Error('No viewer frame submitted during capture');
+      await new Promise(requestAnimationFrame);
+    }
   },
 };

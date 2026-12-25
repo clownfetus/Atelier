@@ -523,6 +523,10 @@ keeps it available until you change models or close the view. A download
 request doesn't confirm where your browser saved the file. Turning off
 **Showcase** restores the editable view.
 
+The Studio spec sheet counts the edits included in the **Mod tray**. If
+you untick everything, it lists the whole project under **Project contents ·
+None included**. Saving a sheet leaves your export selection untouched.
+
 - **Send to Blender (live)** imports the visible body and held weapons into an
   open Blender scene with the bundled Atelier Live Bridge enabled. **Sent**
   means the bridge acknowledged the import.
@@ -607,8 +611,14 @@ For a part with an editable base-colour (`Diffuse`) map that does not use dye pa
 - **Colour regions** isolates up to six individual colour panels while automatically protecting neutral blacks, charcoal seams, and whites:
   - Atelier detects the main hues when the eligible texture is ready. Use **Detect colours** to scan again, or choose **Pick from model** and sample the mesh or the **Diffuse** card (press **Esc** to cancel).
   - Set each region’s target hex colour, **Blend** mode, and **Tolerance** slider (`5%–100%`) to widen or tighten the mask.
-- **Tone curve** adjusts overall brightness cleanly across channels.
+- **Tone curve** adjusts overall brightness even if no colour regions were detected.
 - **Apply recolour** bakes the result from the game’s original texture and stores a reversible recipe in `project.json`, so re-adjusting replaces your edit instead of stacking. Use **Cancel preview** to discard unapplied changes or **Restore original texture** to revert.
+
+Switching between **Colour regions** and **Whole texture** pauses the
+current preview. Switch back to resume it with its undo history. Each
+texture uses one recipe, so applying the other preview discards the paused
+one. Apply or cancel any previews before changing parts or restoring the
+original texture.
 
 On supported costumes that use a native **Colour ID** map, the same section
 instead shows verified dye regions. Changing one saves a material colour, not
@@ -672,6 +682,12 @@ is needed by a material in the Mod tray.
    **Also save to Lobby** is ticked. Untick it for a Gameplay-only edit.
 3. **Save changes** copies just the changed values that match in Lobby.
    Check both paths in the Mod tray and tick both to export them together.
+
+On supported materials, the sphere shows your draft under preview lighting.
+Check the caption for omitted effects or cut-outs. Use **Retry preview** if
+loading fails. For a material that needs the model, inspect it in **Model
+Studio**. The small sphere in the Studio inspector and any cached Library
+thumbnail show the saved version.
 
 When the sphere has a verified saved preview, focus **Peek at saved** and
 hold **P**, or click the button to toggle. Release **P** or press **Escape**

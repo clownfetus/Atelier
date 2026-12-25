@@ -398,7 +398,7 @@ def register(app, R):
             params = R.read_material(gr, cache_only=True)
             return sphere_preview(_viewport_material_payload(gr, params), indexed, _utoc_key())
         except (OSError, RuntimeError, ValueError, AttributeError, KeyError, IndexError, TypeError):
-            return {'ok': False, 'reason': 'Could not read the material or its preview textures.'}
+            return {'ok': False, 'retryable': True, 'reason': 'Could not read the material or its preview textures.'}
 
 
     @app.post('/api/mesh_visibility')

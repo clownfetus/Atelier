@@ -12,6 +12,8 @@
 #mesh-hair-swap > label { display:block; margin:12px 0 6px; font-size:var(--studio-text-label); font-weight:600; }
 .mesh-hair-retry:not(:empty) { margin-top:12px; }
 .mesh-hair-pick { display:flex; align-items:stretch; gap:8px; flex-wrap:wrap; }
+#mesh-hair-swap:not(.has-donors) > :is(label, .mesh-hair-pick), #mesh-hair-retry[hidden] { display:none; }
+#mesh-hair-retry { margin-top:8px; }
 .mesh-hair-pick select { flex:1 1 180px; min-width:0; }
 .mesh-hair-pick button { margin-left:auto; }
 #mesh-hair-status { margin:0; color:var(--text); }

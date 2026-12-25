@@ -26,7 +26,7 @@
       accept.disabled = true;
       actions.before(review.element);
     }
-    const ownerOverlay = owner?.closest('.overlay.active');
+    const ownerOverlay = owner?.closest('.overlay.active, dialog[open]');
     const inline = ownerOverlay && owner.getClientRects().length && !owner.hidden;
     const held = [];
     const ownerScroll = owner?.scrollTop;
@@ -64,8 +64,10 @@
       }
     }
     return new Promise(resolve => {
+      const cancelWithOwner = () => finish(false);
       const finish = answer => {
         if (active?.overlay !== overlay) return;
+        ownerOverlay?.removeEventListener('close', cancelWithOwner);
         document.removeEventListener('keydown', keys, true); document.removeEventListener('focusin', focus, true);
         review?.dispose();
         if (inline) {
@@ -88,6 +90,7 @@
         }
       };
       active={overlay,finish};
+      if (inline) ownerOverlay.addEventListener('close', cancelWithOwner);
       if (review) {
         review.prepare().then(ready => {
           if (active?.overlay === overlay) accept.disabled = !ready;

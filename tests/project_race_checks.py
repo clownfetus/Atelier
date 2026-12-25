@@ -266,6 +266,9 @@ def _theme_review_lifecycle(context, url, checks):
     page.route('**/api/idle_animations?*', lambda route: route.fulfill(json={'ok': True, 'animations': []}))
     page.route('**/api/skin_materials', lambda route: route.fulfill(json={'ok': True, 'materials': {}}))
     page.route('**/api/themes/propose', lambda route: route.fulfill(json=proposal))
+    page.route('**/api/themes/looks', lambda route: route.fulfill(json={'ok': True, 'looks': [{
+        'id': 'frost', 'name': 'Frost', 'primary': '#3a89df', 'secondary': '#44365a',
+        'accent': '#fff0ae', 'energy': '#80e3fd'}]}))
 
     def capture_apply(route):
         applied.append(route.request.post_data_json)
@@ -284,6 +287,13 @@ def _theme_review_lifecycle(context, url, checks):
         assert opened.value.request.post_data_json['skin_id'] == '1064300'
         apply = page.locator('#ht-apply')
         expect(apply).to_be_enabled()
+        remove = page.get_by_role('button', name='Remove Frost')
+        remove.press('Enter')
+        expect(page.locator('#atelier-confirm-cancel')).to_be_focused()
+        expect(page.locator('#atelier-confirm-ok')).to_be_visible()
+        expect(apply).to_be_hidden()
+        page.keyboard.press('Escape')
+        expect(remove).to_be_focused()
         page.locator('#ht-cancel').click()
         page.locator('#hero-theme-dialog').wait_for(state='hidden')
 

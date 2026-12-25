@@ -1,0 +1,223 @@
+"""Inspector transitions and delayed replies on the Assembly mannequin."""
+from io import BytesIO
+import unittest
+
+from PIL import Image
+from playwright.sync_api import expect
+
+from assembly_browser_checks import HOOK, MESH, ROOT
+from recovery_browser import BrowserRecovery
+
+
+class StudioRecovery(BrowserRecovery):
+    def open_studio(self, workspace=False, texture=''):
+        page = self.page
+        page.set_viewport_size({'width':1460,'height':890})
+        page.emulate_media(reduced_motion='reduce')
+        module = (ROOT/'gui/viewport.js').read_text(encoding='utf-8')
+        page.route('**/static/viewport.js', lambda r: r.fulfill(content_type='text/javascript',
+            body=module + HOOK.replace('MI_Trim','MI_Equip_01')))
+        page.route('**/api/skin_meshes?*', lambda r: r.fulfill(json=[
+            dict(game_rel=MESH, name='Mannequin', kind='body'),
+            dict(game_rel=MESH+'_Prop', name='Staff', kind='weapon', auto_equip=False)]))
+        page.route('**/api/project/workspace', lambda r:r.fulfill(json={'ok':True,'workspace':{}}))
+        if texture:
+            pixels = BytesIO()
+            Image.new('RGB', (16, 16), 'teal').save(pixels, 'PNG')
+            for path in ('texture_png?*', 'texture_recolour/preview', 'assembly_thumbnail?*'):
+                page.route('**/api/'+path, lambda r: r.fulfill(body=pixels.getvalue(), content_type='image/png'))
+            page.route('**/api/texture_recolour?*', lambda r: r.fulfill(json={
+                'ok':True, 'recipe':None, 'edited':True, 'token':'saved-edit'}))
+            page.route('**/api/texture_recolour/detect', lambda r: r.fulfill(json={'ok':True, 'colours':[]}))
+
+        def materials(route):
+            result = {}
+            for mesh in route.request.post_data_json['meshes']:
+                for slot in mesh['slots']:
+                    result[slot['key']] = dict(game_rel='Materials/'+slot['name'],
+                        mesh_game_rel=mesh['game_rel'], slot_name=slot['name'], slot_index=slot['material_index'],
+                        mapping_via='imports', colors=[{'name':'BaseTint', 'rgba':[.12,.25,.46,1]}],
+                        scalars=[], textures={'BaseColor':texture} if texture else {},
+                        texture_roles={'basecolor':texture} if texture else {}, texture_sources=[])
+            route.fulfill(json={'ok':True,'materials':result})
+
+        page.route('**/api/skin_materials',materials)
+        page.route('**/api/material_original?*',lambda r:r.fulfill(json=dict(
+            ok=True, colors=[], scalars=[], textures={}, texture_roles={})))
+        self.open_library()
+        if workspace:
+            page.locator('#page-workspace').click()
+            page.locator('.workspace-costume').first.click()
+        else:
+            page.evaluate("AtelierViewport.open('1029001','Mannequin')")
+        page.wait_for_function("document.querySelector('#viewport-canvas').getAttribute('aria-busy') === 'false'"
+                               " && !document.getElementById('viewport-original').disabled", timeout=18000)
+        return page
+
+    def test_edit_status_cannot_describe_an_old_or_pending_original(self):
+        page = self.open_studio()
+        status = page.locator('#viewport-status')
+        original = page.locator('#viewport-original')
+        edited = page.locator('#viewport-edited')
+        held = []
+        page.route('**/api/material_original?*',lambda r:held.append(r),times=1)
+        with page.expect_request('**/api/material_original?*'):
+            original.click()
+        expect(status).to_contain_text('Loading original')
+        edited.click()
+        held.pop().fulfill(json=dict(ok=True,colors=[],scalars=[],textures={},texture_roles={}))
+        expect(edited).to_have_attribute('aria-pressed','true')
+        expect(status).not_to_contain_text('Loading original', timeout=900)
+        original.click()
+        expect(original).to_have_attribute('aria-pressed','true')
+        expect(status).to_contain_text('Original game')
+        edited.click()
+        expect(status).not_to_contain_text('Original game',timeout=900)
+        expect(status).to_contain_text('Edited')
+
+    def test_surface_query_matches_readable_words_and_escape_clears_first(self):
+        page = self.open_studio()
+        query = page.locator('#assembly-search')
+        query.fill('Equip 01')
+        rows = page.locator('.assembly-section')
+        expect(rows).to_have_count(1,timeout=1200)
+        expect(page.locator('#assembly-section-count')).to_have_text('1 of 7')
+        query.press('Escape')
+        expect(query).to_be_focused()
+        expect(query).to_have_value('')
+        expect(rows).to_have_count(7)
+        expect(page.locator('#viewport-overlay')).to_be_visible()
+        query.press('Escape')
+        expect(page.locator('#viewport-overlay')).to_be_hidden()
+
+    def test_mounted_studio_shortcuts_reach_the_current_inspector(self):
+        page = self.open_studio(workspace=True)
+        switch = page.locator('#viewport-inspector-mode')
+        if not page.locator('#assembly-search').is_visible():
+            switch.click()
+        query = page.locator('#assembly-search')
+        expect(query).to_be_visible()
+        page.keyboard.press('Control+f')
+        expect(query).to_be_focused(timeout=1000)
+        page.keyboard.press('Control+k')
+        page.locator('#cmd-input').fill('Focus search')
+        page.keyboard.press('Enter')
+        expect(query).to_be_focused()
+
+    def test_model_part_focus_survives_rebuilding_the_list(self):
+        page = self.open_studio()
+        page.locator('#viewport-model-menu > summary').click()
+        parts = page.locator('#viewport-obj-section')
+        if not parts.evaluate('el => el.open'):
+            parts.locator('summary').click()
+        toggle = page.locator('#viewport-obj-list input').first
+        expect(toggle).to_be_visible()
+        toggle.press('Space')
+        expect(toggle).not_to_be_checked()
+        expect(toggle).to_be_focused(timeout=1400)
+        toggle.press('Space')
+        expect(toggle).to_be_checked()
+        solo = page.locator('#viewport-obj-list .vp-solo').first
+        solo.press('Enter')
+        expect(solo).to_have_attribute('aria-pressed','true')
+        expect(solo).to_be_focused()
+        expect(page.locator('#viewport-mesh-edit')).to_contain_text('Replace model')
+
+    def test_closing_studio_keeps_unsaved_texture_on_cancel(self):
+        page = self.open_studio(texture='Characters/1029/1029001/Textures/T_Shared')
+        page.locator('.assembly-section').first.click()
+        page.get_by_role('tab', name='Whole texture').click()
+        strength = page.get_by_role('slider', name='Strength', exact=True)
+        strength.fill('67')
+        expect(page.locator('#viewport-unsaved')).to_have_text('Texture preview')
+        self.assertTrue(page.evaluate('AtelierViewport.hasPendingEdits()'))
+        self.assertFalse(page.evaluate('AtelierViewport.reloadMaterials()'))
+        page.evaluate('AtelierViewport.focusPendingEdits()')
+        expect(page.locator('.vp-recolour-apply')).to_be_focused()
+        page.locator('#viewport-close').click()
+        expect(page.locator('#atelier-confirm-title')).to_be_visible(timeout=1500)
+        page.locator('#atelier-confirm-cancel').click()
+        expect(strength).to_have_value('67')
+        page.get_by_role('tab', name='Colour regions').click()
+        expect(page.locator('#viewport-unsaved')).to_have_text('Preview paused')
+        expect(page.locator('.vp-recolour-restore')).to_be_hidden(timeout=1200)
+        inspector = page.locator('#viewport-material-editor')
+        selected = inspector.get_attribute('data-material')
+        page.locator('.assembly-section').nth(1).click()
+        expect(inspector).to_have_attribute('data-material', selected, timeout=1200)
+        page.get_by_role('button', name='Deselect material').click()
+        expect(inspector).to_have_attribute('data-material', selected, timeout=1200)
+        page.get_by_role('tab', name='Whole texture').click()
+        expect(strength).to_have_value('67')
+        page.get_by_role('tab', name='Colour regions').click()
+        page.locator('#viewport-close').click()
+        page.locator('#atelier-confirm-ok').click()
+        expect(page.locator('#viewport-overlay')).to_be_hidden()
+
+    def test_studio_save_replaces_an_open_saved_sphere(self):
+        page = self.open_studio()
+        saved = []
+
+        def recipe(route):
+            from urllib.parse import parse_qs, urlsplit
+            path = parse_qs(urlsplit(route.request.url).query)['game_rel'][0]
+            route.fulfill(json=dict(ok=True, game_rel=path, revision=str(len(saved)),
+                maps={'basecolour':'/api/texture_png?game_rel=Fixture'},
+                options=dict(tint=[1,1,1], roughness=1, metallic=0, normalStrength=1)))
+
+        def save(route):
+            saved.append(route.request.post_data_json)
+            route.fulfill(json={'ok':True})
+
+        page.route('**/api/material_ball?*', recipe)
+        page.route('**/api/material_save', save)
+        # Keep the real revision cache, panel and save. Renderer coverage
+        # lives in test_material_ball_browser.
+        page.route('**/static/material-ball-render.js', lambda route: route.fulfill(
+            content_type='text/javascript', body="""export function paint(spec) {
+                const c = document.createElement('canvas');
+                c.width = 1 + Number(spec.revision);
+                return c.toDataURL();
+            }"""))
+        page.locator('.assembly-section').first.click()
+        page.locator('.material-ball-panel > summary').click()
+        still = page.locator('.material-ball-panel img')
+        expect(still).to_be_visible()
+        original = still.get_attribute('src')
+        tint = page.get_by_label('Hex colour for BaseTint')
+        tint.fill('#0088CC')
+        tint.press('Tab')
+        expect(still).to_have_attribute('src', original)
+        page.locator('#viewport-mat-save').click()
+        expect(page.locator('#viewport-mat-save')).to_be_disabled()
+        self.assertEqual(len(saved), 1)
+        page.wait_for_function("""old => {
+            const img = document.querySelector('.material-ball-panel img');
+            return img && !img.hidden && img.src !== old && img.naturalWidth === 2;
+        }""", arg=original, timeout=2500)
+
+    def test_framing_waits_for_the_selected_showcase_backdrop(self):
+        page = self.open_studio()
+        held = []
+        page.route('**/brand/backdrops/blueprint.webp*',lambda route:held.append(route), times=1)
+        page.locator('#viewport-showcase').click()
+        with page.expect_request('**/brand/backdrops/blueprint.webp*'):
+            page.evaluate("""() => {
+                const select = document.getElementById('viewport-backdrop');
+                select.value='blueprint'; select.dispatchEvent(new Event('change'));
+            }""")
+        page.locator('#viewport-capture-menu > summary').click()
+        page.locator('#viewport-crop-preview').click()
+        held.pop().fulfill(status=404)
+        panel = page.locator('#viewport-capture-proof')
+        expect(panel.locator('[role=status]')).to_contain_text('backdrop could not load', timeout=3000)
+        expect(panel.locator('canvas')).to_be_hidden()
+        expect(panel.locator('.vp-proof-accept')).to_be_disabled()
+        with page.expect_request('**/brand/backdrops/blueprint.webp*', timeout=3000):
+            panel.locator('select').select_option('use')
+        expect(panel.locator('canvas')).to_be_visible()
+        expect(panel.locator('.vp-proof-accept')).to_be_enabled()
+
+
+if __name__ == '__main__':
+    unittest.main()

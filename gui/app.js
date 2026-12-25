@@ -129,7 +129,7 @@ function editorWorking(overlayId, current, kind = 'saving', asset) {
   };
 }
 
-async function _confirmAction(body, title = 'Discard edits?', confirmLabel = 'Continue', tone = 'danger', owner = null) {
+async function _confirmAction(body, title, confirmLabel, tone = 'danger', owner = null) {
   const project = _activeProjectName;
   const editors = [matEditor, curveEditor, vfxEditor];
   const accepted = await AtelierDialog.confirm({title, body, confirmLabel, tone, owner});
@@ -146,6 +146,18 @@ async function revealInExplorer(gameRel, project) {
     if (!d.ok) toast(d.error || "Could not open the file manager", "warning", 6000);
   } catch (e) {
     toast(`Could not open the file manager: ${e.message}`, "warning", 6000);
+  }
+}
+
+async function showProjectFolder() {
+  const project = _activeProjectName;
+  try {
+    const response = await projectFetch("/api/open_projects_folder", {method:"POST"}, project);
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !result?.ok) throw new Error(result?.error || "Could not open the project folder.");
+    if (project === _activeProjectName) toast("Project folder opened", "success");
+  } catch (error) {
+    if (project === _activeProjectName) toast(error.message || "Could not open the project folder.", "warning", 6000);
   }
 }
 
@@ -767,7 +779,7 @@ async function renderGrid(focusPath = null, direction = 'forward', savedPosition
   try {
     const data = await api(`/api/browse?path=${encodeURIComponent(path)}`);
     if (requestId !== _gridRequest || project !== _activeProjectName) return;
-    if (data.error) throw new Error(data.error);
+    if (!Array.isArray(data)) throw new Error(data?.error || "The asset list is unavailable.");
     allItems = data;
     checkIndexWarnings();   // fire-and-forget; reports at most once per session
     checkStaleMips();       // same: at most once, and only when there is something to say
@@ -800,6 +812,9 @@ async function renderGrid(focusPath = null, direction = 'forward', savedPosition
       const destination = focusElsewhere ? null : focusPath;
       buildGrid(data.map(_makeCard), false, destination, position);
       AtelierLibraryTools.restorePosition(area, position, destination);
+      if (!focusElsewhere && opener?.id === 'library-retry') {
+        (area.querySelector('.card[tabindex="0"]') || document.getElementById('search-input')).focus();
+      }
       _gridStatus = 'ready';
       renderBreadcrumbs();
       _gridRenderedPath = path;
@@ -813,18 +828,39 @@ async function renderGrid(focusPath = null, direction = 'forward', savedPosition
       await window.AtelierContinuity.library(_gridRenderedPath, path, direction, commit);
     } else commit();
 
-    // buildGrid already set Edit all from this exact projection.
+    return current() && _gridStatus === 'ready';
   } catch (e) {
     if (requestId !== _gridRequest || project !== _activeProjectName) return;
     _gridStatus = 'error';
     const failure = document.createElement("div"); failure.id = "empty-state";
-    failure.textContent = e.message; area.replaceChildren(failure);
+    const message = document.createElement('p');
+    message.setAttribute('role','alert');
+    message.textContent = e.message;
+    const retry = document.createElement('button');
+    retry.id = 'library-retry';
+    retry.className = 'btn';
+    retry.type = 'button';
+    retry.textContent = 'Try again';
+    retry.addEventListener('click', () => {
+      if (!current()) return;
+      retry.setAttribute('aria-disabled', 'true');
+      renderGrid(focusPath, direction, position);
+    });
+    const retryFocused = opener?.id === 'library-retry' &&
+      (document.activeElement === opener || document.activeElement === document.body);
+    failure.append(message, retry);
+    area.replaceChildren(failure);
+    if (retryFocused) retry.focus();
     area.setAttribute('aria-busy', 'false');
+    showLibrarySpecimen(null);
+    document.getElementById('bulk-material-open').hidden = true;
+    document.getElementById('bulk-widget-open').hidden = true;
     renderLibraryBanner(path);
     renderBreadcrumbs();
     window.AtelierEmptyGlyph?.mount(failure, "error");
     document.getElementById("library-count").textContent = "Could not load assets";
     window.AtelierPolish?.startupDone();
+    return false;
   }
 }
 
@@ -1199,8 +1235,17 @@ function updateImportedCard(gameRel, record) {
   const q=_libraryQuery().toLowerCase();
   const filtered = AtelierLibraryTools.filter(allItems.map(_makeCard), q);
   const cards = AtelierLibraryTools.sort(filtered, {home: !nav.path});
-  if (!cards.length) {buildGrid(allItems.map(_makeCard));return;}
   const key=card=>card.rel_path||card.game_rel||card.label;
+  // An edit can move an asset into or out of the current status filter.
+  // Rebuild that projection before losing the focused card's position.
+  if (!cards.length || !!button !== cards.some(card => card.game_rel === gameRel)) {
+    const index = button && button.contains(document.activeElement)
+      ? [...grid.querySelectorAll('.card')].indexOf(button) : -1;
+    const next = index >= 0 && cards[Math.min(index, cards.length - 1)];
+    buildGrid(allItems.map(_makeCard), false, next ? key(next) : null);
+    if (index >= 0 && !next) document.getElementById('library-clear').focus();
+    return;
+  }
   const roots=new Map([...grid.querySelectorAll('.card')].map(node=>{
     let root=node;while(root.parentElement!==grid)root=root.parentElement;
     return [node.dataset.libraryPath,root];
@@ -1357,21 +1402,11 @@ document.addEventListener("keydown", e => {
       e.preventDefault(); document.getElementById(e.key === 'ArrowLeft' ? 'btn-back' : 'btn-forward').click();
     } else if (e.key === 'ArrowUp') { e.preventDefault(); libraryParent(); }
   }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f" && !document.querySelector('.overlay.active, dialog[open]')) {
-    e.preventDefault();
-    const tray = e.target.closest('#sidebar') && document.getElementById('tray-search');
-    const si = tray?.getClientRects?.().length ? tray : document.getElementById(document.body.dataset.page==='workspace'
-      ? document.getElementById('workspace-choice').hidden ? 'viewport-material-search' : 'workspace-search'
-      : 'search-input');
-    const advanced = si.closest('details#viewport-guided-advanced');
-    if (advanced) advanced.open = true;
-    si.focus();
-    si.select();
-  }
 });
 
 // ── asset click / single import ───────────────────────────────────────────────
 function handleImportedFileAction(item, previewEvent = null) {
+  _requestedEdit = null;
   if (isColourId(item)) return window.AtelierAssetRefs.openColourId(item);
   window.AtelierRoster?.rememberEditor(item.game_rel,item.file_type,_activeProjectName);
   const ft = item.file_type || "texture";
@@ -1493,6 +1528,7 @@ async function openBlend(game_rel) {
 }
 
 function handleAssetClick(item, event) {
+  _requestedEdit = null;
   if (item.read_only) return copyLibraryPath(item.asset_path);
   if (isColourId(item)) return window.AtelierAssetRefs.openColourId(item);
   if (item.file_type === 'widget') { _openWidgetBatch(item); return; }
@@ -1512,11 +1548,15 @@ function handleAssetClick(item, event) {
 }
 
 const _editsInFlight = new Set();   // a second click on the same asset while it loads does nothing
+// Preparation can finish out of order. Each import still belongs in the tray,
+// but only the latest selection can open an editor.
+let _requestedEdit = null;
 const _assetOperationKey = (gameRel, project = _activeProjectName) => JSON.stringify([project, gameRel]);
 async function editAsset(item) {
   if (item.file_type === 'widget') { _openWidgetBatch(item); return; }
   const project = _activeProjectName;
   const key = _assetOperationKey(item.game_rel, project);
+  _requestedEdit = key;
   if (_editsInFlight.has(key)) return;
   _editsInFlight.add(key);
   if (item.file_type === "vfx") {
@@ -1526,8 +1566,12 @@ async function editAsset(item) {
     return;
   }
   suppressedImportGameRels.add(key);
-  const loadingToast = trayProgress(`Preparing ${item.name} for editing…`, project, {asset: item.file_type});
-  setStatus(`Preparing ${item.name} for editing…`);
+  const preparing = `Preparing ${item.name} for editing…`;
+  const loadingToast = trayProgress(preparing, project, {asset: item.file_type});
+  setStatus(preparing);
+  const clearPreparation = () => {
+    if (project === _activeProjectName && document.getElementById('status-msg').textContent === preparing) setStatus("");
+  };
   try {
     let res;
     if (item.file_type === "material") {
@@ -1547,16 +1591,18 @@ async function editAsset(item) {
       suppressedImportGameRels.delete(key);
       if (res.preview_dye) {
         loadingToast.remove();
-        setStatus("");
+        if (_requestedEdit !== key) return;
+        clearPreparation();
         await openMaterialEditor(item, res);
         return true;
       }
       suppressChangeToastUntil = Date.now() + 1500;
       const imported = await refreshSidebarEntry(item.game_rel, item.name, item.skin_id, res.imported);
-      if(project!==_activeProjectName)return;
+      if (project !== _activeProjectName) { loadingToast.remove(); return; }
       updateImportedCard(item.game_rel, imported);
       loadingToast.resolve(`Ready to edit: ${item.name}`, "success");
-      setStatus("");
+      if (_requestedEdit !== key) return true;
+      clearPreparation();
       if (item.file_type !== 'texture') {
         const importedItem = allItems.find(i => i.game_rel === item.game_rel) || item;
         handleImportedFileAction(importedItem);
@@ -1565,14 +1611,13 @@ async function editAsset(item) {
     } else {
       suppressedImportGameRels.delete(key);
       loadingToast.resolve(`Edit failed: ${res.error}`, "error");
-      setStatus("");
     }
   } catch (e) {
     suppressedImportGameRels.delete(key);
     if (project !== _activeProjectName) { loadingToast.remove(); return; }
     loadingToast.resolve(`Error: ${e.message}`, "error");
-    setStatus("");
   } finally {
+    clearPreparation();
     suppressedImportGameRels.delete(key);
     _editsInFlight.delete(key);
   }
@@ -1601,6 +1646,24 @@ function _beginEditorRead(prefix) {
   const state = document.getElementById(prefix + '-draft');
   if (state) state.textContent = '';
   document.getElementById(prefix + '-status').textContent = '';
+}
+
+function _editorReadError(prefix, label, message, retryRead) {
+  const status = document.createElement('p');
+  status.className = 'mat-empty';
+  status.setAttribute('role', 'status');
+  status.textContent = message;
+  const retry = document.createElement('button');
+  retry.className = 'btn';
+  retry.textContent = 'Retry ' + label;
+  retry.onclick = () => {
+    // The loading state replaces this button. Keep Tab inside the editor.
+    if (document.activeElement === retry) {
+      document.getElementById(prefix + '-close').focus({preventScroll: true});
+    }
+    retryRead();
+  };
+  document.getElementById(prefix + '-body').replaceChildren(status, retry);
 }
 
 // History rerenders number fields. Keep keyboard undo/redo in the exact
@@ -1753,8 +1816,12 @@ document.getElementById("curve-redo")?.addEventListener("click", () => _curveHis
 document.getElementById("vfx-undo")?.addEventListener("click", () => _vfxHistoryApply("undo"));
 document.getElementById("vfx-redo")?.addEventListener("click", () => _vfxHistoryApply("redo"));
 
+const materialTintName = /^(?:basetint|basecolortint|basecolourtint|basecolormul|basecolor|basecolour|maincolor|maincolour|albedo(?:color)?|diffuse(?:color)?|tint)$/;
+const materialParamName = c => String(c.name ?? "").toLowerCase().replace(/[\s_-]+/g, "");
 function _matRemember(editor, original) {
-  matActiveColorIndex = 0;
+  // The first vector in a shader can be a UV transform. Target the visible
+  // tint card first, exactly as it appears in the surface controls.
+  matActiveColorIndex = Math.max(0, editor.colors.findIndex(c => materialTintName.test(materialParamName(c))));
   const copy = value => JSON.parse(JSON.stringify(value));
   const saved = { colors: copy(editor.colors), scalars: copy(editor.scalars) };
   _matHistory?.reset({ colors: editor.colors, scalars: editor.scalars });
@@ -1811,22 +1878,30 @@ async function matCompare(mode) {
   if (!matEditor) return;
   const editor = matEditor, project = _activeProjectName;
   const refs = _materialReferences.get(editor);
+  const request = refs.comparison = Symbol();
+  const current = () => matEditor === editor && project === _activeProjectName &&
+    refs === _materialReferences.get(editor) && refs.comparison === request;
+  const status = document.getElementById("mat-status");
+  const loading = "Loading original game values…";
+  if (status.textContent === loading) status.textContent = "";
   if (mode === "original" && !refs?.original) {
-    document.getElementById("mat-status").textContent = "Loading original game values…";
+    status.textContent = loading;
     try {
       const result = await api(`/api/material_original?game_rel=${encodeURIComponent(editor.game_rel)}`, { project });
-      if (matEditor !== editor || project !== _activeProjectName) return;
+      if (!current()) return;
       if (!result.ok) throw Error(result.error || "Original game values are unavailable");
       refs.original = { colors: _seedColors(result.colors), scalars: _seedScalars(result.scalars) };
-      document.getElementById("mat-status").textContent = "Comparing with original game values. Use value changes only the draft.";
     } catch (error) {
-      if (matEditor === editor && project === _activeProjectName)
-        document.getElementById("mat-status").textContent = "Original comparison unavailable: " + error.message;
+      if (current()) status.textContent = "Original comparison unavailable. " + error.message;
       return;
     }
   }
   matEditor.compareMode = mode;
+  const restore = _historyFocus('mat');
   renderMatEditor();
+  restore?.();
+  status.textContent = mode === "original" ? "Original values appear below each field. “Use value” updates your draft."
+    : "Comparing with saved values.";
   dyeRefresh(0);
 }
 function matRestoreParameter(kind, index) {
@@ -1836,17 +1911,27 @@ function matRestoreParameter(kind, index) {
   if (kind === "colors") { item.rgba = ref.rgba.slice(); item.inten = ref.inten; }
   else item.value = ref.value;
   _matHistoryRecord();
+  const returnToField = document.activeElement?.classList.contains("mat-restore");
   renderMatEditor(); dyeRefresh(0);
+  if (returnToField) {
+    const field = document.getElementById((kind === "colors" ? "mathx" : "msn") + index);
+    (field?.getClientRects().length ? field : document.getElementById("mat-changed-only")).focus();
+  }
 }
 function matRevertDraft() {
   if (!matEditor || _materialSaving.has(matEditor)) return;
   const saved = _materialReferences.get(matEditor)?.saved;
   if (!saved) return;
+  const fromRevert = document.activeElement?.id === "mat-revert";
   matEditor.colors = JSON.parse(JSON.stringify(saved.colors));
   matEditor.scalars = JSON.parse(JSON.stringify(saved.scalars));
   _matHistoryRecord();
   renderMatEditor(); dyeRefresh(0);
   document.getElementById("mat-status").textContent = "Unsaved parameters reverted to their saved values.";
+  if (fromRevert) {
+    const undo = document.getElementById("mat-undo");
+    (undo.disabled ? document.getElementById("mat-param-search") : undo).focus();
+  }
 }
 function _matComparison(kind, index) {
   const ref = _matReference(kind, index);
@@ -1987,9 +2072,11 @@ function _decorateMaterialHead(gameRel, overlayId = 'material-overlay') {
 }
 
 async function openMaterialEditor(item, prepared = null) {
+  _requestedEdit = null;
   window.AtelierMaterialSaveFeedback?.stopRetiring?.(document.getElementById('material-overlay'));
   window.AtelierRoster?.rememberEditor(item.game_rel,'material',_activeProjectName);
-  if (materialDirtyCount() && !(await _confirmAction("Discard unsaved material parameters and open another material?"))) return;
+  if (materialDirtyCount() && !(await _confirmAction("Opening another material will replace this draft. Saved edits stay in the Mod tray.",
+    'Discard unsaved material edits?', 'Discard and open'))) return;
   _syncBulkEditorAction();
   const revision = ++_materialOpenRevision, project = _activeProjectName;
   const current = () => revision === _materialOpenRevision && project === _activeProjectName;
@@ -2012,9 +2099,14 @@ async function openMaterialEditor(item, prepared = null) {
   let res;
   const mask = item.colourId ? "&colour_id=" + encodeURIComponent(item.colourId) : "";
   try { res = prepared || await api(`/api/material_params?game_rel=${encodeURIComponent(item.game_rel)}${mask}`, {project}); }
-  catch (e) { if (current()) document.getElementById("mat-body").innerHTML = `<div class="mat-empty">Error: ${_matEscape(e.message)}</div>`; stopWorking('error'); return; }
+  catch (e) { res = {ok:false, error:e.message}; }
   if (!current()) { stopWorking(); return; }
-  if (!res.ok) { document.getElementById("mat-body").innerHTML = `<div class="mat-empty">${_matEscape(res.error || "failed to read material")}</div>`; stopWorking('error'); return; }
+  if (!res?.ok) {
+    _editorReadError('mat', 'material', res?.error || 'Could not read this material.',
+      () => { if (current()) openMaterialEditor(item); });
+    stopWorking('error');
+    return;
+  }
   matEditor = { game_rel: item.game_rel, name: item.name, previewDye: res.preview_dye,
                 dyeable: !!res.textures?.DyeingTexture, dyeOff: !!res.dye_off, dyeMask: res.textures?.DyeingTexture,
                 colors: _seedColors(res.colors, res.inten), scalars: _seedScalars(res.scalars), compareMode: "saved",
@@ -2491,6 +2583,7 @@ function matColourParameterHtml(c, i, expanded, label = "") {
         title="Type or paste a colour — ${COLOR_LABELS[_colorMode]}"
         value="${fmtColor01(c.rgba[0] / Math.max(c.inten, 1e-6), c.rgba[1] / Math.max(c.inten, 1e-6), c.rgba[2] / Math.max(c.inten, 1e-6))}"
         onfocus="_setMatActiveColor(${i})"
+        oninput="matColorText(${i},this,true)"
         onchange="matColorText(${i},this)">
       ${label ? "" : levels}
     </div>
@@ -2505,9 +2598,9 @@ const dyeRegion = /^Region\s+(\d+)\s*-/i;
 
 function matColourGroupsHtml(colors, expanded, direct) {
   const featured = new Map(), groups = new Map();
-  const names = colors.map(c => String(c.name ?? "").toLowerCase().replace(/[\s_-]+/g, ""));
+  const names = colors.map(materialParamName);
   for (const [pattern, label] of [
-    [/^(?:basetint|basecolortint|basecolourtint|basecolor|basecolour|maincolor|maincolour|albedo(?:color)?|diffuse(?:color)?|tint)$/, "Material tint"],
+    [materialTintName, "Material tint"],
     [/^(?:extra)?specular(?:tint|color|colour)$/, "Specular tint"],
     [/^(?:emissive|glow)(?:tint|color|colour)$/, "Glow colour"],
   ]) {
@@ -2651,8 +2744,8 @@ function renderMatEditor() {
   let h = `<div class="mat-workflow-toolbar">
     <span id="mat-dirty" class="mat-dirty technical-state" role="status" aria-live="polite"></span>
     <div class="mat-compare-controls"><span>Compare</span>
-      <button type="button" class="seg-btn ${m.compareMode === "saved" ? "on" : ""}" aria-pressed="${m.compareMode === "saved"}" onclick="matCompare('saved')">Saved values</button>
-      <button type="button" class="seg-btn ${m.compareMode === "original" ? "on" : ""}" aria-pressed="${m.compareMode === "original"}" onclick="matCompare('original')">Game original</button>
+      <button type="button" id="mat-compare-saved" class="seg-btn ${m.compareMode === "saved" ? "on" : ""}" aria-pressed="${m.compareMode === "saved"}" onclick="matCompare('saved')">Saved values</button>
+      <button type="button" id="mat-compare-original" class="seg-btn ${m.compareMode === "original" ? "on" : ""}" aria-pressed="${m.compareMode === "original"}" onclick="matCompare('original')">Game original</button>
     </div>
     <button type="button" id="mat-revert" class="btn" onclick="matRevertDraft()">Revert unsaved</button>
   </div>
@@ -2874,7 +2967,14 @@ function _matSyncRow(i, except) {
   set("min" + i, +c.inten.toFixed(3));
   const row = document.getElementById("matrow" + i);
   row?.style.setProperty("--mat-card-hex", hex.toUpperCase());
-  const t = document.getElementById("mathx" + i); if (t) t.classList.remove("bad");
+  const t = document.getElementById("mathx" + i);
+  if (t) {
+    t.classList.remove("bad");
+    t.removeAttribute("aria-invalid");
+    const status = document.getElementById("mat-status");
+    if (status.textContent === matColourError && !document.querySelector("#mat-body .mat-hex.bad"))
+      status.textContent = "";
+  }
   _matUpdateWell(i);
   _matRefreshDirty();
   if (matEditor?.changedOnly) applyMatFilter();
@@ -2892,15 +2992,25 @@ function matColor(i, hex, historyKey = "color:" + i) {
   dyeRefresh();
 }
 
-function matColorText(i, el) {
+const matColourError = "Enter a hex colour or three RGB values before saving.";
+function matColorText(i, el, typing = false) {
   _setMatActiveColor(i);
   const rgb = parseColor01(el.value);
-  if (!rgb) { el.classList.add("bad"); return; }          // leave what they typed so it can be fixed
+  if (!rgb) {
+    if (!typing) {
+      el.classList.add("bad");
+      el.setAttribute("aria-invalid", "true");
+      document.getElementById("mat-status").textContent = matColourError;
+    }
+    return;
+  }
   const c = matEditor.colors[i], n = Math.max(c.inten, 1e-6);
   c.rgba[0] = rgb[0] * n; c.rgba[1] = rgb[1] * n; c.rgba[2] = rgb[2] * n;
-  el.value = fmtColor01(rgb[0], rgb[1], rgb[2]);          // normalise what they typed
+  // Keep the user's caret and notation until the edit is committed.
+  if (!typing) el.value = fmtColor01(...rgb);
   _matSyncRow(i, el.id);
-  _matHistoryRecord();
+  _matHistoryRecord("colour-text:" + i);
+  if (!typing) _matHistory?.endStep();
   dyeRefresh();
 }
 function matInten(i, v, fromRange) {
@@ -2943,6 +3053,21 @@ function materialSaveSnapshot(editor) {
 
 async function saveMaterial() {
   if (!matEditor || _materialSaving.has(matEditor)) return;
+  // Ctrl+S can arrive before change or blur. Never save the last valid
+  // preview while the field shows an incomplete colour.
+  const invalid = [...document.querySelectorAll("#mat-body .mat-hex")].find(el => !parseColor01(el.value));
+  if (invalid) {
+    if (!invalid.getClientRects().length) {
+      document.getElementById("mat-param-search").value = "";
+      matSetFilter("");
+      if (matEditor.changedOnly) matToggleChangedOnly();
+      const group = invalid.closest("details");
+      if (group) group.open = true;
+    }
+    invalid.focus();
+    matColorText(Number(invalid.closest("[data-color-index]").dataset.colorIndex), invalid);
+    return;
+  }
   if (matEditor.previewDye && !materialDirtyCount()) return;
   const editor = matEditor, project = _activeProjectName, name = editor.name;
   const hadChanges = materialDirtyCount() > 0;
@@ -3091,8 +3216,9 @@ async function resetMaterial() {
 }
 
 async function closeMaterialEditor(force = false, receipt = null) {
-  if (force !== true && materialDirtyCount() && !(await _confirmAction("Discard unsaved material parameters?", 'Discard edits?', 'Continue', 'danger',
+  if (force !== true && materialDirtyCount() && !(await _discardUnsaved(true, 'material edits',
     document.querySelector('#material-overlay .mat-modal')))) return false;
+  _requestedEdit = null;
   ++_materialOpenRevision; ++_dyePreviewRevision; clearTimeout(_dyeTimer);
   const img = document.getElementById("dye-prev");
   if (img?.dataset.url) URL.revokeObjectURL(img.dataset.url);
@@ -3131,7 +3257,10 @@ const _editSnapshot = state => JSON.stringify(state);
 const _vfxSnapshot = v => _editSnapshot({ groups: v.groups.map(g => ({export_indices:g.export_indices,
   stops:g.stops, channels:g.channels, sample_count:g.sample_count, inten:g.inten, restore_original:!!g.restore_original})),
   scalars: v.scalars, vectors: v.vectors });
-async function _discardUnsaved(dirty, what) { return !dirty || await _confirmAction(`Discard unsaved ${what}?`); }
+async function _discardUnsaved(dirty, what, owner = null) {
+  return !dirty || await _confirmAction('Saved edits stay in the Mod tray.',
+    `Discard unsaved ${what}?`, 'Discard', 'danger', owner);
+}
 function _curveDirty() { return !!curveEditor && _curveChangedChannels(curveEditor).length > 0; }
 function _vfxDirty() { return !!vfxEditor && _vfxSnapshot(vfxEditor) !== vfxEditor.baseline; }
 function _otherEditorsDirty() {
@@ -3318,7 +3447,7 @@ document.getElementById('bulk-edit-open').addEventListener('click', () => {
     const selection = _bulkTypeSelection('material');
     if (!selection.edited.some(item => item.game_rel === matEditor.game_rel))
       selection.edited.unshift({name:matEditor.name, game_rel:matEditor.game_rel, file_type:'material'});
-    window.AtelierBulkEdit.open(selection, _activeProjectName, {kind:'material'}); return;
+    window.AtelierBulkEdit.open(selection, _activeProjectName, {kind:'material', includesOpen:true}); return;
   }
   const eligible = item => ['curve','vfx'].includes(item.file_type) && item.game_rel;
   const query = _libraryQuery().toLowerCase();
@@ -3326,7 +3455,7 @@ document.getElementById('bulk-edit-open').addEventListener('click', () => {
   const current = _bulkEditorKind === 'curve' ? curveEditor : vfxEditor;
   const edited = Object.values(sidebarData).filter(i => i.selected && eligible(i) && i.game_rel !== current.game_rel);
   edited.unshift({name:current.name,game_rel:current.game_rel,file_type:_bulkEditorKind});
-  window.AtelierBulkEdit.open({edited, folder}, _activeProjectName);
+  window.AtelierBulkEdit.open({edited, folder}, _activeProjectName, {includesOpen:true});
 });
 window.addEventListener('atelier-bulk-saved', event => {
   if (event.detail.project === _activeProjectName) {
@@ -3643,10 +3772,17 @@ function _sbMarkClick(item, e) {
 }
 
 async function sbDeleteMarked() {
-  const items = [...(_sbMarked || [])].map(t => sidebarData[t]).filter(Boolean);
+  const items = _sbVisible().filter(item => _sbMarked.has(item.token)).map(item => ({...item}));
   if (!items.length) return;
-  if (await _confirmAction(`Move your edits to these ${items.length} assets to the project trash for 7 days?`, `Delete ${items.length} assets?`, 'Delete'))
-    await performClearMany(items);
+  const count = items.length === 1 ? '1 edit' : `${items.length} edits`;
+  const target = items.length === 1 ? `the edit to “${items[0].name}”` : `these ${count}`;
+  if (!await _confirmAction(`Move ${target} to the project trash for 7 days?`, `Delete ${count}?`, 'Delete')) return;
+  const visible = new Map(_sbVisible().map(item => [item.token, item.game_rel]));
+  if (items.length !== _sbMarked.size || items.some(item => !_sbMarked.has(item.token) || visible.get(item.token) !== item.game_rel)) {
+    toast('The marked edits changed. Check the Mod tray and try again.', 'warning');
+    return;
+  }
+  await performClearMany(items);
 }
 
 async function performClearMany(items) {
@@ -3657,6 +3793,7 @@ async function performClearMany(items) {
       body: JSON.stringify({ game_rels: items.map(i => i.game_rel) }),
     });
     if (res.ok) {
+      if (items.some(item => ['material', 'texture'].includes(item.file_type))) window.AtelierMaterialBall?.invalidate(project);
       if (project !== _activeProjectName) return;
       items.forEach(i => { delete sidebarData[i.token]; _sbMarked.delete(i.token); });
       _sbLastTok = null;
@@ -3977,6 +4114,13 @@ function renderSidebar({filterOnly = false, quietTrayPath, savedPath} = {}) {
   const q = trayLibraryQuery = _libraryQuery().toLowerCase();
   const items = window.AtelierTrayFilters ? window.AtelierTrayFilters.filter(all, q)
     : (q ? all.filter(i => AtelierLibraryTools.matches(i, q)) : all);
+  // Marks are destructive, unlike export checkboxes. Exclude hidden rows even
+  // on the way to an empty result or an otherwise unchanged projection.
+  if (_sbMarked.size || _sbLastTok) {
+    const visible = new Set(items.map(item => item.token));
+    for (const token of _sbMarked) if (!visible.has(token)) _sbMarked.delete(token);
+    if (!visible.has(_sbLastTok)) _sbLastTok = null;
+  }
   const rows = [...list.querySelectorAll('.sb-item')];
   // Query text can change without changing this projection. Keep connected
   // rows (and the empty-state glyph) in that case; update only the controls.
@@ -4059,7 +4203,6 @@ function renderSidebar({filterOnly = false, quietTrayPath, savedPath} = {}) {
     updateInstallBtn();
     return;
   }
-  [..._sbMarked].forEach(t => { if (!sidebarData[t]) _sbMarked.delete(t); });
   const newlyMarked = new Set([..._sbMarked].filter(t => !_prevSbMarked.has(t)));
   const bulkVisible = _sbMarked.size > 0;
   let bulkBar = null;
@@ -4069,7 +4212,7 @@ function renderSidebar({filterOnly = false, quietTrayPath, savedPath} = {}) {
     bulkBar.innerHTML = `<span class="sb-bulk-count"></span><span class="grow"></span>
       <button onclick="sbMarkClear()">Clear</button>
       <button class="danger" onclick="sbDeleteMarked()">Delete</button>`;
-    const countLabel = `${_sbMarked.size} selected`;
+    const countLabel = `${_sbMarked.size} marked`;
     if (window.AtelierPolish?.count) window.AtelierPolish.count(bulkBar.querySelector('.sb-bulk-count'), countLabel);
     else bulkBar.querySelector('.sb-bulk-count').textContent = countLabel;
     nextRows.push(bulkBar);
@@ -4625,8 +4768,10 @@ function locateExportTexture(project, snapshotItem) {
   };
 }
 
+let _reviewIntent = 0;
 async function doInstallMod({linkedFrom, returnToActivity} = {}) {
   if (_exportRunningCount || _exportReviewChecking) return;
+  const intent = ++_reviewIntent;
   if (_blockExportForDrafts()) return;
   const snapshot = _captureExportReview();
   if (!window.AtelierExportReview) {
@@ -4638,9 +4783,18 @@ async function doInstallMod({linkedFrom, returnToActivity} = {}) {
     toast("Include an edit in the Mod tray before exporting.", "info");
     return;
   }
+  const review = document.querySelector('#export-review-overlay.active');
+  const page = document.body.dataset.page;
+  const dialogs = new Set(document.querySelectorAll('.overlay.active, dialog[open]'));
   const swapper = await _skinSwapperOffer(snapshot);
-  if (linkedFrom && !_exportReviewCurrent(snapshot)) {
-    window.AtelierExportReview.linksChanged(linkedFrom);
+  if (swapper && _sidebarRequest !== _sidebarSettled) await _sidebarRefresh;
+  if (intent !== _reviewIntent || (review && !review.classList.contains('active'))) return;
+  if (swapper && (document.body.dataset.page !== page ||
+      [...document.querySelectorAll('.overlay.active, dialog[open]')].some(node => !dialogs.has(node)))) return;
+  if ((swapper || linkedFrom) && !_exportReviewCurrent(snapshot)) {
+    if (linkedFrom) window.AtelierExportReview.linksChanged(linkedFrom);
+    else if (snapshot.project === _activeProjectName)
+      toast('The Mod tray changed. Review the current edits again.', 'info');
     return;
   }
   window.AtelierExportReview.open(Object.freeze({...snapshot, profileCount}), {
@@ -4866,7 +5020,7 @@ window.applySelectionProfile = function applySelectionProfile(name, entry) {
 
 document.getElementById("tray-menu-btn").addEventListener("click", e => {
   const items = [
-    { icon: "palette", label: "Look presets & Hero theme…", action: () => window.AtelierHeroThemes?.open() },
+    { icon: "palette", label: "Looks & themes…", action: () => window.AtelierHeroThemes?.open() },
     { icon: "link-2", label: "Linked colours…", action: () => window.AtelierLinkedColours.open() },
     { icon: "layers", label: "Selection profiles…", action: () => window.AtelierTrayFilters?.openProfiles() },
     { icon: "rotate-ccw", label: "Recently deleted…", action: () => window.AtelierTrash?.open() },
@@ -5091,7 +5245,11 @@ async function checkUpdate(pending, userRequested = false) {
   document.getElementById(info.ready ? "update-restart-later" : "update-later").focus();
 
   return new Promise(resolve => {
+    let closed = false;
     const dismiss = () => {
+      if (closed) return;
+      closed = true;
+      now.disabled = false;
       overlay.removeEventListener("keydown", escape);
       overlay.classList.remove("active");
       document.getElementById("menu-btn")?.focus();
@@ -5119,14 +5277,20 @@ async function checkUpdate(pending, userRequested = false) {
       } catch (error) { failed(error.message); button.disabled = false; }
     };
     document.getElementById("update-later").onclick = dismiss;
+    document.getElementById("update-error-ok").onclick = dismiss;
     if (info.manual) {
-      document.getElementById("update-now").onclick = async () => {
-        try { await api("/api/update_open_release", { method: "POST" }); } catch {}
-        dismiss();
+      now.onclick = async () => {
+        now.disabled = true;
+        let result;
+        try { result = await api("/api/update_open_release", { method: "POST" }); } catch {}
+        if (closed) return;
+        now.disabled = false;
+        if (result?.ok) dismiss();
+        else failed(result?.error || "Could not open the release page. Try again.");
       };
       return;
     }
-    document.getElementById("update-now").onclick = async () => {
+    now.onclick = async () => {
       _showUpdatePanel("update-downloading");
       document.getElementById("update-downloading").focus();
       const fill  = document.getElementById("update-dl-fill");
@@ -5170,7 +5334,6 @@ async function checkUpdate(pending, userRequested = false) {
       };
       setTimeout(poll, 300);
     };
-    document.getElementById("update-error-ok").onclick = dismiss;
   });
 }
 
@@ -5300,6 +5463,8 @@ function _projRename(proj) {
         body: JSON.stringify({ old_name: proj.name, new_name: newName }),
       });
       if (!r.ok) throw Error(r.error || 'Could not rename the project.');
+      window.AtelierMaterialBall?.invalidate(proj.name);
+      window.AtelierMaterialBall?.invalidate(newName);
       window.AtelierRoster?.moveBookmark(proj.name, newName);
       await _projRefresh();
       if (customFilename && _activeProjectName===newName) document.getElementById('mod-name-input').value=filename;
@@ -5317,6 +5482,7 @@ function _projDuplicate(proj) {
         body: JSON.stringify({ name: proj.name, new_name: newName }),
       });
       if (!r.ok) throw Error(r.error || 'Could not duplicate the project.');
+      window.AtelierMaterialBall?.invalidate(newName);
       await _projRefresh();
     },
   });
@@ -5358,7 +5524,9 @@ function _renderProjectPicker(projects, keepQuery) {
     const next = card && (focusedControl ? card.querySelector(focusedControl) : card);
     // Focusing the card first reveals its keyboard actions, including an unticked checkbox.
     card?.focus({preventScroll:true});
-    (next || document.getElementById('proj-search')).focus({preventScroll:true});
+    const search = document.getElementById('proj-search');
+    (next || (search.getClientRects().length ? search : grid.querySelector('[data-name]')) ||
+      document.querySelector('#project-overlay .proj-modal')).focus({preventScroll:true});
     grid.scrollTop = scrollTop;
   };
   if (!keepQuery) {
@@ -5370,8 +5538,9 @@ function _renderProjectPicker(projects, keepQuery) {
     if (el) el.value = "";
   }
   grid.innerHTML = "";
-  const q = _projSearchValue();
   const all = _projAll.length ? _projAll : projects;
+  if (all.length < 2) document.getElementById('proj-search').value = '';
+  const q = _projSearchValue();
   document.getElementById('proj-close').hidden=!all.some(project=>project.name===_activeProjectName);
   document.getElementById('proj-toolbar').style.display=all.length?'':'none';
   projects = q ? all.filter(p => (p.name || "").toLowerCase().includes(q)) : all;
@@ -5385,6 +5554,7 @@ function _renderProjectPicker(projects, keepQuery) {
   }
   // a project filtered out of view is out of the selection too
   const visible = new Set(projects.map(p => p.name));
+  if (!visible.has(_projLastName)) _projLastName = null;
   [..._projSel].forEach(n => { if (!visible.has(n)) _projSel.delete(n); });
   _renderProjSelBar();
   grid.className = _projView === "list" ? "proj-list-mode" : "proj-grid-mode";
@@ -5648,7 +5818,12 @@ function resetLibraryTrail() {
 function _applyActiveProject(name) {
   window.AtelierEmptyAssetsUI?.begin();
   if (name !== _activeProjectName) {
+    _requestedEdit = null;
+    _reviewIntent++;
+    _sbMarked.clear();
+    _sbLastTok = null;
     _sidebarUnavailable = null;
+    window.AtelierAssetRefs?.projectChanged?.();
     cancelRosterOpen();
     resetLibraryTrail();
     window.AtelierTrash?.close();
@@ -5777,6 +5952,7 @@ document.getElementById("proj-new-btn").addEventListener("click", () => {
         body: JSON.stringify({ name }),
       });
       if (!r.ok) throw Error(r.error || 'Could not create the project.');
+      window.AtelierMaterialBall?.invalidate(name);
       await _selectProject(name);
     },
   });
@@ -5860,6 +6036,7 @@ document.getElementById("proj-delete-ok").addEventListener("click", async () => 
       });
       if (!r.ok) failed.push(`${name} (${r.error})`);
       else {
+        window.AtelierMaterialBall?.invalidate(name);
         const pending = _selectionSaves.get(name);
         clearTimeout(pending?.timer); _selectionSaves.delete(name);
         window.AtelierRoster?.moveBookmark(name);
@@ -5938,9 +6115,11 @@ document.getElementById("menu-btn").addEventListener("click", e => {
       ...(next?.resume ? [next] : []),
       { icon: "folder-open", label: "My projects", action: openProjectPicker },
       { icon: "rotate-ccw", label: "Recently deleted…", action: () => window.AtelierTrash?.open() },
-      { icon: "refresh-cw", label: "Refresh view", action: () => renderGrid().then(() => toast("Refreshed view", "success")) },
+      { icon: "refresh-cw", label: "Refresh view", action: async () => {
+        if (await renderGrid()) toast("Refreshed view", "success");
+      } },
       ...(next && !next.resume ? [next] : []),
-      { icon: "folder-search", label: "Show in Explorer", action: () => { projectFetch("/api/open_projects_folder", {method: "POST"}); toast("Explorer opened", "success"); } },
+      { icon: "folder-search", label: "Show in Explorer", action: showProjectFolder },
       { icon: "package-open", label: "Open export folder", action: async () => {
         try {
           const result = await api("/api/open_export_folder", {method:"POST", body:"{}"});

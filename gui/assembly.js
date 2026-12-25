@@ -142,6 +142,7 @@ export function createAssemblyView(api) {
     return true;
   }
   function choose(section, fromRow = false) {
+    if (api.canSelectMaterial?.(section.name) === false) return;
     const changedSection = currentSection()?.id !== section.id;
     surface = section; texture = null; materialFocus = false;
     api.choose(section.name, section);
@@ -160,21 +161,25 @@ export function createAssemblyView(api) {
     echoLinkedRows(source);
   }
 
+  const surfaceKey = value => String(value || '').toLowerCase().replace(/[\s_.-]+/g, '');
   function renderGeometry() {
     if (geometryContent.hidden) return;
     const {data, selected, project} = api.state();
     $('assembly-project').textContent = project || 'Current project';
-    $('assembly-section-count').textContent = String(sections.length);
     const list = $('assembly-sections'), picked = currentSection(), focused = document.activeElement?.closest('.assembly-section')?.dataset.section;
     const scroll = list.scrollTop;
     list.replaceChildren();
     const groups = new Map();
+    let matches = 0;
     for (const section of sections) {
       if (query && ![api.label(section.name), api.group(section.name), section.object.name,
-        section.owner.name, section.mesh_game_rel, data[section.name]?.game_rel].join(' ').toLowerCase().includes(query)) continue;
+        section.owner.name, section.mesh_game_rel, data[section.name]?.slot_name, data[section.name]?.game_rel]
+        .some(value => surfaceKey(value).includes(query))) continue;
+      matches++;
       if (!groups.has(section.owner)) groups.set(section.owner, []);
       groups.get(section.owner).push(section);
     }
+    $('assembly-section-count').textContent = query ? `${matches} of ${sections.length}` : String(sections.length);
     for (const [owner, entries] of groups) {
       const heading = make('div', null, 'assembly-mesh-heading');
       heading.append(make('span', owner.kind === 'weapon' ? 'Held weapon' : 'Mesh'), make('strong', owner.name));
@@ -513,7 +518,7 @@ export function createAssemblyView(api) {
         host.append(create);
       }
     }
-    if (info?.game_rel) host.append(textureAction('Edit material slot', 'pencil', () => api.editMaterial(selected, texture.slot)));
+    if (!texture.custom && info?.game_rel) host.append(textureAction('Edit material slot', 'pencil', () => api.editMaterial(selected, texture.slot)));
     appendLibraryAction(host, info, texture);
     const path = make('span', texture.game_rel, 'assembly-texture-path'); path.title = texture.game_rel; host.append(path);
     window.AtelierIcons?.createIcons({nodes:[host]});
@@ -941,7 +946,7 @@ export function createAssemblyView(api) {
   }
   shortStudio.addEventListener('change', () => { if (active && shelfChoice === null) { layout(); renderTextures(true); } });
   compactSidebar.addEventListener('change', () => { compactSidebarOpen = false; if (active) layout(); });
-  $('assembly-search').addEventListener('input', event => { query = event.target.value.toLowerCase().trim(); renderGeometry(); updateRelationships(); });
+  $('assembly-search').addEventListener('input', event => { query = surfaceKey(event.target.value); renderGeometry(); updateRelationships(); });
   $('assembly-geometry-collapse').addEventListener('click', () => {
     if (compactSidebar.matches) compactSidebarOpen = false;
     else geometryCollapsed = true;

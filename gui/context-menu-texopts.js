@@ -376,6 +376,16 @@ async function copyLibraryPath(path, label = 'Asset path') {
   return true;
 }
 
+function findLibraryItem(item) {
+  const project = _activeProjectName;
+  return {icon:'compass', label:'Find in Atelier', action:async () => {
+    if (project !== _activeProjectName) return;
+    if (document.body.dataset.page === 'workspace' && await window.AtelierWorkspace.library() === false) return;
+    const outcome = await revealLibraryAsset({gameRel:item.game_rel, fileType:item.file_type}, project);
+    if (outcome === 'unavailable') toast('This asset could not be found in the current Library.', 'warning');
+  }};
+}
+
 function _ctxItemsCard(card) {
   const items = [];
   if (AtelierLibraryTools.supportsPreview(card)) items.push({icon: card.file_type === 'mesh' ? 'box' : 'search',
@@ -422,8 +432,7 @@ function _ctxItemsCard(card) {
   if (card.file_type === "mesh" && card.game_rel)
     items.push({ icon: "download", label: "Open in Blender", action: () => openBlend(card.game_rel) });
   if (card.game_rel && card.file_type !== 'texture') items.push(explorerMenuItem(card));
-  if (card.game_rel)
-    items.push({ icon: "compass", label: "Find in Atelier", action: () => { const p = card.game_rel.split("/"); pushNav({ path: p.slice(0, -1).join("/") }); } });
+  if (card.game_rel) items.push(findLibraryItem(card));
   if (card.imported && card.file_type === "texture" && card.game_rel) {
     if (items.length) items.push("sep");
     items.push({icon:'image-plus', label:'Replace with Image', action:() => {
@@ -451,8 +460,7 @@ function _ctxItemsSidebar(item) {
   if (item.file_type === "mesh" && item.game_rel)
     items.push({ icon: "box", label: "Open in Blender", action: () => openBlend(item.game_rel) });
   if (item.game_rel) items.push(explorerMenuItem({...item, imported:true}));
-  if (item.game_rel)
-    items.push({ icon: "compass", label: "Find in Atelier", action: () => { const p = item.game_rel.split("/"); pushNav({ path: p.slice(0, -1).join("/") }); } });
+  if (item.game_rel) items.push(findLibraryItem(item));
   if (item.file_type === "texture" && item.game_rel) {
     if (items.length) items.push("sep");
     items.push(textureEditorMenuItem({...item, imported:true}));
@@ -504,22 +512,32 @@ async function openTexOpts(item) {
   window.AtelierMaterialSaveFeedback?.stopRetiring(ov);
   document.getElementById("texopt-title").textContent = " — " + item.name;
   document.getElementById("texopt-status").textContent = "";
-  document.getElementById("texopt-save").disabled = false;
-  document.getElementById("texopt-body").innerHTML = '<div class="spinner" style="margin:48px auto"></div>';
+  const save = document.getElementById("texopt-save");
+  const body = document.getElementById("texopt-body");
+  const retrying = body.contains(document.activeElement);
+  save.disabled = true;
+  body.inert = false;
+  body.setAttribute('aria-busy', 'true');
+  body.innerHTML = '<div class="spinner" style="margin:48px auto" role="status" aria-label="Loading export options"></div>';
   ov.classList.add("active");
   let res;
   try { res = await api(`/api/asset_opts?game_rel=${encodeURIComponent(item.game_rel)}`, { project }); }
-  catch (e) {
-    if (current()) document.getElementById("texopt-body").innerHTML = `<div class="mat-empty">Error: ${_esc(e.message)}</div>`;
-    return;
-  }
+  catch (e) { res = {ok:false, error:e.message}; }
   if (!current()) return;
-  if (!res.ok) {
-    document.getElementById("texopt-body").innerHTML = `<div class="mat-empty">${_esc(res.error || "failed to read options")}</div>`;
+  body.removeAttribute('aria-busy');
+  const restore = retrying && document.activeElement === document.body;
+  if (!res?.ok || (res.game_rel && res.game_rel !== item.game_rel)) {
+    body.innerHTML = `<div class="mat-empty"><p role="alert">${_esc(res?.error || "Could not read export options.")}</p>
+      <button type="button" class="btn">Try again</button></div>`;
+    const retry = body.querySelector('button');
+    retry.onclick = () => { if (current()) openTexOpts(item); };
+    if (restore) retry.focus();
     return;
   }
   texOpts = { game_rel: item.game_rel, name: item.name, info: res, opts: Object.assign({}, res.opts), saving: false };
   renderTexOpts();
+  save.disabled = false;
+  if (restore) document.getElementById('opt-blank').focus();
 }
 
 function renderTexOpts() {
@@ -533,56 +551,50 @@ function renderTexOpts() {
       `<option value="${_esc(g)}" ${o.lod_group === g ? "selected" : ""}>${_esc(String(g).replace("TEXTUREGROUP_", ""))}</option>`))
     .join("");
   const blankHelp = i.blank_alpha
-    ? `A mod pak <b>cannot delete</b> an asset, only override one — so this ships a fully
-       transparent texture in its place, which is as close to "gone" as a mod gets.`
-    : `A mod pak <b>cannot delete</b> an asset, only override one. This texture is
-       <b>${_esc(i.format || "in a format")}</b>, which has no alpha channel, so the blank it can ship is
-       <b>opaque black</b>, not transparent.`;
+    ? 'The mod replaces this texture with a fully transparent image.'
+    : `${_esc(i.format || "This texture")} has no alpha channel. The mod replaces it with <b>opaque black</b>.`;
   document.getElementById("texopt-body").innerHTML = `
     <div class="opt-row">
       <label class="toggle-row ${o.blank ? "on" : ""}">
-        <span class="switch"><input type="checkbox" id="opt-blank" ${o.blank ? "checked" : ""}
+        <span class="switch"><input type="checkbox" id="opt-blank" aria-describedby="opt-blank-help" ${o.blank ? "checked" : ""}
               onchange="texOptSet('blank', this.checked)"><span class="switch-track"></span></span>
-        Remove this texture
+        Export a blank texture
       </label>
-      <div class="opt-help">${blankHelp} Your painted PNG stays in the project either way.</div>
+      <div class="opt-help" id="opt-blank-help">${blankHelp} Your painted PNG stays in the project.</div>
     </div>
     <div class="opt-row">
       <label class="toggle-row ${o.no_mips ? "on" : ""}">
-        <span class="switch"><input type="checkbox" id="opt-nomips" ${o.no_mips ? "checked" : ""}
+        <span class="switch"><input type="checkbox" id="opt-nomips" aria-describedby="opt-nomips-help" ${o.no_mips ? "checked" : ""}
               onchange="texOptSet('no_mips', this.checked)"><span class="switch-track"></span></span>
         No mip maps
       </label>
-      <div class="opt-help">Ships one full-size mip instead of the chain. Stops a small UI or icon
-        texture being blurred by a lower mip at distance — the reason this needed UE before.</div>
+      <div class="opt-help" id="opt-nomips-help">Export only the full-size image. This can keep small icons and interface art sharp.</div>
     </div>
     <div class="opt-row">
-      <div class="setup-label"><span>Texture group</span></div>
-      <select class="opt-sel" onchange="texOptSet('lod_group', this.value)">${groupOpts}</select>
-      <div class="opt-help">The asset's <b>LODGroup</b>. <b>UI</b> is the one to reach for on
-        interface art; leave it Unchanged unless you know the group is wrong.</div>
+      <label class="setup-label" for="opt-group">Texture group</label>
+      <select class="opt-sel" id="opt-group" aria-describedby="opt-group-help" onchange="texOptSet('lod_group', this.value)">${groupOpts}</select>
+      <div class="opt-help" id="opt-group-help">Keep the original LODGroup unless it needs correcting. Use <b>UI</b> for interface art.</div>
     </div>
     <div class="opt-row">
       <label class="toggle-row ${o.lq_twin ? "on" : ""} ${i.has_lq ? "" : "disabled"}">
-        <span class="switch"><input type="checkbox" id="opt-lq" ${o.lq_twin ? "checked" : ""}
+        <span class="switch"><input type="checkbox" id="opt-lq" aria-describedby="opt-lq-help" ${o.lq_twin ? "checked" : ""}
               ${i.has_lq ? "" : "disabled"}
               onchange="texOptSet('lq_twin', this.checked)"><span class="switch-track"></span></span>
         Also ship the Marvel_LQ copy
       </label>
-      <div class="opt-help">${i.has_lq
-        ? `Your install has a <b>Marvel_LQ</b> mount — a client on low texture quality loads that
-           copy instead, so a mod that overrides only the normal one does nothing for it.`
-        : `<b>Your paks have no Marvel_LQ mount</b>, so there is nothing to duplicate into. The
-           game no longer ships one; this stays here for an install that does.`}</div>
+      <div class="opt-help" id="opt-lq-help">${i.has_lq
+        ? 'Include the version the game loads on low texture quality.'
+        : 'This installation has no Marvel_LQ package.'}</div>
     </div>`;
   lucide.createIcons();
 }
 
 function texOptSet(key, value) {
-  if (!texOpts) return;
+  if (!texOpts || texOpts.saving) return;
   if (value) texOpts.opts[key] = value; else delete texOpts.opts[key];
   document.getElementById("texopt-status").textContent = "";
-  renderTexOpts();
+  document.querySelectorAll('#texopt-body .toggle-row').forEach(row =>
+    row.classList.toggle('on', row.querySelector('input').checked));
 }
 
 async function saveTexOpts() {
@@ -590,6 +602,8 @@ async function saveTexOpts() {
   const editor = texOpts, project = _activeProjectName;
   editor.saving = true;
   const saveBtn = document.getElementById("texopt-save");
+  const body = document.getElementById("texopt-body");
+  body.inert = true;
   if (saveBtn) saveBtn.disabled = true;
   const st = document.getElementById("texopt-status");
   st.textContent = "Saving…";
@@ -628,12 +642,17 @@ async function saveTexOpts() {
   } finally {
     editor.saving = false;
     stopWorking();
-    if (saveBtn && texOpts === editor) saveBtn.disabled = false;
+    if (texOpts === editor) {
+      body.inert = false;
+      saveBtn.disabled = false;
+      if (document.activeElement === document.body) saveBtn.focus();
+    }
   }
 }
 
 function closeTexOpts() {
   ++_texOptRevision;
+  document.getElementById("texopt-body").inert = false;
   document.getElementById("texopt-overlay").classList.remove("active");
   texOpts = null;
 }

@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from atelier.handlers.gallery_scene import apply_entry_pose, skin_scenes, scene_document, surface_recipe
 
@@ -20,6 +21,42 @@ def skin_row(item, hero, skin, shape, level):
 
 
 class GallerySceneTests(unittest.TestCase):
+    def test_colour_show_actor_without_a_scene_still_has_a_lobby_body(self):
+        from atelier.handlers import gallery_scene
+
+        def colour(key, level):
+            return {'Name': key + '0', 'Value': [
+                prop('SkinItemID', None), prop('LobbyID', '00_skin'),
+                prop('Identifier', [prop(name, None) for name in ('HeroID', 'SkinID', 'ShapeID')]),
+                prop('SkinLevel', [prop('SkinLevel', {'AssetPath': {'PackageName': level}})]),
+                prop('ShowActorClass', object_path(f'Characters/1034/{key}/{key}_ShowBP')),
+            ]}
+
+        rows = [colour('1034005', 'None'), colour('1034006', '/Game/Marvel/Maps/Other')]
+        result = skin_scenes({'Exports': [{'Table': {'Data': rows}}]})
+        self.assertEqual(set(result), {('1034005', '0')})
+        actor = result['1034005', '0']
+        self.assertEqual(actor['actor'], 'Characters/1034/1034005/1034005_ShowBP')
+        self.assertIsNone(actor['level'])
+        with (patch.object(gallery_scene, '_cache_root'),
+              patch.object(gallery_scene, 'installed_skin_index', return_value={'1034005:0': actor})):
+            self.assertIsNone(gallery_scene.installed_bundle('1034005'))
+
+    def test_colour_with_an_empty_identifier_requires_the_exact_gallery_actor(self):
+        def colour(key, actor):
+            return {'Name':key+'0', 'Value':[
+                prop('Identifier', [prop('HeroID',None),prop('SkinID',None),prop('ShapeID',None)]),
+                prop('SkinLevel', [prop('SkinLevel', object_path('Maps/Lobby/Level'))]),
+                prop('ShowActorClass', object_path(f'Characters/1034/{actor}/{actor}_ShowBP')),
+            ]}
+
+        malformed = {**colour('1034007', '1034007'), 'Name': 10340070}
+        rows = [colour('1034005', '1034005'), colour('1034006', '1034003'),
+                colour('1053006', '1053006'), malformed]
+        result = skin_scenes({'Exports':[{'Table':{'Data':rows}}]})
+        self.assertEqual(set(result), {('1034005','0')})
+        self.assertEqual(result['1034005','0']['actor'],'Characters/1034/1034005/1034005_ShowBP')
+
     def test_skin_table_resolves_shape_and_ignores_non_lobby_levels(self):
         rows = [
             skin_row('1025303', '1025', '303', '1', 'Maps/Lobby/Lobby_HeroDetail_Common'),

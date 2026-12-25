@@ -15,9 +15,6 @@ _DAREDEVIL_LOBBY_GEAR = re.compile(
 _DEADPOOL_LOBBY_GEAR = re.compile(
     r'^Characters/1057/1057[0-9]{3}/Weapons/(DesertEagle|Katana)_([LR])(?:_Lobby)?/Meshes/SK_WP_[^/]+$', re.I,
 )
-_AURORA_LOBBY_SWORD = re.compile(
-    r'Characters/1068/1068005/Weapons/Swords/Meshes/SK_WP_1068005_Sword', re.I,
-)
 
 
 def _component_mesh(document, data, installed):
@@ -137,6 +134,15 @@ def installed_forms(skin_id):
     from atelier.handlers.costume_components import future_foundation_source
 
     skin_id = future_foundation_source(skin_id) or skin_id
+    # The four ShowBPs share the equipped sword. Use the same handle as
+    # Gameplay and the right-hand socket declared on the parent actor.
+    if skin_id in ('1071001', '1071002', '1071004', '1071005') and (forms := _held_weapon_forms(
+            skin_id, lambda path: path.casefold() == meshstudio.DRACULA_GREATSWORD,
+            attachment=lambda _: {'socket': 'weapon_r', 'anchor': 'GreatSword_Handle'})):
+        return forms
+    if skin_id in ('1022001', '1022102') and (forms := _held_weapon_forms(
+            skin_id, meshstudio.is_stock_cap_shield, attachment=meshstudio.body_attachment)):
+        return forms
     if skin_id.startswith('1046') and (forms := _held_weapon_forms(skin_id, meshstudio.is_adam_staff)):
         return forms
     if skin_id.startswith('1058') and (forms := _held_weapon_forms(skin_id, meshstudio.is_gambit_pole)):
@@ -161,11 +167,9 @@ def installed_forms(skin_id):
             skin_id, meshstudio.star_lord_gun_side, attachment=meshstudio.body_attachment)):
         return forms
     if skin_id in ('1068003', '1068005') and (forms := _held_weapon_forms(
-            skin_id, _AURORA_LOBBY_SWORD.fullmatch,
-            # The inherited ShowBP construction node mounts the sword on Mesh1's left-hand bone.
-            attachment=lambda _: {'socket': 'weapon_l', 'anchor': 'Root'})):
+            skin_id, meshstudio.is_nightcrawler_sword, attachment=meshstudio.body_attachment)):
         return forms
-    if skin_id in ('1037005', '1037500') and (forms := _held_weapon_forms(
+    if skin_id in ('1037003', '1037005', '1037500') and (forms := _held_weapon_forms(
             skin_id, meshstudio.magneto_ring_attachment, attachment=meshstudio.magneto_ring_attachment)):
         for form in forms:
             for part in form['meshes']:
@@ -234,9 +238,8 @@ def installed_forms(skin_id):
                         {'name': path.rsplit('/', 1)[-1], 'game_rel': path, 'kind': 'body'}]})
         return sorted(forms, key=lambda form: int(form['shape']))
 
-    # Re-read Space Corsair's show actor to resolve its newly supported head rig.
-    version = 3 if skin_id == '1035303' else 2
-    forms = gallery_scene._cached(root, f'installed-lobby-forms-v{version}:{skin_id}', build)
+    # Older caches can hold an empty list for costumes without a gallery map.
+    forms = gallery_scene._cached(root, f'installed-lobby-forms-v4:{skin_id}', build)
     if skin_id.startswith('1032') and forms and (pet := meshstudio.squirrel_companion(skin_id, lobby=True)):
         return [{**form, 'meshes': [*(part for part in form['meshes']
                                      if not meshstudio.is_squirrel_companion(part['game_rel'])), pet]}

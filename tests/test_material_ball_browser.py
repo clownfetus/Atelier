@@ -146,6 +146,12 @@ class MaterialBallBrowserTest(unittest.TestCase):
             self.assertEqual(page.evaluate('window.rejected'), 'AbortError')
             self.assertIsNone(page.evaluate('asset => AtelierMaterialBall.cached(asset,"B")', TARGET))
             self.assertIsNotNone(page.evaluate('asset => AtelierMaterialBall.cached(asset,"A")', TARGET))
+            page.evaluate('project = "A"')
+            page.route('**/api/material_ball?*', lambda route: route.fulfill(status=503, body='Not JSON'), times=1)
+            failed = page.evaluate('asset => AtelierMaterialBall.open(asset,"A")', TARGET)
+            self.assertTrue(failed['retryable'])
+            self.assertTrue(page.evaluate('asset => !AtelierMaterialBall.cached(asset,"A")', TARGET),
+                            'A failed revalidation must retire the saved preview')
 
             blocked = browser.new_page()
             blocked.add_init_script('''(() => {
@@ -161,6 +167,165 @@ class MaterialBallBrowserTest(unittest.TestCase):
             self.assertIn('unchanged', unavailable['reason'])
             self.assertIsNone(blocked.evaluate('asset => AtelierMaterialBall.cached(asset,"A")', TARGET))
 
+
+    def test_closing_during_shader_link_releases_maps_without_waiting_for_the_driver(self):
+        def fixture(route):
+            path = urlsplit(route.request.url).path
+            if path == '/':
+                route.fulfill(content_type='text/html', body=HTML)
+            elif path.startswith('/static/'):
+                route.fulfill(path=GUI / path.removeprefix('/static/'), content_type='text/javascript')
+            elif path == '/api/material_ball':
+                route.fulfill(json={'ok':True, 'game_rel':TARGET, 'revision':'one',
+                    'maps':{'basecolour':'/api/texture_png?game_rel=base'},
+                    'options':{'tint':[1,1,1], 'roughness':.65, 'metallic':0, 'normalStrength':1}})
+            elif path == '/api/texture_png':
+                route.fulfill(content_type='image/png', body=map_bytes('base'))
+            else:
+                route.fulfill(status=404)
+
+        with sync_playwright() as pw, pw.chromium.launch(args=[
+            '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+        ]) as browser:
+            page = browser.new_page()
+            page.route('http://atelier.test/**', fixture)
+            page.goto('http://atelier.test/')
+            page.evaluate("""asset => {
+                const gl = WebGL2RenderingContext.prototype, parameter = gl.getProgramParameter;
+                const extension = gl.getExtension;
+                // Also exercise this driver path on CI where SwiftShader may
+                // not offer KHR_parallel_shader_compile.
+                gl.getExtension = function(name) {
+                    if (name === 'KHR_parallel_shader_compile') return {COMPLETION_STATUS_KHR:0x91B1};
+                    return extension.call(this, name);
+                };
+                const owner = new AbortController(), bitmap = window.createImageBitmap;
+                window.createImageBitmap = async (...args) => window.acquired = await bitmap(...args);
+                gl.getProgramParameter = function(program, name) {
+                    if (name === 0x91B1) {
+                        if (window.continueLink) return true;
+                        window.linking = true;
+                        owner.abort();
+                        return false;
+                    }
+                    return parameter.call(this, program, name);
+                };
+                AtelierMaterialBall.open(asset,'A',{signal:owner.signal})
+                    .then(()=>window.finished='painted', e=>window.finished=e.name);
+            }""", TARGET)
+            page.wait_for_function('window.linking || window.finished',timeout=15000)
+            self.assertTrue(page.evaluate('!!window.linking'))
+            try:
+                page.wait_for_function("window.finished === 'AbortError'", timeout=1700)
+                self.assertEqual(page.evaluate('acquired.width'),0)
+                self.assertIsNone(page.evaluate('asset => AtelierMaterialBall.cached(asset,"A")',TARGET))
+            finally:
+                page.evaluate('window.continueLink = true')
+            self.assertTrue(page.evaluate('async asset => (await AtelierMaterialBall.open(asset,"A")).ok', TARGET))
+
+    def test_real_renderer_recovers_in_place_and_releases_lost_context_maps(self):
+        maps, errors = [], []
+
+        def fixture(route):
+            path = urlsplit(route.request.url).path
+            if path == '/':
+                route.fulfill(content_type='text/html', body=HTML + '''
+                    <script src="/static/material-ball-ui.js"></script><div id="mat-stage"></div>
+                    <script>
+                    const host = document.getElementById('mat-stage');
+                    let edit = {colors:[{name:'BaseColorMul',rgba:[.7,.9,.2,1]}],
+                                scalars:[{name:'NormalIntensity_b',value:1}]};
+                    function openEditor() {
+                        AtelierMaterialBallUI.hero(host,{gameRel:'Exact/Body', project:'A',
+                            draft:()=>edit,current:()=>true});
+                        AtelierMaterialBallUI.update(host,true);
+                    }
+                    </script>''')
+            elif path.startswith('/static/'):
+                route.fulfill(path=GUI / path.removeprefix('/static/'), content_type='text/javascript')
+            elif path == '/api/material_ball':
+                route.fulfill(json={'ok':True, 'game_rel':'Exact/Body', 'revision':'one',
+                    'maps':{key:'/api/texture_png?game_rel='+key for key in ('basecolour','normal')},
+                    'options':{'tint':[1,1,1], 'roughness':.65, 'metallic':0, 'normalStrength':1},
+                    'note':'Base colour and normal only. Packed mask omitted.'})
+            elif path == '/api/texture_png':
+                key = parse_qs(urlsplit(route.request.url).query)['game_rel'][0]
+                maps.append(key)
+                if key == 'normal' and maps.count(key) == 1:
+                    return route.fulfill(status=503)
+                route.fulfill(content_type='image/png', body=map_bytes('base' if key == 'basecolour' else 'normalB'))
+            else:
+                route.fulfill(status=404)
+
+        with sync_playwright() as pw, pw.chromium.launch(args=[
+            '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+        ]) as browser:
+            page = browser.new_page(reduced_motion='reduce')
+            page.on('pageerror', lambda error: errors.append(str(error)))
+            page.route('http://atelier.test/**', fixture)
+            page.goto('http://atelier.test/')
+            page.evaluate("""() => {
+                window.contexts=[]; window.openImages=new Set();
+                const context = HTMLCanvasElement.prototype.getContext;
+                HTMLCanvasElement.prototype.getContext = function(type,...args) {
+                    const result = context.call(this,type,...args);
+                    if(type === 'webgl2' && result && !contexts.includes(result)) contexts.push(result);
+                    return result;
+                };
+                const bitmap = window.createImageBitmap;
+                window.createImageBitmap = async (...args) => {
+                    const image = await bitmap(...args);
+                    openImages.add(image);
+                    return image;
+                };
+                openEditor();
+            }""")
+            status = page.locator('#mat-stage [role=status]')
+            retry = page.get_by_role('button', name='Retry preview')
+            frame = page.locator('#mat-stage canvas[role=img]')
+            expect(status).to_contain_text('texture')
+            expect(frame).to_be_hidden()
+            self.assertTrue(page.evaluate('[...openImages].every(img=>img.width===0)'))
+            retry.press('Enter')
+            expect(frame).to_be_visible(timeout=15000)
+            expect(status).to_contain_text('unsaved')
+            expect(page.locator('#mat-stage')).to_contain_text('Packed mask omitted')
+            expect(page.get_by_role('button',name='Peek at saved')).to_be_focused()
+            pixels = frame.evaluate('c=>c.toDataURL()')
+            page.evaluate('edit.colors[0].rgba=[.1,.2,.9,1]; AtelierMaterialBallUI.update(host,true)')
+            page.wait_for_function('old=>host.querySelector("canvas").toDataURL() !== old', arg=pixels)
+            tint = frame.evaluate('c=>c.toDataURL()')
+            page.evaluate('edit.scalars[0].value=0; AtelierMaterialBallUI.update(host,true)')
+            page.wait_for_function('old=>host.querySelector("canvas").toDataURL() !== old', arg=tint)
+            flat = frame.evaluate('c=>c.toDataURL()')
+            frame.focus()
+            expect(frame).to_be_focused(timeout=1200)
+            frame.press('ArrowRight')
+            page.wait_for_function('old=>host.querySelector("canvas").toDataURL() !== old', arg=flat)
+            reset = page.get_by_role('button', name='Reset view')
+            reset.press('Enter')
+            expect(frame).to_be_focused()
+            page.wait_for_function('old=>host.querySelector("canvas").toDataURL() === old', arg=flat)
+            frame.press('ArrowUp')
+            expect(reset).to_be_visible()
+            frame.press('Home')
+            expect(reset).to_be_hidden()
+            self.assertEqual(len(maps), 4)
+            page.evaluate("contexts.at(-1).getExtension('WEBGL_lose_context').loseContext()")
+            expect(retry).to_be_visible()
+            expect(retry).to_be_focused()
+            expect(status).to_contain_text('graphics')
+            expect(frame).to_be_hidden()
+            self.assertTrue(page.evaluate('[...openImages].every(img=>img.width===0)'))
+            self.assertIsNone(page.evaluate('AtelierMaterialBallUI.snapshot(host)'))
+            retry.click()
+            expect(frame).to_be_visible(timeout=15000)
+            self.assertEqual(page.evaluate('contexts.length'), 2)
+            self.assertEqual(page.evaluate('edit.colors[0].rgba'), [.1,.2,.9,1])
+            self.assertEqual(page.evaluate('edit.scalars[0].value'), 0)
+            page.evaluate('AtelierMaterialBallUI.clearHero(host)')
+            self.assertTrue(page.evaluate('[...openImages].every(img=>img.width===0)'))
+            self.assertFalse(errors, errors)
 
     def test_peek_uses_the_verified_saved_frame_without_mutating_the_draft(self):
         requests, pending = [], []

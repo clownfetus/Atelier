@@ -210,8 +210,11 @@
       render(); $('workspace-search').focus({preventScroll:true});
     } catch(error) {
       if(ticket!==session)return;
-      $('workspace-choice-status').textContent='Heroes could not be loaded. Try again in a moment.';
-      const retry=document.createElement('button');retry.className='at-btn';retry.textContent='Try again';retry.onclick=()=>choose(fresh);$('workspace-choice-status').append(' ',retry);
+      $('workspace-choice-status').textContent='Costumes could not be loaded.';
+      const retry=document.createElement('button');
+      retry.className='at-btn'; retry.textContent='Try again'; retry.onclick=()=>choose(fresh);
+      $('workspace-choice-status').append(' ',retry);
+      retry.focus({preventScroll:true});
     }
   }
   // A catalogue refresh can change artwork, labels and actions under the same path.
@@ -302,8 +305,12 @@
     const heroScroll=heroList.scrollLeft;
     const previousSelection=heroList.querySelector('[aria-pressed="true"]');
     const previousIndex = [...heroList.children].indexOf(previousSelection);
-    const query=search.value.trim().toLowerCase();
-    const heroes=(catalogue?.heroes || []).filter(h=>h.name.toLowerCase().includes(query)||(h.skins||[]).some(s=>s.name.toLowerCase().includes(query)));
+    const query=search.value.trim();
+    const matches=(hero,skin)=>!query || window.AtelierLibraryTools.matches({
+      char_name:hero.name, skin_name:skin?.name,
+      searchText:[hero.path,skin?.path].map(path=>path?.split('/').pop()).join(' ')
+    },query);
+    const heroes=(catalogue?.heroes || []).filter(h=>matches(h)||(h.skins||[]).some(s=>matches(h,s)));
     const hero=heroes.find(h=>h.path===selectedHero) || heroes[0];
     const nextHero=hero?.path || '';
     if (nextHero!==selectedHero || !hero) choiceError='';
@@ -325,7 +332,7 @@
       const pressed = String(i === selectedIndex);
       if (button.getAttribute('aria-pressed') !== pressed) button.setAttribute('aria-pressed', pressed);
     });
-    const visibleSkins=(hero?.skins || []).filter(skin=>!query||hero.name.toLowerCase().includes(query)||skin.name.toLowerCase().includes(query));
+    const visibleSkins=(hero?.skins || []).filter(skin=>matches(hero,skin));
     const cutout=skin=>window.AtelierCatalogueArt?.costumeCutout(skin);
     fullSkinToggle.hidden=!visibleSkins.some(cutout);
     fullSkinToggle.setAttribute('aria-pressed',String(showFullSkin));
@@ -396,6 +403,11 @@
       .then(r=>{if(!r.ok)throw Error();}).catch(()=>{if(project===window.atelierProject?.())toast('Could not remember this costume. Your saved edits are safe.','warning');});
   }
   function start() {return choose(true);}
+  window.addEventListener('atelier:identities-updated', ({detail})=>{
+    if (!catalogue?.identities_pending || detail?.identities_pending || !detail?.heroes) return;
+    catalogue=detail;
+    if (choosing && !busy) render();
+  });
   window.addEventListener('atelier:catalogue-updated',async()=>{
     if(!choosing){catalogue=null;return;}
     const ticket=session;

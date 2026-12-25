@@ -551,12 +551,28 @@ function whiteFoxCrystalPaint(info) {
       /^Characters\/1060\/1060302\/Materials\/(?:Lobby\/MI_1060302_Tail_01|10601\/MI_WP_1060302_SpiritualFox_Equip_02)$/i.test(info.game_rel));
 }
 
-function torchCrystalDefaultTint(info) {
-  const crystal = chronalTorchCrystal.exec(info.game_rel);
+// On these exact masters the stock BaseColor drives the crystal effect,
+// sometimes at HDR intensity. Multiplying it into DiffuseTex tints the
+// Lobby arm green or clips the painted crystal to white. Keep artist edits.
+function crystalEffectTint(info) {
+  const path = info.preview_game_rel || info.game_rel;
+  const master = info.surface?.shader_master || info.surface?.parent || '';
+  if (/^M_Common_Crystal_03$/i.test(master) &&
+      /^Characters\/1026\/1026002\/Materials\/(?:Lobby\/)?MI_1026002_Crystal_0[123]$/i.test(path))
+    return [.05358, .13153, .55208];
+  if (/^M_Common_Crystal$/i.test(master) &&
+      /^Characters\/1033\/(103300[345])\/Weapons\/Stick_L\/Materials?\/(?:Lobby\/)?MI_\1_Weapon_Stick_Crystal$/i.test(path))
+    return [200, 31.95879, 152.36165];
+  if (/^M_(?:1067002|Common)_Crystal_03$/i.test(master) &&
+      /^Characters\/1067\/1067002\/Materials\/(?:Lobby\/)?MI_1067002_Equip_01$/i.test(path))
+    return [200, 200, 200];
+  if (/^M_Common_Crystal$/i.test(master) &&
+      /^Characters\/1064\/(106400[256])\/Materials\/(?:Lobby\/)?MI_\1_Equip_04$/i.test(path))
+    return [200, 200, 200];
+  const crystal = chronalTorchCrystal.exec(path);
   if (!crystal) return null;
   const [, costume, lobby] = crystal;
-  const master = info.surface?.shader_master || info.surface?.parent || '';
-  if (lobby ? !/^M_Common_Crystal$/i.test(master) : !/^M_1017002_Crystal$/i.test(master)) return null;
+  if (lobby ? !/^M_(?:Common_Crystal|1017002_Crystal_Lobby)$/i.test(master) : !/^M_1017002_Crystal$/i.test(master)) return null;
   return costume === '1017002' && !lobby ? [.25, .03027, .00125] : [0, .98606, 1];
 }
 
@@ -564,7 +580,7 @@ export function paintedCrystalDiffuse(info) {
   const rubyRadiance = /^Characters\/1059\/1059002\/Materials\/(?:Lobby\/)?MI_1059002_Equip_(?:09|10)$/i.test(info.game_rel) &&
     /^m_common_crystal$/i.test(info.surface?.shader_master || info.surface?.parent || '');
   if (!rubyRadiance && !mantisChronalCrystal(info) && !squirrelChronalCrystal(info) && !phoenixPaintedCrystal(info) &&
-      !whiteFoxCrystalPaint(info) && !namorChronalCrystal.test(info.game_rel) && !torchCrystalDefaultTint(info)) return null;
+      !whiteFoxCrystalPaint(info) && !namorChronalCrystal.test(info.game_rel) && !crystalEffectTint(info)) return null;
   return Object.entries(info.textures || {}).find(([name, path]) => path && canonical(name) === 'diffusetex')?.[1] || null;
 }
 
@@ -582,10 +598,7 @@ export function previewPaintTint(info, rgba) {
   if (namorChronalCrystal.test(info.game_rel) ||
       ((mantisChronalCrystal(info) || squirrelChronalCrystal(info) || phoenixPaintedCrystal(info) || whiteFoxCrystalPaint(info)) &&
        paintedCrystalDiffuse(info))) return null;
-  const torchDefault = torchCrystalDefaultTint(info);
-  // DiffuseTex carries the exact costume colour. Retain a custom material tint
-  // when the editable colour differs from the shared crystal or heat input.
-  if (rgba && torchDefault?.every((channel, i) => rgba[i] === channel) && paintedCrystalDiffuse(info)) return null;
+  if (rgba && crystalEffectTint(info)?.every((channel, i) => rgba[i] === channel) && paintedCrystalDiffuse(info)) return null;
   if (/^Characters\/1060\/1060100\/Materials\/10600\/(?:Lobby\/)?MI_10600_1060100_Hair_0[12]$/i
     .test(info.preview_game_rel || info.game_rel)) {
     const tint = rgba || [1, 1, 1, 1];

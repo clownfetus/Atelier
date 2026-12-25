@@ -18,7 +18,7 @@ from time import monotonic
 from typing import NamedTuple
 
 from atelier import config, index
-from atelier.handlers.gallery_scene import _installed_documents, _properties, _soft_package
+from atelier.handlers.gallery_scene import _installed_documents, _properties, _soft_package, gallery_colour_id
 from atelier.storage import atomic_json
 
 
@@ -32,7 +32,7 @@ _TABLES = {
     'skin': 'Data/DataTable/HeroGallery/UISkinTable.uasset',
     'hero': 'Data/DataTable/HeroGallery/UIHeroTable.uasset',
 }
-_CACHE_VERSION = 7
+_CACHE_VERSION = 8
 _LANGUAGE = 'en'
 _RETRY_MIN = 30.0
 _RETRY_MAX = 300.0
@@ -179,13 +179,19 @@ def _inventory_names(documents, localisation, indexed):
     for (hero_id, shape), title in _hero_names(documents.get('hero', {}), names).items():
         if hero_id in folders:
             hero_forms.setdefault(hero_id, {})[shape] = title
-    for _, fields in _rows(documents.get('skin', {})):
+    for row, fields in _rows(documents.get('skin', {})):
         identity = _properties(_field(fields, 'Identifier').get('Value'))
         hero_id = _identifier(identity.get('HeroID'))
         costume = _skin_id(hero_id, _identifier(identity.get('SkinID')))
-        item = _identifier(_field(fields, 'SkinItemID').get('Value'))
+        raw_item = _field(fields, 'SkinItemID').get('Value')
+        item = _identifier(raw_item)
         shape = _identifier(identity.get('ShapeID')) or '0'
         title = (names.cosmetic(item) if item else '') or names.text(_field(fields, 'SkinName'))
+        if not raw_item and not any(identity.values()):
+            if colour := gallery_colour_id(row, _field(fields, 'ShowActorClass').get('Value')):
+                hero_id, costume = colour[:4], colour
+        if not title and costume and raw_item in (None, '', costume, 'ps' + costume):
+            title = names.cosmetic('ps' + costume)
         if not title or not re.fullmatch(r'[0-9]{4}', hero_id):
             continue
         for key in dict.fromkeys((costume, item)):
@@ -201,6 +207,8 @@ def _inventory_names(documents, localisation, indexed):
             default = forms.get('0') or (next(iter(variants)) if len(variants) == 1 else None)
             if forms:
                 result[key] = {'kind': kind, 'hero': key[:4], 'name': default, 'forms': forms}
+                if kind == 'skin' and f'ui/textures/show/skin/img_skin_{key}.uasset' in indexed:
+                    result[key]['installed_portrait'] = True
     return result
 
 
