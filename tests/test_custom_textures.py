@@ -502,7 +502,7 @@ class CustomTextureTests(unittest.TestCase):
                     'colors': [{'name': 'BaseTint', 'rgba': [1, .5 if is_b else 1, .75, 1]}], 'scalars': []}
 
         def get(asset=MI, project='A'):
-            status, data, headers = self.call('GET', '/api/material_ball', {'game_rel': asset}, project=project)
+            status, data, headers = self.call('GET', '/api/material_ball', {'game_rel': asset, 'presentation': 'surface-sample'}, project=project)
             self.assertEqual(status, 200)
             self.assertEqual(headers['Cache-Control'], 'no-store')
             return json.loads(data)
@@ -511,6 +511,13 @@ class CustomTextureTests(unittest.TestCase):
               patch.object(index, '_utoc_key', return_value='stock-test-revision'),
               patch.object(R, 'read_material', side_effect=params) as read,
               patch.object(R.import_server, 'available', return_value=False)):
+            # Production editor defaults to the authored-model representation.
+            status, contextual_data, _ = self.call('GET', '/api/material_ball', {'game_rel':MI}, project='A')
+            self.assertEqual(status, 200)
+            contextual = json.loads(contextual_data)
+            self.assertFalse(contextual['ok'])
+            self.assertEqual(contextual['previewKind'], 'model')
+            self.assertNotIn('maps', contextual)
             first = get()
             second = get(project='B')
             self.assertEqual(first['game_rel'], MI)
@@ -521,10 +528,10 @@ class CustomTextureTests(unittest.TestCase):
             })
             self.assertEqual(second['options']['tint'], [1, .5, .75])
             self.assertNotEqual(first['revision'], second['revision'])
-            self.assertEqual(read.call_count, 2)
+            self.assertEqual(read.call_count, 3)
             self.assertFalse(get(MI.lower())['ok'])
             self.assertFalse(get('Characters/1015/Other/Materials/MI_Body')['ok'])
-            self.assertEqual(read.call_count, 2, 'Do not fall back to basename or differently cased paths')
+            self.assertEqual(read.call_count, 3, 'Do not fall back to basename or differently cased paths')
             effects['CombinedMask_b'] = 'Textures/T_Unknown_MRO'
             self.assertFalse(get()['ok'], 'An unknown packing must not be guessed from an MRO filename')
             del effects['CombinedMask_b']
@@ -554,7 +561,7 @@ class CustomTextureTests(unittest.TestCase):
                               {'name': 'RoughnessPower', 'value': 0}, {'name': 'Metailic', 'value': .4}]}
 
         def get():
-            status, data, _ = self.call('GET', '/api/material_ball', {'game_rel': MI}, project='A')
+            status, data, _ = self.call('GET', '/api/material_ball', {'game_rel': MI, 'presentation': 'surface-sample'}, project='A')
             self.assertEqual(status, 200)
             return json.loads(data)
 

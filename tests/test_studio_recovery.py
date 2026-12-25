@@ -54,6 +54,29 @@ class StudioRecovery(BrowserRecovery):
                                " && !document.getElementById('viewport-original').disabled", timeout=18000)
         return page
 
+    def test_material_preview_does_not_reuse_a_hit_after_reopening(self):
+        page = self.open_studio(texture='Characters/Fixture/T_Authored')
+        torso = page.get_by_role('button', name='Body 01', exact=True)
+        torso.click()
+        before = page.evaluate('__assembly.state().instance')
+        preview = page.get_by_role('button', name='Isolate material preview', exact=True)
+        expect(preview).to_be_visible()
+        preview.click()
+        expect(page.get_by_role('button', name='Restore view', exact=True)).to_be_visible()
+        page.locator('#viewport-close').click()
+        expect(page.locator('#viewport-overlay')).to_be_hidden()
+        page.evaluate("AtelierViewport.open('1029001','Mannequin')")
+        page.wait_for_function("document.querySelector('#viewport-canvas').getAttribute('aria-busy') === 'false'"
+                               " && !document.getElementById('viewport-original').disabled")
+        browse = page.locator('#assembly-material-browse')
+        browse.click()
+        page.locator('#viewport-mat-list .vp-mat').filter(has_text='Body').locator('.vp-material-select').first.click()
+        expect(preview).to_have_count(0)
+        expect(page.get_by_role('button', name='Restore view', exact=True)).to_be_hidden()
+        torso.click()
+        expect(preview).to_be_visible()
+        self.assertNotEqual(page.evaluate('__assembly.state().instance'), before)
+
     def test_edit_status_cannot_describe_an_old_or_pending_original(self):
         page = self.open_studio()
         status = page.locator('#viewport-status')
