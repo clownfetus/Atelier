@@ -346,10 +346,16 @@ class VisualPolishTests(unittest.TestCase):
                         self.assertGreaterEqual(results['pinsPadX'], 6.0)
 
                         self.assertEqual(len(results['tracks']), 6)
+                        pill_tracks = {'#app-pages', '#viewport-inspect-tools .vp-segment'}
+                        rounded_tracks = {'#settings-tabs', '.assembly-sidebar-tabs', '#mb-channel-pills', '.mb-compare'}
                         for track in results['tracks']:
                             self.assertEqual(track['padding'], 3.0, track)
                             self.assertGreaterEqual(track['borderWidth'], 1.0, track)
-                            self.assertGreaterEqual(track['radius'], 12.0, track)
+                            if track['sel'] in pill_tracks:
+                                self.assertGreaterEqual(track['radius'], 999.0, track)
+                            else:
+                                self.assertIn(track['sel'], rounded_tracks, track)
+                                self.assertEqual(track['radius'], 12.0, track)
                             self.assertNotEqual(track['bg'], 'rgba(0, 0, 0, 0)', track)
 
                         self.assertEqual(len(results['resizeAnims']), 1)
@@ -380,13 +386,87 @@ class VisualPolishTests(unittest.TestCase):
                         page.emulate_media(reduced_motion='no-preference', forced_colors='none')
                         page.evaluate("() => document.getElementById('changelog-overlay').classList.remove('active')")
 
-                        # 3. Verify clicking #app-pages does NOT spawn a north-continuity boxShadow animation
-                        no_underline = page.evaluate("""() => {
+                        # 3. Verify ai-scroll-shadow stays anchored to the visible header edge and respects policy gate
+                        scroll_shadow = page.evaluate("""async () => {
+                            const root = document.documentElement;
+                            root.dataset.motionMode = 'full';
+                            root.dataset.palette = 'studio';
+                            const ov = document.getElementById('changelog-overlay');
+                            const body = document.getElementById('changelog-body');
+                            const head = ov.querySelector('.setup-head');
+                            const filler = document.createElement('div');
+                            filler.style.height = '1200px';
+                            body.appendChild(filler);
+                            ov.classList.add('active');
+                            body.scrollTop = 0;
+                            await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+                            const at0 = parseFloat(getComputedStyle(head, '::before').opacity);
+                            const headBottom0 = head.getBoundingClientRect().bottom;
+                            body.scrollTop = 48;
+                            await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+                            const at48 = parseFloat(getComputedStyle(head, '::before').opacity);
+                            const headBottom48 = head.getBoundingClientRect().bottom;
+                            root.dataset.palette = 'contrast';
+                            await new Promise(r => requestAnimationFrame(r));
+                            const contrastContent = getComputedStyle(head, '::before').content;
+                            root.dataset.palette = 'studio';
+                            root.dataset.motionMode = 'calm';
+                            await new Promise(r => requestAnimationFrame(r));
+                            const calmContent = getComputedStyle(head, '::before').content;
+                            root.dataset.motionMode = 'off';
+                            await new Promise(r => requestAnimationFrame(r));
+                            const offOpacity = parseFloat(getComputedStyle(head, '::before').opacity);
+                            root.dataset.motionMode = 'full';
+                            ov.classList.remove('active');
+                            filler.remove();
+                            body.scrollTop = 0;
+                            return { at0, at48, headBottom0, headBottom48, contrastContent, calmContent, offOpacity };
+                        }""")
+                        self.assertLessEqual(scroll_shadow['at0'], 0.05, scroll_shadow)
+                        self.assertGreaterEqual(scroll_shadow['at48'], 0.95, scroll_shadow)
+                        self.assertAlmostEqual(scroll_shadow['headBottom0'], scroll_shadow['headBottom48'], delta=0.5)
+                        self.assertEqual(scroll_shadow['contrastContent'], 'none', scroll_shadow)
+                        self.assertEqual(scroll_shadow['calmContent'], 'none', scroll_shadow)
+                        self.assertEqual(scroll_shadow['offOpacity'], 0.0, scroll_shadow)
+
+                        # 4. Verify switch press-stretch is strictly gated to expressive Full mode
+                        page.evaluate("""() => {
+                            const sw = document.querySelector('body > .switch');
+                            sw.style.cssText = 'position:fixed;top:16px;left:16px;z-index:99999;';
+                        }""")
+                        sw_box = page.locator('body > .switch').bounding_box()
+                        cx = sw_box['x'] + sw_box['width'] / 2
+                        cy = sw_box['y'] + sw_box['height'] / 2
+
+                        def measure_active_thumb(motion_mode, palette, reduced='no-preference', forced='none'):
+                            page.emulate_media(reduced_motion=reduced, forced_colors=forced)
+                            page.evaluate("([m, p]) => { document.documentElement.dataset.motionMode = m; document.documentElement.dataset.palette = p; }", [motion_mode, palette])
+                            page.mouse.move(cx, cy)
+                            page.mouse.down()
+                            page.wait_for_timeout(200)
+                            width = page.evaluate("""() => parseFloat(getComputedStyle(document.querySelector('body > .switch .switch-track'), '::before').width)""")
+                            page.mouse.up()
+                            page.wait_for_timeout(200)
+                            return width
+
+                        self.assertEqual(measure_active_thumb('full', 'studio'), 24.0)
+                        self.assertEqual(measure_active_thumb('calm', 'studio'), 18.0)
+                        self.assertEqual(measure_active_thumb('off', 'studio'), 18.0)
+                        self.assertEqual(measure_active_thumb('full', 'contrast'), 18.0)
+                        self.assertEqual(measure_active_thumb('full', 'studio', reduced='reduce'), 18.0)
+                        self.assertEqual(measure_active_thumb('full', 'studio', forced='active'), 18.0)
+                        page.emulate_media(reduced_motion='no-preference', forced_colors='none')
+                        page.evaluate("() => { document.documentElement.dataset.motionMode = 'full'; document.documentElement.dataset.palette = 'studio'; }")
+
+                        # 5. Verify changing aria-current on #app-pages does NOT spawn a north-continuity boxShadow animation (after microtask + rAF)
+                        no_underline = page.evaluate("""async () => {
                             const nav = document.getElementById('app-pages');
                             const buttons = [...nav.querySelectorAll('button')];
                             if (buttons.length < 2) return true;
                             buttons[0].removeAttribute('aria-current');
                             buttons[1].setAttribute('aria-current', 'page');
+                            await Promise.resolve();
+                            await new Promise(r => requestAnimationFrame(r));
                             const anims = buttons[1].getAnimations();
                             return !anims.some(a => a.effect.getKeyframes().some(k => 'boxShadow' in k));
                         }""")

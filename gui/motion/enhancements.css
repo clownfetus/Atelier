@@ -299,6 +299,8 @@
   gap: 2px;
   background: var(--studio-surface-recessed, var(--md-sys-color-surface-container));
   border: 1px solid var(--border);
+}
+:is(body #app-pages, #viewport-inspect-tools .vp-segment) {
   border-radius: var(--studio-shape-full);
 }
 :is(#settings-tabs, .assembly-sidebar-tabs, #mb-channel-pills, .mb-compare) {

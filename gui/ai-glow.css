@@ -699,25 +699,85 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
   to { opacity: 1; transform: scaleX(1); }
 }
 
-@supports (animation-timeline: scroll()) {
-  :root:not([data-motion-mode="off"]):not([data-motion="reduce"])
-    :is(.changelog-body, #setup-dialog .setup-body, .export-review-body) {
-    position: relative;
-  }
-  :root:not([data-motion-mode="off"]):not([data-motion="reduce"])
-    :is(.changelog-body, #setup-dialog .setup-body, .export-review-body)::before {
-    content: "";
-    position: absolute;
-    inset: 0 0 auto 0;
-    height: 1px;
-    background: color-mix(in srgb, var(--energy-sky) 42%, var(--border2));
-    pointer-events: none;
-    z-index: 2;
-    transform-origin: center;
-    opacity: 0;
-    animation: ai-scroll-shadow linear both;
-    animation-timeline: scroll(nearest y);
-    animation-range: 0px 28px;
+@supports (animation-timeline: scroll()) and (timeline-scope: --a) {
+  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    :root[data-motion-mode="full"]:not([data-palette="contrast"]) .changelog-modal {
+      timeline-scope: --changelog-scroll;
+    }
+    :root[data-motion-mode="full"]:not([data-palette="contrast"]) .changelog-body {
+      scroll-timeline: --changelog-scroll y;
+    }
+    :root[data-motion-mode="full"]:not([data-palette="contrast"]) .changelog-modal .setup-head {
+      position: relative;
+    }
+    :root[data-motion-mode="full"]:not([data-palette="contrast"]) .changelog-modal .setup-head::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: -1px;
+      height: 1px;
+      background: color-mix(in srgb, var(--energy-sky) 42%, var(--border2));
+      pointer-events: none;
+      z-index: 2;
+      transform-origin: center;
+      opacity: 0;
+      animation: ai-scroll-shadow linear both;
+      animation-timeline: --changelog-scroll;
+      animation-range: 0px 28px;
+    }
+
+    :root[data-motion-mode="full"]:not([data-palette="contrast"]) #setup-dialog {
+      timeline-scope: --setup-scroll;
+    }
+    :root[data-motion-mode="full"]:not([data-palette="contrast"]) #setup-dialog .setup-body {
+      scroll-timeline: --setup-scroll y;
+    }
+    :root[data-motion-mode="full"]:not([data-palette="contrast"]) #setup-dialog .settings-tabs {
+      position: relative;
+    }
+    :root[data-motion-mode="full"]:not([data-palette="contrast"]) #setup-dialog .settings-tabs::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: -1px;
+      height: 1px;
+      background: color-mix(in srgb, var(--energy-sky) 42%, var(--border2));
+      pointer-events: none;
+      z-index: 2;
+      transform-origin: center;
+      opacity: 0;
+      animation: ai-scroll-shadow linear both;
+      animation-timeline: --setup-scroll;
+      animation-range: 0px 28px;
+    }
+
+    :root[data-motion-mode="full"]:not([data-palette="contrast"]) .export-review-modal {
+      timeline-scope: --export-review-scroll;
+    }
+    :root[data-motion-mode="full"]:not([data-palette="contrast"]) .export-review-scroll {
+      scroll-timeline: --export-review-scroll y;
+    }
+    :root[data-motion-mode="full"]:not([data-palette="contrast"]) .export-review-modal .export-review-header {
+      position: relative;
+    }
+    :root[data-motion-mode="full"]:not([data-palette="contrast"]) .export-review-modal .export-review-header::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: -1px;
+      height: 1px;
+      background: color-mix(in srgb, var(--energy-sky) 42%, var(--border2));
+      pointer-events: none;
+      z-index: 2;
+      transform-origin: center;
+      opacity: 0;
+      animation: ai-scroll-shadow linear both;
+      animation-timeline: --export-review-scroll;
+      animation-range: 0px 28px;
+    }
   }
 }
 
@@ -1136,7 +1196,7 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) #material-overlay .mat-colour-card::after,
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) .mods-clean-dot::after,
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) .vp-recolour-preview[data-state="saved"].is-saved-pop::after,
-:root:is([data-motion-mode="off"], [data-motion="reduce"]) :is(.changelog-body, #setup-dialog .setup-body, .export-review-body)::before,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) :is(.changelog-modal .setup-head, #setup-dialog .settings-tabs, .export-review-modal .export-review-header)::before,
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) .s-maps-modal::after {
   opacity: 0 !important;
   animation: none !important;
@@ -1192,7 +1252,7 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
   #material-overlay .mat-colour-card::after,
   .mods-clean-dot::after,
   .vp-recolour-preview[data-state="saved"].is-saved-pop::after,
-  :is(.changelog-body, #setup-dialog .setup-body, .export-review-body)::before,
+  :is(.changelog-modal .setup-head, #setup-dialog .settings-tabs, .export-review-modal .export-review-header)::before,
   .s-maps-modal::after {
     opacity: 0 !important;
     animation: none !important;
@@ -1235,7 +1295,7 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
   .mods-clean-dot,
   .mods-clean-dot::after,
   .vp-recolour-preview[data-state="saved"].is-saved-pop::after,
-  :is(.changelog-body, #setup-dialog .setup-body, .export-review-body)::before,
+  :is(.changelog-modal .setup-head, #setup-dialog .settings-tabs, .export-review-modal .export-review-header)::before,
   .vp-recolour-arrow::after,
   .vp-recolour-detect::after,
   .vp-recolour-region-list::after,

@@ -671,12 +671,20 @@ svg.card-icon.folder-icon { display: block; }
   box-shadow: 0 1px 3px rgb(0 0 0 / 32%);
   transition: transform var(--studio-motion-fast) var(--studio-easing), width var(--studio-motion-fast) var(--studio-easing), background var(--studio-motion-fast) var(--studio-easing);
 }
-.switch input:not(:disabled):active + .switch-track::before { width: 21px; }
 .switch input:checked + .switch-track { background: var(--acc); border-color: var(--acc); box-shadow: none; }
 .switch input:checked + .switch-track::before { background: var(--md-sys-color-on-primary); transform: translateX(20px); }
-.switch input:checked:not(:disabled):active + .switch-track::before { transform: translateX(17px); }
-:root[data-motion-mode="full"]:not([data-palette="contrast"]) .switch input:not(:disabled):active + .switch-track::before { width: 24px; }
-:root[data-motion-mode="full"]:not([data-palette="contrast"]) .switch input:checked:not(:disabled):active + .switch-track::before { transform: translateX(14px); }
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) .switch input:not(:disabled):active + .switch-track::before { width: 24px; }
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) .switch input:checked:not(:disabled):active + .switch-track::before { transform: translateX(14px); }
+}
+:root:is([data-motion-mode="off"], [data-palette="contrast"], [data-motion="reduce"]) .switch-track,
+:root:is([data-motion-mode="off"], [data-palette="contrast"], [data-motion="reduce"]) .switch-track::before {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  .switch-track,
+  .switch-track::before { transition: none; }
+}
 .switch input:focus-visible + .switch-track { outline: 2px solid var(--blue); outline-offset: 1px; }
 /* An edited texture card under a dragged image: a plain outline in the text colour. */
 .card.texture-drop-target { outline: 2px solid var(--text); outline-offset: -4px; }
