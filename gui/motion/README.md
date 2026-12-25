@@ -65,30 +65,35 @@ Calm keeps the shape and the colour of each result without the flourish; Off sho
 
 Settings also has Preview motion (`motion-preview.js`): real glyphs at 16, 48 and 128 px, the five
 states, the three loaders and the logo's entrance. **Inspect logo assembly** uses
-`AtelierNorthStar.drawPreview` for explicit playback and still frames. The camera is
-local to Settings. The header uses `mount` and a fresh clean export uses `playStage`
-while its live `data-glyph-tier` is `stage`. See the [North Star](../../docs/north-star/README.md).
+`AtelierNorthStar.drawPreview` for explicit playback and still frames (`1670 ms` impact, `1810 ms`
+halftone screen, `2200 ms` total). The camera is local to Settings. The header uses `mount`,
+expressive `Full` launches play the full-viewport `#atelier-boot-stage` 1A boot overlay once
+(skipping any duplicate 32 px entrance), and a fresh clean export uses `playStage` (resuming at
+`STAGE_FIT = 1180 ms` when relayed pieces arrived) while its live `data-glyph-tier` is `stage`.
+See the [North Star](../../docs/north-star/README.md).
 
-`AtelierFoley.click()` (`foley.js`) is the
-optional success click, off by default. It plays at Stage and Inline in Full motion only, and
-glyphs finishing together click once.
+`AtelierFoley` (`foley.js`) holds optional synthesized motion sounds, off by default and gated by
+`AtelierMotion.isExpressive()`. `click()` uses a dual-transient twin-jaw clack (`0 ms + 24 ms`
+hitstop sync); additional voices cover `seat`, `texture`, `mesh`, `material`, `whoosh`, `catch`,
+`pop`, `toggle`, `tab` and `complete100`. Glyphs finishing together click once.
 
 ## Where the glyph appears
 
 | File | Surface |
 | --- | --- |
+| `springs.js` | Unified expressive policy gate `AtelierMotion.isExpressive()` (`Full` + `data-palette !== 'contrast'` + `!document.hidden` + `prefers-reduced-motion: no-preference` + `forced-colors: none`), analytical spring solver `AtelierMotion.springs` (`pop` `ζ=0.66, ω=14, 340 ms`; `snappy` `ζ=0.74, ω=16, 260 ms`; `bouncy` `ζ=0.56, ω=13, 420 ms`; `jelly` `ζ=0.54, ω=14, 400 ms`), slot-based runner `AtelierMotion.animate(el, frames, opts, slot)`, and top-layer-safe GPU sparks `AtelierMotion.sparks.{burst, clear}` |
 | `export-feedback-ui.js` / `.css` | The Build button and operation toasts. A result holds 1.8 s, then the button's icon comes back |
 | `material-save-ui.js` / `.css` | The glyph beside a Save button while it runs, and its result in a toast |
-| `asset-handoff.js` | An asset-only hand-off leaves the active editor and Library geometry in place. A normally retired editor reforms as one continuous contour around the actual sampled preview, then hands off at the same centre and size to its exact canonical SVG piece before one flight to the matching visible Mod tray row. No verified source means no substitute flight; an overdue tray refresh cannot resurrect a retired window. |
+| `asset-handoff.js` | 4-phase parabolic Bézier window-to-tray flights (`sealAt 0.44`, `launchAt 0.58`, `landAt 0.92`; `680–740 ms` morph/fold, `480 ms` pop, `280 ms` return) wired across all 11 saving editors. Retiring contour plates are pixel-optional, flights host inside the top open `<dialog>` (falling back to `body`), `flyCascade(specs, staggerMs)` runs up to 3 concurrent flights, and `audio` uses its own `#AA98E8` pill-waveform piece silhouette. An overdue tray refresh cannot resurrect a retired window. |
 | `toast-glyph.js` | A plain toast's icon becomes the small glyph, with the icon kept as the fallback |
 | `spinner-glyph.js` / `.css` | Every `.spinner` is the Micro glyph, working; the plain ring in `style.css` shows only if it can't mount |
-| `empty-glyph.js` / `.css` | The still glyph in empty places: the three pieces at rest, or the X when a place couldn't load |
+| `empty-glyph.js` / `.css` | The still glyph in empty places: the three pieces at rest (with a one-shot `3 px` sequential hop `teal → blue → disc`, `45 ms` stagger, under expressive `Full`), or the X when a place couldn't load |
 | `empty-assets-ui.js` | The Mod tray's empty state, shown only when the application confirms the project is empty |
 | `config-discovery.js` / `.css` | The setup-status check in Settings: the working glyph, Inline, while the request runs |
-| `logo-entrance-ui.js` | The header logo's entrance on launch |
+| `logo-entrance-ui.js` | Plays the `2200 ms` `#atelier-boot-stage` 1A boot overlay once on expressive `Full` launches (skipping any duplicate 32 px entrance and handing off cleanly to `#startup-splash` on cold indexing); falls back to the miniature ~1.1 s B1 header entrance if North Star boot is absent |
 | `viewport-poster.js` | Model Studio opened from costume artwork: the artwork waits on the stage while the model decodes |
 | `surface-adapters.js` | Startup beside the counted bar, the index failure notice and the update button in the topbar |
-| `progress-disc.js` | Every counted bar and the Activity ring: the material disc rolls the fill forward to the count (SPEC §4.10) |
+| `progress-disc.js` | Every counted bar and the Activity ring: the material disc rolls the fill forward to the count (SPEC §4.10), stretching up to `34%` (`0.34`) with a `400 ms` `jelly` settle in expressive `Full`, plus a `1.30×` pop, 4 sparks, and optional `complete100()` chime on live arrival at `100%` |
 | `motion-preview.js` / `.css` | Settings: Preview motion |
 | `../job-tools.js` | Activity rows: a glyph per job, kept across refreshes |
 | `../mod-open.js` | Open a mod: a glyph per outcome row |
@@ -111,6 +116,8 @@ edited corner, a plain triangle in the charge colour on edited rows, cards and p
 
 `timing.js` loads after `tokens.css` and before the controllers. It exposes `AtelierMotion.ease`,
 `AtelierMotion.beatMs` (from `--motion-beat`), `AtelierMotion.exitMs` and `AtelierMotion.springMs`.
+`enhancements.js` / `.css` provides canonical `microPiece` silhouettes (including `audio` `#AA98E8`
+alongside `texture`, `mesh`, `material`, `vfx` and `other`) and the live 6 px `compositionStrip`.
 
 ## Continuity and polish
 

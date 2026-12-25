@@ -8,7 +8,7 @@
 
 **Tech Stack:** Vanilla ES/classic JavaScript (no external libraries or build step), CSS Custom Properties + `linear()` easing + Web Animations API + SVG/Canvas 2D + Web Audio API; Python 3 + Bottle + Playwright Chromium test harness (`$PY = 'C:\Users\thiag\OneDrive\Documents(1)\GitHub\Atelier\.venv\Scripts\python.exe'`, Node `node --check`). All commands below use Windows PowerShell 5.1 syntax (`;` instead of `&&`/`||`).
 
-**Spec:** [2026-12-25-pixel-motion-overhaul-design.md](../../specs/2026-12-25-pixel-motion-overhaul-design.md)
+**Spec:** [2026-12-25-pixel-motion-overhaul-design.md](../specs/2026-12-25-pixel-motion-overhaul-design.md)
 
 ## Global Constraints
 

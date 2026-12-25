@@ -578,3 +578,68 @@ Choosing a loader (D16). The surface says which, and only when it truly knows:
 Jobs carry `kind` and a free-text `stage`, with no asset-type field. Never read a loader
 from `stage`, and never hand from one loader to another on a timer: each change needs
 its own real event. The status sentence doesn't change with the loader.
+
+## 8. Motion v3 — Expressive Playground amendments (Full mode)
+
+Motion v3 extends the visual energy of `Full` motion while preserving every hard
+invariant in §1 (opaque flat rest geometry, fixed `tile → mesh → disc` layer
+order, earned `A`, immediate status text, `Calm`/`Off` fidelity, and zero idle
+frames at rest). All expressive behaviour is strictly gated by
+`AtelierMotion.isExpressive()` (`gui/motion/springs.js`):
+
+- **Expressive policy gate.** Expressive motion runs **only** when
+  `Full` mode is active, `data-palette !== 'contrast'`, `!document.hidden`,
+  `prefers-reduced-motion: no-preference`, and `forced-colors: none`. `Calm`
+  keeps quiet `planner.js` routes and damped transitions. `Off`, High Contrast
+  (`data-palette="contrast"`), OS reduced motion, and forced colours remain
+  completely flat and still (retaining only §5's 150 ms accessibility
+  cross-fade on the glyph).
+- **Analytical spring presets (`gui/motion/springs.js`, `gui/tokens.css`).**
+  CSS `linear()` tokens (with cubic-bezier fallbacks) and the JS oscillator
+  solver share four presets:
+
+  | Preset | CSS token | Damping `ζ` | Frequency `ω` | Duration |
+  | --- | --- | --- | --- | --- |
+  | `pop` | `--spring-pop` | `0.66` | `14` | `340 ms` |
+  | `snappy` | `--spring-snappy` | `0.74` | `16` | `260 ms` |
+  | `bouncy` | `--spring-bouncy` | `0.56` | `13` | `420 ms` |
+  | `jelly` | `--spring-jelly` | `0.54` | `14` | `400 ms` |
+
+  `--spring-clamp` (`cubic-bezier(0.75, 0, 1, 0.35)`) drives inward twin-jaw
+  snaps. `AtelierMotion.animate(el, frames, opts, slot)` cancels superseded
+  animations per element/slot and clears entries on settle or policy cut.
+  `AtelierMotion.sparks.{burst, clear}` emits 4–16 GPU-only geometric confetti
+  sparks (`circle`, `pill`, `diamond`) in the top active `<dialog>` or `body`,
+  cleaning up immediately on cancel, hide, or policy change with zero idle `rAF`.
+- **Geometric primitive morphs, playful orbits, and empty-state hop.** Under
+  expressive `Full`, glyph transitions may briefly morph pieces into squircle
+  or pill contours and travel through playful orbiting crossings before
+  settling strictly back to the canonical opaque geometry. Fresh empty-state
+  `info` glyphs (`gui/motion/empty-glyph.js`) play one sequential `3 px` hop
+  (`teal → blue → disc`, `45 ms` stagger, `340 ms`) on mount.
+- **Counted progress (§4.10 amendment).** Under expressive `Full`, straight-bar
+  discs stretch up to `34%` (`0.34`) along the track with a `400 ms` `jelly`
+  landing squash. Activity rings use an elastic spring ease. Only a live roll
+  reaching `100%` (never initial mount at `100%` or a reset) pops to `1.30×`
+  (`340 ms`), bursts 4 geometric sparks, and triggers optional `complete100()`.
+- **Foley (§6 amendment).** Opt-in, off by default, gated by `isExpressive()`.
+  `click()` uses a dual-transient twin-jaw clack (`0 ms + 24 ms` hitstop sync,
+  bandpass `3400 Hz`, `Q 1.4`), thump `185 → 68 Hz`, and triangle chimes
+  (`880 Hz` at `+24 ms`, `1318.5 Hz` at `+104 ms`; master gain `0.5`).
+  Additional expressive UI voices (`master gain 0.48`): `seat`, `texture`,
+  `mesh`, `material`, `whoosh`, `catch`, `pop`, `toggle`, `tab`, and
+  `complete100`.
+- **Expressive chrome and pixel-optional flights.** Floating modal overlays
+  and dialogs (excluding `#viewport-overlay`, the full-screen 3D workspace)
+  unfold with `scale(0.95 0.92)` and `translate(0 12px)` over `260 ms` behind
+  a `backdrop-filter: blur(4px)` scrim strictly in expressive `Full`
+  non-contrast mode. Editor-to-tray flights (`gui/motion/asset-handoff.js`) use
+  a 4-phase parabolic Bézier arc (`sealAt 0.44`, `launchAt 0.58`, `landAt 0.92`),
+  pixel-optional retiring contour plates, a 3-flight concurrent cascade pool
+  (`flyCascade`), top-layer `<dialog>` hosting, and an `audio` piece silhouette
+  in `#AA98E8`.
+- **Workbench motion.** Model Studio plays a `320 ms` 3D arrival spring
+  (`0.95 → 1.0`, `ζ = 0.62, ω = 18`, bypassed for `variantCarry` and explicit
+  angle requests), paired with Worklight pop, transport bounce, clamped seek
+  pop, and smooth `lightSweep` decay — all cancelled on camera/control input or
+  policy cut.
