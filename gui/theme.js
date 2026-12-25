@@ -159,7 +159,22 @@
     };
   }
   window.addEventListener('atelier:preferences', () => applyNow());
-  function apply() { if (!window.AtelierPreferences?.revealTheme(applyNow)) applyNow(); }
+  function apply() {
+    if (!window.AtelierPreferences?.revealTheme(applyNow)) {
+      if (document.body) {
+        const root = document.documentElement;
+        root.dataset.themeSwitching = 'true';
+        try {
+          applyNow();
+          void root.offsetHeight;
+        } finally {
+          delete root.dataset.themeSwitching;
+        }
+      } else {
+        applyNow();
+      }
+    }
+  }
   function applyNow() {
     const mode = resolvedMode(), p = palette(appearance.preset, mode), root = document.documentElement;
     root.dataset.theme = mode;

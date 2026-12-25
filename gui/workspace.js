@@ -38,8 +38,8 @@
     sig.src = '/api/catalogue/hero/' + enc(cid) + '/signature';
     ornament.append(logo, sig);
     const sources = [
-      '/api/catalogue/hero/' + enc(cid) + '/story',
       window.AtelierCatalogueArt?.bannerUrl('/api/catalogue/banner/' + enc(cid)),
+      '/api/catalogue/hero/' + enc(cid) + '/story',
     ].filter(Boolean);
     const probe = new Image(); probe.decoding = 'async';
     const next = () => {
@@ -73,7 +73,43 @@
     $('workspace-help').textContent=state==='error'
       ? 'Your saved edits are still in this project.' : 'Loading the costume you last worked on.';
   }
+  let lastPage = null, lastStep = 0;
+  function updateStepper(step) {
+    const items = [...document.querySelectorAll('.workspace-steps > li')];
+    if (items.length < 3) return;
+    items.forEach((li, idx) => {
+      const done = idx < step;
+      const active = idx === step;
+      const wasDone = li.classList.contains('is-step-done');
+      li.classList.toggle('is-step-done', done);
+      if (active) li.setAttribute('aria-current', 'step');
+      else li.removeAttribute('aria-current');
+      const badge = li.querySelector(':scope > span');
+      if (badge) {
+        if (done && !badge.querySelector('svg')) {
+          badge.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg><span class="sr-only">Step ${idx + 1} completed</span>`;
+        } else if (!done && badge.querySelector('svg')) {
+          badge.textContent = String(idx + 1);
+        }
+        if (done && !wasDone && window.AtelierMotion?.isExpressive?.() && window.AtelierMotion?.springs?.frames) {
+          const popFrames = window.AtelierMotion.springs.frames(v => ({
+            scale: (0.62 + 0.38 * v).toFixed(4),
+          }), {preset: 'bouncy', steps: 18});
+          window.AtelierMotion.animate(badge, popFrames, {duration: 320, easing: 'linear'}, 'step-badge');
+        }
+      }
+      if (idx === step && lastStep !== step && window.AtelierMotion?.isExpressive?.() && window.AtelierMotion?.springs?.frames) {
+        const activeFrames = window.AtelierMotion.springs.frames(v => ({
+          scale: (0.84 + 0.16 * v).toFixed(4),
+        }), {preset: 'pop', steps: 16});
+        if (badge) window.AtelierMotion.animate(badge, activeFrames, {duration: 280, easing: 'linear'}, 'step-active');
+      }
+    });
+    lastStep = step;
+  }
   function page(name) {
+    const prevPage = lastPage;
+    lastPage = name;
     if (name !== 'library') window.atelierCancelRosterOpen?.();
     window.AtelierRoster?.hideHoverCard?.();
     document.body.dataset.page=name;
@@ -82,13 +118,36 @@
     $('page-library').disabled=!window.atelierProject?.();
     $('workspace-title').textContent=creating?'Start a recolour':window.atelierProject?.() || 'Your next creation';
     $('workspace-advanced').hidden=!window.atelierProject?.();
-    $('workspace-step-choose').toggleAttribute('aria-current',choosing);
-    $('workspace-step-edit').toggleAttribute('aria-current',!choosing);
-    if(choosing)$('workspace-step-choose').setAttribute('aria-current','step');
-    else $('workspace-step-edit').setAttribute('aria-current','step');
+    const hasEdits = (window.AtelierAssetEditors?.projectAssets?.() || []).length > 0;
+    const stepIdx = choosing ? 0 : (hasEdits ? 2 : 1);
+    updateStepper(stepIdx);
     $('workspace-help').hidden=choosing;
     $('workspace-help').textContent='Click a part on the model or choose it in the editor. Pick a new colour, then save.';
+    if (prevPage !== null && prevPage !== name && window.AtelierMotion?.isExpressive?.() && window.AtelierMotion?.springs?.frames) {
+      const frames = window.AtelierMotion.springs.frames(v => ({
+        translate: `0 ${((1 - v) * 14).toFixed(2)}px`,
+        scale: (0.985 + 0.015 * v).toFixed(4),
+      }), {preset: 'snappy', steps: 16});
+      const incoming = name === 'workspace'
+        ? [document.querySelector('.workspace-heading'), document.querySelector('.workspace-steps'), $('workspace-choice').hidden ? $('workspace-stage') : $('workspace-choice')]
+        : [document.querySelector('.library-location'), $('library-hero'), $('grid-area')];
+      incoming.filter(el => el && !el.hidden).forEach((el, idx) => {
+        window.AtelierMotion.animate(el, frames, {
+          duration: 210,
+          delay: idx * 35,
+          easing: 'linear',
+          fill: 'backwards',
+        }, 'page-enter');
+      });
+      window.AtelierFoley?.tab?.();
+    }
   }
+  window.addEventListener('atelier:project-assets', () => {
+    if (document.body.dataset.page === 'workspace' && !choosing) {
+      const hasEdits = (window.AtelierAssetEditors?.projectAssets?.() || []).length > 0;
+      updateStepper(hasEdits ? 2 : 1);
+    }
+  });
   function present() {
     opening();
     creating=false; choosing=false; page('workspace');
@@ -151,8 +210,11 @@
       render(); $('workspace-search').focus({preventScroll:true});
     } catch(error) {
       if(ticket!==session)return;
-      $('workspace-choice-status').textContent='Heroes could not be loaded. Try again in a moment.';
-      const retry=document.createElement('button');retry.className='at-btn';retry.textContent='Try again';retry.onclick=()=>choose(fresh);$('workspace-choice-status').append(' ',retry);
+      $('workspace-choice-status').textContent='Costumes could not be loaded.';
+      const retry=document.createElement('button');
+      retry.className='at-btn'; retry.textContent='Try again'; retry.onclick=()=>choose(fresh);
+      $('workspace-choice-status').append(' ',retry);
+      retry.focus({preventScroll:true});
     }
   }
   // A catalogue refresh can change artwork, labels and actions under the same path.
@@ -180,7 +242,11 @@
   function heroButton(item) {
     const button=document.createElement('button');button.className='workspace-hero';button.type='button';
     const image=document.createElement('img');image.alt='';image.loading='lazy';image.src=item.avatar || item.thumbnail || '/api/catalogue/hero/'+encodeURIComponent(item.path.split('/').pop())+'/avatar';
-    image.onerror=()=>image.hidden=true;button.append(image,document.createTextNode(item.name));
+    const monogram=document.createElement('span');monogram.className='workspace-hero-monogram';monogram.setAttribute('aria-hidden','true');
+    const words=String(item.name||'').split(/[\s&/-]+/).filter(Boolean);
+    monogram.textContent=(words.length>=2?(words[0][0]+words[1][0]):(words[0]||'').slice(0,2)).toUpperCase();
+    image.onerror=()=>{image.hidden=true;button.classList.add('is-avatar-missing');};
+    button.append(image,monogram,document.createTextNode(item.name));
     button.dataset.path=item.path;
     button.onclick=()=>{
       window.AtelierRoster?.hideHoverCard?.();
@@ -205,6 +271,7 @@
   function costumeButton(hero, skin) {
     const button=document.createElement('button');button.className='workspace-costume';button.type='button';
     const full=showFullSkin && window.AtelierCatalogueArt?.costumeCutout(skin);
+    if(full) button.classList.add('is-fullskin');
     if(full||skin.icon||skin.badge){
       const image=document.createElement('img');image.alt='';image.loading='lazy';image.decoding='async';button.append(image);
       window.AtelierCatalogueArt.load(image,[full,skin.icon,skin.badge]);
@@ -238,8 +305,12 @@
     const heroScroll=heroList.scrollLeft;
     const previousSelection=heroList.querySelector('[aria-pressed="true"]');
     const previousIndex = [...heroList.children].indexOf(previousSelection);
-    const query=search.value.trim().toLowerCase();
-    const heroes=(catalogue?.heroes || []).filter(h=>h.name.toLowerCase().includes(query)||(h.skins||[]).some(s=>s.name.toLowerCase().includes(query)));
+    const query=search.value.trim();
+    const matches=(hero,skin)=>!query || window.AtelierLibraryTools.matches({
+      char_name:hero.name, skin_name:skin?.name,
+      searchText:[hero.path,skin?.path].map(path=>path?.split('/').pop()).join(' ')
+    },query);
+    const heroes=(catalogue?.heroes || []).filter(h=>matches(h)||(h.skins||[]).some(s=>matches(h,s)));
     const hero=heroes.find(h=>h.path===selectedHero) || heroes[0];
     const nextHero=hero?.path || '';
     if (nextHero!==selectedHero || !hero) choiceError='';
@@ -261,7 +332,7 @@
       const pressed = String(i === selectedIndex);
       if (button.getAttribute('aria-pressed') !== pressed) button.setAttribute('aria-pressed', pressed);
     });
-    const visibleSkins=(hero?.skins || []).filter(skin=>!query||hero.name.toLowerCase().includes(query)||skin.name.toLowerCase().includes(query));
+    const visibleSkins=(hero?.skins || []).filter(skin=>matches(hero,skin));
     const cutout=skin=>window.AtelierCatalogueArt?.costumeCutout(skin);
     fullSkinToggle.hidden=!visibleSkins.some(cutout);
     fullSkinToggle.setAttribute('aria-pressed',String(showFullSkin));
@@ -332,6 +403,11 @@
       .then(r=>{if(!r.ok)throw Error();}).catch(()=>{if(project===window.atelierProject?.())toast('Could not remember this costume. Your saved edits are safe.','warning');});
   }
   function start() {return choose(true);}
+  window.addEventListener('atelier:identities-updated', ({detail})=>{
+    if (!catalogue?.identities_pending || detail?.identities_pending || !detail?.heroes) return;
+    catalogue=detail;
+    if (choosing && !busy) render();
+  });
   window.addEventListener('atelier:catalogue-updated',async()=>{
     if(!choosing){catalogue=null;return;}
     const ticket=session;

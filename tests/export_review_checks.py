@@ -308,6 +308,8 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
                                    'installed_dir': 'D:/Fixture/mods', 'applied': ['mat MI_Body'],
                                    'skipped': ['Missing optional texture']})
         review.wait_for_function("document.querySelector('.export-review-modal').dataset.state === 'warning'")
+        # Wait for the reopened modal's unfold spring to settle before comparing its stage height.
+        review.wait_for_function("document.querySelector('.export-review-modal')?.getAnimations().length === 0", timeout=4000)
         warning = overlay.get_by_role('status').filter(has_text='Missing optional texture')
         assert warning.is_visible()
         report_toggle = overlay.locator('summary', has_text='Build report')
@@ -796,6 +798,8 @@ def run_import_dialog_glyph_checks(context, url, report, checks):
         glyph = tab.locator(host)
         assert glyph.count() == 1 and glyph.get_attribute('data-glyph-state') == 'busy' and glyph.get_attribute('data-glyph-tier') == 'stage'
         assert glyph.get_attribute('data-glyph-asset') in (None, ''), 'A batch names no one asset'
+        # Wait for #prog-box's modal unfold spring so we measure the settled 211 × 176 Stage slot.
+        tab.wait_for_function("document.getElementById('prog-box')?.getAnimations().length === 0", timeout=4000)
         box = glyph.bounding_box()
         assert box['width'] == 211 and box['height'] == 176, box
         assert glyph.locator('.glyph-piece').first.evaluate('el=>getComputedStyle(el).stroke') != 'none', 'The halo has no colour'
@@ -859,9 +863,13 @@ def run_export_in_place_checks(context, url, report, checks):
           window.openPane = snapshot => AtelierExportReview.open(snapshot, paneCallbacks);
           openPane(paneBatch);
           document.querySelector('.export-review-banner').hidden = false;
+        }}""")
+        # Wait for the modal's unfold spring to settle before snapshotting paneTitleY.
+        tab.wait_for_function("document.querySelector('.export-review-modal')?.getAnimations().length === 0", timeout=4000)
+        tab.evaluate("""() => {
           window.paneTitleY = document.querySelector('#export-review-title').getBoundingClientRect().top;
           AtelierExportReview.checking(paneBatch);
-        }}""")
+        }""")
         panel = tab.locator('.export-review-modal')
         title = panel.get_by_role('heading', name='Checking export destinations…')
         expect(title).to_be_visible()

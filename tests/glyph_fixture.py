@@ -46,6 +46,7 @@ PAGE = """<!doctype html><html lang="en-GB"><meta charset="utf-8">
 <style>:root{--bg:#0D151F;--glyph-halo:#0D151F;--status-complete:#B6EBA8;--status-warning:#E6C35C;--status-error:#EC6A86}
 body{background:#0D151F;margin:0}</style>
 <div id="root"></div>
+<script src="/static/motion/springs.js"></script>
 <script src="/static/motion/assembly/pieces.js"></script>
 <script src="/static/motion/assembly/planner.js"></script>
 <script src="/static/motion/assembly/engine.js"></script>

@@ -19,14 +19,14 @@
   motion.unfoldLargeMs = milliseconds('--studio-motion-unfold-large', 400);
   motion.springMs = Object.freeze({
     snappy: milliseconds('--studio-spring-snappy-duration', 340),
-    bouncy: milliseconds('--studio-spring-bouncy-duration', 610),
+    bouncy: milliseconds('--studio-spring-bouncy-duration', 420),
   });
   motion.ease = Object.freeze({
     standard: tokens.getPropertyValue('--studio-easing').trim() || 'cubic-bezier(0.2, 0, 0, 1)',
     exit: tokens.getPropertyValue('--studio-easing-exit').trim() || 'cubic-bezier(0.3, 0, 1, 1)',
     emphasized: tokens.getPropertyValue('--studio-easing-emphasized').trim() || 'cubic-bezier(0.05, 0.7, 0.1, 1)',
     snappy: tokens.getPropertyValue('--studio-spring-snappy').trim() || 'cubic-bezier(0.22, 0.8, 0.32, 1.12)',
-    bouncy: tokens.getPropertyValue('--studio-spring-bouncy').trim() || 'cubic-bezier(0.34, 1.56, 0.64, 1)',
+    bouncy: tokens.getPropertyValue('--studio-spring-bouncy').trim() || 'cubic-bezier(0.24, 1.32, 0.36, 1)',
     unfold: tokens.getPropertyValue('--studio-easing-unfold').trim() || 'cubic-bezier(0.16, 1, 0.3, 1)',
   });
   // The glyph's curves (move, out, snap, recoil and the rest) live in assembly/pieces.js, as assembly.curves.
@@ -39,9 +39,12 @@
     centre: 'inset(50% -40px 50% -40px)',
   };
   const NUDGE = {top: '0 -6px', bottom: '0 6px', left: '-6px 0', right: '6px 0', centre: '0 6px'};
+  const NUDGE_SPRING = {top: '0 -10px', bottom: '0 10px', left: '-6px 0', right: '6px 0', centre: '0 10px'};
   const OPEN = 'inset(-40px)';
   const playing = new Map();
   const reduced = window.AtelierMotionPolicy?.query?.() || matchMedia('(prefers-reduced-motion: reduce)');
+  const isContrast = () => document.documentElement?.dataset?.palette === 'contrast';
+  const springPop = () => getComputedStyle(document.documentElement).getPropertyValue('--spring-pop').trim() || motion.ease.bouncy;
 
   // Reopening abandons the previous close, including its callback and safety timer.
   function stop(el) {
@@ -52,7 +55,7 @@
     current.animation.cancel();
   }
   function run(el, frames, duration, easing, done) {
-    if (!el?.isConnected || typeof el.animate !== 'function' || reduced.matches || document.hidden) {
+    if (!el?.isConnected || typeof el.animate !== 'function' || reduced.matches || isContrast() || document.hidden) {
       stop(el);
       done?.();
       return null;
@@ -60,8 +63,10 @@
     // Retarget the currently painted pose, not an assumed fully-open or closed
     // endpoint. Copy the computed values before cancelling the previous owner.
     if (playing.has(el)) {
-      const {clipPath, translate} = getComputedStyle(el);
-      if (clipPath !== 'none') frames[0] = {clipPath, translate};
+      const {clipPath, translate, scale} = getComputedStyle(el);
+      if (clipPath !== 'none') frames[0] = frames[0].scale !== undefined
+        ? {clipPath, translate, scale: scale && scale !== 'none' ? scale : '1'}
+        : {clipPath, translate};
       stop(el);
     }
     let animation;
@@ -80,13 +85,41 @@
   function settle() {
     for (const handle of [...playing.values()]) handle.finish();
   }
-  reduced.addEventListener('change', () => { if (reduced.matches) settle(); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) settle(); });
-  window.addEventListener('pagehide', settle);
+  const settleIfStill = () => { if (reduced.matches || isContrast() || document.hidden) settle(); };
+  const paletteObs = new MutationObserver(() => { if (isContrast()) settle(); });
+  paletteObs.observe(document.documentElement, {attributes: true, attributeFilter: ['data-palette']});
+  reduced.addEventListener('change', settleIfStill);
+  window.addEventListener('atelier:inks', settleIfStill);
+  document.addEventListener('visibilitychange', settleIfStill);
+  window.addEventListener('pagehide', () => { paletteObs.disconnect(); settle(); });
 
-  motion.unfold = (el, edge = 'top', duration = motion.unfoldMs) => run(el,
-    [{clipPath: CLOSED[edge] || CLOSED.top, translate: NUDGE[edge] || NUDGE.top}, {clipPath: OPEN, translate: '0 0'}], duration, motion.ease.unfold);
-  motion.fold = (el, edge = 'top', done = () => {}, duration = motion.foldMs) => run(el,
-    [{clipPath: OPEN, translate: '0 0'}, {clipPath: CLOSED[edge] || CLOSED.top, translate: NUDGE[edge] || NUDGE.top}], duration, motion.ease.exit, done);
+  const UNFOLD_EASE = 'cubic-bezier(0.16, 1.06, 0.3, 1)';
+  const FOLD_EASE = 'cubic-bezier(0.2, 0, 0.8, 1)';
+  motion.unfold = (el, edge = 'top', duration) => {
+    const expressive = !!motion.isExpressive?.();
+    const dur = Number.isFinite(duration) ? duration : (expressive ? 240 : motion.unfoldMs);
+    if (expressive) {
+      return run(el,
+        [{clipPath: CLOSED[edge] || CLOSED.top, translate: NUDGE_SPRING[edge] || NUDGE_SPRING.top, scale: '0.96'},
+         {clipPath: OPEN, translate: '0 0', scale: '1'}],
+        dur, UNFOLD_EASE);
+    }
+    return run(el,
+      [{clipPath: CLOSED[edge] || CLOSED.top, translate: NUDGE[edge] || NUDGE.top}, {clipPath: OPEN, translate: '0 0'}],
+      dur, motion.ease.unfold);
+  };
+  motion.fold = (el, edge = 'top', done = () => {}, duration) => {
+    const expressive = !!motion.isExpressive?.();
+    const dur = Number.isFinite(duration) ? duration : (expressive ? 150 : motion.foldMs);
+    if (expressive) {
+      return run(el,
+        [{clipPath: OPEN, translate: '0 0', scale: '1'},
+         {clipPath: CLOSED[edge] || CLOSED.top, translate: NUDGE[edge] || NUDGE.top, scale: '0.96'}],
+        dur, FOLD_EASE, done);
+    }
+    return run(el,
+      [{clipPath: OPEN, translate: '0 0'}, {clipPath: CLOSED[edge] || CLOSED.top, translate: NUDGE[edge] || NUDGE.top}],
+      dur, motion.ease.exit, done);
+  };
   motion.unfoldStop = stop;
 })();

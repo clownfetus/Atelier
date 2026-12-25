@@ -8,7 +8,13 @@
 
   const keyFor = (gameRel, project) => JSON.stringify([project, gameRel]);
   const stale = () => new DOMException('Material preview superseded.', 'AbortError');
-  const available = value => value && value.ok === true && typeof value.revision === 'string';
+  const available = value => value?.ok === true && !value.hasColourId &&
+    typeof value.revision === 'string' && value.revision.length > 0 &&
+    typeof value.maps?.basecolour === 'string' && value.maps.basecolour.length > 0 &&
+    Object.keys(value.maps).every(role => ['basecolour','normal','orm'].includes(role)) &&
+    Array.isArray(value.options?.tint) && value.options.tint.length === 3 &&
+    value.options.tint.every(Number.isFinite) &&
+    ['roughness','metallic','normalStrength'].every(key => Number.isFinite(value.options[key]));
   function cached(gameRel, project) {
     return retained.get(keyFor(gameRel, project)) || null;
   }
@@ -36,12 +42,19 @@
     return image;
   }
 
-  async function open(gameRel, project, {signal, canvas, afterFlight} = {}) {
+  async function open(gameRel, project, {signal, canvas, afterFlight, retryLoad} = {}) {
     const epoch = projectEpoch.get(project) || 0;
     const guard = () => {
       if (signal?.aborted || (projectEpoch.get(project) || 0) !== epoch || window.atelierProject?.() !== project) throw stale();
     };
     const assetKey = keyFor(gameRel, project);
+    const before = retained.get(assetKey);
+    const forget = () => {
+      // Another request may have published a newer, valid still.
+      if (!before || retained.get(assetKey) !== before) return;
+      byRevision.delete(before.revisionKey);
+      retained.delete(assetKey);
+    };
     const get = async url => {
       guard();
       return window.atelierFetch(url, {signal, cache:'no-store'}, project);
@@ -52,14 +65,14 @@
       const spec = await response.json();
       guard();
       if (!response.ok || !available(spec) || spec.game_rel !== gameRel) {
-        const previous = retained.get(assetKey);
-        if (previous) byRevision.delete(previous.revisionKey);
-        retained.delete(assetKey);
-        return {ok:false, hasColourId:!!spec?.hasColourId, reason:spec?.reason || 'Material preview unavailable.'};
+        forget();
+        const retryable = !response.ok || spec?.retryable || spec?.ok !== false;
+        return {ok:false, hasColourId:!!spec?.hasColourId, reason:spec?.reason || 'Material preview unavailable.',
+          ...(retryable ? {retryable:true} : {})};
       }
       const revisionKey = JSON.stringify([assetKey, spec.revision]);
       const previous = retained.get(assetKey);
-      if (previous && previous.revisionKey !== revisionKey) {
+      if (previous && (retryLoad || previous.revisionKey !== revisionKey)) {
         retained.delete(assetKey);
         byRevision.delete(previous.revisionKey);
       }
@@ -72,9 +85,10 @@
           guard();
           if (!image) {
             const src = prepared.standalone(canvas.width);
-            retain(assetKey, revisionKey, Object.freeze({ok:true, src, hasColourId:false, project, assetKey, revisionKey}));
+            retain(assetKey, revisionKey, Object.freeze({ok:true, src, note:spec.note, hasColourId:false, project, assetKey, revisionKey}));
           }
-          return {ok:true, draw:(draft, view) => prepared.draw(canvas, draft, view), dispose:prepared.dispose};
+          return {ok:true, note:spec.note, signal:prepared.signal,
+            draw:(draft, view) => prepared.draw(canvas, draft, view), dispose:prepared.dispose};
         } catch (error) { prepared.dispose(); throw error; }
       }
       if (image) return retain(assetKey, revisionKey, image);
@@ -91,14 +105,17 @@
         const src = await renderer.paint(spec, get, guard);
         guard();
         return retain(assetKey, revisionKey, Object.freeze({ok:true, src, label:'Material sphere preview · approximate',
-          hasColourId:!!spec.hasColourId, project, assetKey, revisionKey}));
+          note:spec.note, hasColourId:!!spec.hasColourId, project, assetKey, revisionKey}));
       });
       tail = task.catch(() => {});
       return await task;
     } catch (error) {
       if (error?.name === 'AbortError') throw error;
       guard();
-      return {ok:false, reason:'The sphere preview could not load. The material and its existing preview are unchanged.'};
+      forget();
+      const reason = error?.name === 'MaterialTextureError'
+        ? 'A preview texture could not load.' : 'The sphere preview could not load.';
+      return {ok:false, retryable:true, reason:reason + ' Your material edits are unchanged.'};
     }
   }
 

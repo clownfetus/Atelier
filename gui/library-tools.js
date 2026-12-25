@@ -312,7 +312,7 @@
     // to make a decorative return work.
     const to = from && exactTextureCard(state) === card && textureCardPoint(card);
     if (to && (document.activeElement === card || document.activeElement?.parentElement === card.parentElement)) {
-      motion.fly({piece:'texture', direction:'back', from, to,
+      motion.fly({piece:'texture', direction:'back', from, to, targetEl:card,
         valid:() => !previewDialog.open && exactTextureCard(state) === card && !!textureCardPoint(card),
         stateValid:() => !previewDialog.open && card.isConnected,
         observe:[document.getElementById('grid-area'), card].filter(Boolean)});

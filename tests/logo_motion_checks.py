@@ -1,17 +1,21 @@
-"""A single startup entrance and deliberate North Star replay in the real app."""
+"""True 2.2s B1 Pixel boot stage (1A), miniature entrance fallback, and deliberate North Star replay."""
 from pathlib import Path
 
 from scripts import brand_mark
 
 ROOT = Path(__file__).resolve().parents[1]
+BOOT = '#atelier-boot-stage'
 ENTRANCE = '.studio-brand > [data-glyph-entrance]'
 INSTRUMENT = r"""
 document.addEventListener('DOMContentLoaded', () => {
   window.logoEntrances = 0;
+  window.bootMounts = 0;
   new MutationObserver(records => {
-    for (const record of records) for (const node of record.addedNodes)
+    for (const record of records) for (const node of record.addedNodes) {
       if (node.nodeType === 1 && node.matches('[data-glyph-entrance]')) logoEntrances++;
-  }).observe(document.querySelector('.studio-brand'), {childList: true});
+      if (node.nodeType === 1 && node.id === 'atelier-boot-stage') bootMounts++;
+    }
+  }).observe(document.body, {childList: true, subtree: true});
   window.logoLabel = () => document.querySelector('.studio-wordmark').getBoundingClientRect().x;
   window.logoLabelBefore = logoLabel();
 }, {once: true});
@@ -35,30 +39,34 @@ def run_logo_motion_checks(page, context, url, report, checks):
     assert not stale_wordmarks, stale_wordmarks
     checks.append('The A mark vectors match the approved drawings, and the interface PNG and desktop icons match the generated pixels')
 
+    # 1. Warm launch in Full mode: #atelier-boot-stage mounts without waiting on /api/config,
+    #    dismisses synchronously on key/pointer/wheel, and suppresses duplicate 32 px entrance.
     tab = context.new_page()
     errors, pending_config = [], []
     tab.on('pageerror', lambda error: errors.append(str(error)))
     tab.add_init_script(INSTRUMENT)
-    # Hold the normal application configuration read: startup artwork must not wait.
     tab.route('**/api/config', lambda route: pending_config.append(route))
     try:
         tab.goto(url)
-        tab.wait_for_selector(ENTRANCE)
-        playing = tab.evaluate(f"""() => {{
-          const host = document.querySelector('{ENTRANCE}'), box = host.getBoundingClientRect();
-          return {{hidden: document.querySelector('.studio-brand > img').hidden, width: box.width, height: box.height,
-                   tier: host.dataset.glyphTier, states: host.dataset.glyphState}};
-        }}""")
-        assert playing['hidden'] and abs(playing['width'] - header_width) < .1 and abs(playing['height'] - 32.4) < .1, playing
-        tab.wait_for_function(f"!document.querySelector('{ENTRANCE}')", timeout=4000)
-        assert tab.evaluate(STILL), 'The still mark did not come back'
+        tab.wait_for_selector(BOOT)
+        assert tab.evaluate('AtelierLogoEntranceUI.bootPlayed() === true')
+        assert tab.evaluate('logoEntrances === 0'), 'No duplicate 32 px entrance while boot plays'
+        dismissed = tab.evaluate("""() => {
+          const ok = !!document.getElementById('atelier-boot-stage');
+          window.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
+          return ok && document.getElementById('atelier-boot-stage') === null;
+        }""")
+        assert dismissed, 'Keydown must remove #atelier-boot-stage synchronously on the same frame'
+        tab.wait_for_timeout(120)
+        assert tab.evaluate('logoEntrances === 0'), 'No duplicate 32 px entrance after boot dismissal'
+        assert tab.evaluate(STILL), 'The still mark stayed visible'
         assert abs(tab.evaluate('logoLabel() - logoLabelBefore')) < .5, 'The wordmark moved'
         brand = tab.get_by_role('button', name='Atelier. Replay logo assembly', exact=True)
         replay = brand.locator('canvas.north-star-replay')
         assert brand.get_attribute('tabindex') == '0'
         brand.click(force=True)
         replay.wait_for(state='visible')
-        replay.wait_for(state='hidden', timeout=4000)
+        replay.wait_for(state='hidden', timeout=4500)
         assert tab.evaluate(STILL)
         brand.focus()
         brand.press('Enter')
@@ -69,13 +77,13 @@ def run_logo_motion_checks(page, context, url, report, checks):
         assert abs(tab.evaluate('logoLabel() - logoLabelBefore')) < .5, 'Replay moved the wordmark'
         tab.evaluate("AtelierLogoEntranceUI.start(); document.dispatchEvent(new Event('atelier:navigation')); document.dispatchEvent(new Event('atelier:project-changed'))")
         tab.wait_for_timeout(100)
-        assert tab.evaluate('logoEntrances') == 1, 'Replay or navigation restarted the startup entrance'
+        assert tab.evaluate('bootMounts <= 1 && logoEntrances === 0'), 'Navigation restarted boot or entrance'
         tab.screenshot(path=str(report / 'logo-startup-light.png'))
         tab.evaluate("document.documentElement.dataset.theme='dark'")
         tab.wait_for_timeout(250)
         tab.screenshot(path=str(report / 'logo-startup-dark.png'))
         assert not errors, errors
-        checks.append('Logo entrance runs once without waiting on configuration, holds the mark size and wordmark position, hands over to the still mark, and click or Enter replays the separate North Star without moving the wordmark')
+        checks.append('Warm Full launch mounts #atelier-boot-stage without blocking /api/config, dismisses synchronously on input, sets bootPlayed() === true, skips duplicate 32 px entrance, and keeps header replay usable')
     finally:
         for route in pending_config:
             try:
@@ -85,90 +93,175 @@ def run_logo_motion_checks(page, context, url, report, checks):
         tab.unroute_all(behavior='ignoreErrors')
         tab.close()
 
-    # A launch stage that arrives during the entrance goes first; the entrance then plays in full, once.
+    # 2. Mid-boot switch to contrast palette or off mode tears down #atelier-boot-stage synchronously with zero active rAF frames.
+    for cut_attr, cut_val in (('palette', 'contrast'), ('motionMode', 'off')):
+        tab = context.new_page()
+        errors = []
+        tab.on('pageerror', lambda error: errors.append(str(error)))
+        tab.add_init_script("""(() => {
+          window.__activeRaf = 0;
+          const origRaf = window.requestAnimationFrame.bind(window);
+          const origCaf = window.cancelAnimationFrame.bind(window);
+          const ids = new Set();
+          window.requestAnimationFrame = cb => {
+            const id = origRaf(ts => { ids.delete(id); window.__activeRaf = ids.size; cb(ts); });
+            ids.add(id); window.__activeRaf = ids.size; return id;
+          };
+          window.cancelAnimationFrame = id => { ids.delete(id); window.__activeRaf = ids.size; origCaf(id); };
+        })();""")
+        try:
+            tab.goto(url)
+            tab.wait_for_selector(BOOT)
+            result = tab.evaluate("""async ([attr, val]) => {
+              document.documentElement.dataset[attr] = val;
+              await Promise.resolve();
+              return {gone: document.getElementById('atelier-boot-stage') === null, raf: window.__activeRaf};
+            }""", [cut_attr, cut_val])
+            assert result == {'gone': True, 'raf': 0}, (cut_attr, cut_val, result)
+            assert not errors, errors
+        finally:
+            tab.close()
+    checks.append('Mid-boot cut to data-palette="contrast" or data-motion-mode="off" tears down #atelier-boot-stage synchronously with zero active rAF frames')
+
+    # 3. Natural completion dissolves cleanly, never triggers duplicate 32 px entrance, and coordinates with #startup-splash.
     tab = context.new_page()
     errors = []
     tab.on('pageerror', lambda error: errors.append(str(error)))
     tab.add_init_script(INSTRUMENT)
     try:
         tab.goto(url)
-        tab.wait_for_selector(ENTRANCE)
-        tab.evaluate("AtelierLogoEntranceUI.holdStartup()")
-        held = tab.evaluate(f"""() => {{
-          const img = document.querySelector('.studio-brand > img');
-          return {{entrance: !!document.querySelector('{ENTRANCE}'), shown: getComputedStyle(img).visibility, width: img.getBoundingClientRect().width}};
-        }}""")
-        assert held == {'entrance': False, 'shown': 'hidden', 'width': held['width']} and abs(held['width'] - header_width) < .1, held
-        tab.evaluate("AtelierLogoEntranceUI.startupDone()")
-        assert tab.locator(ENTRANCE).count() == 1
-        tab.evaluate("AtelierLogoEntranceUI.startupDone()")
-        assert tab.locator(ENTRANCE).count() == 1, 'Startup finishing twice played twice'
-        tab.wait_for_function(f"!document.querySelector('{ENTRANCE}')", timeout=4000)
-        assert tab.evaluate(STILL)
-        # Once it has finished, a later launch stage doesn't repeat it.
-        tab.evaluate("window.finished = logoEntrances; AtelierLogoEntranceUI.holdStartup(); AtelierLogoEntranceUI.startupDone()")
-        assert tab.evaluate('logoEntrances === finished') and tab.evaluate(STILL)
-        # Page teardown leaves the still mark.
-        tab.evaluate("AtelierLogoEntranceUI.destroy(); window.dispatchEvent(new Event('pagehide'))")
+        tab.wait_for_selector(BOOT)
+        tab.evaluate("""() => {
+          const splash = document.createElement('div'); splash.id = 'startup-splash';
+          splash.innerHTML = '<img><span>Reading containers</span><progress id="startup-progress" max="10" value="3"></progress>';
+          document.body.append(splash);
+          AtelierSurfaces.startupProgress({total: 10, current: 3});
+        }""")
+        tab.wait_for_function("!document.getElementById('atelier-boot-stage')", timeout=4500)
+        assert tab.evaluate('AtelierLogoEntranceUI.bootPlayed() === true && logoEntrances === 0')
+        assert tab.evaluate("!!document.getElementById('startup-splash') && !document.documentElement.hasAttribute('data-boot-active')")
+        tab.evaluate("AtelierSurfaces.startupDone(); document.getElementById('startup-splash')?.remove()")
+        assert tab.evaluate('logoEntrances === 0')
         assert tab.evaluate(STILL)
         assert not errors, errors
-        checks.append('The launch stage goes before the entrance, which then plays once; a finished entrance never repeats and teardown leaves the still mark')
+        checks.append('Natural boot completion hands off cleanly to #startup-splash and never runs a duplicate miniature entrance')
     finally:
         tab.close()
 
-    for mode in ('hidden', 'hidden-while-held', 'reduced', 'calm', 'missing-glyph', 'mark-error'):
+    # 4. Pointerdown and wheel dismiss synchronously too.
+    tab = context.new_page()
+    try:
+        tab.goto(url)
+        tab.wait_for_selector(BOOT)
+        ok_ptr = tab.evaluate("""() => {
+          window.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}));
+          return document.getElementById('atelier-boot-stage') === null;
+        }""")
+        assert ok_ptr
+        tab.evaluate("() => { AtelierNorthStar.playBoot({preview: true}); }")
+        assert tab.locator(BOOT).count() == 1
+        ok_wheel = tab.evaluate("""() => {
+          window.dispatchEvent(new WheelEvent('wheel', {deltaY: 40, bubbles: true}));
+          return document.getElementById('atelier-boot-stage') === null;
+        }""")
+        assert ok_wheel
+        # Full-viewport canvas geometry and unclipped bottom-edge ambient glow at SCREEN (t = 1810 ms).
+        boot_bounds = tab.evaluate("""() => {
+          const raf = window.requestAnimationFrame;
+          const now = Object.getOwnPropertyDescriptor(performance, 'now');
+          let tick, stop;
+          try {
+            window.requestAnimationFrame = cb => { tick = cb; return 1; };
+            performance.now = () => 0;
+            stop = AtelierNorthStar.playBoot({preview: true});
+            const canvas = document.querySelector('#atelier-boot-stage canvas');
+            const rect = canvas.getBoundingClientRect();
+            tick(1670);
+            tick(1810);
+            const ctx = canvas.getContext('2d');
+            const bottom = ctx.getImageData(0, canvas.height - 1, canvas.width, 1).data;
+            let bottomMaxAlpha = 0;
+            for (let i = 3; i < bottom.length; i += 4) bottomMaxAlpha = Math.max(bottomMaxAlpha, bottom[i]);
+            const mid = ctx.getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1).data[3];
+            return {
+              width: rect.width, height: rect.height,
+              innerWidth, innerHeight,
+              bottomMaxAlpha, midAlpha: mid,
+            };
+          } finally {
+            stop?.();
+            window.requestAnimationFrame = raf;
+            if (now) Object.defineProperty(performance, 'now', now);
+            else delete performance.now;
+          }
+        }""")
+        assert boot_bounds['width'] >= boot_bounds['innerWidth'] - 2 and boot_bounds['height'] >= boot_bounds['innerHeight'] - 2, boot_bounds
+        assert boot_bounds['bottomMaxAlpha'] == 0 and boot_bounds['midAlpha'] > 0, boot_bounds
+        checks.append('Boot stage canvas spans the full viewport with alpha === 0 on the bottom edge at SCREEN (1810 ms)')
+    finally:
+        tab.close()
+
+    # 5. Suppressed launches: hidden, reduced, calm, off, contrast, setup-overlay.active never mount #atelier-boot-stage.
+    for mode in ('hidden', 'reduced', 'calm', 'off', 'contrast', 'setup'):
         quiet = context.new_page()
         quiet.add_init_script(INSTRUMENT)
         if mode == 'hidden':
             quiet.add_init_script("Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});")
         elif mode == 'reduced':
             quiet.emulate_media(reduced_motion='reduce')
-        elif mode == 'missing-glyph':
-            quiet.route('**/static/motion/assembly/glyph.js', lambda route: route.fulfill(body='', content_type='text/javascript'))
-        elif mode == 'mark-error':
-            quiet.route('**/static/brand/atelier-mark.svg', lambda route: route.abort('failed'))
+        elif mode == 'contrast':
+            quiet.add_init_script("localStorage.setItem('atelier.appearance', JSON.stringify({version:2,preset:'contrast',custom:{},saved:[]}));")
+        elif mode == 'setup':
+            quiet.add_init_script("document.addEventListener('DOMContentLoaded',()=>{const s=document.getElementById('setup-overlay');if(s)s.classList.add('active');});")
         try:
-            if mode == 'calm':
+            if mode in ('calm', 'off'):
                 quiet.goto(url)
                 quiet.wait_for_function('window.AtelierLogoEntranceUI')
-                quiet.evaluate("""() => {
-                  const c = document.getElementById('settings-motion'); c.value = 'calm'; c.dispatchEvent(new Event('change'));
-                }""")
+                quiet.evaluate("""m => {
+                  const c = document.getElementById('settings-motion'); c.value = m; c.dispatchEvent(new Event('change'));
+                }""", mode)
                 quiet.reload()
                 quiet.wait_for_function('window.AtelierLogoEntranceUI')
-                quiet.wait_for_timeout(100)
-                assert quiet.evaluate('logoEntrances') == 0, mode
+                quiet.wait_for_timeout(120)
+                assert quiet.evaluate("document.getElementById('atelier-boot-stage') === null && !AtelierLogoEntranceUI.bootPlayed() && logoEntrances === 0"), mode
                 quiet.evaluate("""() => {
                   const c = document.getElementById('settings-motion'); c.value = 'full'; c.dispatchEvent(new Event('change'));
                 }""")
             else:
                 quiet.goto(url)
                 quiet.wait_for_function('window.AtelierLogoEntranceUI')
-                if mode == 'hidden-while-held':
-                    quiet.evaluate("""() => {
-                      AtelierLogoEntranceUI.holdStartup();
-                      Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});
-                      document.dispatchEvent(new Event('visibilitychange'));
-                      delete document.hidden; document.dispatchEvent(new Event('visibilitychange'));
-                      window.heldEntrances = logoEntrances;
-                      AtelierLogoEntranceUI.startupDone();
-                    }""")
-                    assert quiet.evaluate('logoEntrances === heldEntrances'), mode
-                else:
-                    quiet.wait_for_timeout(100)
-                    assert quiet.evaluate('logoEntrances') == 0, mode
+                quiet.wait_for_timeout(120)
+                assert quiet.evaluate("document.getElementById('atelier-boot-stage') === null && !AtelierLogoEntranceUI.bootPlayed() && logoEntrances === 0"), mode
                 if mode == 'hidden':
                     quiet.evaluate("delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); AtelierLogoEntranceUI.start()")
-                    assert quiet.evaluate('logoEntrances') == 0
+                    assert quiet.evaluate("document.getElementById('atelier-boot-stage') === null && logoEntrances === 0")
+                elif mode == 'contrast':
+                    quiet.evaluate("localStorage.removeItem('atelier.appearance')")
             if mode == 'reduced':
                 quiet.wait_for_function("document.querySelector('.studio-brand').getAttribute('role') === 'img'")
                 quiet.locator('.studio-brand').click(force=True)
                 assert not quiet.locator('canvas.north-star-replay').is_visible()
-            if mode != 'mark-error':
-                quiet.wait_for_function(STILL, timeout=4000)
-            else:
-                assert quiet.evaluate("getComputedStyle(document.querySelector('.studio-brand > img')).visibility") == 'visible', mode
+            quiet.wait_for_function(STILL, timeout=4000)
         finally:
             quiet.unroute_all(behavior='ignoreErrors')
             quiet.close()
-    checks.append('A hidden window, a launch hidden while held, reduced motion, Calm, a missing glyph and a failed image all leave the still mark, and nothing plays later')
+    checks.append('Hidden, reduced motion, Calm, Off, contrast palette, and first-run setup never mount #atelier-boot-stage and leave the single still mark')
+
+    # 6. Fallback when AtelierNorthStar.playBoot is absent: miniature 1.1 s B1 entrance still works cleanly.
+    fallback = context.new_page()
+    fallback.add_init_script(INSTRUMENT)
+    fallback.route('**/static/motion/north-star.js', lambda route: route.fulfill(body='', content_type='text/javascript'))
+    try:
+        fallback.goto(url)
+        fallback.wait_for_selector(ENTRANCE)
+        playing = fallback.evaluate(f"""() => {{
+          const host = document.querySelector('{ENTRANCE}'), box = host.getBoundingClientRect();
+          return {{hidden: document.querySelector('.studio-brand > img').hidden, width: box.width, height: box.height}};
+        }}""")
+        assert playing['hidden'] and abs(playing['width'] - header_width) < .1 and abs(playing['height'] - 32.4) < .1, playing
+        fallback.wait_for_function(f"!document.querySelector('{ENTRANCE}')", timeout=4000)
+        assert fallback.evaluate(STILL)
+        checks.append('When North Star boot is absent, the miniature 1.1 s B1 header entrance still plays and hands over cleanly')
+    finally:
+        fallback.unroute_all(behavior='ignoreErrors')
+        fallback.close()

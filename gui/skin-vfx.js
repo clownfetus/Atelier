@@ -348,6 +348,17 @@ export function createSkinVfxEditor(fetchAssets, invalidate = () => {}) {
     if (!results.contains(event.relatedTarget)) clearSearch();
     showSystem();
   });
+  results.addEventListener('focusout', event => {
+    if (event.relatedTarget !== system && !results.contains(event.relatedTarget)) clearSearch();
+  });
+  results.addEventListener('keydown', event => {
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    event.preventDefault();
+    const button = event.target.closest('button');
+    if (!button) return;
+    if (event.key === 'ArrowUp') (button.previousElementSibling || system).focus();
+    else button.nextElementSibling?.focus();
+  });
   system.addEventListener('keydown', event => {
     if (event.key !== 'ArrowDown' || results.hidden || !results.querySelector('button')) return;
     event.preventDefault();

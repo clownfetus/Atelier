@@ -92,7 +92,9 @@
           <p class="mb-preview-note">Artistic proxy: curves are sampled over a simulated lifetime. Layouts and motion are preview choices; ambiguous tracks stay unassigned.</p>
         </section>
         <aside class="mb-inspector" id="mb-inspector" aria-label="Track properties">
-          <div class="mb-inspector-heading inspector-heading"><span class="mb-kicker">Selected track</span><h3 id="mb-track-name"></h3><span id="mb-binding-badge" class="mb-binding-badge"></span><p id="mb-track-source"></p></div>
+          <div class="mb-inspector-heading inspector-heading"><span class="mb-kicker">Selected track</span><h3 id="mb-track-name"></h3><span id="mb-binding-badge" class="mb-binding-badge"></span><p id="mb-track-source"></p>
+            <p id="mb-filtered-selection" role="status" hidden>This track is outside the current filter. Choose Show all to see it.</p>
+          </div>
           <div class="mb-point-navigation"><label>Point <input id="mb-point" type="number" min="1" step="1"></label><span id="mb-point-time"></span></div>
           <div class="mb-field"><span>Component</span><div class="mb-channel-wrap"><select id="mb-channel" class="mb-channel-native" aria-label="Component" tabindex="-1"></select><div id="mb-channel-pills" class="mb-channel-pills" role="group" aria-label="Component"></div></div></div>
           <label class="mb-field">Edited value <input id="mb-value" type="number" step="any"></label>
@@ -118,7 +120,8 @@
           </div>
           <div class="mb-ruler"><label for="mb-scrub">Normalized LUT input</label><div class="mb-ruler-scale"><input id="mb-scrub" type="range" min="0" max="1" step="0.0001" value="0" aria-label="Normalized LUT playhead"><div aria-hidden="true"><span>0</span><span>0.25</span><span>0.50</span><span>0.75</span><span>1</span></div></div></div>
           <div id="mb-tracks" class="mb-tracks" role="group" aria-label="Editable curve tracks"></div>
-          <p class="mb-timeline-note">Drag points vertically to edit. ← → selects points; ↑ ↓ adjusts values (Shift for fine steps). Visibility, order and preview settings never change export data.</p>
+          <p class="mb-timeline-note" id="mb-empty" role="status" hidden>No matching tracks. Choose Show all to restore the timeline.</p>
+          <p class="mb-timeline-note" id="mb-timeline-help">Drag points vertically to edit. Use ← → to select points and ↑ ↓ to adjust values. Hold Shift for fine steps. Visibility, order and preview settings leave the export unchanged.</p>
         </section>
       </div>`;
     host.append(root);
@@ -166,11 +169,41 @@
       if (!visible()) { cancelAnimationFrame(raf); raf = 0; last = 0; }
       else schedule();
     }
+    function popTransportButton(btn) {
+      const motion = window.AtelierMotion;
+      if (!motion?.isExpressive?.() || typeof motion.animate !== 'function' || !btn?.isConnected) return null;
+      return motion.animate(btn, [
+        { transform: 'scale(0.84)', offset: 0 },
+        { transform: 'scale(1.12)', offset: 0.42 },
+        { transform: 'scale(0.985)', offset: 0.74 },
+        { transform: 'scale(1)', offset: 1 },
+      ], {
+        duration: 320,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      }, 'mb-play-pop');
+    }
+    function popSelectedStop(key) {
+      const motion = window.AtelierMotion;
+      if (!motion?.isExpressive?.() || typeof motion.animate !== 'function') return null;
+      const selected = rows.get(key)?.svg?.querySelector('.mb-key-selected');
+      if (!selected?.isConnected) return null;
+      const ring = selected.querySelector('.mb-key-ring');
+      const core = selected.querySelector('.mb-key-core');
+      // Animate strokeWidth so SVG transform="translate(x y)" and round caps stay exact.
+      const opts = { duration: 280, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' };
+      if (ring) motion.animate(ring, [{ strokeWidth: '7px', offset: 0 }, { strokeWidth: '15px', offset: 0.38 }, { strokeWidth: '10.5px', offset: 0.74 }, { strokeWidth: '11px', offset: 1 }], opts, 'mb-stop-ring');
+      if (core) motion.animate(core, [{ strokeWidth: '4px', offset: 0 }, { strokeWidth: '9.5px', offset: 0.38 }, { strokeWidth: '6.7px', offset: 0.74 }, { strokeWidth: '7px', offset: 1 }], opts, 'mb-stop-core');
+      return selected;
+    }
     function setPlaying(value) {
+      const changed = state.playing !== value;
       state.playing = value;
       if (value && state.time >= 1) state.time = 0;
-      get('mb-play').textContent = value ? 'Pause' : 'Play';
-      get('mb-play').setAttribute('aria-pressed', String(value)); last = 0; schedule();
+      const playBtn = get('mb-play');
+      playBtn.textContent = value ? 'Pause' : 'Play';
+      playBtn.setAttribute('aria-pressed', String(value));
+      if (changed) popTransportButton(playBtn);
+      last = 0; schedule();
     }
     function seek(value, continuous = false) {
       if (state.playing) setPlaying(false);
@@ -202,6 +235,7 @@
       const {g, i} = entry;
       state.point = D.clamp(state.point, 0, g.stops.length - 1); state.channel = D.clamp(state.channel, 0, g.channels - 1);
       get('mb-track-name').textContent = label(g, i);
+      showSelectionStatus();
       const info = D.binding(g), badge = get('mb-binding-badge');
       badge.textContent = info.role ? 'Named binding · ' + roleNames[info.role] : info.source === 'ambiguous' ? 'Ambiguous binding' : 'Unbound · no automatic preview';
       badge.title = info.note;
@@ -266,8 +300,11 @@
     }
     function choose(key, point = 0, channel = state.channel) {
       if (!byKey.has(key)) return;
-      const old = state.selected; state.selected = key; state.point = point; state.channel = channel;
-      refreshInspector(true); if (rows.has(old)) plot(old); plot(key); updateTrackValue(key); schedule();
+      const old = state.selected, oldPoint = state.point, oldChannel = state.channel;
+      state.selected = key; state.point = point; state.channel = channel;
+      refreshInspector(true); if (rows.has(old)) plot(old); plot(key); updateTrackValue(key);
+      if (old !== key || oldPoint !== point || oldChannel !== channel) popSelectedStop(key);
+      schedule();
     }
     function setValue(value) {
       if (!Number.isFinite(value) || Math.abs(value) > 3.4028234663852886e38) {
@@ -342,6 +379,9 @@
       row.svg.innerHTML = svg;
       row.range.textContent = fmt(bounds.min) + ' … ' + fmt(bounds.max);
     }
+    function showSelectionStatus() {
+      get('mb-filtered-selection').hidden = !rows.get(state.selected)?.element.hidden;
+    }
     function applyVisibility() {
       let count = 0;
       for (const [key, row] of rows) {
@@ -355,7 +395,9 @@
         row.solo.setAttribute('aria-pressed', String(state.solo === key));
         if (!row.element.hidden) { count++; plot(key); }
       }
-      get('mb-tracks').dataset.empty = String(!count);
+      get('mb-empty').hidden = !!count;
+      get('mb-timeline-help').hidden = !count;
+      showSelectionStatus();
       updateTime(true);
     }
     function renderRows() {

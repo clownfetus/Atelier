@@ -379,7 +379,7 @@ def register(app, R):
     @app.get('/api/material_ball')
     def api_material_ball():
         """Identify a bounded, exact, project-aware set of 2D maps on explicit preview."""
-        from atelier.handlers.material_ball import preview as sphere_preview
+        from atelier.handlers.material_ball import contextual_preview as sphere_preview, preview as surface_sample
         from atelier.index import index_lookup, _utoc_key
         from atelier.texture_history import MOUNT
 
@@ -396,9 +396,12 @@ def register(app, R):
             if not R.is_material(gr) or not indexed(gr):
                 return {'ok': False, 'reason': 'No exact indexed material is available for this preview.'}
             params = R.read_material(gr, cache_only=True)
-            return sphere_preview(_viewport_material_payload(gr, params), indexed, _utoc_key())
+            # Retain the previous exact UV0 sample as a diagnostic contract.
+            # The actual editor always uses the contextual default.
+            reader = surface_sample if request.query.get('presentation') == 'surface-sample' else sphere_preview
+            return reader(_viewport_material_payload(gr, params), indexed, _utoc_key())
         except (OSError, RuntimeError, ValueError, AttributeError, KeyError, IndexError, TypeError):
-            return {'ok': False, 'reason': 'Could not read the material or its preview textures.'}
+            return {'ok': False, 'retryable': True, 'reason': 'Could not read the material or its preview textures.'}
 
 
     @app.post('/api/mesh_visibility')

@@ -297,6 +297,52 @@ class JobRoutesTest(unittest.TestCase):
         self.assertFalse(page.evaluate("!!AtelierJobs.current('export', project, 'same')"))
         expect(self.activity).to_have_accessible_name('Activity')
 
+    def test_folder_chrome_remains_centred_during_transient_block_layout(self):
+        # The Windows CI failure had a correctly sized modal at the left
+        # edge for its first reading (x=1), before flex centring (x=381).
+        # Exercise that formatting context deterministically without
+        # delaying the existing immediate-open/result regression.
+        page = self.page
+        for width, height, motion in ((1440,900,'no-preference'), (1024,768,'reduce'),
+                                      (819,614,'no-preference'), (640,480,'reduce'),
+                                      (536,421,'reduce'), (429,400,'reduce')):
+            with self.subTest(size=(width,height), motion=motion):
+                page.set_viewport_size({'width':width, 'height':height})
+                page.emulate_media(reduced_motion=motion)
+                states = page.evaluate("""() => {
+                    openRepatcher({repairFolder:true});
+                    const overlay = document.querySelector('#repatch-overlay');
+                    const head = overlay.querySelector('.repatch-head');
+                    const rect = () => {
+                        const r = head.getBoundingClientRect();
+                        return {x:r.x, y:r.y, width:r.width, height:r.height,
+                                display:getComputedStyle(overlay).display,
+                                focused:document.activeElement.id};
+                    };
+                    const normal = rect();
+                    // Emulate the observed uncentred first layout, independent
+                    // of the local Chromium version's display transition timing.
+                    overlay.style.setProperty('transition', 'none', 'important');
+                    overlay.style.setProperty('display', 'block', 'important');
+                    const transient = rect();
+                    overlay.style.removeProperty('display');
+                    const restored = rect();
+                    overlay.style.removeProperty('transition');
+                    return {normal,transient,restored};
+                }""")
+                try:
+                    normal, transient, restored = (states[k] for k in ('normal','transient','restored'))
+                    self.assertEqual(transient['display'], 'block')
+                    self.assertEqual(restored['display'], 'flex')
+                    for state in (normal, transient, restored):
+                        self.assertAlmostEqual(state['x'] + state['width']/2, width/2, delta=1)
+                        self.assertEqual(state['focused'], 'repatch-batch')
+                        self.assertAlmostEqual(state['y'], normal['y'], delta=1)
+                        self.assertAlmostEqual(state['width'], normal['width'], delta=1)
+                        self.assertAlmostEqual(state['height'], normal['height'], delta=1)
+                finally:
+                    page.locator('#repatch-close').click()
+
     def test_folder_chrome_is_stationary_even_for_an_immediate_result(self):
         page = self.page
         # Start at the first layout, not after Playwright has waited for any

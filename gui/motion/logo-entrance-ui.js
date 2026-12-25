@@ -1,14 +1,20 @@
 /* Startup presentation only. Never delays init(), APIs, projects or indexing.
-   The header logo builds itself once on launch in Full motion, then hands over to the still mark (SPEC 4.8). */
+   Expressive Full launches play the 2.2 s B1 Pixel boot stage (1A) once, skipping any duplicate 32 px entrance.
+   If North Star boot is absent, the miniature ~1.1 s B1 header entrance hands over to the still mark. */
 (() => {
   'use strict';
   if (window.AtelierLogoEntranceUI) return;
-  let started = false, destroyed = false, held = false, waiting = false, restarted = false;
-  let entrance = null, host = null, mark = null;
+  let started = false, destroyed = false, held = false, waiting = false, restarted = false, didBoot = false;
+  let entrance = null, host = null, mark = null, stopBoot = null;
 
   function clear() {
     entrance?.destroy(); entrance = null;
     host?.remove(); host = null;
+  }
+  function clearBoot() {
+    const stop = stopBoot;
+    stopBoot = null;
+    stop?.();
   }
   // The mark stays in place, unseen, until the pieces have built it, so it never shows twice.
   function showMark() {
@@ -21,9 +27,9 @@
   };
 
   function enter() {
-    if (destroyed || !waiting || held) return;
+    if (destroyed || !waiting || held || didBoot) return;
     waiting = false;
-    if (document.hidden || !window.AtelierMotion?.glyph) { showMark(); return; }
+    if (document.hidden || !window.AtelierMotion?.glyph || document.querySelector('#setup-overlay.active')) { showMark(); return; }
     host = document.createElement('span');
     host.setAttribute('aria-hidden', 'true');
     mark.after(host);
@@ -38,9 +44,10 @@
       }
     } catch (_) { handOver(); }
   }
-  // The launch stage goes first. An entrance it interrupts plays in full afterwards; one that has finished doesn't repeat.
+  // The launch stage goes first when the miniature header entrance is used.
+  // Once 1A boot has played, no duplicate 32 px entrance ever follows.
   function holdStartup() {
-    if (destroyed || held) return;
+    if (destroyed || held || didBoot) return;
     held = true;
     if (entrance) {
       clear();
@@ -50,7 +57,7 @@
   }
   function startupDone() {
     held = false;
-    enter();
+    if (!didBoot) enter();
   }
   function onVisibility() {
     if (document.hidden && waiting) { waiting = false; showMark(); }
@@ -59,6 +66,7 @@
     if (destroyed) return;
     destroyed = true;
     waiting = false;
+    clearBoot();
     document.removeEventListener('DOMContentLoaded', start);
     document.removeEventListener('visibilitychange', onVisibility);
     window.removeEventListener('pagehide', destroy);
@@ -71,11 +79,29 @@
     if (mark.naturalWidth) enter();
     else failed();
   }
+  function canExpressiveLaunch() {
+    if (document.hidden || document.querySelector('#setup-overlay.active')) return false;
+    if (window.AtelierMotion?.isExpressive) return window.AtelierMotion.isExpressive();
+    return !window.AtelierMotionPolicy || window.AtelierMotionPolicy.mode() === 'full';
+  }
   function start() {
     if (started || destroyed) return;
     started = true; // Record before waiting: a hidden startup never plays later.
     mark = document.querySelector('#topbar .studio-brand > img');
-    if (!mark || document.hidden || !window.AtelierMotion?.glyph || (window.AtelierMotionPolicy && window.AtelierMotionPolicy.mode() !== 'full')) return;
+    if (!mark || !canExpressiveLaunch()) return;
+    // Prefer the 2.2 s centre-stage B1 Pixel boot (1A) on expressive Full launches.
+    if (window.AtelierNorthStar?.playBoot) {
+      showMark();
+      didBoot = true;
+      stopBoot = window.AtelierNorthStar.playBoot({
+        onDone: ({cancelled} = {}) => {
+          stopBoot = null;
+          if (!cancelled) window.AtelierAIMotion?.igniteLogo?.();
+        },
+      });
+      return;
+    }
+    if (!window.AtelierMotion?.glyph) return;
     waiting = true;
     mark.style.visibility = 'hidden';
     if (mark.complete) ready();
@@ -84,7 +110,7 @@
       mark.addEventListener('error', failed, {once: true});
     }
   }
-  window.AtelierLogoEntranceUI = Object.freeze({start, destroy, holdStartup, startupDone});
+  window.AtelierLogoEntranceUI = Object.freeze({start, destroy, holdStartup, startupDone, bootPlayed: () => didBoot});
   document.addEventListener('visibilitychange', onVisibility);
   window.addEventListener('pagehide', destroy, {once: true});
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, {once: true});

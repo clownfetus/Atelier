@@ -21,9 +21,14 @@
     } catch (_) { return iso; }
   }
 
+  function setBannerVisible(banner, show) {
+    if (!banner || banner.hidden === !show) return;
+    if (window.AtelierPolish?.bannerToggle) window.AtelierPolish.bannerToggle(banner, show);
+    else banner.hidden = !show;
+  }
+
   function hideBanner() {
-    const banner = document.getElementById('patch-radar-banner');
-    if (banner) banner.hidden = true;
+    setBannerVisible(document.getElementById('patch-radar-banner'), false);
   }
 
   function showBanner(data, project) {
@@ -31,7 +36,7 @@
     if (!banner) return;
     const count = (data.changed?.length || 0) + (data.removed?.length || 0);
     if (!data.needs_attention || !count) {
-      banner.hidden = true;
+      setBannerVisible(banner, false);
       return;
     }
     if (project && project === dismissedProject) return;
@@ -39,7 +44,7 @@
     if (summaryEl) {
       summaryEl.textContent = `${count} edited asset${count === 1 ? '' : 's'} changed in the latest game files.`;
     }
-    banner.hidden = false;
+    setBannerVisible(banner, true);
     window.lucide?.createIcons({ nodes: [banner] });
   }
 

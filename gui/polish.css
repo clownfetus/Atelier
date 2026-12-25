@@ -93,4 +93,65 @@
 [data-density=compact] .mat-row { padding-top:4px; padding-bottom:4px; }
 [data-motion=reduce] *, [data-motion=reduce] *::before, [data-motion=reduce] *::after { animation:none !important; transition:none !important; scroll-behavior:auto !important; }
 [data-motion=reduce] .polish-ghost { display:none; }
-@media (prefers-reduced-motion:reduce) { .rolling-change,.activity-ring.indeterminate,.toast-timed::after { animation:none; } }
+:root[data-palette="contrast"] .rolling-change { animation: none; }
+:root[data-palette="contrast"] .toast { animation: none; }
+@keyframes toast-spring-scale {
+  from { scale: 0.94; }
+  to { scale: 1; }
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) .toast {
+    transform-origin: bottom right;
+    animation-name: toast-unfold, toast-spring-scale;
+    animation-duration: 280ms, 320ms;
+    animation-timing-function: var(--studio-easing-unfold), var(--spring-pop);
+  }
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) .rolling-change {
+    animation-duration: 320ms;
+    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+[data-confirm-check="true"] {
+  display: inline-block;
+  flex-shrink: 0;
+  color: var(--status-complete, #419145);
+  pointer-events: none;
+}
+[data-confirm-check="true"].is-badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 16px;
+  height: 16px;
+  padding: 2px;
+  border-radius: 50%;
+  background: var(--bg2);
+  border: 1px solid var(--status-complete, #419145);
+  box-shadow: var(--studio-elevation-card);
+  z-index: 4;
+}
+@keyframes changelog-version-shimmer {
+  from { transform: translateX(-120%) skewX(-18deg); }
+  to   { transform: translateX(220%) skewX(-18deg); }
+}
+.changelog-version.is-shimmering {
+  position: relative;
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) #changelog-overlay.active .changelog-version::after {
+    content: none;
+    animation: none;
+  }
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) #changelog-overlay.active .changelog-version.is-shimmering::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    width: 55%;
+    pointer-events: none;
+    background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, currentColor 32%, transparent) 50%, transparent 100%);
+    background-size: 100% 100%;
+    animation: changelog-version-shimmer 520ms cubic-bezier(0.22, 1, 0.36, 1) 1 both;
+  }
+}
+@media (prefers-reduced-motion: reduce) { .rolling-change,.activity-ring.indeterminate,.toast-timed::after { animation:none; } }

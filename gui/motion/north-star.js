@@ -24,17 +24,53 @@
   /* ========================================================================
      3. MATH, COLOUR & PRECOMPUTED 26-DEGREE HALFTONE GRID
      ======================================================================== */
-  const IMPACT = 570;
+  const IMPACT = 1670;
   const SCREEN = IMPACT + 140;
-  const T = 1800;
+  const T = 2200;
+  const STAGE_FIT = 1180;
+  const STAGE_W = 600;
+  const STAGE_H = 480;
   const SEAM_X = 202;
   const SEAM_Y = 146;
   const BASE_RGB = [[79, 128, 204], [69, 171, 145], [235, 154, 114]];
+  const SUCCESS_RING_RGB = [182, 235, 168];
+  const BRAND_RING_RGB = [235, 154, 114];
+  const SPARK_PALETTE = [
+    [79, 128, 204], [69, 171, 145], [235, 154, 114],
+    [105, 201, 255], [56, 226, 232], [255, 208, 20],
+  ];
+  const SPARKS = Object.freeze(Array.from({length: 16}, (_, i) => {
+    const kinds = ['circle', 'pill', 'diamond'];
+    const ang = (i / 16) * Math.PI * 2 + (i % 2 === 0 ? 0.14 : -0.16);
+    return Object.freeze({
+      kind: kinds[i % 3],
+      ang,
+      speed: 220 + (i % 3) * 86,
+      size: 9 + (i % 3) * 3.5,
+      spin: (i % 2 === 0 ? 1 : -1) * (1.8 + (i % 4) * 0.55),
+      life: 440 + (i % 4) * 32,
+      col: SPARK_PALETTE[i % SPARK_PALETTE.length],
+    });
+  }));
+  const JAW_SPREAD = 108;
+  const JAW_EXTRA = 10;
+  const JAW_ROT = 5.5 * Math.PI / 180;
+  const FIT_SPREAD = 65;
+  const FIT_ROT = 3.3 * Math.PI / 180;
+  const PIVOTS = [[96, 130], [300, 130], [SEAM_X, SEAM_Y]];
 
   const clamp = x => Math.max(0, Math.min(1, x));
   const smooth = x => { x = clamp(x); return x * x * (3 - 2 * x); };
   const easeOut = x => 1 - (1 - clamp(x)) ** 3;
+  const easeIn = x => { x = clamp(x); return x * x * x; };
   const lerp = (a, b, t) => a + (b - a) * t;
+  const springSolve = (t, zeta = 0.48, omega = 15) => {
+    if (window.AtelierMotion?.springs?.solve) return window.AtelierMotion.springs.solve(t, zeta, omega);
+    if (t <= 0) return 0;
+    if (t >= 1) return 1;
+    const wd = omega * Math.sqrt(Math.max(1e-6, 1 - zeta * zeta));
+    return 1 - Math.exp(-zeta * omega * t) * (Math.cos(wd * t) + ((zeta * omega) / wd) * Math.sin(wd * t));
+  };
   const mixRgb = (a, b, t) => [
     Math.round(lerp(a[0], b[0], t)),
     Math.round(lerp(a[1], b[1], t)),
@@ -42,6 +78,96 @@
   ];
   const rgbCss = (c, a = 1) =>
     a >= 0.999 ? `rgb(${c[0]},${c[1]},${c[2]})` : `rgba(${c[0]},${c[1]},${c[2]},${a.toFixed(3)})`;
+  const gainAt = t => 1 - smooth((t - 1900) / (T - 1900));
+
+  // 84-point clockwise contours (aligned from top-centre) for crisp 430-1180 ms geometric morphs.
+  const MORPH_N = 84;
+  function resampleCW(pts, n = MORPH_N) {
+    let area = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length];
+      area += a[0] * b[1] - b[0] * a[1];
+    }
+    const ring = area < 0 ? [...pts].reverse() : pts;
+    const closed = [...ring, ring[0]];
+    const seg = [];
+    let total = 0;
+    for (let i = 0; i < closed.length - 1; i++) {
+      const l = Math.hypot(closed[i + 1][0] - closed[i][0], closed[i + 1][1] - closed[i][1]);
+      seg.push(l); total += l;
+    }
+    const out = [];
+    let idx = 0, run = 0;
+    for (let k = 0; k < n; k++) {
+      const tg = total * k / n;
+      while (idx < seg.length - 1 && run + seg[idx] < tg) { run += seg[idx]; idx++; }
+      const u = seg[idx] ? (tg - run) / seg[idx] : 0;
+      out.push([
+        closed[idx][0] + (closed[idx + 1][0] - closed[idx][0]) * u,
+        closed[idx][1] + (closed[idx + 1][1] - closed[idx][1]) * u,
+      ]);
+    }
+    let best = 0, bestAng = Infinity;
+    for (let i = 0; i < out.length; i++) {
+      const ang = Math.abs(Math.atan2(out[i][0], -out[i][1]));
+      if (ang < bestAng) { bestAng = ang; best = i; }
+    }
+    return best ? [...out.slice(best), ...out.slice(0, best)] : out;
+  }
+  function parseCanonPoly(d, cx, cy) {
+    const nums = d.match(/-?\d+(?:\.\d+)?/g);
+    const pts = [];
+    for (let i = 0; i < nums.length - 1; i += 2) {
+      pts.push([Number(nums[i]) - cx, Number(nums[i + 1]) - cy]);
+    }
+    return resampleCW(pts, MORPH_N);
+  }
+  function makeSquircle(rx, ry, exp = 3.8) {
+    const pts = [];
+    for (let i = 0; i < MORPH_N; i++) {
+      const a = (i / MORPH_N) * Math.PI * 2 - Math.PI / 2;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      pts.push([Math.sign(ca) * rx * Math.pow(Math.abs(ca), 2 / exp), Math.sign(sa) * ry * Math.pow(Math.abs(sa), 2 / exp)]);
+    }
+    return resampleCW(pts, MORPH_N);
+  }
+  function makePill(rx, ry) {
+    const pts = [], straight = Math.max(0, ry - rx);
+    for (let i = 0; i < MORPH_N; i++) {
+      const a = (i / MORPH_N) * Math.PI * 2 - Math.PI / 2;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      pts.push([ca * rx, sa * rx + (sa >= 0 ? straight : -straight) * Math.pow(Math.abs(sa), 0.7)]);
+    }
+    return resampleCW(pts, MORPH_N);
+  }
+  const CANON_CONTOURS = [
+    parseCanonPoly(SVG_PATHS[0], PIVOTS[0][0], PIVOTS[0][1]),
+    parseCanonPoly(SVG_PATHS[1], PIVOTS[1][0], PIVOTS[1][1]),
+  ];
+  const MORPH_CONTOURS = {
+    squircle: makeSquircle(58, 58, 3.8),
+    pill: makePill(40, 72),
+  };
+  function drawMorphShape(c, i, morph, morphAmt, fill) {
+    const canon = CANON_CONTOURS[i];
+    const target = MORPH_CONTOURS[morph];
+    if (!canon || !target || morphAmt <= 0.002) {
+      c.fillStyle = fill;
+      c.fill(P[i]);
+      return;
+    }
+    const [px, py] = PIVOTS[i];
+    c.beginPath();
+    for (let k = 0; k < MORPH_N; k++) {
+      const x = px + lerp(canon[k][0], target[k][0], morphAmt);
+      const y = py + lerp(canon[k][1], target[k][1], morphAmt);
+      if (k === 0) c.moveTo(x, y);
+      else c.lineTo(x, y);
+    }
+    c.closePath();
+    c.fillStyle = fill;
+    c.fill();
+  }
 
   // At header size a 7.5u cell would be 0.93 CSS pixels. Resample the
   // original screen and proportional radii in local space for the click only.
@@ -140,27 +266,136 @@
   }
 
   /* ========================================================================
-     4. SPRING ASSEMBLY POSE & RENDERER
+     4. B1 TWIN-JAW SIDE CLAMP POSE & RENDERER
      ======================================================================== */
   function pose(t) {
-    const a = smooth(t / 380);
-    const b = easeOut((t - 380) / 110);
-    const snap = easeOut((t - 490) / 80);
-    const rec = smooth((t - 570) / 110);
-    const rest = smooth((t - 680) / 130);
+    t = Math.max(0, Math.min(T, t));
+    const p0 = { x: 0, y: 0, rot: 0, px: PIVOTS[0][0], py: PIVOTS[0][1], sx: 1, sy: 1, alpha: 1, morph: null, morphAmt: 0 };
+    const p1 = { x: 0, y: 0, rot: 0, px: PIVOTS[1][0], py: PIVOTS[1][1], sx: 1, sy: 1, alpha: 1, morph: null, morphAmt: 0 };
+    const p2 = { x: 0, y: 0, rot: 0, px: SEAM_X, py: SEAM_Y, sx: 1, sy: 1, alpha: 1, morph: null, morphAmt: 0 };
 
-    const x0 = lerp(-72, 0, a), y0 = lerp(27, 0, a), r0 = lerp(-0.08, 0, a);
-    const x1 = t < 380 ? lerp(95, 46, a) : t < 490 ? lerp(46, 16, b) : t < 570 ? lerp(16, -3, snap) : t < 680 ? lerp(-3, 1, rec) : lerp(1, 0, rest);
-    const y1 = t < 380 ? lerp(-95, -60, a) : t < 490 ? lerp(-60, 0, b) : 0;
-    const r1 = t < 490 ? lerp(0.09, 0.015, a) : lerp(0.015, 0, snap);
-    const x2 = t < 380 ? lerp(43, 8, a) : t < 490 ? 8 : t < 570 ? lerp(8, 0, snap) : t < 680 ? lerp(0, 0.5, rec) : lerp(0.5, 0, rest);
-    const y2 = lerp(80, 0, a);
+    if (t < 430) {
+      // 0-430 ms: copper disc drops from above and squashes (1.36 x 0.70) at centre.
+      p0.alpha = 0; p1.alpha = 0;
+      p0.x = SEAM_X - PIVOTS[0][0]; p0.y = SEAM_Y - PIVOTS[0][1]; p0.sx = 0.28; p0.sy = 0.28;
+      p1.x = SEAM_X - PIVOTS[1][0]; p1.y = SEAM_Y - PIVOTS[1][1]; p1.sx = 0.28; p1.sy = 0.28;
+      if (t < 210) {
+        const dp = easeIn(t / 210);
+        p2.y = lerp(-240, 0, dp);
+        p2.sx = lerp(1, 0.86, dp);
+        p2.sy = lerp(1, 1.18, dp);
+      } else if (t < 260) {
+        const sq = easeOut((t - 210) / 50);
+        p2.sx = lerp(0.86, 1.36, sq);
+        p2.sy = lerp(1.18, 0.70, sq);
+      } else {
+        const rb = springSolve((t - 260) / 170, 0.42, 16);
+        p2.sx = lerp(1.36, 1, rb);
+        p2.sy = lerp(0.70, 1, rb);
+      }
+      return [p0, p1, p2];
+    }
 
-    return [
-      { x: x0, y: y0, rot: r0, px: 96, py: 130 },
-      { x: x1, y: y1, rot: r1, px: 300, py: 130 },
-      { x: x2, y: y2, rot: 0, px: SEAM_X, py: SEAM_Y }
-    ];
+    if (t < STAGE_FIT) {
+      // 430-1180 ms: disc splits into 3 morphing shapes orbiting playfully into pre-cocked ±65u triad.
+      const p = (t - 430) / (STAGE_FIT - 430);
+      const env = Math.sin(Math.PI * Math.pow(p, 0.85));
+      const settle = smooth((p - 0.56) / 0.44);
+      const burst = easeOut(clamp(p / 0.22));
+      const th = p * Math.PI * 2.1;
+      const rx = 114 * env;
+      const ry = 54 * env;
+
+      const bOx = SEAM_X + Math.cos(th + Math.PI) * rx;
+      const bOy = SEAM_Y + Math.sin(th + Math.PI) * ry;
+      const tOx = SEAM_X + Math.cos(th) * rx;
+      const tOy = SEAM_Y + Math.sin(th) * ry;
+      const dOx = SEAM_X + Math.cos(th + Math.PI * 0.55) * (rx * 0.62);
+      const dOy = SEAM_Y + Math.sin(th + Math.PI * 0.55) * (ry * 0.72);
+
+      const bEndX = PIVOTS[0][0] - FIT_SPREAD, bEndY = PIVOTS[0][1];
+      const tEndX = PIVOTS[1][0] + FIT_SPREAD, tEndY = PIVOTS[1][1];
+
+      p0.x = lerp(bOx, bEndX, settle) - PIVOTS[0][0];
+      p0.y = lerp(bOy, bEndY, settle) - PIVOTS[0][1];
+      p0.rot = lerp(0.38 * Math.sin(th), -FIT_ROT, settle);
+      const bScale = lerp(lerp(0.32, 0.78, burst), 1, settle);
+      p0.sx = bScale * (1 + 0.09 * Math.sin(th * 2) * env);
+      p0.sy = bScale / (1 + 0.09 * Math.sin(th * 2) * env);
+      p0.morph = 'squircle';
+      p0.morphAmt = 1 - smooth((p - 0.48) / 0.52);
+
+      p1.x = lerp(tOx, tEndX, settle) - PIVOTS[1][0];
+      p1.y = lerp(tOy, tEndY, settle) - PIVOTS[1][1];
+      p1.rot = lerp(-0.36 * Math.sin(th), FIT_ROT, settle);
+      const tScale = lerp(lerp(0.32, 0.78, burst), 1, settle);
+      p1.sx = tScale * (1 + 0.09 * Math.cos(th * 2) * env);
+      p1.sy = tScale / (1 + 0.09 * Math.cos(th * 2) * env);
+      p1.morph = 'pill';
+      p1.morphAmt = 1 - smooth((p - 0.48) / 0.52);
+
+      p2.x = lerp(dOx, SEAM_X, settle) - SEAM_X;
+      p2.y = lerp(dOy, SEAM_Y, settle) - SEAM_Y;
+      p2.sx = lerp(lerp(1, 0.84, burst) * (1 + 0.12 * env), 1, settle);
+      p2.sy = lerp(lerp(1, 0.84, burst) / (1 + 0.12 * env), 1, settle);
+      return [p0, p1, p2];
+    }
+
+    if (t < 1500) {
+      // 1180-1500 ms: disc seats at centre; blue draws left (-108u, -5.5°), teal draws right (+108u, +5.5°).
+      const p = easeOut((t - STAGE_FIT) / (1500 - STAGE_FIT));
+      p0.x = lerp(-FIT_SPREAD, -JAW_SPREAD, p);
+      p0.rot = lerp(-FIT_ROT, -JAW_ROT, p);
+      p1.x = lerp(FIT_SPREAD, JAW_SPREAD, p);
+      p1.rot = lerp(FIT_ROT, JAW_ROT, p);
+      return [p0, p1, p2];
+    }
+
+    if (t < 1575) {
+      // 1500-1575 ms: 75 ms anticipation cock (±10u extra pull-back).
+      const p = smooth((t - 1500) / 75);
+      p0.x = lerp(-JAW_SPREAD, -(JAW_SPREAD + JAW_EXTRA), p);
+      p0.rot = lerp(-JAW_ROT, -6.1 * Math.PI / 180, p);
+      p1.x = lerp(JAW_SPREAD, JAW_SPREAD + JAW_EXTRA, p);
+      p1.rot = lerp(JAW_ROT, 6.1 * Math.PI / 180, p);
+      return [p0, p1, p2];
+    }
+
+    if (t < IMPACT) {
+      // 1575-1670 ms: 95 ms accelerating easeIn inward twin-jaw side clamp overshooting +6u/-6u, pinching disc 0.76 x 1.28.
+      const p = (t - 1575) / (IMPACT - 1575);
+      const c = easeIn(p);
+      p0.x = lerp(-(JAW_SPREAD + JAW_EXTRA), 6, c);
+      p0.rot = lerp(-6.1 * Math.PI / 180, 0, c);
+      p1.x = lerp(JAW_SPREAD + JAW_EXTRA, -6, c);
+      p1.rot = lerp(6.1 * Math.PI / 180, 0, c);
+      const pinch = clamp((p - 0.25) / 0.65);
+      p2.sx = lerp(1, 0.76, pinch);
+      p2.sy = lerp(1, 1.28, pinch);
+      return [p0, p1, p2];
+    }
+
+    // 1670-2200 ms: 24 ms hitstop, outward recoil (-3.5u/+3.5u) & spring lock home.
+    const age = t - IMPACT;
+    if (age < 24) {
+      p0.x = 6; p1.x = -6;
+      p2.sx = 0.76; p2.sy = 1.28;
+      return [p0, p1, p2];
+    }
+    const after = age - 24;
+    if (after < 75) {
+      const rp = easeOut(after / 75);
+      p0.x = lerp(6, -3.5, rp);
+      p1.x = lerp(-6, 3.5, rp);
+    } else {
+      const sp = springSolve(clamp((after - 75) / 310), 0.48, 15);
+      p0.x = lerp(-3.5, 0, sp);
+      p1.x = lerp(3.5, 0, sp);
+    }
+    const dp = springSolve(clamp(after / 340), 0.38, 16);
+    p2.sx = lerp(0.76, 1, dp);
+    p2.sy = lerp(1.28, 1, dp);
+    return [p0, p1, p2];
   }
 
   function createPieceGradient(c, i, light) {
@@ -279,9 +514,65 @@
     c.restore();
   }
 
+  function drawRippleAndSparks(c, age, gain, stageSuccess, showRipple, showSparks) {
+    if (age < 0) return;
+    if (showRipple && age < 520) {
+      const p = clamp(age / 520), e = easeOut(p);
+      const r = 56 + e * 145;
+      const lw = 11 * Math.pow(1 - p, 0.65);
+      const op = Math.pow(1 - p, 1.45) * 0.85 * Math.max(0.25, gain);
+      if (op > 0.005 && lw > 0.2) {
+        c.save();
+        c.strokeStyle = rgbCss(stageSuccess ? SUCCESS_RING_RGB : BRAND_RING_RGB, op);
+        c.lineWidth = lw;
+        c.beginPath();
+        c.arc(SEAM_X, SEAM_Y, r, 0, Math.PI * 2);
+        c.stroke();
+        c.restore();
+      }
+    }
+    if (!showSparks || age >= 540) return;
+    const sec = age / 1000;
+    c.save();
+    for (let i = 0; i < SPARKS.length; i++) {
+      const s = SPARKS[i];
+      if (age >= s.life) continue;
+      const p = age / s.life;
+      const drag = 1 - 0.34 * p;
+      const x = SEAM_X + Math.cos(s.ang) * (26 + s.speed * sec * drag);
+      const y = SEAM_Y + Math.sin(s.ang) * (26 + s.speed * sec * drag) - 24 * p + 128 * sec * sec;
+      const sc = p < 0.2 ? lerp(0.45, 1.15, p / 0.2) : lerp(1.15, 0.15, (p - 0.2) / 0.8);
+      const op = (1 - p * p) * Math.max(0.35, gain);
+      if (op <= 0.01) continue;
+      c.save();
+      c.translate(x, y);
+      c.rotate(s.ang + s.spin * p);
+      c.scale(sc, sc);
+      c.fillStyle = rgbCss(s.col, clamp(op));
+      const sz = s.size;
+      if (s.kind === 'circle') {
+        c.beginPath(); c.arc(0, 0, sz * 0.5, 0, Math.PI * 2); c.fill();
+      } else if (s.kind === 'pill') {
+        const w = sz * 1.35, h = sz * 0.52, r = h * 0.5;
+        c.beginPath();
+        c.roundRect(-w * 0.5, -h * 0.5, w, h, r);
+        c.fill();
+      } else {
+        const h = sz * 0.56;
+        c.beginPath();
+        c.moveTo(0, -h); c.lineTo(h, 0); c.lineTo(0, h); c.lineTo(-h, 0);
+        c.closePath(); c.fill();
+      }
+      c.restore();
+    }
+    c.restore();
+  }
+
   function draw(c, {w = 680, h = 410, t = T, liveSec = 0, scale = 0.94,
                     bgColor = null, light = false, compact = false, gain = 1,
-                    useHalftone = true, showAuras = true, focus = 0, DPR = c.canvas.width / w} = {}) {
+                    useHalftone = true, showAuras = true, auraMask = false, showRipple = false,
+                    showSparks = false, stageSuccess = false, focus = 0,
+                    DPR = c.canvas.width / w} = {}) {
     const pieceDots = screenFor(compact);
     const dotGain = compact ? 25 / 7.5 : 1;
     const rimGain = compact ? 2.2 : 1;
@@ -296,15 +587,14 @@
     const pos = pose(t);
     const aiGain = useHalftone && age >= 0 ? smooth(age / 140) * gain : 0;
 
+    // Whole-mark punch: peak 1.10 at impact, spring settle back to 1.00.
     const punch = age < 0 ? 0
-                : age < 70 ? 0.042 * easeOut(age / 70)
-                : 0.042 * (1 - smooth((age - 70) / 260));
+                : age < 24 ? 0.10 * easeOut(Math.max(0.45, age / 24))
+                : 0.10 * (1 - springSolve(clamp((age - 24) / 320), 0.48, 15));
 
-    // Preserve the mesh tip in a 56px bar during the first lift.
-    const inset = compact ? 21 * scale * (1 - smooth(t / 380)) : 0;
     // Only the opt-in Settings close-up moves the camera towards the disc.
     scale *= Math.pow(2.65, focus);
-    c.translate(w / 2 - focus * scale * 4.385, h / 2 + inset - focus * scale * 16);
+    c.translate(w / 2 - focus * scale * 4.385, h / 2 - focus * scale * 16);
     c.scale(scale * (1 + punch), scale * (1 + punch));
     c.translate(-197.615, -130);
 
@@ -312,23 +602,39 @@
 
     if (showAuras && aiGain > 0.005) {
       drawAuras(c, aiGain, light, waveTime, age);
+      if (auraMask) {
+        c.save();
+        c.setTransform(DPR, 0, 0, DPR, 0, 0);
+        c.globalCompositeOperation = 'destination-in';
+        c.translate(w / 2, h / 2);
+        c.scale(w / 2, h / 2);
+        const mask = c.createRadialGradient(0, 0, 0.56, 0, 0, 0.98);
+        mask.addColorStop(0, 'rgba(0,0,0,1)');
+        mask.addColorStop(1, 'rgba(0,0,0,0)');
+        c.fillStyle = mask;
+        c.fillRect(-1, -1, 2, 2);
+        c.restore();
+      }
+    }
+    if (!compact && age >= 0 && (showRipple || showSparks)) {
+      drawRippleAndSparks(c, age, gain, stageSuccess, showRipple, showSparks);
     }
 
     for (let i = 0; i < 3; i++) {
       const tf = pos[i];
+      if (tf.alpha <= 0.004) continue;
       c.save();
-      c.globalAlpha = 1;
+      c.globalAlpha = tf.alpha;
       c.translate(tf.x, tf.y);
-      if (tf.rot !== 0) {
-        c.translate(tf.px, tf.py);
-        c.rotate(tf.rot);
-        c.translate(-tf.px, -tf.py);
-      }
-      if (i === 2 && age >= 0 && age < 300) {
-        const q = (1 - clamp(age / 300)) ** 2;
-        c.translate(SEAM_X, SEAM_Y);
-        c.scale(1 - 0.12 * q, 1 + 0.12 * q);
-        c.translate(-SEAM_X, -SEAM_Y);
+      c.translate(tf.px, tf.py);
+      if (tf.rot !== 0) c.rotate(tf.rot);
+      if (tf.sx !== 1 || tf.sy !== 1) c.scale(tf.sx, tf.sy);
+      c.translate(-tf.px, -tf.py);
+
+      if (i < 2 && tf.morph && tf.morphAmt > 0.002) {
+        drawMorphShape(c, i, tf.morph, tf.morphAmt, rgbCss(BASE_RGB[i]));
+        c.restore();
+        continue;
       }
 
       // Base flat fill
@@ -398,8 +704,11 @@
   const mounts = new WeakMap();
   const root = document.documentElement;
   const still = matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)');
-  const mode = () => still.matches || root.dataset.palette === 'contrast' ? 'off'
-    : window.AtelierMotionPolicy?.mode?.() || root.dataset.motionMode || 'full';
+  const mode = () => {
+    if (still.matches || root.dataset.palette === 'contrast' || root.dataset.motionMode === 'off') return 'off';
+    if (root.dataset.motionMode === 'calm') return 'calm';
+    return window.AtelierMotionPolicy?.mode?.() || root.dataset.motionMode || 'full';
+  };
 
   // Use the existing .studio-brand, or an empty host with a mark-sized box.
   function mount(host) {
@@ -494,7 +803,7 @@
           time = elapsed < rewind ? restart * (1 - smooth(elapsed / rewind)) : elapsed - rewind;
           if (time >= T) return stop();
           // Return to the app's original flat vector and stop drawing at rest.
-          paint(time, 1 - smooth((time - 1280) / (T - 1280)));
+          paint(time, gainAt(time));
         }
         frame = requestAnimationFrame(tick);
       }
@@ -531,7 +840,7 @@
     // Remove the replay action in the same turn as the dial, including native Settings.
     window.addEventListener('atelier:preferences', syncMotion, options);
     const policy = new MutationObserver(syncMotion);
-    policy.observe(root, {attributes:true, attributeFilter:['data-palette']});
+    policy.observe(root, {attributes:true, attributeFilter:['data-palette', 'data-motion-mode']});
     still.addEventListener('change', syncMotion, options);
     window.addEventListener('pagehide', destroy, {once:true, signal:signal.signal});
     syncMotion();
@@ -542,9 +851,7 @@
   }
 
   const stageKinds = ['texture', 'mesh', 'material'];
-  // The original pieces are aligned here but the mesh is still raised and
-  // the disc is out of its seat. Both SVG and Canvas share this exact pose.
-  const STAGE_FIT = 380;
+  // Pre-cocked ±65u triad matching B1 pose(1180). Both SVG and Canvas share this exact pose.
   function stageFitPiece(kind) {
     const id = stageKinds.indexOf(kind);
     if (id < 0) return null;
@@ -571,9 +878,13 @@
 
   // One playhead drives the pose, screen, light and camera, including manual seeks.
   function drawPreview(context, t, closeUp) {
-    const focus = closeUp ? smooth((t - 140) / 410) * (1 - smooth((t - 960) / 620)) : 0;
-    draw(context, {w:660, h:378, t, focus, scale:.78 + .1 * smooth(t / 380),
-      gain:1 - smooth((t - 1280) / (T - 1280)),
+    const focus = closeUp ? smooth((t - 1180) / 420) * (1 - smooth((t - 1960) / 240)) : 0;
+    draw(context, {w:660, h:378, t, focus, scale:.78 + .08 * smooth((t - 430) / 750),
+      gain:gainAt(t),
+      auraMask:true,
+      showRipple:true,
+      showSparks:true,
+      stageSuccess:false,
       light:(root.dataset.glyphSurface || root.dataset.theme) === 'light'});
   }
 
@@ -584,7 +895,7 @@
     const {width,height} = host.getBoundingClientRect();
     return width >= 96 && height >= 96;
   }
-  function playStage(host, {contacts = []} = {}) {
+  function playStage(host, {contacts = [], stageSuccess = true} = {}) {
     if (!stageEligible(host) || mode() !== 'full' || document.hidden) return null;
     const canvas = document.createElement('canvas');
     // Only the small, one-shot receipt surface needs a software backing
@@ -595,8 +906,8 @@
     canvas.className = 'north-star-stage';
     canvas.setAttribute('aria-hidden', 'true');
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = 440 * dpr;
-    canvas.height = 310 * dpr;
+    canvas.width = STAGE_W * dpr;
+    canvas.height = STAGE_H * dpr;
     host.append(canvas);
     host.dataset.northStar = 'playing';
     // Once success is confirmed, fit the full opaque mark even when only
@@ -608,12 +919,16 @@
     let frame = 0;
     const stop = () => {
       cancelAnimationFrame(frame);
+      frame = 0;
       control.abort();
+      policyObs.disconnect();
       canvas.remove();
       delete host.dataset.northStar;
       delete host.dataset.northStarBeat;
     };
     const policy = () => { if (mode() !== 'full' || document.hidden) stop(); };
+    const policyObs = new MutationObserver(policy);
+    policyObs.observe(root, {attributes:true, attributeFilter:['data-palette', 'data-motion-mode']});
     still.addEventListener('change', policy, options);
     document.addEventListener('visibilitychange', policy, options);
     window.addEventListener('atelier:preferences', policy, options);
@@ -629,14 +944,157 @@
         : previous < SCREEN && elapsed >= SCREEN ? SCREEN : elapsed;
       previous = t;
       if (offset && t === IMPACT) host.dataset.northStarBeat = 'contact';
-      draw(context, {w:440, h:310, DPR:dpr, scale:.78, t,
-        gain:1-smooth((t-1280)/(T-1280)),
+      draw(context, {w:STAGE_W, h:STAGE_H, DPR:dpr, scale:.78, t,
+        gain:gainAt(t),
+        showRipple:Boolean(stageSuccess),
+        showSparks:Boolean(stageSuccess),
+        stageSuccess:Boolean(stageSuccess),
         light:(root.dataset.glyphSurface || root.dataset.theme) === 'light'});
       frame = requestAnimationFrame(tick);
     }
     try { tick(start); } catch (_) { stop(); return null; }
     return stop;
   }
-  window.AtelierNorthStar = Object.freeze({mount, prepareStage, playStage, stageFitPiece, stageEligible, mode, drawPreview, duration:T});
+
+  // True Pixel Boot (1A): non-blocking centre-stage B1 Twin-Jaw Side Clamp overlay.
+  let activeBootStop = null;
+  function playBoot({preview = false, onDone} = {}) {
+    let told = false;
+    const notify = (cancelled = false) => { if (!told) { told = true; onDone?.({cancelled}); } };
+    if (document.hidden || mode() !== 'full' || (!preview && document.querySelector('#setup-overlay.active'))) {
+      notify(true);
+      return () => {};
+    }
+    if (activeBootStop) activeBootStop();
+    const overlay = document.createElement('div');
+    overlay.id = 'atelier-boot-stage';
+    overlay.dataset.bootMode = preview ? 'preview' : 'launch';
+    overlay.setAttribute('aria-hidden', 'true');
+    const canvas = document.createElement('canvas');
+    canvas.className = 'atelier-boot-canvas';
+    const context = canvas.getContext('2d');
+    if (!context) { notify(true); return () => {}; }
+    overlay.append(canvas);
+    root.setAttribute('data-boot-active', '');
+    document.body.append(overlay);
+
+    let frame = 0, dissolveTimer = 0, dissolveAnim = null, active = true, clicked = false;
+    let size = null;
+    const control = new AbortController();
+    const options = {signal: control.signal};
+    const captureOpts = {signal: control.signal, capture: true, passive: true};
+
+    function measure() {
+      const vw = Math.max(240, window.innerWidth || 960);
+      const vh = Math.max(180, window.innerHeight || 640);
+      const w = vw;
+      const h = vh;
+      const scale = Math.min(Math.min(vw * 0.76, 720) / 680, Math.min(vh * 0.60, 420) / 420);
+      const DPR = Math.min(2, window.devicePixelRatio || 1);
+      canvas.width = Math.round(w * DPR);
+      canvas.height = Math.round(h * DPR);
+      canvas.style.width = w + 'px';
+      canvas.style.height = h + 'px';
+      size = {w, h, scale, DPR};
+    }
+
+    function teardown(cancelled = true) {
+      if (!active) return;
+      active = false;
+      cancelAnimationFrame(frame);
+      frame = 0;
+      clearTimeout(dissolveTimer);
+      dissolveTimer = 0;
+      try { dissolveAnim?.cancel(); } catch (_) {}
+      dissolveAnim = null;
+      control.abort();
+      policyObs.disconnect();
+      setupObs?.disconnect();
+      overlay.remove();
+      root.removeAttribute('data-boot-active');
+      if (activeBootStop === teardown) activeBootStop = null;
+      window.dispatchEvent(new Event('atelier:boot-done'));
+      notify(cancelled);
+    }
+
+    function dissolve() {
+      if (!active) return;
+      cancelAnimationFrame(frame);
+      frame = 0;
+      overlay.setAttribute('data-boot-dissolving', '');
+      if (typeof overlay.animate === 'function' && mode() === 'full' && !document.hidden) {
+        try {
+          dissolveAnim = overlay.animate([
+            {opacity: 1, transform: 'scale(1)'},
+            {opacity: 0, transform: 'scale(1.03)'},
+          ], {duration: 180, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'forwards'});
+          const complete = () => teardown(false);
+          dissolveAnim.finished.then(complete, complete);
+          dissolveTimer = setTimeout(complete, 240);
+          return;
+        } catch (_) {}
+      }
+      teardown(false);
+    }
+
+    const policy = () => { if (mode() !== 'full' || document.hidden) teardown(); };
+    const policyObs = new MutationObserver(policy);
+    policyObs.observe(root, {attributes: true, attributeFilter: ['data-palette', 'data-motion-mode']});
+    const overlayEls = !preview
+      ? [...document.querySelectorAll('#setup-overlay, #viewport-overlay, #material-overlay, #repatch-overlay, #export-review-overlay, #project-overlay, #command-overlay, #changelog-overlay, #texopt-overlay, #curve-overlay, #vfx-overlay, #mod-open-overlay')]
+      : [];
+    const setupObs = overlayEls.length ? new MutationObserver(() => {
+      if (overlayEls.some(el => el.classList.contains('active'))) teardown();
+    }) : null;
+    for (const el of overlayEls) setupObs.observe(el, {attributes: true, attributeFilter: ['class']});
+
+    const cancelBoot = () => teardown(true);
+    still.addEventListener('change', policy, options);
+    document.addEventListener('visibilitychange', policy, options);
+    window.addEventListener('atelier:preferences', policy, options);
+    window.addEventListener('pagehide', cancelBoot, options);
+    window.addEventListener('pointerdown', cancelBoot, captureOpts);
+    window.addEventListener('click', cancelBoot, captureOpts);
+    window.addEventListener('keydown', cancelBoot, captureOpts);
+    window.addEventListener('wheel', cancelBoot, captureOpts);
+    window.addEventListener('resize', measure, options);
+
+    activeBootStop = teardown;
+    measure();
+    const start = performance.now();
+    let previous = 0;
+    function tick(now) {
+      if (!active) return;
+      if (mode() !== 'full' || document.hidden || overlayEls.some(el => el.classList.contains('active'))) {
+        return teardown();
+      }
+      const elapsed = Math.max(0, now - start);
+      if (elapsed >= T) return dissolve();
+      const t = previous < IMPACT && elapsed >= IMPACT ? IMPACT
+        : previous < SCREEN && elapsed >= SCREEN ? SCREEN : elapsed;
+      previous = t;
+      if (!clicked && t >= IMPACT) {
+        clicked = true;
+        window.AtelierFoley?.click?.();
+      }
+      draw(context, {
+        ...size,
+        t,
+        gain: gainAt(t),
+        showRipple: true,
+        showSparks: true,
+        stageSuccess: false,
+        light: (root.dataset.glyphSurface || root.dataset.theme) === 'light',
+      });
+      frame = requestAnimationFrame(tick);
+    }
+    try { tick(start); } catch (_) { teardown(); return () => {}; }
+    return teardown;
+  }
+
+  window.AtelierNorthStar = Object.freeze({
+    mount, prepareStage, playStage, playBoot, stageFitPiece, stageEligible,
+    mode, drawPreview, duration: T, impactMs: IMPACT, screenMs: SCREEN,
+  });
   window.AtelierNorthStar.mount(document.querySelector('#topbar .studio-brand'));
 })();

@@ -8,6 +8,8 @@
   let project, sources, items = [], previewId, busy = false, opener, projectLine, materials = false, widgets = false;
   let phase, counted, progress, stopWorking;
   let reviewedAssets = [];
+  const checkedBySource = new Map();
+  let previousSource = '';
   const el = (...args) => window.AtelierJobDialogs.el(...args);
   function select(id, label, values) {
     const wrapper = el('label', label), input = el('select'); input.id = id;
@@ -48,10 +50,16 @@
     choices.querySelectorAll('input').forEach(input => { input.checked = checked; }); invalidate();
   }
   function listItems() {
+    if (previousSource) {
+      checkedBySource.set(previousSource, new Set([...choices.querySelectorAll('input:checked')].map(input => input.value)));
+    }
+    previousSource = source.value;
+    const checked = checkedBySource.get(source.value);
     items = sources[source.value] || [];
     choices.replaceChildren();
     for (const item of items) {
-      const label = el('label', undefined, 'bulk-choice'), input = el('input'); input.type = 'checkbox'; input.checked = true; input.value = item.game_rel;
+      const label = el('label', undefined, 'bulk-choice'), input = el('input');
+      input.type = 'checkbox'; input.checked = !checked || checked.has(item.game_rel); input.value = item.game_rel;
       input.addEventListener('change', invalidate);
       const text = el('span', item.name || item.game_rel.split('/').pop()); text.append(el('div', item.game_rel, 'bulk-path'));
       label.append(input, text); choices.append(label);
@@ -309,12 +317,39 @@
       const result = await run('/api/bulk/apply', {preview_id:previewId});
       previewId = null;
       if (!result.ok) throw new Error(result.error || 'Save failed');
+      if (materials && result.changed_assets > 0) window.AtelierMaterialBall?.invalidate(project);
       status.textContent = `Saved ${result.changed_assets} asset${result.changed_assets === 1 ? '' : 's'}. Export the project to build a mod.`;
       reviewedCount.textContent = '';
       reviewedCount.hidden = true;
       const motion = window.AtelierMotionPolicy?.mode?.();
       if (materials && result.changed_assets > 0 && project === window.atelierProject() &&
           overlay.classList.contains('active') && ['full', 'calm'].includes(motion)) panel.dataset.batchResult = motion;
+      if (result.changed_assets > 0 && project === window.atelierProject()) {
+        const handoff = window.AtelierAssetHandoff;
+        if (handoff?.enabled?.() && typeof handoff.flyCascade === 'function') {
+          const from = handoff.visiblePoint(applyButton) || handoff.visiblePoint(panel);
+          const comp = document.getElementById('tray-composition');
+          const targetEl = [comp, document.querySelector('#sidebar .sb-head'), document.getElementById('sidebar'), status]
+            .find(node => node && handoff.visiblePoint(node));
+          const to = targetEl && handoff.visiblePoint(targetEl);
+          if (from && to && Math.hypot(to.x - from.x, to.y - from.y) >= 12) {
+            const count = Math.max(1, Math.min(3, Number(result.changed_assets) || 1));
+            const piece = materials ? 'material' : 'vfx';
+            const specs = Array.from({length: count}, (_, i) => ({
+              piece,
+              from: {x: from.x + (i - (count - 1) / 2) * 8, y: from.y},
+              to, targetEl,
+              valid: () => {
+                if (project !== window.atelierProject() || !targetEl?.isConnected) return false;
+                const pt = handoff.visiblePoint(targetEl);
+                return !!pt && Math.hypot(pt.x - to.x, pt.y - to.y) <= 2;
+              },
+              observe: [targetEl],
+            }));
+            handoff.flyCascade(specs, 60);
+          }
+        }
+      }
       window.dispatchEvent(new CustomEvent('atelier-bulk-saved', {detail:{project, assets: result.assets}}));
     } catch (error) {
       previewId = null;
@@ -331,6 +366,8 @@
       if (!overlay) init();
       if (busy) { overlay.classList.add('active'); showMotion(); panel.focus(); return; }
       opener = document.activeElement; sources = selection; project = projectName;
+      checkedBySource.clear();
+      previousSource = '';
       ++searchRevision; clearTimeout(sourceTimer); sourceResults.hidden = true;
       materials = options.kind === 'material';
       widgets = options.kind === 'widget';
@@ -341,7 +378,7 @@
       if (widgets) operations.unshift(['find_colours', 'Find colours']);
       function option([value, text]) { const node = el('option', text); node.value = value; return node; }
       operation.replaceChildren(...operations.map(option));
-      const sourceOptions = [['edited', 'Selected edited assets'], ['folder', 'Current folder']];
+      const sourceOptions = [['edited', options.includesOpen ? 'Open + selected' : 'Selected in Mod tray'], ['folder', 'Current folder']];
       if (selection.current) sourceOptions.unshift(['current', 'Current Widget Blueprint']);
       source.replaceChildren(...sourceOptions.map(option));
       scope.options[2].textContent = widgets ? 'All colour channels' : 'All channels and scalars';

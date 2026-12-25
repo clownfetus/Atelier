@@ -53,26 +53,46 @@
     },
   ];
 
+  // The shortcut and the palette share one destination. A mounted Studio may
+  // still exist behind the costume chooser while the workspace changes page.
+  function currentSearchField(origin) {
+    const tray = origin?.closest?.('#sidebar') && document.getElementById('tray-search');
+    if (tray?.getClientRects?.().length) return tray;
+    const chooser = document.querySelector('body[data-page="workspace"] #workspace-choice:not([hidden]) #workspace-search');
+    if (chooser?.getClientRects().length) return chooser;
+    if (document.getElementById('viewport-overlay')?.classList.contains('active')) {
+      const parts = document.getElementById('assembly-search');
+      if (parts?.getClientRects().length) return parts;
+      const materials = document.getElementById('viewport-material-search');
+      return materials?.getClientRects().length || materials?.closest('#viewport-guided-advanced:not([hidden])')
+        ? materials : null;
+    }
+    return document.body.dataset.page === 'workspace' ? null : document.getElementById('search-input');
+  }
+
+  function focusSearch(field) {
+    if (!field || field.disabled) return;
+    const advanced = field.closest('details#viewport-guided-advanced');
+    if (advanced) advanced.open = true;
+    field.focus();
+    field.select();
+    window.AtelierNorthContinuity?.destination(field);
+  }
+
   function staticCommands() {
     const project = window.atelierProject?.() || '';
-    const search = document.querySelector(
-      'body:not([data-page="workspace"]) #search-input, #workspace-choice:not([hidden]) #workspace-search, #viewport-overlay.mounted.active #viewport-material-search',
-    );
+    const search = currentSearchField(cmdOpener);
     const cmds = [
       { group: 'Navigation', icon: 'layout-grid', label: 'Open Library', keywords: 'assets home browse', action: () => document.getElementById('page-library')?.click() },
       { group: 'Navigation', icon: 'palette', label: 'Open Recolour costume workspace', keywords: 'workspace skin studio', action: () => document.getElementById('page-workspace')?.click() },
       { group: 'Navigation', icon: 'folder-open', label: 'Switch project…', keywords: 'projects open create', action: () => window.openProjectPicker?.() },
-      { group: 'Navigation', icon: 'search', label: 'Focus search', shortcut: document.body.dataset.page === 'workspace' ? '' : 'Ctrl+F', keywords: 'find filter', disabled: () => !search || search.disabled, action: () => {
-        const advanced = search.closest('details#viewport-guided-advanced');
-        if (advanced) advanced.open = true;
-        search.focus(); search.select();
-        window.AtelierNorthContinuity?.destination(search);
-      } },
+      { group: 'Navigation', icon: 'search', label: 'Focus search', shortcut: 'Ctrl+F', keywords: 'find filter',
+        disabled: () => !search || search.disabled, action: () => focusSearch(search) },
       { group: 'Navigation', icon: 'refresh-cw', label: 'Refresh library view', keywords: 'reload grid', action: () => window.renderGrid?.() },
       { group: 'Mod tray', icon: 'download', label: 'Review & build mod…', keywords: 'export install pak', disabled: () => document.getElementById('install-btn')?.disabled, action: () => document.getElementById('install-btn')?.click() },
       { group: 'Mod tray', icon: 'plus', label: 'Add custom asset…', keywords: 'new texture mesh material', action: () => document.getElementById('add-asset-open')?.click() },
       { group: 'Mod tray', icon: 'layers', label: 'Selection profiles…', keywords: 'presets variants checkboxes', disabled: () => !project, action: () => window.AtelierTrayFilters?.openProfiles() },
-      { group: 'Mod tray', icon: 'palette', label: 'Look presets & Hero theme…', keywords: 'colours swatches recolour gold symbiote neon look theme', disabled: () => !project, action: () => window.AtelierHeroThemes?.open() },
+      { group: 'Mod tray', icon: 'palette', label: 'Looks & themes…', keywords: 'look presets hero theme colours swatches recolour gold symbiote neon', disabled: () => !project, action: () => window.AtelierHeroThemes?.open() },
       { group: 'Mod tray', icon: 'trash-2', label: 'Recently deleted (Project trash)…', keywords: 'trash undo restore recover', disabled: () => !project, action: () => window.AtelierTrash?.open() },
       { group: 'Mod tray', icon: 'sparkles', label: 'Process S maps', keywords: 'specular diffuse blend', disabled: () => document.getElementById('process-s-maps')?.disabled || document.getElementById('process-s-maps-wrap')?.hidden, action: () => document.getElementById('process-s-maps')?.click() },
       { group: 'Tools', icon: 'folder-open', label: 'Open a mod…', keywords: 'inspect pak utoc zip', action: () => window.AtelierModOpen?.open() },
@@ -82,7 +102,7 @@
       { group: 'Tools', icon: 'audio-waveform', label: 'Audio & Voice Studio…', keywords: 'audio voice line wwise bnk wem sound subtitle music', action: () => window.AtelierAudioStudio?.open() },
       { group: 'Tools', icon: 'sliders-horizontal', label: 'Settings…', keywords: 'appearance theme palette scale zoom paths blender motion', action: () => window.openPaths?.() },
       { group: 'Tools', icon: 'link-2', label: 'Set up agent connection (MCP)', keywords: 'codex model context protocol stdio', action: () => window.openPaths?.({field: 'agent-setup-open'}) },
-      { group: 'Tools', icon: 'folder', label: 'Show project folder in Explorer', keywords: 'files folder open', action: () => window.atelierFetch?.('/api/open_projects_folder', {method: 'POST'}) },
+      { group: 'Tools', icon: 'folder', label: 'Show project folder in Explorer', keywords: 'files folder open', action: () => window.showProjectFolder?.() },
       { group: 'Tools', icon: 'external-link', label: 'Open export folder', keywords: 'exported mods paks', action: async () => {
         try {
           const response = await window.atelierFetch?.('/api/open_export_folder', {method:'POST', body:'{}'});
@@ -171,8 +191,8 @@
     }
     list.classList.add('has-rail');
     rail.hidden = false;
-    rail.style.height = `${Math.max(16, selected.offsetHeight - 8)}px`;
-    rail.style.transform = `translateY(${selected.offsetTop + 4}px)`;
+    const scaleY = (Math.max(16, selected.offsetHeight - 8) / 24).toFixed(4);
+    rail.style.transform = `translate3d(0, ${selected.offsetTop + 4}px, 0) scaleY(${scaleY})`;
   }
 
   function updatePreview(cmd) {
@@ -238,8 +258,15 @@
     path.textContent = asset.game_rel || '';
 
     pane.append(typeRow, stage, title, meta, path);
-    // The preview opens from the list divider once, not again on each arrow key.
-    if (wasHidden && pane.getClientRects().length) window.AtelierMotion?.unfold?.(pane, 'left');
+    // The preview opens from the list divider once; changing selection settles cleanly.
+    if (wasHidden && pane.getClientRects().length) {
+      window.AtelierMotion?.unfold?.(pane, 'left');
+    } else if (!wasHidden && window.AtelierMotion?.isExpressive?.()) {
+      const frames = [{scale: '0.975', opacity: 0.75}, {scale: '1', opacity: 1}];
+      const opts = {duration: 140, easing: 'cubic-bezier(0.2, 0, 0, 1)'};
+      window.AtelierMotion.animate(stage, frames, opts, 'preview-pop');
+      window.AtelierMotion.animate(title, frames, opts, 'preview-pop');
+    }
   }
 
   function syncActive() {
@@ -259,7 +286,7 @@
     updatePreview(filtered[activeIndex] || null);
   }
 
-  function renderCommands(rawQuery = '') {
+  function renderCommands(rawQuery = '', { cascade = false } = {}) {
     const list = cmdOverlay.querySelector('#cmd-list');
     const q = rawQuery.trim().toLowerCase();
     const terms = q ? q.split(/\s+/).filter(Boolean) : [];
@@ -368,6 +395,23 @@
       list.append(btn);
     });
     if (window.lucide) window.lucide.createIcons({ nodes: [list] });
+    if (cascade && window.AtelierMotion?.isExpressive?.() && window.AtelierMotion?.springs?.frames) {
+      const top = [...list.querySelectorAll('.cmd-item')].slice(0, 8);
+      if (top.length) {
+        const frames = window.AtelierMotion.springs.frames(v => ({
+          translate: `0 ${((1 - v) * 10).toFixed(2)}px`,
+          scale: (0.94 + 0.06 * v).toFixed(4),
+        }), {preset: 'snappy', steps: 14});
+        top.forEach((btn, idx) => {
+          window.AtelierMotion.animate(btn, frames, {
+            duration: 160,
+            delay: idx * 14,
+            easing: 'linear',
+            fill: 'backwards',
+          }, 'cmd-cascade');
+        });
+      }
+    }
     syncActive();
   }
 
@@ -377,8 +421,9 @@
     root.classList.add('active');
     const input = root.querySelector('#cmd-input');
     input.value = '';
-    renderCommands('');
+    renderCommands('', { cascade: true });
     input.focus();
+    window.AtelierFoley?.pop?.();
   }
 
   function closePalette() {
@@ -450,7 +495,13 @@
 
   document.addEventListener('keydown', event => {
     if (event.defaultPrevented || event.isComposing) return;
-    const otherSurface = '.overlay.active:not(.mounted), dialog[open], #ctx-menu.active';
+    const otherSurface = '.overlay.active:not(.mounted), dialog[open], #ctx-menu.active:not([data-folding])';
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f') {
+      if (document.querySelector('.overlay.active:not(#viewport-overlay), dialog[open], #ctx-menu.active:not([data-folding])')) return;
+      event.preventDefault();
+      focusSearch(currentSearchField(event.target));
+      return;
+    }
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
       if (cmdOverlay?.classList.contains('active')) {
         event.preventDefault();

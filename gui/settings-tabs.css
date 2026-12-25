@@ -7,9 +7,11 @@
   align-items: center;
   gap: 2px;
   flex-wrap: wrap;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg);
+  margin: 8px 12px 0;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--studio-surface-recessed, var(--md-sys-color-surface-container));
 }
 
 #setup-overlay[data-setup-page] .settings-tabs,
@@ -94,7 +96,7 @@
 @media (max-height: 420px) {
   #setup-overlay:not([data-setup-page]) .setup-head,
   #setup-overlay:not([data-setup-page]) .setup-foot,
-  #setup-overlay:not([data-setup-page]) .settings-tabs { padding: 4px 8px; }
+  #setup-overlay:not([data-setup-page]) .settings-tabs { margin: 4px 8px 0; padding: 3px; }
   .settings-tab { padding: 3px 6px; }
   #setup-overlay:not([data-setup-page]) .setup-body { padding: 8px; gap: 8px; }
 }

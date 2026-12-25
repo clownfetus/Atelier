@@ -11,6 +11,20 @@ from playwright.sync_api import expect
 
 ROOT = Path(__file__).resolve().parents[1]
 HOOK = r"""
+// WebView2 can yield for shader linking or uploads even after the material
+// requests finish. Animated scenes keep moving, so require a draw for readback
+// and wait for all passes to settle only when comparing complete static frames.
+async function drawInspectionFrame(still = false) {
+  const deadline = performance.now() + 10000;
+  for (;;) {
+    if (renderer.getContext().isContextLost()) throw Error('WebGL context lost during inspection');
+    const before = renderer.info.render.frame;
+    const more = inspection.render();
+    if (before !== renderer.info.render.frame && (!still || !more)) return;
+    if (performance.now() >= deadline) throw Error('The inspection frame did not finish rendering');
+    await new Promise(requestAnimationFrame);
+  }
+}
 window.__inspection = {
   decoded:[],
   frame:frameCamera, pick:pickMaterial,
@@ -21,7 +35,7 @@ window.__inspection = {
       directions:scene.children.filter(o=>o.isDirectionalLight).map(o=>[o.visible,o.intensity,...o.position.toArray()]),
       bloom:inspection.presentationState().targets};
   },
-  hairSurface() {
+  async hairSurface() {
     const draw=renderer.render;
     let surface;
     renderer.render = function(world,view) {
@@ -30,10 +44,10 @@ window.__inspection = {
         normalScale:hair.normalMap ? hair.normalScale.toArray() : null, shadowUV:hair.aoMap?.channel};
       return draw.call(this,world,view);
     };
-    try { inspection.render(); return surface; } finally { renderer.render=draw; }
+    try { await drawInspectionFrame(); return surface; } finally { renderer.render=draw; }
   },
-  hairPixels() {
-    inspection.render();
+  async hairPixels() {
+    await drawInspectionFrame();
     const gl = renderer.getContext();
     return ['MI_Hair_01','MI_Hair_02'].map(name => {
       const part = modelRoot.children[0].children.find(node=>node.material?.name===name);
@@ -44,22 +58,25 @@ window.__inspection = {
       return Array.from(pixel.slice(0,3));
     });
   },
-  hairOutline() {
+  async hairOutline() {
     const hair=matsByName.MI_Hair_01[0], previous=hair.alphaMap;
     const mask=new THREE.DataTexture(new Uint8Array([0,0,0,255]),1,1); mask.needsUpdate=true;
     hair.alphaMap=mask;
-    const frame=()=>{inspection.render(); return renderer.domElement.toDataURL();};
+    const frame=async()=>{
+      await drawInspectionFrame(true);
+      return renderer.domElement.toDataURL();
+    };
     try {
-      const unselected=frame();
+      const unselected=await frame();
       inspection.setRelated(new Set([hair.name]));
-      const transparent = frame() !== unselected;
+      const transparent = (await frame()) !== unselected;
       hair.alphaMap = previous;
-      const selected = frame();
+      const selected = await frame();
       inspection.setRelated(null);
-      return {transparent, visible:selected !== frame()};
+      return {transparent, visible:selected !== (await frame())};
     } finally { inspection.setRelated(null); hair.alphaMap=previous; mask.dispose(); }
   },
-  galleryHairContour() {
+  async galleryHairContour() {
     const hair = matsByName.MI_Hair_01[0];
     let mesh, slot;
     modelRoot.traverse(part => {
@@ -72,11 +89,11 @@ window.__inspection = {
       if (args[0] === scene) visible.push([].concat(mesh.material)[slot].visible);
       return render.apply(this, args);
     };
-    try { inspection.render(); return visible.slice(0, 2); }
+    try { await drawInspectionFrame(); return visible.slice(0, 2); }
     finally { renderer.render = render; }
   },
-  stagePixel() {
-    inspection.render();
+  async stagePixel() {
+    await drawInspectionFrame();
     const gl=renderer.getContext(), pixel=new Uint8Array(4);
     gl.readPixels(Math.floor(gl.drawingBufferWidth*.08), Math.floor(gl.drawingBufferHeight*.08),
       1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
@@ -488,7 +505,7 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
         assert scene_requests == [('1029001', '0')]
         stage_pixel = tab.evaluate('__inspection.stagePixel()')
         assert max(stage_pixel[0], stage_pixel[2]) >= 120 and stage_pixel[3] == 255, stage_pixel
-        tab.wait_for_function('r => Math.abs(__inspection.stagePixel()[0] - r) > 60', arg=stage_pixel[0], timeout=5000)
+        tab.wait_for_function('async r => Math.abs((await __inspection.stagePixel())[0] - r) > 60', arg=stage_pixel[0], timeout=5000)
         tab.evaluate('__inspection.hairPixels()')
         assert tab.evaluate('__inspection.galleryHairContour()') == [True,False], 'The ink pass must leave hair cutouts clear'
         assert not errors, errors

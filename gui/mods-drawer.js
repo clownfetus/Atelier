@@ -35,7 +35,14 @@
 
   function updateDot(cleanTest) {
     const dot = trigger.querySelector('.mods-clean-dot');
+    const wasHidden = dot?.hidden;
     if (dot) dot.hidden = !cleanTest?.active;
+    if (dot && wasHidden && cleanTest?.active && window.AtelierMotion?.isExpressive?.() && window.AtelierMotion?.springs?.frames) {
+      const frames = window.AtelierMotion.springs.frames(v => ({
+        scale: (0.35 + 0.65 * v).toFixed(4),
+      }), {preset: 'bouncy', steps: 18});
+      window.AtelierMotion.animate(dot, frames, {duration: 380, easing: 'linear'}, 'clean-dot-pop');
+    }
     trigger.title = cleanTest?.active ? 'Installed mods · Clean Test active' : 'Installed mods';
     trigger.setAttribute('aria-label', `Mods${cleanTest?.active ? ' (Clean Test active)' : ''}`);
   }
@@ -226,6 +233,23 @@
   function confirmCleanTest(action) {
     if (!canAnimate() || !action.getClientRects().length || !action.animate) return;
     cancelAcknowledgement();
+    if (window.AtelierMotion?.isExpressive?.() && window.AtelierMotion?.springs?.frames) {
+      const frames = window.AtelierMotion.springs.frames(v => ({
+        scale: (0.94 + 0.06 * v).toFixed(4),
+        translate: `0 ${((1 - v) * 4).toFixed(2)}px`,
+      }), {preset: 'bouncy', steps: 20});
+      const sandbox = panel?.querySelector('#md-sandbox');
+      if (sandbox) window.AtelierMotion.animate(sandbox, frames, {duration: 340, easing: 'linear'}, 'sandbox-bounce');
+      const dot = trigger.querySelector('.mods-clean-dot');
+      if (dot && !dot.hidden) {
+        const dotFrames = window.AtelierMotion.springs.frames(v => ({
+          scale: (0.45 + 0.55 * v).toFixed(4),
+        }), {preset: 'bouncy', steps: 18});
+        window.AtelierMotion.animate(dot, dotFrames, {duration: 360, easing: 'linear'}, 'clean-dot-pop');
+      }
+      window.AtelierFoley?.toggle?.(!!state?.clean_test?.active);
+      return;
+    }
     // Movement belongs to this one action, never to the changing list.
     acknowledgement = action.animate([{translate:'0 1.5px'}, {translate:'0 0'}],
       {duration:165, easing:'cubic-bezier(.16,1,.3,1)'});
@@ -446,6 +470,7 @@
     };
 
     countEl.textContent = state.configured ? `${state.enabled_count} of ${state.total_count} active` : 'Not set';
+    countEl.classList.toggle('is-unconfigured', !state.configured);
     notice.hidden = !state.game_running;
     if (state.game_running) notice.textContent = 'Close Marvel Rivals, then refresh to switch installed mods.';
 
@@ -465,7 +490,10 @@
       btn.type = 'button';
       btn.className = 'btn';
       btn.textContent = 'Open Settings';
-      btn.addEventListener('click', () => { closeDrawer(); window.openPaths?.(); });
+      btn.addEventListener('click', () => {
+        closeDrawer();
+        window.openPaths?.({field: 'setup-mods', opener: document.getElementById('mods-drawer-btn')});
+      });
       empty.append(btn);
       list.append(empty);
       restoreFocus();
@@ -535,7 +563,11 @@
       row.classList.toggle('is-disabled', !mod.enabled);
       const value = !!mod.enabled;
       const changed = input.checked !== value;
-      if (changed) row.classList.toggle('md-toggle-confirmed', confirmation?.id === mod.id && confirmation.enabled === value);
+      if (changed) {
+        const confirmed = confirmation?.id === mod.id && confirmation.enabled === value;
+        row.classList.toggle('md-toggle-confirmed', confirmed);
+        if (confirmed) window.AtelierFoley?.toggle?.(value);
+      }
       input.id = name.htmlFor = 'md-mod-toggle-' + index;
       if (parts.label !== mod.name) {
         if (window.AtelierFileLabel) window.AtelierFileLabel(name, mod.name);
@@ -570,6 +602,7 @@
     positionPanel();
     panel.focus({ preventScroll: true });
     window.AtelierMotion?.unfold?.(panel, panel.dataset.unfoldEdge);
+    window.AtelierFoley?.pop?.();
     refresh();
   }
 

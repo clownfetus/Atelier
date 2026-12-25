@@ -213,6 +213,10 @@ export function createViewportInspection(api) {
   $('viewport-box').addEventListener('keydown', dismissUV);
   window.addEventListener('pagehide', () => { clearUV(); uvMarker.geometry.dispose(); uvMarker.material.dispose(); }, {once:true});
   const reducedMotion = (window.AtelierMotionPolicy?.query() || matchMedia('(prefers-reduced-motion: reduce)'));
+  const forcedColorsMq = matchMedia('(forced-colors: active)');
+  const cameraMotionAllowed = () => !document.hidden && !reducedMotion.matches && !forcedColorsMq.matches &&
+    window.AtelierMotionPolicy?.mode?.() !== 'off' &&
+    document.documentElement?.dataset?.palette !== 'contrast';
   const effects = createViewportEffects({renderer,scene,camera,modelRoot,grid,reduced:reducedMotion});
   let cameraMove = null, weightedMotion = null, lightingMove = null;
   // Showcase keeps its own floor toggle so its default look stays floorless.
@@ -386,9 +390,9 @@ export function createViewportInspection(api) {
   }
   function ensureShowcaseAssets(){
     const hero=activeHeroId(),skin=api.context?.()?.skin||'';
-    if(!hero||showcaseAssets.hero===hero)return;
+    if(!hero||(showcaseAssets.hero===hero && showcaseAssets.skin===skin))return;
     const token=++showcaseAssets.token;
-    showcaseAssets={hero,emblem:null,art:null,signature:null,token};
+    showcaseAssets={hero,skin,emblem:null,art:null,signature:null,token};
     const enc=encodeURIComponent;
     const redeem=(key,img)=>{if(showcaseAssets.token===token){showcaseAssets[key]=img;if(showcaseMode)drawShowcase();}};
     loadOptionalArt(['/api/catalogue/hero/'+enc(hero)+'/logo'],img=>redeem('emblem',img));
@@ -400,17 +404,40 @@ export function createViewportInspection(api) {
     loadOptionalArt(['/api/catalogue/hero/'+enc(hero)+'/signature'],img=>redeem('signature',img));
   }
   const studioImages=new Map();
-  function studioBackdrop(mode){
+  function studioBackdrop(mode, retry=false){
+    if (retry && studioImages.get(mode)?.failed) studioImages.delete(mode);
     if(!studioImages.has(mode)){
       const entry={image:null};
       studioImages.set(mode,entry);
       entry.loaded=new Promise(resolve=>loadOptionalArt(['/static/brand/backdrops/'+mode+'.webp'],image=>{
         entry.image=image;
+        entry.failed=!image;
         resolve(image);
         if(image && showcaseMode && $('viewport-backdrop').value===mode) drawShowcase();
       }));
     }
     return studioImages.get(mode);
+  }
+  // All outputs that draw the Studio backdrop must use the same loaded
+  // image. Cancelling one capture must not cancel the live view's request.
+  async function prepareCaptureBackdrop(signal) {
+    signal?.throwIfAborted();
+    const mode = $('viewport-backdrop').value;
+    if (!showcaseMode || !STUDIO_SHOWCASE_MODES.includes(mode)) return;
+    const {loaded} = studioBackdrop(mode, true);
+    let onAbort;
+    try {
+      const image = signal ? await new Promise((resolve, reject) => {
+        onAbort = () => reject(signal.reason);
+        signal.addEventListener('abort', onAbort, {once:true});
+        loaded.then(resolve, reject);
+      }) : await loaded;
+      if (!image) throw Error('The selected backdrop could not load. Try again or choose another backdrop.');
+      if (!showcaseMode || $('viewport-backdrop').value !== mode)
+        throw Error('The backdrop changed. Try again with the current view.');
+    } finally {
+      if (onAbort) signal.removeEventListener('abort', onAbort);
+    }
   }
   function showcaseDrawOptions(){
     const mode=$('viewport-backdrop').value;
@@ -461,6 +488,8 @@ export function createViewportInspection(api) {
   // The loaded appearance simply replaces the old one; Showcase rebuilds its toon variants from it.
   function materialize() { if(showcaseMode)setShowcase(true); }
   const settleDirectMotion = () => {
+    if (!cameraMotionAllowed()) finishCamera();
+    if (!window.AtelierMotion?.isExpressive?.()) api.resetModelArrival?.();
     if (reviewMotionAllowed(3)) return;
     if (cameraMove?.arc) finishCamera();
     finishLighting();
@@ -469,7 +498,11 @@ export function createViewportInspection(api) {
   reducedMotion.addEventListener('change', () => { if (reducedMotion.matches) finishCamera(); settleDirectMotion(); invalidate(); });
   window.addEventListener('atelier:preferences', settleDirectMotion);
   document.addEventListener('visibilitychange', settleDirectMotion);
-  matchMedia('(forced-colors: active)').addEventListener('change', settleDirectMotion);
+  forcedColorsMq.addEventListener('change', settleDirectMotion);
+  new MutationObserver(settleDirectMotion).observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['data-palette', 'data-motion-mode'],
+  });
   window.addEventListener('pagehide', () => {toonGradient.dispose();replacedCopy.dispose();}, {once:true});
 
   function worldBoxes() {
@@ -558,11 +591,13 @@ export function createViewportInspection(api) {
       ? {x:best.x, y:best.y} : null;
   }
 
-  function frame(keepDirection = false, smooth = false, focusBox = null) {
+  function frame(keepDirection = false, smooth = false, focusBox = null, keepArrival = false) {
     // Fit/ground always use the authored arrangement, including a manual
     // request while the optional separation is partway through.
+    if (!keepArrival) api.resetModelArrival?.();
     if (showcaseDuo?.state().separating) showcaseDuo.settle();
-    const parts = focusBox ? [focusBox] : worldBoxes();
+    const measureParts = () => focusBox ? [focusBox] : worldBoxes();
+    const parts = api.withUnscaledModel ? api.withUnscaledModel(measureParts) : measureParts();
     const box = parts.reduce((box,part)=>box.union(part),new THREE.Box3());
     if (box.isEmpty()) return;
     const center = box.getCenter(new THREE.Vector3());
@@ -589,9 +624,10 @@ export function createViewportInspection(api) {
     const damping = controls.enableDamping;
     controls.enableDamping = false; controls.update();
     const position = center.clone().addScaledVector(direction, distance);
-    if (smooth && !reducedMotion.matches && !document.hidden) {
+    if (smooth && !capture && cameraMotionAllowed()) {
       cameraMove = {start:performance.now(),from:camera.position.clone(),to:position,
-        fromTarget:controls.target.clone(),target:center,fromUp:camera.up.clone(),up,damping};
+        fromTarget:controls.target.clone(),target:center,fromUp:camera.up.clone(),up,damping,
+        spring:!!window.AtelierMotion?.isExpressive?.()};
     } else {
       camera.up.copy(up); controls.target.copy(center); camera.position.copy(position);
       controls.update(); controls.enableDamping = damping;
@@ -628,12 +664,15 @@ export function createViewportInspection(api) {
   const _arcOffset = new THREE.Vector3();
   const _arcBack = new THREE.Vector3(0,0,1);
   function updateCamera() {
+    const solve = window.AtelierMotion?.springs?.solve;
     if (cameraMove?.arc) {
       const arc = cameraMove.arc;
-      if (capture || !reviewMotionAllowed(3)) { finishCamera(); return; }
-      const t = Math.min(1, (performance.now() - cameraMove.start) / 220);
+      if (capture || !reviewMotionAllowed(3) || document.documentElement?.dataset?.palette === 'contrast') { finishCamera(); return; }
+      const useSpring = !!cameraMove.spring && typeof solve === 'function';
+      const t = Math.min(1, (performance.now() - cameraMove.start) / (useSpring ? 340 : 220));
       if (t >= 1) { finishCamera(); return; }
-      _arcOrientation.slerpQuaternions(arc.from, arc.to, t*t*(3-2*t));
+      const eased = useSpring ? solve(t, 0.82, 7.5) : t*t*(3-2*t);
+      _arcOrientation.slerpQuaternions(arc.from, arc.to, eased);
       // Orbit around the current subject target, never chord through it.
       camera.position.copy(cameraMove.target).add(_arcOffset.copy(_arcBack)
         .applyQuaternion(_arcOrientation).multiplyScalar(arc.distance));
@@ -641,7 +680,10 @@ export function createViewportInspection(api) {
       return;
     }
     if (cameraMove) {
-      const t = Math.min(1,(performance.now()-cameraMove.start)/260), eased = 1-(1-t)**3;
+      if (capture || !cameraMotionAllowed()) { finishCamera(); return; }
+      const useSpring = !!cameraMove.spring && typeof solve === 'function';
+      const t = Math.min(1,(performance.now()-cameraMove.start)/(useSpring ? 340 : 260));
+      const eased = t >= 1 ? 1 : (useSpring ? solve(t, 0.82, 7.5) : 1-(1-t)**3);
       camera.position.lerpVectors(cameraMove.from,cameraMove.to,eased);
       controls.target.lerpVectors(cameraMove.fromTarget,cameraMove.target,eased);
       camera.up.lerpVectors(cameraMove.fromUp,cameraMove.up,eased).normalize(); controls.update();
@@ -904,9 +946,16 @@ export function createViewportInspection(api) {
     return originalPromise;
   }
 
+  let preparingComparison = false;
   async function chooseComparison(mode) {
     const request = ++requestedMode, stamp = revision;
-    if (mode === 'edited') { setComparison(mode); return; }
+    if (mode === 'edited') {
+      if (preparingComparison || comparison !== mode) api.notify('Edited textures and materials', 'info');
+      preparingComparison = false;
+      setComparison(mode);
+      return;
+    }
+    preparingComparison = true;
     $('viewport-status').textContent = 'Loading original game materials…';
     $('viewport-status').dataset.kind = 'info';
     try {
@@ -915,6 +964,8 @@ export function createViewportInspection(api) {
       setComparison(mode); $('viewport-status').textContent = mode === 'wipe' ? 'Original ← drag → Edited · 0 centres the split' : 'Original game textures and materials';
     } catch (error) {
       if (stamp === revision && request === requestedMode) api.notify(`Comparison unavailable: ${error.message}`, 'warning');
+    } finally {
+      if (request === requestedMode) preparingComparison = false;
     }
   }
 
@@ -1034,6 +1085,7 @@ export function createViewportInspection(api) {
 
   function render(showcase = false,comic=showcaseMode,canonical=false) {
     const captured=showcase;
+    if (captured || canonical || capture) api.resetModelArrival?.();
     if (captured || canonical) showcaseDuo?.settle();
     if (captured || canonical || capture || comic || comparison === 'wipe') api.stopTextureScan?.();
     const separating = !captured && !canonical && showcaseDuo?.state().separating;
@@ -1133,8 +1185,9 @@ export function createViewportInspection(api) {
         if (hit) api.pickArea?.(hit);
       } else if (api.pickingColour?.()) {
         if (hit) api.pickColour?.(hit);
-      } else if (hit) {
-        uvSurface = hit; api.pickMaterial(hit.name, false, hit); if (uvOpen) uvInspector?.select(hit);
+      } else if (hit && api.pickMaterial(hit.name, false, hit) !== false) {
+        uvSurface = hit;
+        if (uvOpen) uvInspector?.select(hit);
       }
     }
     down = null;
@@ -1147,12 +1200,13 @@ export function createViewportInspection(api) {
     frame(true,true,new THREE.Box3().setFromObject(hit.object));
     event.preventDefault();
   });
-  controls.addEventListener('start', () => { clearPoseGuide(); finishCamera(false); fitOnResize = false; view = 'custom'; $('viewport-view').value = view; clearHover(); });
+  controls.addEventListener('start', () => { api.resetModelArrival?.(); clearPoseGuide(); finishCamera(false); fitOnResize = false; view = 'custom'; $('viewport-view').value = view; clearHover(); });
 
   const orbitViews = new Set(['front','right','back','left']);
   function chooseView(value) {
     const select = $('viewport-view');
     if (capture || !Object.hasOwn(directions, value)) { select.value = view; return; }
+    api.resetModelArrival?.();
     view = value; select.value = value;
     if (!orbitViews.has(value) || bounds().isEmpty()) { frame(); return; }
 
@@ -1170,9 +1224,10 @@ export function createViewportInspection(api) {
     fitOnResize = false;
     const toQ = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(to, target, up));
     controls.target.copy(target);
-    if (reviewMotionAllowed(3) && fromQ.angleTo(toQ) > 1e-4) {
+    if (reviewMotionAllowed(3) && document.documentElement?.dataset?.palette !== 'contrast' && fromQ.angleTo(toQ) > 1e-4) {
       camera.position.copy(start); camera.quaternion.copy(fromQ);
       cameraMove = {start:performance.now(),to,target,up,damping,
+        spring:!!window.AtelierMotion?.isExpressive?.() && typeof window.AtelierMotion?.springs?.solve === 'function',
         arc:{from:fromQ,to:toQ,distance}};
     } else {
       camera.position.copy(to); camera.up.copy(up); controls.update(); controls.enableDamping = damping;
@@ -1396,12 +1451,10 @@ export function createViewportInspection(api) {
       if (capture || cameraMove || weightedMotion || !api.ready() || bounds().isEmpty())
         throw Error('Wait for the model or camera to settle, then open the framing preview again.');
       const owner=api.references?.identity?.().generation ?? revision;
-      const backdropMode=viewport-backdrop.value;
-      if (showcaseMode && STUDIO_SHOWCASE_MODES.includes(backdropMode)) {
-        if (!await studioBackdrop(backdropMode).loaded)
-          throw Error('The selected backdrop could not load. Choose another backdrop and try again.');
-      }
-      if ((api.references?.identity?.().generation ?? revision)!==owner || capture || cameraMove || weightedMotion)
+      const backdropMode=$('viewport-backdrop').value;
+      await prepareCaptureBackdrop();
+      if ((api.references?.identity?.().generation ?? revision)!==owner || capture || cameraMove || weightedMotion ||
+          $('viewport-backdrop').value !== backdropMode)
         throw Error('The model or camera changed. Open the framing preview again.');
       const width=420;
       return withPreviewRenderer(width,width,()=>{
@@ -1453,6 +1506,7 @@ export function createViewportInspection(api) {
       if (comparison !== 'edited' || regions || showcaseMode || uvOpen) {
         throw Error('Open the Edited view and close Regions, UV X-Ray or Showcase to compare looks.');
       }
+      api.resetModelArrival?.();
       finishCamera(); finishLighting();
       renderPass();
       const source = renderer.domElement, scale = Math.min(1, 1280/Math.max(source.width,source.height));
@@ -1476,6 +1530,7 @@ export function createViewportInspection(api) {
       if (!valid('viewport-lighting',state.lighting) || !valid('viewport-backdrop',state.backdrop)) {
         throw Error('This lighting or backdrop is no longer available.');
       }
+      api.resetModelArrival?.();
       finishCamera(false);
       fitOnResize = false;
       const saved = state.camera;
@@ -1546,6 +1601,7 @@ export function createViewportInspection(api) {
   }
 
   async function captureTurnaroundSheet() {
+    api.resetModelArrival?.();
     showcaseDuo?.settle();
     if (capture || bounds().isEmpty() || !api.ready()) return;
     finishCamera();
@@ -1569,6 +1625,7 @@ export function createViewportInspection(api) {
     controls.enabled = false; clearHover();
     handoff.progress('Capturing turnaround sheet…');
     try {
+      await prepareCaptureBackdrop(controller.signal);
       const tile = 720, pad = 24, gap = 16, footer = 108;
       const sheetW = pad * 2 + tile * 2 + gap;
       const sheetH = pad * 2 + tile * 2 + gap + footer;
@@ -1684,6 +1741,7 @@ export function createViewportInspection(api) {
     finally{controls.enableDamping=false;camera.position.copy(saved.position);camera.up.copy(saved.up);controls.target.copy(saved.target);camera.aspect=saved.aspect;camera.near=saved.near;camera.far=saved.far;controls.minDistance=saved.min;controls.maxDistance=saved.max;controls.update();controls.enableDamping=saved.damping;fitOnResize=saved.fit;camera.updateProjectionMatrix();renderer.setPixelRatio(ratio);renderer.setSize(dimensions.x,dimensions.y,false);api.resumeAnimation?.(animationState);api.resize();}
   }
   async function captureGalactaPortrait() {
+    api.resetModelArrival?.();
     const button = $('viewport-galacta-portrait');
     if (capture || button.disabled || button.dataset.saving || !api.ready() || bounds().isEmpty()) return;
     const duo = showcaseDuo?.state();
@@ -1710,6 +1768,7 @@ export function createViewportInspection(api) {
   }
 
   async function captureShowcase(turntable, shareCard = false) {
+    api.resetModelArrival?.();
     showcaseDuo?.settle();
     if (capture || bounds().isEmpty() || !api.ready()) return;
     finishCamera();
@@ -1733,12 +1792,7 @@ export function createViewportInspection(api) {
     controls.enabled = false; clearHover();
     handoff.progress(`Capturing ${turntable ? 'turntable' : shareCard ? 'share card' : 'poster'}…`);
     try {
-      const backdropMode = $('viewport-backdrop').value;
-      if (showcaseMode && STUDIO_SHOWCASE_MODES.includes(backdropMode)) {
-        const image = await studioBackdrop(backdropMode).loaded;
-        controller.signal.throwIfAborted();
-        if (!image) throw new Error('The selected backdrop could not load. Choose another backdrop and try again.');
-      }
+      await prepareCaptureBackdrop(controller.signal);
       const width = turntable ? 720 : 1400;
       renderer.setPixelRatio(1); renderer.setSize(width,width,false); camera.aspect = 1; camera.updateProjectionMatrix();
       framePoster(turntable ? 'fit' : captureProof.mode());
@@ -1758,7 +1812,10 @@ export function createViewportInspection(api) {
           const length = new Uint8Array(4); new DataView(length.buffer).setUint32(0,blob.size,true);
           frames.push(length,blob);
           handoff.progress(`Capturing ${i+1} of 48 turntable frames…`);
-        } else handoff.deliver(blob, shareCard ? '-share-card.png' : '.png');
+        } else {
+          handoff.deliver(blob, shareCard ? '-share-card.png' : '.png');
+          window.AtelierPolish?.confirmAction?.($(shareCard ? 'viewport-share-card' : 'viewport-poster'));
+        }
         await new Promise(requestAnimationFrame);
       }
       if (turntable) {
@@ -1791,6 +1848,7 @@ export function createViewportInspection(api) {
     }
   }
   async function captureTurntableWebm() {
+    api.resetModelArrival?.();
     showcaseDuo?.settle();
     if (capture || bounds().isEmpty() || !api.ready()) return;
     finishCamera();
@@ -1814,6 +1872,7 @@ export function createViewportInspection(api) {
     controls.enabled = false; clearHover();
     handoff.progress('Recording WebM turntable…');
     try {
+      await prepareCaptureBackdrop(controller.signal);
       const mod = await import('./viewport-showcase-compare.js');
       const width = 720;
       renderer.setPixelRatio(1); renderer.setSize(width, width, false); camera.aspect = 1; camera.updateProjectionMatrix(); frame(true);
@@ -1859,6 +1918,7 @@ export function createViewportInspection(api) {
   }
 
   async function captureSpecSheet() {
+    api.resetModelArrival?.();
     showcaseDuo?.settle();
     if (capture || bounds().isEmpty() || !api.ready() || !window.AtelierMotion?.composeSpecSheet) return;
     finishCamera();
@@ -1876,20 +1936,28 @@ export function createViewportInspection(api) {
       renderer.setPixelRatio(1); renderer.setSize(rw, rh, false);
       camera.aspect = rw / rh; camera.updateProjectionMatrix();
       frame(true); render(true);
-      const assets = window.AtelierAssetEditors?.projectAssets?.() || [];
+      const editor = window.AtelierAssetEditors;
+      const project = api.context?.()?.project;
+      const ready = editor?.projectAssetsReady?.(project) !== false;
+      const assets = ready ? editor?.projectAssets?.() || [] : [];
       const included = assets.filter(i => i.selected !== false);
-      const counts = window.AtelierMotion.countPieces(included.length ? included : assets);
+      // Preserve a whole-project sheet for an empty selection. Its scope must
+      // be clear on the PNG even when it is viewed away from the Mod tray.
+      const counts = ready ? window.AtelierMotion.countPieces(included.length ? included : assets) : null;
+      const compositionLabel = included.length ? 'INCLUDED IN MOD'
+        : assets.length ? 'PROJECT CONTENTS · NONE INCLUDED' : 'PROJECT CONTENTS';
       const title = ($('viewport-capture-name').value.trim() || $('viewport-title').textContent).slice(0, 80);
-      const subtitle = api.context?.()?.project ? `Project · ${api.context().project}` : 'Model Studio capture';
+      const subtitle = project ? `Project · ${project}` : 'Model Studio capture';
       const sheet = window.AtelierMotion.composeSpecSheet({
         title,
         subtitle,
         heroCanvas: renderer.domElement,
         swatches: palette(),
-        counts,
+        counts, compositionLabel,
       });
       const blob = await toBlob(sheet, 'image/png');
       handoff.deliver(blob, '-spec-sheet.png');
+      window.AtelierPolish?.confirmAction?.($('viewport-spec-sheet'));
     } catch (error) {
       handoff.fail(error);
     } finally {
@@ -1919,7 +1987,7 @@ export function createViewportInspection(api) {
     clearUV();
     showcaseDuo?.clear();
     effects.clear(); finishCamera(false); finishLighting();
-    revision++; requestedMode++;
+    revision++; requestedMode++; preparingComparison = false;
     for (const pair of variants.values()) { pair.standard.dispose(); pair.flat.dispose();pair.toon.dispose(); }
     for (const material of originals.values()) material.dispose();
     for (const texture of textures) texture.dispose();
@@ -1984,7 +2052,7 @@ export function createViewportInspection(api) {
   }
   return {frame, refresh, render, reset, clearMaterials, show, closed, keydown, materialize, setLoading,cardPoster,setShowcase,weightedSettle,
     refreshProof:syncComparisonChrome, worklightGeometry, sectionHandoffPoint,
-    preserveFraming:()=>{fitOnResize=false;}, frameIfFit:()=>{if(fitOnResize)frame(true);}, setRelated:value=>{if(related!==value)invalidate();related=value;},
+    preserveFraming:()=>{fitOnResize=false;}, frameIfFit:()=>{if(fitOnResize)frame(true,false,null,true);}, setRelated:value=>{if(related!==value)invalidate();related=value;},
     selectSurface:surface=>{uvSurface=surface;if(uvOpen)uvInspector?.select(surface);},
     inspectSurface:surface=>{uvSurface=surface;if(!uvOpen)openUV();else uvInspector?.select(surface);},
     retireTexture:effects.retireTexture, presentationState:()=>({...effects.state(),moving:!!cameraMove,assetsLoading,showcase:showcaseMode,grid:grid.visible,floorMode:grid.userData.getMode?.()||'grid'}),

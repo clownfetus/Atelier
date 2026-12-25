@@ -88,29 +88,52 @@
 }
 #sidebar-footer { background:var(--md-sys-color-surface-container); }
 #tray-menu-btn,#tray-controls-toggle,#tray-include-all { background:transparent; }
-#sidebar-list { padding-inline:12px; }
+#sidebar-list { padding: 8px 12px; }
+#workspace-heroes { padding: 10px 8px 16px; }
 #sidebar-list .sb-item {
   /* Keep every edit in the tab order and export model, but let the browser
      skip offscreen thumbnails. The 36px thumb sets the row's content height. */
   content-visibility: auto;
-  contain-intrinsic-block-size: auto 36px;
-  padding-inline:4px;
-  border:0;
-  border-radius:0;
-  border-block-end:1px solid var(--border);
-  margin:0;
-  background:transparent;
+  contain-intrinsic-block-size: auto 48px;
+  padding: 6px 8px;
+  gap: 7px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  margin: 2px 0;
+  background: transparent;
 }
-#sidebar-list .sb-item:is(:hover,:focus-within) { background:var(--studio-hover); }
+#sidebar-list .sb-item:is(:hover,:focus-within) {
+  background: var(--studio-hover);
+  border-color: color-mix(in srgb, var(--border) 80%, transparent);
+}
+#sidebar-list .sb-item.selected {
+  background: var(--md-sys-color-secondary-container);
+  border-color: color-mix(in srgb, var(--acc) 32%, var(--border));
+}
 #sidebar-list .sb-item.marked { background:var(--bg3); box-shadow:inset 2px 0 var(--acc); }
 #sidebar-list .sb-item::after { display:none; }
 #sidebar-list .sb-thumb { width:36px; height:36px; background:transparent; border-color:transparent; }
-#sidebar-list .sb-name { font:600 var(--studio-text-detail)/1.45 var(--studio-mono); }
-#sidebar-list .sb-sub { margin-top:2px; }
+#sidebar-list .sb-name { font:600 var(--studio-text-detail)/1.45 var(--studio-mono); padding-left:11px; }
+#sidebar-list .sb-sub { margin-top:2px; padding-left:11px; }
 #sidebar-list .sb-check { width:26px; }
+@media (hover: hover) {
+  #sidebar-list .sb-item > .sb-clear {
+    position: absolute;
+    right: 36px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 26px;
+    height: 26px;
+    z-index: 2;
+  }
+  #sidebar-list .sb-item:is(:hover, :focus-within) > .sb-clear {
+    background: var(--bg3);
+    box-shadow: -8px 0 10px var(--bg3);
+  }
+}
 /* Keep the filter controls in place when the selection drops from two types to one or none. */
 #sidebar #tray-composition { padding-block:4px; gap:2px; background:none; border:0; flex:none; }
-#sidebar .mod-comp-bar { height:4px; }
+#sidebar .mod-comp-bar { height: 6px; gap: 2px; border-radius: var(--studio-shape-full); }
 #sidebar .mod-comp-legend { line-height:16px; }
 #sidebar #mod-tray-heroes .tray-hero-chip { min-height:30px; background:none; }
 #sidebar #mod-tray-heroes .tray-hero-chip::after { display:none; }

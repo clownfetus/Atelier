@@ -1,5 +1,6 @@
 """Exact stock cut-out metadata and preview cache, using generated images."""
 import atexit
+import json
 from io import BytesIO
 import os
 from pathlib import Path
@@ -67,6 +68,34 @@ class FullSkin(unittest.TestCase):
         self.decode = self.enterContext(patch.object(fullskin, '_decode_original', side_effect=decode_fixture))
         self.enterContext(patch.object(config, '_CACHE', str(self.root)))
 
+    def test_installed_skins_fill_missing_chooser_tiles_without_replacing_the_catalogue(self):
+        from atelier.handlers import asset_labels
+        portrait = 'UI/Textures/Show/Skin/img_skin_' + SKIN + '.uasset'
+        self.find.return_value[portrait.lower()] = entry(portrait, 'Patch_-Windows_1.1.4265000_P.utoc')
+        entries = {'1067':{'name':'Hero', 'kind':'hero', 'image':'hero'},
+                   '1067001':{'name':'Catalogue name', 'kind':'skin', 'hero':'1067', 'image':'base'}}
+        local = {key:{'name':name, 'kind':'skin', 'hero':'1067'} for key,name in (
+            (SKIN,'New Costume'), ('1067001','Duplicate'), ('1059001','Wrong hero'), ('1067301',None))}
+        local[SKIN]['installed_portrait'] = True
+        with (patch.object(routes.catalogue, 'data', {'entries':entries}),
+              patch.object(routes.catalogue, 'rivalskins', {}),
+              patch.object(asset_labels, 'get_labels', return_value={}),
+              patch.object(asset_labels, 'installed_identities', return_value=local)):
+            result = json.loads(request('/api/catalogue/library')[2])
+            tiles = result['heroes'][0]['skins']
+            self.assertEqual([tile['name'] for tile in tiles], ['Catalogue name','New Costume'])
+            self.assertEqual(tiles[-1]['path'], 'Characters/1067/'+SKIN)
+            self.assertEqual(tiles[-1]['fullskin'], URL)
+            self.assertEqual(tiles[-1]['thumbnail'], result['identities'][SKIN]['thumbnail'])
+            self.assertNotIn('banner', tiles[-1])
+            self.native.assert_not_called()
+            self.decode.assert_not_called()
+            self.native.return_value = Image.new('RGBA',(64,64),'blue')
+            self.assertEqual(request(tiles[-1]['icon'])[0], 200)
+            self.native.assert_called_once_with(portrait[:-7])
+            self.assertEqual(request(URL)[1]['X-Atelier-Reference-Asset'], ASSET[:-7])
+            self.assertNotIn(SKIN, entries)
+
     def test_exact_case_insensitive_hq_then_lq_never_base_skin(self):
         lq = 'Marvel_LQ/' + ASSET
         self.find.return_value[lq.lower()] = entry(lq)
@@ -84,6 +113,21 @@ class FullSkin(unittest.TestCase):
         self.assertIsNone(fullskin.source(SKIN))
         self.assertEqual(request(URL)[0], 404)
         self.decode.assert_not_called()
+
+    def test_known_stock_placeholder_is_not_advertised_as_a_costume_render(self):
+        # These pairs ship the same unrelated suit in the 4265000 patch.
+        release = 'Patch_-Windows_1.1.4265000_P.utoc'
+        for skin in ('1034005', '1034006', '1053006', '1053007'):
+            cutout = ASSET.replace(SKIN, skin)
+            portrait = f'UI/Textures/Show/Skin/img_skin_{skin}.uasset'
+            self.find.return_value[cutout.lower()] = entry(cutout, release)
+            self.find.return_value[portrait.lower()] = entry(portrait, release)
+            self.assertIsNone(fullskin.url(skin))
+            self.assertIsNone(fullskin.render(skin, framed=True))
+            self.assertEqual(fullskin.source(skin, portrait=True), entry(portrait, release))
+            self.find.return_value[cutout.lower()] = entry(cutout, 'Patch_-Windows_1.1.4265001_P.utoc')
+            self.assertEqual(fullskin.url(skin), '/api/catalogue/fullskin/' + skin)
+        self.assertIsNotNone(fullskin.url(SKIN))
 
     def test_transparent_placeholder_does_not_replace_existing_art(self):
         def blank(_asset, _container, scratch):

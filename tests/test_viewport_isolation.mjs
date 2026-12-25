@@ -9,7 +9,11 @@ async function fixture(t) {
   });
   const scene = new THREE.Group(), root = new THREE.Group();
   scene.add(root);
-  const shared = new THREE.MeshBasicMaterial();
+  // An asymmetric texture tests the render-only filter's contract: it may
+  // hide geometry but must not replace the material, its texture or its UVs.
+  const rgba = new Uint8Array([255,10,20,255, 25,240,30,255, 45,60,240,255, 230,190,20,255]);
+  const map = new THREE.DataTexture(rgba, 2, 2, THREE.RGBAFormat);
+  const shared = new THREE.MeshBasicMaterial({map});
   shared.name = 'Two verified groups sharing one material';
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute([
@@ -17,6 +21,9 @@ async function fixture(t) {
      0,0,0,  1,0,0,  1,1,0,
      1,0,0,  2,0,0,  2,1,0,
   ], 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute([
+    0,0, .5,0, 0,.5, .5,.5, 1,.5, .5,1, 1,0, 1,1, .75,.75
+  ], 2));
   geometry.addGroup(0, 3, 0); geometry.addGroup(3, 3, 0); geometry.addGroup(6, 3, 0);
   const target = new THREE.Mesh(geometry, [shared]);
   const neighbour = new THREE.Mesh(geometry, [shared]); neighbour.layers.enable(3);
@@ -40,6 +47,9 @@ test('isolates one exact group only while rendering or picking, even when primit
   const {isolation, current, target, neighbour, geometry, hidden, shared, revisions} = await fixture(t);
   const groups = geometry.groups, material = target.material, mask = neighbour.layers.mask;
   const draft = {Tint:[.2,.3,.4,1]};
+  const uv = geometry.attributes.uv, map = shared.map;
+  const pixels = Array.from(map.image.data), coords = Array.from(uv.array);
+  assert.equal(new Set([pixels[0], pixels[4], pixels[8], pixels[12]]).size, 4);
   assert.equal(isolation.set(current), true);
   assert.strictEqual(isolation.active(), current);
   assert.strictEqual(geometry.groups, groups);
@@ -51,6 +61,10 @@ test('isolates one exact group only while rendering or picking, even when primit
     assert.equal(hidden.visible, false);
     assert.strictEqual(target.material, material);
     assert.strictEqual(target.material[0], shared);
+    assert.strictEqual(shared.map, map);
+    assert.strictEqual(geometry.attributes.uv, uv);
+    assert.deepEqual(Array.from(map.image.data), pixels);
+    assert.deepEqual(Array.from(uv.array), coords);
     assert.equal(shared.visible, true);
     return draft;
   });

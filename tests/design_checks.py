@@ -246,13 +246,46 @@ def run_design_checks(page, context, url, report, checks):
     card = page.locator('#grid-area .card').first
     assert_folder_icon_size(card)
     assert page.locator('#menu-btn > .studio-icon').evaluate('(el)=>el.getBoundingClientRect().width') == 18
-    card.hover()
-    page.mouse.down()
+    orig_attrs = page.evaluate('''() => ({
+      mode: document.documentElement.getAttribute('data-motion-mode'),
+      palette: document.documentElement.getAttribute('data-palette'),
+    })''')
     try:
-        assert card.evaluate('el=>getComputedStyle(el).transform') == 'none'
+        if orig_attrs['mode'] == 'full' and orig_attrs['palette'] != 'contrast':
+            card.hover()
+            page.mouse.down()
+            try:
+                page.wait_for_function('''el => {
+                  const t = getComputedStyle(el).transform;
+                  if (t === 'none') return false;
+                  const m = t.match(/matrix\\(([^,]+),/);
+                  return m && parseFloat(m[1]) < 0.99;
+                }''', arg=card.element_handle(), timeout=2000)
+            finally:
+                page.mouse.move(1, 1)
+                page.mouse.up()
+        for attrs in (
+            {'data-motion-mode': 'calm', 'data-palette': 'default'},
+            {'data-motion-mode': 'off', 'data-palette': 'default'},
+            {'data-motion-mode': 'full', 'data-palette': 'contrast'},
+        ):
+            page.evaluate('''a => {
+              for (const [k, v] of Object.entries(a)) document.documentElement.setAttribute(k, v);
+            }''', attrs)
+            card.hover()
+            page.mouse.down()
+            try:
+                assert card.evaluate('el=>getComputedStyle(el).transform') == 'none', attrs
+            finally:
+                page.mouse.move(1, 1)
+                page.mouse.up()
     finally:
-        page.mouse.move(1, 1)
-        page.mouse.up()
+        page.evaluate('''o => {
+          for (const [k, v] of [['data-motion-mode', o.mode], ['data-palette', o.palette]]) {
+            if (v === null) document.documentElement.removeAttribute(k);
+            else document.documentElement.setAttribute(k, v);
+          }
+        }''', orig_attrs)
     missing = page.evaluate('''() => [...document.querySelectorAll('[data-lucide]')]
       .map(el=>el.dataset.lucide).filter(name=>!AtelierIcons.hasSymbol(name))''')
     assert not missing, missing

@@ -210,6 +210,24 @@ class Effects(unittest.TestCase):
         cuffs = {**params, 'game_rel': 'Characters/1034/1034500/Materials/Lobby/MI_1034500_Equip_03'}
         self.assertIs(standing_body_surface(cuffs, 'Characters/1034/1034500/Meshes/SK_1034_1034500_Lobby'), cuffs)
 
+    def test_arctic_armour_ice_panels_follow_their_ability_weapons(self):
+        body = 'Characters/1034/1034003/Meshes/SK_1034_1034003'
+        master = 'Characters/1034/1034CommonMaterial/M_1034003_Weapon01'
+        for skin in ('1034003', '1034005', '1034006'):
+            for piece, suffix in (('EnergyBeamEmitter', 'Weapon_02'), ('FloatingGun', 'Ice_02')):
+                with self.subTest(skin=skin, piece=piece):
+                    path = f'Characters/1034/{skin}/Weapons/{piece}/Materials/MI_{skin}_{piece}_{suffix}'
+                    params = {'game_rel': path, 'slot_name': f'MI_WP_1034003_{piece}_01',
+                              'slot_index': 12, 'surface': {'blend_mode': 'BLEND_Masked', 'parent_path': master},
+                              'scalars': [{'name': 'DissolveProcess' if skin == '1034003' else 'Opacity', 'value': 1}]}
+                    self.assertTrue(standing_body_surface(params, body).get('preview_ability_weapon'))
+                    self.assertIs(standing_body_surface(params, body + '_Lobby'), params)
+                    for change in ({'shared_slots': [12, 14]}, {'slot_name': 'MI_1034003_Equip_01'},
+                                   {'game_rel': path.replace('/Weapons/', '/Effects/')},
+                                   {'surface': {'blend_mode': 'BLEND_Masked', 'parent_path': 'M_Other'}}):
+                        unrelated = {**params, **change}
+                        self.assertIs(standing_body_surface(unrelated, body), unrelated)
+
     def test_iron_man_lobby_hides_the_cooked_placeholders(self):
         mesh = 'Characters/1034/1034001/Meshes/SK_1034_1034001_Lobby'
         for name in ('M_Hide', 'MI_Hide'):
@@ -218,6 +236,44 @@ class Effects(unittest.TestCase):
                 self.assertEqual(standing_body_surface(material, mesh), {**material, 'preview_hidden': True})
                 other = {**material, 'game_rel': f'Custom/{name}'}
                 self.assertIs(standing_body_surface(other, mesh), other)
+
+    def test_spider_man_punch_is_an_ability_section_over_a_complete_glove(self):
+        # Winter Neighbor uses a local MI_Hide instance in the Lobby. The
+        # Future Foundation alternate shares the 1036504 body, with different indices.
+        punch = 'VFX/Materials/Characters/1036/Materials/MI_Punches_2_005'
+        hidden = 'Environment/5020/50200010/CustomProps/Materials/Activity_10152/Emote_10550012800/MI_Hide'
+        for skin, suffix, index, path in (('1036002', '', 5, punch), ('1036002', '_Lobby', 5, hidden),
+                                          ('1036504', '', 0, punch), ('1036504', '_Lobby', 4, punch)):
+            mesh = f'Characters/1036/{skin}/Meshes/SK_1036_{skin}{suffix}'
+            params = {'game_rel': path, 'slot_index': index, 'slot_name': 'MI_1036001_Punches',
+                      'surface': {'parent_path': 'Characters/Common/Materials/M_Hide'} if path == hidden else {}}
+            with self.subTest(mesh=mesh):
+                flag = 'preview_hidden' if path == hidden else 'preview_ability_weapon'
+                self.assertEqual(standing_body_surface(params, mesh), {**params, flag: True})
+                for other in ({'slot_name': 'MI_Glove'}, {'mapping_error': 'unresolved'},
+                              {'shared_slots': [1, 5]}, {'preview_game_rel': 'Custom/MI_Punches_2_005'},
+                              {'game_rel': 'Custom/MI_Hide', 'surface': {}}):
+                    changed = {**params, **other}
+                    self.assertIs(standing_body_surface(changed, mesh), changed)
+                self.assertIs(standing_body_surface(params, mesh + '_Extra'), params)
+
+    def test_vibranium_shield_animated_rim_does_not_cover_painted_shield(self):
+        for path in ('Characters/1022/1022CommonMaterial/M_1022001_VibraniumShield_02',
+                     'Characters/1022/1022001/Materials/M_1022001_VibraniumShield'):
+            for blend in ('BLEND_Additive', 'BLEND_TranslucentGreyTransmittance'):
+                surface = {'blend_mode': blend, 'opacity': 1, 'parent_path': path, 'parent': path.split('/')[-1]}
+                inputs = {'surface': surface, 'textures': {'BaseTexture1': 'Glow', 'BaseTexture4': 'Noise'}}
+                with self.subTest(path=path, blend=blend):
+                    result = effect_surface(inputs, None, None)
+                    self.assertEqual(result['surface']['opacity'], 0)
+                    self.assertEqual(result['surface']['preview_omitted'], 'Animated game effect')
+                    self.assertEqual(surface['opacity'], 1)
+                    for override in ({'surface': {**surface, 'parent_path': 'Custom/' + surface['parent']}},
+                                     {'textures': {**inputs['textures'], 'BaseColor': 'Star'}},
+                                     {'textures': {'Normal': 'Metal'}},
+                                     {'surface': {**surface, 'blend_mode': 'BLEND_Masked'}}):
+                        other = {**inputs, **override}
+                        self.assertIs(effect_surface(other, None, None), other)
 
     def test_spider_man_hides_cooked_placeholders_on_the_two_limb_costumes(self):
         for skin in ('1036505', '1036800'):
@@ -541,6 +597,67 @@ class EyeRoutes(unittest.TestCase):
                 self.assertEqual(image.getpixel((0, 0)), (0, 0, 255))
             status, _ = self.call(body={'game_rel': 'Characters/Test/MI_Eye', 'overrides': {'ScleraTint': [1, 2]}})
             self.assertEqual(status, 400)
+
+
+class MaterialBallSpringBehavior(unittest.TestCase):
+    def test_interpolate_draft_clamps_overshoot_and_light_sweep_decays_smoothly(self):
+        import subprocess
+        ui_path = json.dumps(str(ROOT / 'gui/material-ball-ui.js'))
+        springs_path = json.dumps(str(ROOT / 'gui/motion/springs.js'))
+        script = (
+            "const fs=require('fs'),vm=require('vm'),assert=require('assert');"
+            "const state={mode:'full',palette:'studio',hidden:false,reduced:false,forced:false};"
+            "const w={AtelierMotion:{},"
+            "AtelierMotionPolicy:{mode:()=>state.mode,query:()=>({matches:false,addEventListener(){}})},"
+            "matchMedia:()=>({matches:false,addEventListener(){}}),"
+            "document:{get hidden(){return state.hidden;},documentElement:{dataset:{get palette(){return state.palette;},get motionMode(){return state.mode;}}},addEventListener(){},querySelectorAll:()=>[]},"
+            "addEventListener(){},MutationObserver:class{observe(){}}};"
+            "w.window=w;vm.createContext(w);"
+            f"vm.runInContext(fs.readFileSync({springs_path},'utf8'),w);"
+            f"const ui=fs.readFileSync({ui_path},'utf8');"
+            "const helpers=ui.slice(ui.indexOf('const paramKey ='),ui.indexOf('function liveSignature('));"
+            "const interp=ui.slice(ui.indexOf('function interpolateDraft('),ui.indexOf('function schedule('));"
+            "const sweepStart=ui.indexOf('light = t < 0.5');"
+            "const sweepExpr=ui.slice(sweepStart,ui.indexOf(';',sweepStart));"
+            "vm.runInContext(helpers+interp,w);"
+            "const tintRow={name:'BaseColorTint',rgba:[8,0,1,1]};"
+            "const roughRow={name:'Roughness',value:1};"
+            "const metalRow={name:'Metallic',value:0};"
+            "const normRow={name:'NormalIntensity',value:2};"
+            "const target={colors:[tintRow],scalars:[roughRow,metalRow,normRow]};"
+            "const changed={tint:[[0,1,0],[8,0,1]],roughness:[0,1],metallic:[1,0],normalIntensity:[0,2]};"
+            "const overshoot=w.AtelierMotion.springs.solve(0.24,0.62,17);"
+            "assert(overshoot>1.07,'expected overshoot, got '+overshoot);"
+            "const mid=w.interpolateDraft(target,changed,overshoot);"
+            "assert.strictEqual(mid.colors[0].rgba[0],8);"
+            "assert.strictEqual(mid.colors[0].rgba[1],0);"
+            "assert.strictEqual(mid.scalars[0].value,1);"
+            "assert.strictEqual(mid.scalars[1].value,0);"
+            "assert.strictEqual(mid.scalars[2].value,2);"
+            "const settled=w.interpolateDraft(target,changed,1);"
+            "assert.deepStrictEqual([...settled.colors[0].rgba],[8,0,1,1]);"
+            "assert.deepStrictEqual(Array.from(settled.scalars,s=>s.value),[1,0,2]);"
+            # NormalIntensityB is a real alternate authored parameter; it must
+            # interpolate as well as clamp the same spring overshoot.
+            "const alternate={...target,scalars:[roughRow,metalRow,{name:'NormalIntensityB',value:2}]};"
+            "assert.strictEqual(w.interpolateDraft(alternate,changed,0.5).scalars[2].value,1);"
+            "assert.strictEqual(w.interpolateDraft(alternate,changed,overshoot).scalars[2].value,2);"
+            # Evaluate the actual lightSweep formula across t in [0, 1].
+            "const evalLight=new Function('t','springSolve','let light=0;'+sweepExpr+';return light;');"
+            "const solve=w.AtelierMotion.springs.solve;"
+            "let risePeak=0,prevFall=Infinity;"
+            "for(let i=1;i<=100;i++){"
+            "  const t=i/100;"
+            "  if(t>=1){assert.strictEqual(evalLight(1,solve),0);continue;}"
+            "  const v=evalLight(t,solve);"
+            "  if(t<0.5){risePeak=Math.max(risePeak,v);assert(v>=0 && v<=1);}"
+            "  else{assert(v>0,'falling half clamped to 0 early at t='+t);assert(v<prevFall,'falling half not monotonic at t='+t);prevFall=v;}"
+            "}"
+            "assert(risePeak>0.99 && risePeak<=1.0,'risePeak '+risePeak);"
+            "assert(Math.abs(evalLight(0.5,solve)-0.92)<1e-6);"
+        )
+        result = subprocess.run(['node', '-e', script], capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 if __name__ == '__main__':

@@ -128,7 +128,7 @@
 
 <!-- ── body ── -->
 <main id="workspace" class="at-identity" aria-label="Project workspace" hidden>
-  <header class="workspace-heading"><div><span class="proj-eyebrow">Your workspace</span><h1 id="workspace-title"></h1><p id="workspace-help">Choose a costume, make it yours, then review your mod.</p></div><div class="workspace-heading-actions"><button class="at-btn" id="workspace-themes" type="button" title="Apply a curated colour look or hero theme"><i data-lucide="palette" size="15"></i> Looks &amp; themes</button><button class="at-btn" id="workspace-choose" type="button">Change costume</button><button class="at-btn at-btn--quiet" id="workspace-advanced" type="button">Open Library <i data-lucide="arrow-right" size="15"></i></button></div></header>
+  <header class="workspace-heading"><div><span class="proj-eyebrow">Your workspace</span><h1 id="workspace-title"></h1><p id="workspace-help">Choose a costume, make it yours, then review your mod.</p></div><div class="workspace-heading-actions"><button class="at-btn" id="workspace-themes" type="button" title="Apply a curated colour look or hero theme"><i data-lucide="palette" size="15"></i> Looks &amp; themes</button><button class="at-btn" id="workspace-choose" type="button">Change costume</button><button class="at-btn at-btn--quiet" id="workspace-advanced" type="button"><i data-lucide="arrow-left" size="15"></i> Open Library</button></div></header>
   <ol class="workspace-steps" aria-label="How to create your mod">
     <li id="workspace-step-choose"><span aria-hidden="true">1</span><div><strong>Choose a costume</strong><small>Start with your favourite hero</small></div></li>
     <li id="workspace-step-edit"><span aria-hidden="true">2</span><div><strong>Make it yours</strong><small>Pick a part, change colours, save</small></div></li>
@@ -288,7 +288,7 @@
       <span id="sel-count" role="status" hidden><span id="sel-count-value">0</span><span id="sel-count-total"> of 0 included</span></span>
       <button class="btn primary" id="install-btn" aria-describedby="tray-hidden-included" title="Review which edits to export and where to put the mod" disabled>
         <span class="export-feedback-slot" aria-hidden="true">
-          <i data-lucide="hard-drive-download" size="20" class="export-feedback-fallback"></i>
+          <i data-lucide="package" size="20" class="export-feedback-fallback"></i>
           <span id="install-btn-motion-host"></span>
         </span>
         Review mod
@@ -453,7 +453,7 @@
             <button type="button" class="vp-text-button" id="viewport-used-textures">Textures used by this costume</button>
             <button type="button" class="vp-text-button" id="viewport-first-recolour">First recolour checklist</button>
             <div class="vp-popover-group vp-popover-group--sep">Blender &amp; export</div>
-            <button id="viewport-mesh-edit" title="Add this model to the edit list and choose a replacement"><i data-lucide="plus" size="16"></i> Add to edit list</button>
+            <button id="viewport-mesh-edit" title="Choose a replacement for the visible model"><i data-lucide="box" size="16"></i> Replace model…</button>
             <button id="viewport-blender-send" disabled title="Send the visible body and held weapons into a running Blender session with Atelier Live Bridge enabled"><i data-lucide="arrow-right" size="16"></i> Send to Blender (live)</button>
             <details class="vp-blender-help"><summary>Set up live Blender</summary><p>Requires Blender 4.2 or newer. <a href="/api/blender_extension" download="Atelier-Live-Bridge.zip">Download Atelier Live Bridge</a>, then in Blender open Preferences → Add-ons → Install from Disk and choose the ZIP. Enable it and keep Blender open. Live send adds to the open scene; save your Blender file to keep the result.</p></details>
             <button id="viewport-blender-btn" disabled title="Export a standalone .blend with packed materials and textures"><i data-lucide="box" size="16"></i> Export portable .blend</button>
@@ -1013,6 +1013,7 @@
         <div class="motion-preview-buttons" role="group" aria-label="Glyph states" data-preview-group="states"></div>
         <div class="motion-preview-buttons" role="group" aria-label="Asset loaders" data-preview-group="loaders"></div>
         <div class="motion-preview-buttons motion-preview-logo-row">
+          <button type="button" class="btn" data-preview-boot>Startup assembly</button>
           <button type="button" class="btn" data-preview-logo>Logo entrance</button>
           <span class="motion-preview-logo"></span>
         </div>
@@ -1030,8 +1031,8 @@
           <div class="motion-preview-buttons">
             <input type="range" min="0" aria-label="Assembly time in milliseconds">
             <span class="assembly-time" aria-hidden="true"></span>
-            <button type="button" class="btn" data-time="570">Impact</button>
-            <button type="button" class="btn" data-time="710">Halftone</button>
+            <button type="button" class="btn" data-time="1670">Impact</button>
+            <button type="button" class="btn" data-time="1810">Halftone</button>
           </div>
           <p class="setup-note"></p>
         </details>
@@ -1085,7 +1086,7 @@
     <div class="setup-body" id="texopt-body"></div>
     <div class="setup-foot">
       <div class="modal-row">
-        <div id="texopt-status" class="muted" style="font-size:12px"></div>
+        <div id="texopt-status" role="status" class="muted" style="font-size:12px"></div>
         <button class="btn" id="texopt-cancel">Close</button>
         <button class="btn primary" id="texopt-save"><i data-lucide="check" size="14"></i> Save</button>
       </div>
@@ -1364,6 +1365,7 @@
 </template>
 
 <script src="/static/motion/timing.js"></script>
+<script src="/static/motion/springs.js"></script>
 <script src="/static/motion/enhancements.js"></script>
 <script src="/static/ai-motion.js"></script>
 <script src="/static/motion/export-feedback-ui.js"></script>

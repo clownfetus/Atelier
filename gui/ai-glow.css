@@ -99,8 +99,8 @@
 }
 
 @keyframes ai-clean-breathe {
-  0%, 100% { opacity: 0.72; box-shadow: 0 0 0 2px var(--bg), 0 0 6px color-mix(in srgb, var(--status-warning) 45%, transparent); }
-  50% { opacity: 1; box-shadow: 0 0 0 2px var(--bg), 0 0 11px color-mix(in srgb, var(--status-warning) 75%, transparent); }
+  0%, 100% { transform: scale(1); opacity: 0.45; }
+  50% { transform: scale(1.65); opacity: 0.9; }
 }
 
 @keyframes ai-appearance-glint {
@@ -114,9 +114,9 @@
 }
 
 @keyframes ai-saved-emerald-pop {
-  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--energy-emerald) 65%, transparent); }
-  38% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--energy-emerald) 35%, transparent), 0 0 14px color-mix(in srgb, var(--energy-emerald) 40%, transparent); }
-  100% { box-shadow: 0 0 0 0 transparent; }
+  0% { transform: scale(0.96); opacity: 0.9; }
+  38% { transform: scale(1.03); opacity: 0.55; }
+  100% { transform: scale(1.08); opacity: 0; }
 }
 
 @keyframes ai-curve-trace {
@@ -153,7 +153,7 @@
   z-index: calc(var(--studio-layer-overlay) + 70);
 }
 
-/* ── 2. Ambient bottom uplight + 1.5px luminous rim on stage & footer anchors ────────────── */
+/* ── 2. Stage & footer luminous rims (ambient uplights pruned for clean Pixel geometry) ──── */
 #sidebar-footer,
 .at-import-stage,
 #startup-splash,
@@ -161,19 +161,6 @@
   position: relative;
   overflow: hidden;
   isolation: isolate;
-}
-
-#sidebar-footer::before,
-.at-import-stage::before,
-#startup-splash::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: var(--studio-uplight-cobalt);
-  opacity: 0.45;
-  pointer-events: none;
-  transition: opacity var(--studio-motion-standard) var(--studio-easing);
 }
 
 #sidebar-footer::after,
@@ -189,10 +176,6 @@
   opacity: 0.55;
   pointer-events: none;
   transition: opacity var(--studio-motion-standard) var(--studio-easing);
-}
-
-#sidebar-footer:has(#install-btn:not(:disabled))::before {
-  opacity: 0.85;
 }
 
 #sidebar-footer:has(#install-btn:not(:disabled))::after {
@@ -222,17 +205,11 @@
   to { transform: scaleX(1); opacity: 0; }
 }
 
-#prog-box[data-import-state="success"] .at-import-stage::before {
-  background: var(--studio-uplight-complete);
-  opacity: 0.95;
-}
-
 #prog-box[data-import-state="success"] .at-import-stage::after {
   background: var(--studio-rim-complete);
   opacity: 0.95;
 }
 
-#prog-box:is([data-import-state="warning"], [data-import-state="error"], [data-import-state="cancelled"]) .at-import-stage::before,
 #prog-box:is([data-import-state="warning"], [data-import-state="error"], [data-import-state="cancelled"]) .at-import-stage::after {
   opacity: 0.15;
 }
@@ -250,7 +227,7 @@
   transition: --continue-colour 320ms var(--studio-easing);
 }
 
-#continue-ribbon.has-skin-colour::after {
+:root:not([data-palette="contrast"]) #continue-ribbon.has-skin-colour::after {
   content: "";
   position: absolute;
   left: 14%;
@@ -260,6 +237,10 @@
   background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--continue-colour) 85%, white 15%), transparent);
   opacity: 0.72;
   pointer-events: none;
+}
+
+:root[data-theme="light"]:not([data-palette="contrast"]) #continue-ribbon.has-skin-colour::after {
+  opacity: 0.28;
 }
 
 /* ── 3. Pointer-tracking rim light (Atmospheric + Full motion only) ──────────────────────── */
@@ -286,14 +267,6 @@
 
 :root[data-finish="atmospheric"][data-motion-mode="full"]:not([data-palette="contrast"]) #topbar.has-pointer::before {
   opacity: 0.92;
-}
-
-:root[data-finish="atmospheric"][data-motion-mode="full"]:not([data-palette="contrast"]) #sidebar-footer.has-pointer::before {
-  background: radial-gradient(
-    90% 72% at var(--pointer-x, 50%) 108%,
-    color-mix(in srgb, var(--energy-cobalt) 24%, transparent) 0%,
-    transparent 78%
-  );
 }
 
 :root[data-finish="atmospheric"][data-motion-mode="full"]:not([data-palette="contrast"]) #sidebar-footer.has-pointer::after {
@@ -584,19 +557,6 @@
   position: relative;
 }
 
-.workspace-steps li:has(~ li[aria-current="step"])::after,
-#workspace:has(#workspace-review:not(:disabled)) .workspace-steps li::after {
-  content: "";
-  position: absolute;
-  left: 36px;
-  right: 12px;
-  bottom: -2px;
-  height: 1.5px;
-  background: linear-gradient(90deg, var(--energy-cobalt), var(--energy-emerald), transparent);
-  opacity: 0.65;
-  pointer-events: none;
-}
-
 .workspace-steps li[aria-current="step"] > span {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--energy-cobalt) 22%, transparent);
 }
@@ -606,8 +566,19 @@
   box-shadow: inset 0 -2px 0 var(--status-warning), 0 0 0 1px color-mix(in srgb, var(--status-warning) 35%, transparent);
 }
 
-.mods-clean-dot:not([hidden]) {
+:root[data-motion-mode="full"]:not([data-palette="contrast"]) .mods-clean-dot:not([hidden])::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  border: 1.5px solid var(--status-warning);
+  pointer-events: none;
   animation: ai-clean-breathe 2.6s ease-in-out infinite;
+}
+
+:root[data-palette="contrast"] .mods-clean-dot::after {
+  animation: none !important;
+  opacity: 0 !important;
 }
 
 body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
@@ -634,7 +605,7 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
   background: linear-gradient(90deg, transparent, var(--energy-cobalt), var(--energy-sky), transparent);
 }
 
-/* ── 11. Changelog shimmer & Modal signature bar glints ─────────────────────────────────── */
+/* ── 11. Changelog shimmer ───────────────────────────────────────────────────────────────── */
 #changelog-overlay.active .changelog-modal .setup-head {
   position: relative;
 }
@@ -656,7 +627,7 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
   overflow: hidden;
 }
 
-#changelog-overlay.active .changelog-version::after {
+:root:not([data-palette="contrast"]) #changelog-overlay.active .changelog-version::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -664,32 +635,6 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
   background-size: 220% 100%;
   pointer-events: none;
   animation: ai-shimmer-sweep 760ms var(--studio-easing) 1 both;
-}
-
-.mesh-edit-overlay .mesh-edit-modal,
-#material-overlay .mat-modal,
-#vfx-overlay .mat-modal,
-#hero-theme-dialog {
-  position: relative;
-}
-
-:is(
-  .mesh-edit-overlay.active .mesh-edit-modal,
-  #material-overlay.active .mat-modal,
-  #vfx-overlay.active .mat-modal,
-  #hero-theme-dialog[open]
-)::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  height: 3px;
-  background: linear-gradient(90deg, transparent 25%, rgb(255 255 255 / 72%) 50%, transparent 75%);
-  background-size: 220% 100%;
-  pointer-events: none;
-  z-index: 6;
-  animation: ai-shimmer-sweep 520ms var(--studio-easing) 1 both;
 }
 
 /* ── 12. Audio Studio & VFX Motionboard ──────────────────────────────────────────────────── */
@@ -746,16 +691,89 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
 }
 
 @keyframes ai-scroll-shadow {
-  from { box-shadow: inset 0 1px 0 transparent; }
-  to { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--energy-sky) 42%, var(--border2)); }
+  from { opacity: 0; transform: scaleX(0.6); }
+  to { opacity: 1; transform: scaleX(1); }
 }
 
-@supports (animation-timeline: scroll()) {
-  :root:not([data-motion-mode="off"]):not([data-motion="reduce"])
-    :is(.changelog-body, #setup-dialog .setup-body, .export-review-body) {
-    animation: ai-scroll-shadow linear both;
-    animation-timeline: scroll(self y);
-    animation-range: 0px 28px;
+@supports (animation-timeline: scroll()) and (timeline-scope: --a) {
+  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    :root[data-motion-mode="full"]:not([data-palette="contrast"]) .changelog-modal {
+      timeline-scope: --changelog-scroll;
+    }
+    :root[data-motion-mode="full"]:not([data-palette="contrast"]) .changelog-body {
+      scroll-timeline: --changelog-scroll y;
+    }
+    :root[data-motion-mode="full"]:not([data-palette="contrast"]) .changelog-modal .setup-head {
+      position: relative;
+    }
+    :root[data-motion-mode="full"]:not([data-palette="contrast"]) .changelog-modal .setup-head::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: -1px;
+      height: 1px;
+      background: color-mix(in srgb, var(--energy-sky) 42%, var(--border2));
+      pointer-events: none;
+      z-index: 2;
+      transform-origin: center;
+      opacity: 0;
+      animation: ai-scroll-shadow linear both;
+      animation-timeline: --changelog-scroll;
+      animation-range: 0px 28px;
+    }
+
+    :root[data-motion-mode="full"]:not([data-palette="contrast"]) #setup-dialog {
+      timeline-scope: --setup-scroll;
+    }
+    :root[data-motion-mode="full"]:not([data-palette="contrast"]) #setup-dialog .setup-body {
+      scroll-timeline: --setup-scroll y;
+    }
+    :root[data-motion-mode="full"]:not([data-palette="contrast"]) #setup-dialog .settings-tabs {
+      position: relative;
+    }
+    :root[data-motion-mode="full"]:not([data-palette="contrast"]) #setup-dialog .settings-tabs::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: -1px;
+      height: 1px;
+      background: color-mix(in srgb, var(--energy-sky) 42%, var(--border2));
+      pointer-events: none;
+      z-index: 2;
+      transform-origin: center;
+      opacity: 0;
+      animation: ai-scroll-shadow linear both;
+      animation-timeline: --setup-scroll;
+      animation-range: 0px 28px;
+    }
+
+    :root[data-motion-mode="full"]:not([data-palette="contrast"]) .export-review-modal {
+      timeline-scope: --export-review-scroll;
+    }
+    :root[data-motion-mode="full"]:not([data-palette="contrast"]) .export-review-scroll {
+      scroll-timeline: --export-review-scroll y;
+    }
+    :root[data-motion-mode="full"]:not([data-palette="contrast"]) .export-review-modal .export-review-header {
+      position: relative;
+    }
+    :root[data-motion-mode="full"]:not([data-palette="contrast"]) .export-review-modal .export-review-header::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: -1px;
+      height: 1px;
+      background: color-mix(in srgb, var(--energy-sky) 42%, var(--border2));
+      pointer-events: none;
+      z-index: 2;
+      transform-origin: center;
+      opacity: 0;
+      animation: ai-scroll-shadow linear both;
+      animation-timeline: --export-review-scroll;
+      animation-range: 0px 28px;
+    }
   }
 }
 
@@ -880,7 +898,17 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
   animation: ai-tether-flow 850ms linear infinite;
 }
 
-.vp-recolour-preview[data-state="saved"].is-saved-pop {
+.vp-recolour-preview[data-state="saved"] {
+  position: relative;
+}
+
+.vp-recolour-preview[data-state="saved"].is-saved-pop::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  border: 2px solid color-mix(in srgb, var(--energy-emerald) 75%, transparent);
+  pointer-events: none;
   animation: ai-saved-emerald-pop 520ms var(--studio-easing) 1 both;
 }
 
@@ -1052,18 +1080,6 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
   overflow: hidden;
 }
 
-#material-overlay .mat-restore:hover::after {
-  content: "";
-  position: absolute;
-  left: 12%;
-  right: 12%;
-  bottom: 2px;
-  height: 1.5px;
-  background: linear-gradient(90deg, transparent, var(--atelier-material), transparent);
-  pointer-events: none;
-  animation: ai-unfold-sweep 340ms var(--studio-easing) 1 both;
-}
-
 /* #11 S-Map pairing confirmation dual copper-cobalt sweep */
 #sidebar-footer.is-smap-confirmed::after {
   background: linear-gradient(90deg, transparent, var(--atelier-material), var(--atelier-texture), var(--energy-emerald), transparent);
@@ -1112,8 +1128,7 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
 :root[data-motion-mode="calm"] #usmap-update-banner::after,
 :root[data-motion-mode="calm"] #changelog-overlay .setup-head::after,
 :root[data-motion-mode="calm"] #changelog-overlay .changelog-version::after,
-:root[data-motion-mode="calm"] :is(.mesh-edit-modal, .mat-modal, #hero-theme-dialog)::after,
-:root[data-motion-mode="calm"] .mods-clean-dot,
+:root[data-motion-mode="calm"] .mods-clean-dot::after,
 :root[data-motion-mode="calm"] #audio-studio-dialog .as-wave-card::after,
 :root[data-motion-mode="calm"] .vp-recolour-region.is-bridging .vp-recolour-arrow::after,
 :root[data-motion-mode="calm"] .vp-recolour-detect.is-detecting::after,
@@ -1124,13 +1139,12 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
 :root[data-motion-mode="calm"] .vp-curve-tracer.is-tracing,
 :root[data-motion-mode="calm"] .vp-uv-coordinate.is-uv-locked::after,
 :root[data-motion-mode="calm"] #viewport-signal li.is-signal-glint::after,
-:root[data-motion-mode="calm"] #material-overlay .mat-restore:hover::after,
 :root[data-motion-mode="calm"] .s-maps-modal::after {
   animation: none !important;
   opacity: 0 !important;
 }
 
-:root[data-motion-mode="calm"] .vp-recolour-preview[data-state="saved"].is-saved-pop,
+:root[data-motion-mode="calm"] .vp-recolour-preview[data-state="saved"].is-saved-pop::after,
 :root[data-motion-mode="calm"] #viewport-region-legend :is(b, span).is-region-highlight,
 :root[data-motion-mode="calm"] .as-wave-card::after,
 :root[data-motion-mode="calm"] .motionboard .mb-toolbar::after {
@@ -1142,7 +1156,7 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
   opacity: 0 !important;
 }
 
-:root:is([data-motion-mode="off"], [data-motion="reduce"]) :is(#sidebar-footer, .at-import-stage, #startup-splash, .export-review-stage)::before,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) .export-review-stage::before,
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) :is(#sidebar-footer, .at-import-stage, #startup-splash, .export-review-stage)::after,
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) #continue-ribbon::after,
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) #topbar::before,
@@ -1157,12 +1171,10 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) .card.texture-drop-target::after,
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) #hero-theme-dialog .ht-head::after,
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) .at-setup-row::after,
-:root:is([data-motion-mode="off"], [data-motion="reduce"]) .workspace-steps li::after,
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) #patch-radar-banner::after,
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) #usmap-update-banner::after,
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) #changelog-overlay .setup-head::after,
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) #changelog-overlay .changelog-version::after,
-:root:is([data-motion-mode="off"], [data-motion="reduce"]) :is(.mesh-edit-modal, .mat-modal, #hero-theme-dialog)::after,
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) .as-wave-card::after,
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) .motionboard .mb-toolbar::after,
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) .vp-recolour-arrow::after,
@@ -1177,7 +1189,9 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) .vp-uv-coordinate::after,
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) #viewport-signal li::after,
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) #material-overlay .mat-colour-card::after,
-:root:is([data-motion-mode="off"], [data-motion="reduce"]) #material-overlay .mat-restore::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) .mods-clean-dot::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) .vp-recolour-preview[data-state="saved"].is-saved-pop::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) :is(.changelog-modal .setup-head, #setup-dialog .settings-tabs, .export-review-modal .export-review-header)::before,
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) .s-maps-modal::after {
   opacity: 0 !important;
   animation: none !important;
@@ -1185,7 +1199,6 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
 }
 
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) .mods-clean-dot,
-:root:is([data-motion-mode="off"], [data-motion="reduce"]) .vp-recolour-preview[data-state="saved"].is-saved-pop,
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) #viewport-region-legend :is(b, span) {
   animation: none !important;
   transition: none !important;
@@ -1193,11 +1206,8 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #sidebar-footer::before,
   #sidebar-footer::after,
-  .at-import-stage::before,
   .at-import-stage::after,
-  #startup-splash::before,
   #startup-splash::after,
   .export-review-stage::before,
   .export-review-stage::after,
@@ -1214,12 +1224,10 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
   .card.texture-drop-target::after,
   #hero-theme-dialog .ht-head::after,
   .at-setup-row::after,
-  .workspace-steps li::after,
   #patch-radar-banner::after,
   #usmap-update-banner::after,
   #changelog-overlay .setup-head::after,
   #changelog-overlay .changelog-version::after,
-  :is(.mesh-edit-modal, .mat-modal, #hero-theme-dialog)::after,
   .as-wave-card::after,
   .motionboard .mb-toolbar::after,
   .vp-recolour-arrow::after,
@@ -1236,14 +1244,15 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
   .vp-uv-coordinate::after,
   #viewport-signal li::after,
   #material-overlay .mat-colour-card::after,
-  #material-overlay .mat-restore::after,
+  .mods-clean-dot::after,
+  .vp-recolour-preview[data-state="saved"].is-saved-pop::after,
+  :is(.changelog-modal .setup-head, #setup-dialog .settings-tabs, .export-review-modal .export-review-header)::before,
   .s-maps-modal::after {
     opacity: 0 !important;
     animation: none !important;
     transition: none !important;
   }
   .mods-clean-dot,
-  .vp-recolour-preview[data-state="saved"].is-saved-pop,
   #viewport-region-legend :is(b, span) {
     animation: none !important;
     transition: none !important;
@@ -1252,11 +1261,8 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
 }
 
 @media (forced-colors: active) {
-  #sidebar-footer::before,
   #sidebar-footer::after,
-  .at-import-stage::before,
   .at-import-stage::after,
-  #startup-splash::before,
   #startup-splash::after,
   .export-review-stage::before,
   .export-review-stage::after,
@@ -1273,15 +1279,16 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
   .card.texture-drop-target::after,
   #hero-theme-dialog .ht-head::after,
   .at-setup-row::after,
-  .workspace-steps li::after,
   #patch-radar-banner::after,
   #usmap-update-banner::after,
   #changelog-overlay .setup-head::after,
   #changelog-overlay .changelog-version::after,
-  :is(.mesh-edit-modal, .mat-modal, #hero-theme-dialog)::after,
   .as-wave-card::after,
   .motionboard .mb-toolbar::after,
   .mods-clean-dot,
+  .mods-clean-dot::after,
+  .vp-recolour-preview[data-state="saved"].is-saved-pop::after,
+  :is(.changelog-modal .setup-head, #setup-dialog .settings-tabs, .export-review-modal .export-review-header)::before,
   .vp-recolour-arrow::after,
   .vp-recolour-detect::after,
   .vp-recolour-region-list::after,
@@ -1296,7 +1303,6 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
   .vp-uv-coordinate::after,
   #viewport-signal li::after,
   #material-overlay .mat-colour-card::after,
-  #material-overlay .mat-restore::after,
   .s-maps-modal::after {
     display: none !important;
     animation: none !important;
@@ -1312,19 +1318,29 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
 
 /* Existing destinations only: return focus, restore the exact tray row, or show the available fix. */
 @keyframes confirmed-destination {
-  from { box-shadow: inset 0 0 0 2px var(--studio-emblem-texture, var(--acc)); }
-  to { box-shadow: inset 0 0 0 2px transparent; }
+  from { opacity: 1; transform: scale(1); }
+  to { opacity: 0; transform: scale(1.015); }
 }
 @keyframes confirmed-tray-undo {
   from { clip-path: inset(0 0 65% 0); }
   to { clip-path: inset(0 0 0 0); }
 }
-:root[data-motion-mode="full"] :is(.is-editor-focus-return,.is-export-fix-target) {
-  animation: confirmed-destination 230ms ease-out;
+:root[data-motion-mode="full"]:not([data-palette="contrast"]) :is(.is-editor-focus-return,.is-export-fix-target) {
+  position: relative;
 }
-:root[data-motion-mode="full"] .is-confirmed-tray-undo {
+:root[data-motion-mode="full"]:not([data-palette="contrast"]) :is(.is-editor-focus-return,.is-export-fix-target)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 2px solid var(--studio-emblem-texture, var(--acc));
+  pointer-events: none;
+  animation: confirmed-destination 230ms ease-out both;
+}
+:root[data-motion-mode="full"]:not([data-palette="contrast"]) .is-confirmed-tray-undo {
   animation: confirmed-tray-undo 190ms cubic-bezier(.2,.7,.2,1);
 }
 @media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  :is(.is-editor-focus-return,.is-export-fix-target)::after,
   :is(.is-editor-focus-return,.is-export-fix-target,.is-confirmed-tray-undo) { animation: none !important; }
 }

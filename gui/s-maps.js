@@ -81,9 +81,40 @@
     if (project !== window.atelierProject()) { failure(Error('Project changed. Click Process S maps again.')); return; }
     setBusy(true);
     try {
+      const handoff = window.AtelierAssetHandoff;
+      const fromEl = (overlay?.classList.contains('active') && applyButton) || button;
+      const from = handoff?.enabled?.() ? (handoff.visiblePoint(fromEl) || handoff.visiblePoint(button)) : null;
       const result = await run('/api/s_maps/process', {plan_id:plan.plan_id, choices});
       plan = null;
       overlay?.classList.remove('active');
+      if (from && project === window.atelierProject() && Array.isArray(result.processed) && result.processed.length > 0 &&
+          typeof handoff.flyCascade === 'function') {
+        const comp = document.getElementById('tray-composition');
+        const list = document.getElementById('sidebar-list');
+        const fallbackEl = [comp, document.querySelector('#sidebar .sb-head'), document.getElementById('sidebar')]
+          .find(node => node && handoff.visiblePoint(node));
+        const specs = result.processed.slice(0, 3).map((item, i) => {
+          const rows = item?.s && list ? [...list.querySelectorAll('.sb-item')].filter(el => el.dataset.gameRel === item.s) : [];
+          const rowEl = rows.length === 1 ? rows[0] : null;
+          const thumb = rowEl?.querySelector('.sb-thumb') || rowEl;
+          const targetEl = (thumb && handoff.visiblePoint(thumb, {clip: [list]})) ? rowEl : fallbackEl;
+          const to = targetEl === rowEl ? handoff.visiblePoint(thumb, {clip: [list]}) : (targetEl && handoff.visiblePoint(targetEl));
+          if (!to || Math.hypot(to.x - from.x, to.y - from.y) < 12) return null;
+          const anchorEl = targetEl === rowEl ? thumb : targetEl;
+          const clip = targetEl === rowEl && list ? [list] : undefined;
+          return {
+            piece: 'texture', destination: item?.s, targetEl,
+            from: {x: from.x + i * 6, y: from.y}, to,
+            valid: () => {
+              if (project !== window.atelierProject() || !anchorEl?.isConnected) return false;
+              const pt = handoff.visiblePoint(anchorEl, clip ? {clip} : undefined);
+              return !!pt && Math.hypot(pt.x - to.x, pt.y - to.y) <= 2;
+            },
+            observe: [targetEl, list].filter(Boolean),
+          };
+        }).filter(Boolean);
+        if (specs.length) handoff.flyCascade(specs, 60);
+      }
       window.dispatchEvent(new CustomEvent('atelier-s-maps-processed', {detail:{...result, project}}));
     } catch (error) { failure(error); }
     finally { setBusy(false); }

@@ -477,7 +477,8 @@ def run_editor_motion_placements_checks(context, url, report, checks):
             assert tab.locator('#curve-status').inner_text() == 'Error: Fixture request failed.'
             tab.evaluate("curveEditor=null;document.getElementById('curve-overlay').classList.remove('active')")
             tab.evaluate("""() => {
-              vfxEditor={game_rel:'Fixture/NS_Fixture',name:'Fixture effect',groups:[],scalars:[],vectors:[]};
+              vfxEditor={game_rel:'Fixture/MPC_Fixture',name:'Fixture effect',kind:'mpc',groups:[],
+                         scalars:[{name:'Glow',value:1}],vectors:[]};
               document.getElementById('vfx-overlay').classList.add('active');
             }""")
             busy_while('resetVfx()', 'vfx-overlay', None)
@@ -485,14 +486,22 @@ def run_editor_motion_placements_checks(context, url, report, checks):
             tab.evaluate("vfxEditor=null;document.getElementById('vfx-overlay').classList.remove('active')")
             tab.evaluate("texOpts={game_rel:'Fixture/T_Fixture',name:'T_Fixture',opts:{}};document.getElementById('texopt-overlay').classList.add('active')")
             row = tab.locator('#texopt-overlay .modal-row')
-            still_height = row.bounding_box()['height']
+            # Save can start before the modal's deliberate unfold has settled.
+            # Compare its actual layout height, not two different visual scales
+            # of the same footer (the Full entrance starts at scaleY .955).
+            still_height = row.evaluate('row => row.offsetHeight')
+            assert still_height >= 44, (mode, still_height)
             count = len(held)
             tab.evaluate('() => { window.__pending = saveTexOpts(); }')
             wait_held(count + 1)
             assert badge('texopt-overlay').get_attribute('data-glyph-asset') == 'texture'
-            # Sub-pixel rounding from the dialog's unfold can differ by a fraction of a pixel.
-            saving_height = row.bounding_box()['height']
-            assert abs(saving_height - still_height) < 0.5, ('The export options footer must not jump while it saves', mode, still_height, saving_height)
+            saving_height = row.evaluate('row => row.offsetHeight')
+            assert saving_height == still_height, ('The export options footer must not jump while it saves', mode, still_height, saving_height)
+            # Also check the rendered height after the entrance settles while
+            # the save is still pending, with the original sub-pixel tolerance.
+            tab.wait_for_function("document.querySelector('#texopt-overlay .modal').getAnimations().every(a => a.playState !== 'running' && a.playState !== 'pending')")
+            visual_height = row.bounding_box()['height']
+            assert abs(visual_height - still_height) < 0.5, (mode, still_height, visual_height)
             if mode == 'full':
                 tab.locator('#texopt-overlay .modal').screenshot(path=str(report / 'motion-texture-options.png'))
             held.pop().fulfill(json={'ok': False, 'error': 'Fixture request failed.'})

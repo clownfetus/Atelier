@@ -108,7 +108,7 @@
 #mb-scrub::-moz-range-thumb { width: 10px; height: 14px; border-radius: 2px 2px 50% 50%; background: var(--acc); border: 1px solid var(--bg2); }
 .mb-ruler-scale > div { display: flex; justify-content: space-between; font: 400 var(--studio-text-micro)/1.2 var(--studio-mono); color: var(--muted); }
 .mb-tracks { flex: 1; min-height: 0; overflow: auto; }
-.mb-tracks[data-empty=true]::after { content: 'No matching tracks. Show all to restore the timeline.'; display: block; padding: 24px; color: var(--muted); }
+#mb-filtered-selection { margin: 6px 0 0; color: var(--text); font-size: var(--studio-text-micro); }
 .mb-track { display: grid; grid-template-columns: var(--mb-label-width) minmax(200px, 1fr); min-height: 70px; border-bottom: 1px solid var(--border); }
 .mb-track-heading { padding: 4px 8px; border-right: 1px solid var(--border); min-width: 0; }
 .motionboard .mb-track-select { min-height: 20px; display: block; width: 100%; border: 0; border-radius: 0; background: transparent; font-size: var(--studio-text-micro); line-height: 1.35; padding: 0; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

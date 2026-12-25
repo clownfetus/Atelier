@@ -499,6 +499,8 @@ class Catalogue:
                                'forms': {**local.get('forms', {}), **(artwork.get('forms') or {})}}
                 if key not in entries:
                     merged[key]['inventory_only'] = True
+                    if local.get('kind') == 'skin' and (name := local.get('name')) and name.isupper():
+                        merged[key]['name'] = name.title()
             if entries is self.data.get('entries', {}):
                 self._display_cache = (entries, installed, merged)
             return merged
@@ -518,14 +520,15 @@ class Catalogue:
         cid, sid = value[:4], value if len(value) == 7 else None
         key = sid or cid
         entry = entries.get(key)
-        if sid and (not entry or entry.get('inventory_only')):
+        portrait = bool(entry and entry.get('inventory_only') and entry.get('installed_portrait'))
+        if sid and (not entry or (entry.get('inventory_only') and not portrait)):
             hero = entries.get(cid)
             if hero:
                 entry = {**hero, 'name': (entry or {}).get('name'), 'hero_fallback': True}
                 key = cid
         if not entry:
             return None
-        return {'name': entry.get('name'), 'thumbnail': f'/api/catalogue/thumbnail/{key}' if entry.get('image') else None,
+        return {'name': entry.get('name'), 'thumbnail': f'/api/catalogue/thumbnail/{key}' if portrait or entry.get('image') else None,
                 'hero_fallback': entry.get('hero_fallback', False),
                 'banner': f'/api/catalogue/banner/{key}' if entry.get('banner') and not entry.get('hero_fallback') else None,
                 'spray': f'/api/catalogue/spray/{key}' if sid and entry.get('spray') and not entry.get('hero_fallback') else None,

@@ -106,6 +106,14 @@
     if (!handler) return;
     const handled = isUndo ? handler.undo?.() : handler.redo?.();
     if (handled) {
+      const direction = isUndo ? 'undo' : 'redo';
+      const nudgeTarget = target?.closest?.('.mat-row, .vp-color-field, .vp-recolour-region, .mb-field') || target;
+      if (nudgeTarget && nudgeTarget !== document.body && nudgeTarget !== overlay) {
+        window.AtelierPolish?.nudge?.(nudgeTarget, direction);
+      }
+      window.dispatchEvent(new CustomEvent('atelier:history-step', {
+        detail: { direction, overlayId: overlay.id, target: nudgeTarget },
+      }));
       event.preventDefault();
       event.stopPropagation();
     }

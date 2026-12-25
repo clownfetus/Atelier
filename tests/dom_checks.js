@@ -87,7 +87,7 @@ vfxEditor = { game_rel: "VFX/Params/MPC_Ice", name: "MPC_Ice", kind: "mpc", grou
               vectors: [{ name: "IceGlow", rgba: [1, 0.8, 0.1, 1], inten: 1 }] };
 renderVfxEditor();
 const vfxHtml = document.getElementById("vfx-body").innerHTML;
-for (const n of ["Vector parameters", "Scalar parameters", "mpcColor(0", "mpcScalar(0", "global",
+for (const n of ["Vector parameters", "Scalar parameters", "mpcColor(0", "mpcScalar(0", "Global parameters", "every material",
                  'class="mat-hex"'])
   if (!vfxHtml.includes(n)) throw new Error("MPC editor missing: " + n);
 mpcColorText(0, { value: "255 0 0", classList: { add(){}, remove(){} } });
@@ -219,14 +219,16 @@ const flat = () => document.getElementById("texopt-body").innerHTML.replace(/\s+
 let oh = flat();
 if (!oh.includes("opaque black") || !oh.includes("DXT1"))
   throw new Error("a format with no alpha must not be offered as 'transparent'");
-if (!oh.includes("Your paks have no Marvel_LQ mount"))
+if (!oh.includes("This installation has no Marvel_LQ package.") || !oh.includes('aria-describedby="opt-lq-help"'))
   throw new Error("the LQ control must explain why it is off");
-if (!oh.includes("disabled")) throw new Error("the LQ control must be disabled without the mount");
+if (!/id="opt-lq"[^>]*\bdisabled\b/.test(oh)) throw new Error("the LQ control must be disabled without the mount");
 if (!oh.includes("Unchanged (Character)")) throw new Error("the group dropdown must start unchanged");
 
 texOpts.info.blank_alpha = true; texOpts.info.format = "DXT5"; texOpts.info.has_lq = true;
+renderTexOpts();
 texOptSet("blank", true);
 oh = flat();
+if (/id="opt-lq"[^>]*\bdisabled\b/.test(oh)) throw new Error("the installed LQ option should be available");
 if (oh.includes("opaque black")) throw new Error("a format WITH alpha was described as black");
 if (!oh.includes("fully transparent")) throw new Error("the honest blank case lost its wording");
 if (texOpts.opts.blank !== true) throw new Error("the toggle did not record");

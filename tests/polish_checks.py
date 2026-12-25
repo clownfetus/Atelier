@@ -184,19 +184,45 @@ loader.loadAsync=async()=>{const root=new THREE.Group(),material=new THREE.MeshS
             assert frames and not any('opacity' in f for f in frames), frames
             assert frames[-1]['clipPath'].startswith('inset(100%') and frames[-1]['translate'].endswith(' 6px'), frames[-1]
         tab.wait_for_function('!leavingToast.isConnected', timeout=1000)
-        # Typing that keeps a folder empty rebuilds the empty state, which never moves.
+        # Typing that keeps a folder empty rebuilds the empty state; in expressive Full mode it
+        # plays one finite 3-piece entrance hop before settling still (zero in Calm/Off/High Contrast).
         tab.locator('#search-scope').click()
         assert tab.evaluate('AtelierSearch.scope()') == 'folder'
 
         def empty_effects(text):
             tab.locator('#search-input').fill(text)
             tab.wait_for_selector('#empty-state > .empty-state-glyph[data-glyph-state=info]')
-            return tab.evaluate("document.querySelector('#empty-state > .empty-state-glyph').getAnimations({subtree:true}).length")
+            return tab.evaluate("""async () => {
+              await new Promise(requestAnimationFrame);
+              await new Promise(requestAnimationFrame);
+              const host = document.querySelector('#empty-state > .empty-state-glyph');
+              const anims = host.getAnimations({subtree:true});
+              return {count: anims.length, infinite: anims.some(a => !Number.isFinite(a.effect.getComputedTiming().endTime))};
+            }""")
         first, repeat = empty_effects('zzqx'), empty_effects('zzqxy')
-        assert first == 0 and repeat == 0, (first, repeat)
+        # Toggling Library filter dropdowns while already empty must not replay the hop.
+        filter_hop = tab.evaluate("""async () => {
+          const status = document.getElementById('library-status');
+          status.value = 'edited';
+          status.dispatchEvent(new Event('change', {bubbles: true}));
+          await new Promise(requestAnimationFrame);
+          await new Promise(requestAnimationFrame);
+          const host = document.querySelector('#empty-state > .empty-state-glyph');
+          const count = host ? host.getAnimations({subtree:true}).length : -1;
+          status.value = 'all';
+          status.dispatchEvent(new Event('change', {bubbles: true}));
+          return count;
+        }""")
+        if full and tab.evaluate('AtelierMotion.isExpressive()'):
+            assert first['count'] == 3 and not first['infinite'], first
+            assert repeat['count'] == 0, repeat
+            assert filter_hop == 0, filter_hop
+            tab.wait_for_function("document.querySelector('#empty-state > .empty-state-glyph').getAnimations({subtree:true}).length === 0", timeout=1500)
+        else:
+            assert first['count'] == 0 and repeat['count'] == 0 and filter_hop == 0, (first, repeat, filter_hop)
         tab.locator('#search-input').fill('')
         tab.locator('#search-scope').click()
-        checks.append('A dismissed toast leaves its slot at once and folds away from an inert layer, with no fade; typing that keeps a folder empty does not replay its empty-state entrance')
+        checks.append('A dismissed toast leaves its slot at once and folds away from an inert layer, with no fade; empty-state glyph hops once when entering empty and stays still on search/filter changes')
 
         check_tray_filter_motion(tab)
         checks.append('Mod tray filtering preserves focus without sliding rows or copying filtered edits; only visible deletions fold and Undo clears them')

@@ -36,10 +36,18 @@
     return el;
   };
   const mode = () => {
+    if (document.documentElement?.dataset?.palette === 'contrast') return 'off';
     const policy = window.AtelierMotionPolicy;
     if (policy?.mode) return policy.mode();
     return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'off' : 'full';
   };
+  const isExpressive = () => {
+    if (window.AtelierMotion?.isExpressive) return window.AtelierMotion.isExpressive();
+    return mode() === 'full' && !document.hidden;
+  };
+  const solveJelly = r => window.AtelierMotion?.springs?.solve ? window.AtelierMotion.springs.solve(r, 0.38, 16) : PUNCH_BACK(r);
+  const solvePop = r => window.AtelierMotion?.springs?.solve ? window.AtelierMotion.springs.solve(r, 0.48, 15) : PUNCH_BACK(r);
+  const solveRing = r => window.AtelierMotion?.springs?.solve ? window.AtelierMotion.springs.solve(r, 0.58, 16) : MOVE(r);
 
   // What the bar's own element says, 0 to 1, or null when there's nothing to count.
   function valueOf(el) {
@@ -88,6 +96,8 @@
       this.p = 0;        // where the disc is, 0 to 1
       this.target = 0;
       this.moving = false;
+      this._wasBelowFull = false;
+      this._cancelBurst = null;
       this.sx = this.sy = 1;
       el.classList.add('has-disc');
       this.watch = new MutationObserver(records => {
@@ -104,6 +114,7 @@
       return new Promise(done => { this.tweens.push({t: 0, ms, ease, fn, done}); clock.add(this); });
     }
     tick(dt) {
+      if (mode() === 'off' || document.hidden) { this.settle(); return false; }
       for (const w of [...this.tweens]) {
         w.t += dt;
         const r = Math.min(1, w.t / w.ms);
@@ -117,6 +128,10 @@
       ++this.revision;
       clock.remove(this);
       for (const tween of this.tweens.splice(0)) tween.done();
+      if (this._cancelBurst) {
+        this._cancelBurst();
+        this._cancelBurst = null;
+      }
       this.moving = false;
       this.sx = this.sy = 1;
     }
@@ -124,6 +139,8 @@
       this.stop();
       this.shown = v !== null;
       this.p = this.target = v ?? 0;
+      if (this.p < 1) this._wasBelowFull = true;
+      else this._wasBelowFull = false;
       this.draw();
     }
     update() {
@@ -131,6 +148,7 @@
       // An uncounted <progress> has display:none. Measure it as soon as its
       // value returns, before the next frame can draw a zero-width disc.
       if (this.native && !this.shown && v !== null) this.layout();
+      if (v !== null && v < 1) this._wasBelowFull = true;
       // Compare to the requested count, not the rendered frame: a reset may arrive before the disc
       // has even reached the new value. Neither old travel nor a landing squash may survive it.
       if (v === null || v === 0 || v < this.target || mode() === 'off' || document.hidden || !this.ready()) {
@@ -145,20 +163,62 @@
     async roll() {
       const revision = this.revision;
       while (this.target > this.p && this.el.isConnected) {
+        for (const tween of this.tweens.splice(0)) tween.done();
         const from = this.p, to = this.target, px = this.span(to - from), how = mode();
         // Off, a tiny step, or a bar not laid out yet (a closed dialog): it takes the count at once.
-        if (how === 'off' || !this.ready() || !(Math.abs(px) >= .3)) { this.p = to; this.draw(); continue; }
+        if (how === 'off' || !this.ready() || !(Math.abs(px) >= .3)) {
+          this.p = to;
+          if (to >= 1) this._wasBelowFull = false;
+          this.draw();
+          continue;
+        }
         this.moving = true;
-        const k = how === 'full' && this.stretches ? Math.min(1, Math.abs(px) / (4 * this.r)) : 0;
+        const expressive = isExpressive();
+        const wasLiveRoll = from < 1 && to >= 1 && this._wasBelowFull;
+        const k = expressive && this.stretches ? Math.min(1, Math.abs(px) / (4 * this.r)) : 0;
+        const elasticRing = expressive && !this.stretches;
         await this.animate(travel(px), x => x, (_, r) => {
-          this.p = lerp(from, to, MOVE(r));
-          this.sx = 1 + .16 * k * slope(r) / PEAK;
-          this.sy = 1 / this.sx;
+          if (elasticRing) {
+            this.p = clamp01(lerp(from, to, solveRing(r)));
+          } else {
+            this.p = lerp(from, to, MOVE(r));
+            this.sx = 1 + 0.34 * k * slope(r) / PEAK;
+            this.sy = 1 / this.sx;
+          }
         });
         if (revision !== this.revision) return;
         this.p = to; this.sx = this.sy = 1;
-        // The squash runs on after the landing; the next roll doesn't wait for it.
-        if (k) this.animate(300, PUNCH_BACK, e => { this.sx = 1 - .12 * k * (1 - e); this.sy = 1 + .12 * k * (1 - e); });
+        if (to >= 1) this._wasBelowFull = false;
+        this.draw();
+        // Live arrival at 100%: 1.30x scale pop, 4 viewport sparks, and optional foley chime.
+        // Never fires on initial mount at 100% or resets.
+        if (wasLiveRoll && isExpressive()) {
+          this.sx = this.sy = 1.30;
+          this.draw();
+          const rect = this.disc?.getBoundingClientRect?.();
+          const box = rect && (rect.width > 0 || rect.height > 0) ? rect : this.svg?.getBoundingClientRect?.();
+          if (box && (box.width > 0 || box.height > 0) && window.AtelierMotion?.sparks?.burst) {
+            this._cancelBurst?.();
+            this._cancelBurst = window.AtelierMotion.sparks.burst({
+              x: box.left + box.width / 2,
+              y: box.top + box.height / 2,
+              count: 4,
+              radius: 22,
+            });
+          }
+          window.AtelierFoley?.complete100?.();
+          this.animate(340, x => x, (_, r) => {
+            const s = 1 + 0.30 * (1 - solvePop(r));
+            this.sx = s;
+            this.sy = s;
+          });
+        } else if (k) {
+          // The jelly squash runs on after the landing; the next roll doesn't wait for it.
+          this.animate(400, solveJelly, e => {
+            this.sx = 1 - 0.22 * k * (1 - e);
+            this.sy = 1 + 0.26 * k * (1 - e);
+          });
+        }
       }
       this.moving = false;
     }
@@ -196,6 +256,7 @@
       this.layout();
       const v = valueOf(el);
       this.shown = v !== null;
+      this._wasBelowFull = v === null || v < 1;
       this.p = this.target = 0;
       this.update();
     }
@@ -229,7 +290,7 @@
       const cx = this.r + this.span(this.p);
       this.fill.setAttribute('width', f(cx));
       this.disc.style.stroke = this.halo;
-      this.group.setAttribute('transform', `translate(${f(cx)} ${f(this.H / 2)})${this.sx === 1 ? '' : ` scale(${this.sx.toFixed(3)} ${this.sy.toFixed(3)})`}`);
+      this.group.setAttribute('transform', `translate(${f(cx)} ${f(this.H / 2)})${this.sx === 1 && this.sy === 1 ? '' : ` scale(${this.sx.toFixed(3)} ${this.sy.toFixed(3)})`}`);
       this.turn.setAttribute('transform', `rotate(${f(SHINE_AT + (cx - this.r) / this.r * 180 / Math.PI)})`);
     }
   }
@@ -246,10 +307,14 @@
       this.arc = mk('path', {class: 'progress-disc-arc'}, svg);
       this.disc = mk('circle', {r: this.r, class: 'progress-disc-piece', 'stroke-width': 1.8}, svg);
       el.append(svg);
+      const v = valueOf(el);
       const before = this.button && carried.get(this.button);
       if (before && !before.el.isConnected) {
         this.p = before.p;
         this.target = before.target;
+        this._wasBelowFull = before._wasBelowFull;
+      } else {
+        this._wasBelowFull = v === null || v < 1;
       }
       if (this.button) carried.set(this.button, this);
       this.shown = true;
@@ -263,9 +328,12 @@
     draw() {
       const a = TOP + this.p * TAU, end = Math.min(a, TOP + TAU - .001);
       const at = t => `${f(8 + R * Math.cos(t))} ${f(8 + R * Math.sin(t))}`;
+      const cx = 8 + R * Math.cos(a), cy = 8 + R * Math.sin(a);
       this.arc.setAttribute('d', this.p > .001 ? `M ${at(TOP)} A ${R} ${R} 0 ${end - TOP > Math.PI ? 1 : 0} 1 ${at(end)}` : '');
-      this.disc.setAttribute('cx', f(8 + R * Math.cos(a)));
-      this.disc.setAttribute('cy', f(8 + R * Math.sin(a)));
+      this.disc.setAttribute('cx', f(cx));
+      this.disc.setAttribute('cy', f(cy));
+      if (this.sx === 1 && this.sy === 1) this.disc.removeAttribute('transform');
+      else this.disc.setAttribute('transform', `translate(${f(cx)} ${f(cy)}) scale(${this.sx.toFixed(3)} ${this.sy.toFixed(3)}) translate(${f(-cx)} ${f(-cy)})`);
       this.disc.style.stroke = this.halo;
     }
   }
@@ -290,22 +358,26 @@
     for (const record of records) for (const node of record.addedNodes) scan(node);
     for (const [el, roller] of live) if (!el.isConnected) { live.delete(el); roller.destroy(); }
   }).observe(document.documentElement, {childList: true, subtree: true});
-  // Settle only live movement. Preference events also cover density and accent changes.
+  // Settle only live movement. Preference and High Contrast palette changes cut motion immediately.
   let previousMode = mode();
   function settleActive() {
     for (const roller of live.values()) if (roller.moving || roller.tweens.length) roller.settle();
   }
-  const policy = window.AtelierMotionPolicy?.query?.() || matchMedia('(prefers-reduced-motion: reduce)');
-  policy.addEventListener('change', () => {
+  function checkModeCut() {
     const next = mode();
     if (next !== previousMode && next !== 'full') settleActive();
     previousMode = next;
-  });
+  }
+  const policy = window.AtelierMotionPolicy?.query?.() || matchMedia('(prefers-reduced-motion: reduce)');
+  policy.addEventListener('change', checkModeCut);
+  window.addEventListener('atelier:preferences', checkModeCut);
   document.addEventListener('visibilitychange', () => { if (document.hidden) settleActive(); });
   window.addEventListener('pagehide', settleActive);
-  // A theme change repaints the halo in the new surface colour.
-  new MutationObserver(() => { for (const roller of live.values()) roller.refresh(); })
-    .observe(document.documentElement, {attributes: true, attributeFilter: ['class', 'data-theme', 'style']});
+  // A theme/palette change repaints the halo in the new surface colour and settles on High Contrast.
+  new MutationObserver(() => {
+    checkModeCut();
+    for (const roller of live.values()) roller.refresh();
+  }).observe(document.documentElement, {attributes: true, attributeFilter: ['class', 'data-theme', 'data-palette', 'data-motion-mode', 'style']});
   scan(document.documentElement);
 
   window.AtelierMotion = window.AtelierMotion || {};

@@ -116,7 +116,9 @@
     ? {list: document.getElementById('workspace-dock-list'), row:'.workspace-slot', thumb:'.workspace-slot-visual'}
     : {list: document.getElementById('sidebar-list'), row:'.sb-item', thumb:'.sb-thumb'};
   let epoch = 0, activeReceipt = null;
-  const full = () => !document.hidden && window.AtelierMotionPolicy?.mode?.() === 'full';
+  const full = () => !document.hidden && (window.AtelierMotion?.isExpressive
+    ? window.AtelierMotion.isExpressive()
+    : window.AtelierMotionPolicy?.mode?.() === 'full');
   function visible(node, piece) {
     if (!node?.isConnected || node.checkVisibility?.({visibilityProperty:true, opacityProperty:true}) === false) return false;
     const rect = node.getBoundingClientRect();
@@ -146,10 +148,12 @@
     visibility.observe(surface, {attributes:true, attributeFilter:['hidden','inert','style']});
   visibility.observe(document.body, {attributes:true, attributeFilter:['data-page']});
 
-  function beginTrayReceipt(project, gameRel, current) {
+  function beginTrayReceipt(project, gameRel, current, originEl = null) {
     const {list, row, thumb:thumbnail} = presentation();
     const surface = document.body.dataset.page === 'workspace' ? dock : tray;
-    if (!project || !gameRel || !surface?.getClientRects().length || !list || !full()) return null;
+    const motion = window.AtelierAssetHandoff;
+    if (!project || !gameRel || !full() || !motion?.enabled?.()) return null;
+    const surfaceVisibleAtStart = !!(surface?.getClientRects().length && list && visible(surface));
     const begun = epoch;
     const origin = document.getElementById('viewport-overlay');
     let interrupted = false;
@@ -162,42 +166,49 @@
     const complete = () => {
       if (consumed) return;
       complete.dispose();
-      if (interrupted || begun !== epoch || !full() || !current() || window.atelierProject?.() !== project || foreground()) return;
-      const rows = [...list.querySelectorAll(row + '[data-file-type="material"]')].filter(row => row.dataset.gameRel === gameRel);
-      const thumb = rows.length === 1 && rows[0].querySelector(thumbnail);
-      if (!visible(thumb) || document.querySelector('[data-asset-flight]')) return;
-      // Inline material edits do not have a verified rendered sphere. A
-      // stationary confirmation is truthful; a title must not become a token.
-      const piece = window.AtelierMotion?.microPiece?.('material', 16);
-      if (!piece || typeof piece.animate !== 'function') return;
+      if (interrupted || begun !== epoch || !full() || !motion.enabled() || !current() ||
+          window.atelierProject?.() !== project || foreground() || document.querySelector('[data-asset-flight]')) return;
+      let to = null, targetEl = null, clipNodes = [];
+      if (surfaceVisibleAtStart) {
+        if (!visible(surface) || !list?.isConnected) return;
+        const rows = [...list.querySelectorAll(row + '[data-file-type="material"]')].filter(node => node.dataset.gameRel === gameRel);
+        const thumb = rows.length === 1 && rows[0].querySelector(thumbnail);
+        if (!visible(thumb)) return;
+        to = motion.visiblePoint(thumb, {clip:[list]});
+        if (!to) return;
+        targetEl = rows[0];
+        clipNodes = [list, thumb];
+      } else {
+        // Tray is hidden/covered: pop the copper disc to the visible local Saved badge.
+        const localBadge = [document.getElementById('viewport-status'), document.getElementById('viewport-save-feedback'), document.getElementById('viewport-head')]
+          .find(node => node && motion.visiblePoint(node));
+        to = localBadge && motion.visiblePoint(localBadge);
+        if (!to) return;
+        targetEl = localBadge;
+        clipNodes = [localBadge];
+      }
+      const fromCandidates = [originEl, document.getElementById('viewport-mat-save'), document.getElementById('viewport-stage'), document.getElementById('viewport-head')];
+      let from = null;
+      for (const candidate of fromCandidates) {
+        const pt = candidate && motion.visiblePoint(candidate);
+        if (pt && Math.hypot(to.x - pt.x, to.y - pt.y) >= 12) { from = pt; break; }
+      }
+      if (!from) return;
       cancelReceipt();
-      piece.classList.add('material-tray-receipt');
-      thumb.append(piece);
-      let animation;
-      try { animation = piece.animate([
-        {transform:'translateY(-4px) scale(.8)'},
-        {transform:'translateY(0) scale(1.08)', offset:.58},
-        {transform:'translateY(0) scale(1)'},
-      ], {duration:230, easing:window.AtelierMotion?.ease?.standard}); }
-      catch (_) { piece.remove(); return; }
-      let stopped = false;
+      const flight = motion.fly({
+        piece: 'material', from, to, destination: gameRel, targetEl,
+        valid: () => begun === epoch && full() && current() && window.atelierProject?.() === project &&
+          (!surfaceVisibleAtStart || (visible(surface) && !!motion.visiblePoint(targetEl))),
+        stateValid: () => begun === epoch && current() && window.atelierProject?.() === project,
+        observe: [origin, ...clipNodes].filter(Boolean),
+        onDone: () => { if (activeReceipt?.cancel === stop) activeReceipt = null; },
+      });
+      if (!flight) return;
       const stop = () => {
-        if (stopped) return;
-        stopped = true;
-        watch.disconnect();
-        window.removeEventListener('scroll', check, true);
-        animation.cancel();
-        piece.remove();
+        flight();
         if (activeReceipt?.cancel === stop) activeReceipt = null;
       };
-      const check = () => { if (!current() || !visible(thumb) || foreground() || document.querySelector('[data-asset-flight]')) stop(); };
-      const watch = new MutationObserver(check);
-      watch.observe(list, {childList:true, subtree:true});
-      if (origin) watch.observe(origin, {attributes:true, attributeFilter:['class']});
-      watch.observe(document.body, {childList:true, attributes:true, subtree:true, attributeFilter:['data-north-star','data-glyph-state']});
-      window.addEventListener('scroll', check, {capture:true, passive:true});
-      animation.finished.then(stop, stop);
-      activeReceipt = {cancel:stop};
+      activeReceipt = {cancel: stop};
     };
     complete.dispose = () => { consumed = true; originChanges.disconnect(); };
     return complete;
@@ -210,16 +221,16 @@
   function beginSphereReceipt(project, gameRel, host, stillCurrent) {
     const motion = window.AtelierAssetHandoff;
     if (!full() || !motion?.enabled() || foreground()) return null;
-    const sample = window.AtelierMaterialBallUI?.snapshot(host);
-    if (!sample) return null;
+    const sample = window.AtelierMaterialBallUI?.snapshot(host) || null;
     const panel = host?.closest('.modal');
     const bounds = motion.foldBounds(panel);
-    return bounds && beginCapturedReceipt(project, gameRel, 'material', sample, stillCurrent, bounds);
+    return bounds && beginCapturedReceipt(project, gameRel, 'material', sample, stillCurrent, bounds, {pixelOptional: true});
   }
 
-  function beginCapturedReceipt(project, gameRel, piece, sample, stillCurrent, packageBounds) {
+  function beginCapturedReceipt(project, gameRel, piece, sample, stillCurrent, packageBounds, options = {}) {
     const motion = window.AtelierAssetHandoff;
-    if (!full() || !motion?.enabled() || !gameRel || !sample || foreground()) return null;
+    const allowNoSample = !!options.pixelOptional && !!packageBounds;
+    if (!full() || !motion?.enabled() || !gameRel || (!sample && !allowNoSample) || foreground()) return null;
     const {list, row, thumb:thumbnail} = presentation();
     if (!list?.getClientRects().length || list.closest('[hidden]')) return null;
     const begun = epoch;
@@ -274,7 +285,8 @@
         abandon(); return;
       }
       const rows = [...list.querySelectorAll(row + '[data-file-type="' + piece + '"]')].filter(node => node.dataset.gameRel === gameRel);
-      const thumb = rows.length === 1 && rows[0].querySelector(thumbnail);
+      const matchedRow = rows.length === 1 ? rows[0] : null;
+      const thumb = matchedRow && matchedRow.querySelector(thumbnail);
       if (!thumb?.isConnected) { abandon(); return; }
       const point = () => visible(thumb, piece) && motion.visiblePoint(thumb, {clip:[list]});
       // A closing overlay can still paint above the new row for a frame or two.
@@ -285,16 +297,17 @@
         abandon(); return;
       }
       finishWait();
+      const from = sample?.from || {x: packageBounds.left + packageBounds.width / 2, y: packageBounds.top + packageBounds.height / 2};
       const valid = () => {
         if (!current()) return false;
         const anchor = point();
         return !!anchor && Math.hypot(anchor.x - to.x, anchor.y - to.y) <= 2;
       };
       flight = motion.fly({
-        piece, from:sample.from, to, valid, packageBounds, onDone: release,
+        piece, from, to, valid, packageBounds, onDone: release,
         stateValid: () => currentState() && thumb.isConnected,
         observe: [list, thumb, document.getElementById('toast-area')].filter(Boolean),
-        sample, destination:gameRel,
+        sample: sample || undefined, destination:gameRel, targetEl: matchedRow,
       });
       if (!flight) release();
     };
@@ -317,5 +330,118 @@
     return complete;
   }
 
-  window.AtelierMaterialSaveFeedback = Object.freeze({toast, saving, beginTrayReceipt, beginSphereReceipt, beginCapturedReceipt, stopRetiring});
+  // Pixel-optional retiring contour receipt for editors without a mandatory pixel sample
+  // (Curve, VFX/MPC, TexOpt, Add Asset). Falls back to a visible tray landmark when the row
+  // is new or scrolled out of view so confirmed saves still arc into the Mod tray.
+  function beginRetiringReceipt(project, gameRel, piece, overlay, stillCurrent, sample = null) {
+    const motion = window.AtelierAssetHandoff;
+    if (!full() || !motion?.enabled() || !gameRel || !overlay?.classList.contains('active') || foreground()) return null;
+    const panel = overlay.querySelector('.modal');
+    const bounds = motion.foldBounds(panel);
+    if (!bounds || !bounds.retiringRoot) return null;
+    const retiring = bounds.retiringRoot;
+    const {list, row, thumb:thumbnail} = presentation();
+    const begun = epoch;
+    const intent = new AbortController();
+    let timer, releasePaint, flight;
+    let settle;
+    const finished = new Promise(resolve => { settle = resolve; });
+    const release = () => {
+      settle();
+      if (!releasePaint) return;
+      const clean = releasePaint;
+      releasePaint = null;
+      retiringEditors.delete(retiring);
+      retiring.removeAttribute('data-asset-composed');
+      for (const animation of retiring.getAnimations()) {
+        if (animation.transitionProperty === 'display') animation.cancel();
+      }
+      retiring.inert = false;
+      clean();
+    };
+    const retirements = new MutationObserver(() => {
+      if (releasePaint && (retiring.classList.contains('active') || retiring.classList.contains('mounted'))) abandon();
+    });
+    const finishWait = () => {
+      clearTimeout(timer);
+      retirements.disconnect();
+      intent.abort();
+    };
+    const abandon = () => {
+      finishWait();
+      flight?.();
+      release();
+    };
+    window.addEventListener('atelier:project-assets', event => {
+      if (event.detail?.project !== project) abandon();
+    }, {signal:intent.signal});
+    for (const type of ['keydown','pointerdown','wheel','resize','pagehide','visibilitychange','atelier:preferences'])
+      window.addEventListener(type, abandon, {capture:true, signal:intent.signal});
+    const currentState = () => begun === epoch && stillCurrent() && window.atelierProject?.() === project;
+    const current = () => currentState() && !foreground();
+    const findTarget = () => {
+      if (list?.isConnected && list.getClientRects().length) {
+        const rows = [...list.querySelectorAll(row)].filter(node => node.dataset.gameRel === gameRel);
+        if (rows.length === 1) {
+          const thumb = rows[0].querySelector(thumbnail) || rows[0];
+          const pt = motion.visiblePoint(thumb, {clip:[list]});
+          if (pt) return {to: pt, targetEl: rows[0], anchorEl: thumb, isRow: true};
+        }
+      }
+      const landmarks = [
+        document.getElementById('tray-composition'),
+        document.querySelector('#sidebar .sb-head'),
+        document.getElementById('sidebar'),
+        document.getElementById('workspace-dock'),
+        document.getElementById('sel-count'),
+        document.getElementById('nav-tray-btn'),
+      ];
+      for (const el of landmarks) {
+        const pt = el && motion.visiblePoint(el);
+        if (pt) return {to: pt, targetEl: el, anchorEl: el, isRow: false};
+      }
+      return null;
+    };
+    const complete = () => {
+      if (intent.signal.aborted) return;
+      if (!current() || !motion.enabled() || !releasePaint) { abandon(); return; }
+      const target = findTarget();
+      if (!target) { abandon(); return; }
+      // Use the resting post-close bounds when no pixel sample anchors the origin
+      // (a quick Ctrl+S save can still be mid-entrance slide of 6 px).
+      const liveBounds = !sample ? (motion.foldBounds(panel) || bounds) : bounds;
+      const from = sample?.from || {x: liveBounds.left + liveBounds.width / 2, y: liveBounds.top + liveBounds.height / 2};
+      if (Math.hypot(target.to.x - from.x, target.to.y - from.y) < 12) { abandon(); return; }
+      finishWait();
+      const anchorStillValid = () => {
+        const pt = motion.visiblePoint(target.anchorEl, target.isRow && list ? {clip: [list]} : undefined);
+        return !!pt && Math.hypot(pt.x - target.to.x, pt.y - target.to.y) <= 2;
+      };
+      flight = motion.fly({
+        piece, from, to: target.to, packageBounds: liveBounds, sample: sample || undefined,
+        destination: gameRel, targetEl: target.targetEl, onDone: release,
+        valid: () => current() && !!target.targetEl?.isConnected && anchorStillValid(),
+        stateValid: () => currentState(),
+        observe: [document.getElementById('toast-area'), target.targetEl].filter(Boolean),
+      });
+      if (!flight) release();
+    };
+    complete.dispose = abandon;
+    complete.finished = finished;
+    complete.ready = () => !intent.signal.aborted && begun === epoch && motion.enabled();
+    complete.retire = clean => {
+      if (!complete.ready() || !retiring.classList.contains('active') || retiring.inert ||
+          !bounds.panel?.isConnected || retiringEditors.has(retiring)) return false;
+      releasePaint = clean;
+      retiringEditors.set(retiring, abandon);
+      retiring.setAttribute('data-asset-composed','');
+      retiring.inert = true;
+      retirements.observe(retiring, {attributes:true,attributeFilter:['class']});
+      timer = setTimeout(abandon, 480);
+      return true;
+    };
+    return complete;
+  }
+
+  window.AtelierMaterialSaveFeedback = Object.freeze({toast, saving, beginTrayReceipt, beginSphereReceipt, beginCapturedReceipt, beginRetiringReceipt, stopRetiring});
 })();

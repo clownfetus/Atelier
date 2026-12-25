@@ -1,7 +1,8 @@
 // Truthful, optional presentation. Every transient effect owns a disposable mount.
 (() => {
   'use strict';
-  const reduced = () => (window.AtelierMotionPolicy?.query() || matchMedia('(prefers-reduced-motion: reduce)')).matches;
+  const reduced = () => document.documentElement?.dataset?.palette === 'contrast' ||
+    (window.AtelierMotionPolicy?.query() || matchMedia('(prefers-reduced-motion: reduce)')).matches;
   const mounts = new Map();
   const seating = new Map();
   const drains = new Set();
@@ -31,11 +32,22 @@
     setTimeout(() => instance.destroy(), duration + 20); return instance;
   };
   window.AtelierMotion ||= {}; window.AtelierMotion.polish = Object.freeze({mount});
-  window.AtelierMotionPolicy?.query().addEventListener('change', () => { if (reduced()) for (const instance of mounts.values()) instance.destroy(); });
-  window.AtelierMotionPolicy?.query().addEventListener('change', () => { if (!window.AtelierMotionPolicy.allows(1)) clearDrains(); });
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){clearDrains();for(const instance of mounts.values())instance.destroy();}});
-  window.addEventListener('pagehide',()=>{clearDrains();});
-  window.addEventListener('pagehide', () => { removals.disconnect(); for (const instance of mounts.values()) instance.destroy(); });
+  const cutPolishPolicy = () => {
+    if (reduced()) {
+      for (const instance of [...mounts.values()]) instance.destroy();
+      clearDrains();
+    } else if (!window.AtelierMotionPolicy?.allows?.(1)) {
+      clearDrains();
+    }
+    if (!window.AtelierMotion?.isExpressive?.()) clearAllConfirms();
+  };
+  const policyObs = new MutationObserver(cutPolishPolicy);
+  policyObs.observe(document.documentElement, {attributes: true, attributeFilter: ['data-palette', 'data-motion-mode']});
+  window.addEventListener('atelier:inks', cutPolishPolicy);
+  window.AtelierMotionPolicy?.query().addEventListener('change', cutPolishPolicy);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){clearDrains();for(const instance of [...mounts.values()])instance.destroy();}});
+  window.addEventListener('pagehide',()=>{clearDrains();policyObs.disconnect();});
+  window.addEventListener('pagehide', () => { removals.disconnect(); for (const instance of [...mounts.values()]) instance.destroy(); });
 
   function count(host, value) {
     if (!host) return;
@@ -44,15 +56,16 @@
     const prevNum = parseFloat(previous?.match(/-?\d+(?:\.\d+)?/)?.[0] ?? '');
     const nextNum = parseFloat(text.match(/-?\d+(?:\.\d+)?/)?.[0] ?? '');
     const rollingDown = Number.isFinite(prevNum) && Number.isFinite(nextNum) && nextNum < prevNum;
+    const animateDigits = !reduced() && !document.hidden;
     host.replaceChildren(); host.classList.add('rolling-count');
     [...text].forEach((digit,index) => {
       if (!/\d/.test(digit)) { host.append(document.createTextNode(digit)); return; }
       const slot = document.createElement('span'); slot.className = 'rolling-digit'; slot.textContent = digit;
-      if (previous && previous[index] !== digit && /\d/.test(previous[index] || '')) {
+      if (animateDigits && previous && previous[index] !== digit && /\d/.test(previous[index] || '')) {
         slot.dataset.previous = previous[index];
         slot.classList.add('rolling-change');
         if (rollingDown) slot.classList.add('rolling-down');
-        setTimeout(() => { delete slot.dataset.previous; slot.classList.remove('rolling-change', 'rolling-down'); }, 220);
+        setTimeout(() => { delete slot.dataset.previous; slot.classList.remove('rolling-change', 'rolling-down'); }, 350);
       }
       host.append(slot);
     });
@@ -113,25 +126,32 @@
     const curves = window.AtelierMotion?.assembly?.curves;
     if (!curves || !thumb || typeof row.animate !== 'function' || reduced() || document.hidden || !row.getClientRects().length) return;
     const squash = window.AtelierMotionPolicy?.allows(3) !== false;
-    const lead = fresh ? 450 : 0, T = lead + 320 + (squash ? 60 : 0), at = ms => ms / T;
+    const bouncy = getComputedStyle(document.documentElement).getPropertyValue('--spring-bouncy').trim() || curves.recoil;
+    const lead = fresh ? 450 : 35, T = lead + 360 + (squash ? 60 : 0), at = ms => ms / T;
     const run = (el, frames) => el.animate(frames, {duration: T, fill: 'backwards'});
     // The library sits to one side of the tray; the piece travels from it.
     const grid = document.getElementById('grid-area')?.getBoundingClientRect(), box = row.getBoundingClientRect();
     const s = grid && grid.width && grid.left > box.left ? -1 : 1;
-    const x = v => v ? `translateX(${v}px)` : 'none';
+    const x = v => v ? `translateX(${v}px)` : 'translateX(0px)';
     const travel = [
-      ...(fresh ? [{offset: 0, transform: x(-s * 120), easing: curves.move},
-        {offset: at(340), transform: x(-s * 12), easing: curves.out}] : []),
-      {offset: at(lead), transform: 'none', easing: curves.snap},
-      {offset: at(lead + 80), transform: x(s * 3), easing: curves.recoil},
-      {offset: at(lead + 190), transform: x(s), easing: curves.rest},
-      {offset: at(lead + 320), transform: 'none'}, ...(T > lead + 320 ? [{offset: 1, transform: 'none'}] : [])];
+      ...(fresh ? [{offset: 0, transform: x(-s * 128), easing: curves.move},
+        {offset: at(340), transform: x(-s * 16), easing: curves.out}]
+        : [{offset: 0, transform: x(-s * 3), easing: curves.out}]),
+      {offset: at(lead), transform: x(0), easing: curves.snap},
+      {offset: at(lead + 82), transform: x(s * 5), easing: bouncy},
+      {offset: at(lead + 205), transform: x(-s * 1.6), easing: curves.rest},
+      {offset: at(lead + 340), transform: x(0)}, ...(T > lead + 340 ? [{offset: 1, transform: x(0)}] : [])];
     const animations = [run(thumb, travel)];
     if (squash) {
-      const hit = at(lead + 80);
-      animations.push(art.animate([{offset: 0, transform: 'none'}, {offset: hit, transform: 'none'},
-        {offset: hit, transform: 'scale(.88,1.12)', easing: curves.punchBack}, {offset: Math.min(1, at(lead + 380)), transform: 'none'},
-        ...(at(lead + 380) < 1 ? [{offset: 1, transform: 'none'}] : [])], {duration: T}));
+      const hit = at(lead + 82);
+      animations.push(art.animate([
+        {offset: 0, transform: 'scale(1, 1)'},
+        {offset: hit, transform: 'scale(1, 1)'},
+        {offset: Math.min(1, hit + 0.001), transform: 'scale(0.80, 1.24)', easing: curves.punchBack},
+        {offset: Math.min(1, at(lead + 230)), transform: 'scale(1.06, 0.95)', easing: curves.rest},
+        {offset: Math.min(1, at(lead + 390)), transform: 'scale(1, 1)'},
+        ...(at(lead + 390) < 1 ? [{offset: 1, transform: 'scale(1, 1)'}] : []),
+      ], {duration: T}));
     }
     if (fresh) {
       const cs = getComputedStyle(row), h = box.height + 'px';
@@ -145,14 +165,18 @@
       const open = horizontal ? {flexBasis: cs.flexBasis, minWidth: '0px', paddingLeft: cs.paddingLeft, paddingRight: cs.paddingRight}
         : {height: h, paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom};
       animations.push(run(row, [{offset: 0, ...closed, easing: curves.move}, {offset: at(340), ...open}, {offset: 1, ...open}]));
-      // A wipe, not a fade: the text is revealed from the impact by a clip.
+      // Crisp text wipe revealed from the impact edge (no fade).
       for (const part of parts) {
-        animations.push(run(part, [{offset: 0, clipPath: 'inset(0 100% 0 0)'}, {offset: at(530), clipPath: 'inset(0 100% 0 0)', easing: curves.out},
-          {offset: Math.min(1, at(770)), clipPath: 'inset(0 0 0 0)'}, ...(at(770) < 1 ? [{offset: 1, clipPath: 'inset(0 0 0 0)'}] : [])]));
+        animations.push(run(part, [
+          {offset: 0, clipPath: 'inset(0 100% 0 0)'},
+          {offset: at(515), clipPath: 'inset(0 100% 0 0)', easing: curves.out},
+          {offset: Math.min(1, at(740)), clipPath: 'inset(0 0% 0 0)'},
+          ...(at(740) < 1 ? [{offset: 1, clipPath: 'inset(0 0% 0 0)'}] : []),
+        ]));
       }
     }
     let done = false;
-    const foleyTimer = squash ? setTimeout(() => window.AtelierFoley?.seat?.(), lead + 80) : 0;
+    const foleyTimer = squash ? setTimeout(() => window.AtelierFoley?.seat?.(), lead + 82) : 0;
     const dispose = () => {
       if (done) return; done = true;
       clearTimeout(foleyTimer);
@@ -161,6 +185,38 @@
     };
     seating.set(row, dispose); drains.add(dispose);
     Promise.all(animations.map(a => a.finished)).then(dispose, dispose);
+  }
+
+  // Coordinated recoil for a landing asset-handoff flight on .sb-item, .workspace-slot, or summary strip.
+  function catchBounce(row) {
+    if (!row?.isConnected || typeof row.animate !== 'function') return;
+    if (window.AtelierMotion?.isExpressive ? !window.AtelierMotion.isExpressive() : (reduced() || document.hidden)) return;
+    if (!row.getClientRects().length) return;
+    const isRow = row.matches?.('.sb-item, .workspace-slot');
+    const thumb = isRow ? row.querySelector('.sb-thumb, .workspace-slot-visual') : null;
+    const grid = document.getElementById('grid-area')?.getBoundingClientRect();
+    const box = row.getBoundingClientRect();
+    const dir = grid && grid.width && grid.left > box.left ? -1 : 1;
+    const segEase = 'cubic-bezier(0.22, 1, 0.36, 1)';
+    const rowFrames = [
+      {transform: 'translate3d(0px, 0px, 0px) scale(1, 1)', offset: 0, easing: segEase},
+      {transform: `translate3d(${dir * 4}px, 0px, 0px) scale(1.03, 0.97)`, offset: 0.28, easing: segEase},
+      {transform: `translate3d(${-dir * 1.2}px, 0px, 0px) scale(0.99, 1.01)`, offset: 0.64, easing: segEase},
+      {transform: 'translate3d(0px, 0px, 0px) scale(1, 1)', offset: 1},
+    ];
+    if (window.AtelierMotion?.animate) {
+      window.AtelierMotion.animate(row, rowFrames, {duration: 360, easing: 'linear'}, 'catch-bounce');
+      if (thumb) {
+        window.AtelierMotion.animate(thumb, [
+          {transform: 'scale(1, 1)', offset: 0, easing: segEase},
+          {transform: 'scale(0.80, 1.24)', offset: 0.22, easing: segEase},
+          {transform: 'scale(1.08, 0.94)', offset: 0.56, easing: segEase},
+          {transform: 'scale(1, 1)', offset: 1},
+        ], {duration: 380, easing: 'linear'}, 'catch-thumb');
+      }
+    } else {
+      row.animate(rowFrames, {duration: 360, easing: 'linear'});
+    }
   }
   // A removed slot leaves the live controls immediately; its inert copy completes the tray's fold.
   // Callers keep the disposer so a project switch, filter or Undo can clear an old departure.
@@ -361,7 +417,7 @@
       play(wipe,[{clipPath:'inset(0 0 0 0)'},{clipPath:'inset(0 0 0 100%)'}],120); setTimeout(()=>wipe.remove(),140);
     }
   }
-  function empty(host, title, description='') {
+  function empty(host, title, description='', {hop = true} = {}) {
     host.classList.add('polish-empty');
     const art=document.createElementNS('http://www.w3.org/2000/svg','svg'); art.setAttribute('viewBox','0 0 96 64'); art.setAttribute('aria-hidden','true');
     art.innerHTML='<path d="M12 18h23l9 8h40v28H12Z M12 42h72 M25 18V9h44v17 M34 18h26 M42 32h12 M48 26v12" fill="none" stroke="currentColor" stroke-width="1.5"/>';
@@ -369,7 +425,7 @@
     const detail=document.createElement('span'); detail.textContent=description;
     host.replaceChildren(art,text,detail);
     // The still glyph stands in for the outline drawing, which stays as the fallback.
-    window.AtelierEmptyGlyph?.mount(host);
+    window.AtelierEmptyGlyph?.mount(host, 'info', {hop});
   }
   function importStart(items) {
     const host=document.getElementById('import-segments'); if (!host) return;
@@ -430,6 +486,194 @@
       set(next) { rangeValueDesc.set.call(this, next); if (this.type === 'range') syncRange(this); },
     });
   }
+  const confirmStates = new WeakMap();
+  const activeConfirms = new Set();
+  function clearConfirm(btn) {
+    const state = confirmStates.get(btn);
+    if (!state) return;
+    clearTimeout(state.timer);
+    state.cleanupSparks?.();
+    state.check?.remove();
+    if (state.hiddenIcon) state.hiddenIcon.style.display = state.prevDisplay;
+    if (state.changedPosition) btn.style.position = state.prevPosition;
+    if (state.hadConfirmed) btn.dataset.confirmed = state.prevConfirmed;
+    else delete btn.dataset.confirmed;
+    confirmStates.delete(btn);
+    activeConfirms.delete(btn);
+  }
+  function clearAllConfirms() {
+    for (const btn of [...activeConfirms]) clearConfirm(btn);
+  }
+  function confirmAction(button) {
+    if (!(button instanceof Element) || !button.isConnected) return;
+    if (!window.AtelierMotion?.isExpressive?.()) return;
+    clearConfirm(button);
+    const existingIcon = button.querySelector(':scope > svg:not([data-confirm-check]), :scope > i[data-lucide]');
+    const check = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    check.setAttribute('viewBox', '0 0 24 24');
+    check.setAttribute('fill', 'none');
+    check.setAttribute('stroke', 'currentColor');
+    check.setAttribute('stroke-width', '2.8');
+    check.setAttribute('stroke-linecap', 'round');
+    check.setAttribute('stroke-linejoin', 'round');
+    check.setAttribute('aria-hidden', 'true');
+    check.dataset.confirmCheck = 'true';
+    check.innerHTML = '<polyline points="20 6 9 17 4 12"></polyline>';
+    const state = {
+      hadConfirmed: button.hasAttribute('data-confirmed'),
+      prevConfirmed: button.dataset.confirmed,
+      hiddenIcon: null,
+      prevDisplay: '',
+      changedPosition: false,
+      prevPosition: '',
+      check,
+      cleanupSparks: null,
+      timer: 0,
+    };
+    button.dataset.confirmed = 'true';
+    if (existingIcon) {
+      const box = existingIcon.getBoundingClientRect();
+      const size = Math.max(14, Math.min(22, Math.round(box.width || 16)));
+      check.setAttribute('width', String(size));
+      check.setAttribute('height', String(size));
+      state.hiddenIcon = existingIcon;
+      state.prevDisplay = existingIcon.style.display;
+      existingIcon.style.display = 'none';
+      existingIcon.before(check);
+    } else {
+      check.classList.add('is-badge');
+      if (getComputedStyle(button).position === 'static') {
+        state.changedPosition = true;
+        state.prevPosition = button.style.position;
+        button.style.position = 'relative';
+      }
+      button.append(check);
+    }
+    const rect = button.getBoundingClientRect();
+    const iconRect = check.getBoundingClientRect();
+    const cx = iconRect.width ? iconRect.left + iconRect.width / 2 : rect.left + rect.width / 2;
+    const cy = iconRect.height ? iconRect.top + iconRect.height / 2 : rect.top + rect.height / 2;
+    if (window.AtelierMotion?.springs?.frames) {
+      const frames = window.AtelierMotion.springs.frames(v => ({
+        transform: `scale(${(0.4 + 0.6 * v).toFixed(4)})`,
+      }), {preset: 'bouncy', steps: 20});
+      window.AtelierMotion.animate(check, frames, {duration: 360, easing: 'linear'}, 'confirm-pop');
+    }
+    state.cleanupSparks = window.AtelierMotion?.sparks?.burst?.({
+      x: cx, y: cy, count: 4, radius: 22,
+      colours: ['var(--status-complete, #419145)', 'var(--energy-emerald, #00C868)', 'var(--energy-sky, #69C9FF)', 'var(--energy-amber, #FFD014)'],
+      host: button.closest('dialog[open]') || undefined,
+    }) || null;
+    window.AtelierFoley?.pop?.();
+    state.timer = setTimeout(() => clearConfirm(button), 450);
+    confirmStates.set(button, state);
+    activeConfirms.add(button);
+  }
+
+  function nudge(target, direction = 'undo') {
+    if (!(target instanceof Element) || !target.isConnected) return;
+    if (!window.AtelierMotion?.isExpressive?.() || !window.AtelierMotion?.springs?.frames) return;
+    const sign = direction === 'redo' ? 1 : -1;
+    const frames = window.AtelierMotion.springs.frames(v => ({
+      translate: `${(sign * 8 * (1 - v)).toFixed(2)}px 0`,
+      scale: (0.97 + 0.03 * v).toFixed(4),
+    }), {preset: 'snappy', steps: 18});
+    window.AtelierMotion.animate(target, frames, {duration: 280, easing: 'linear'}, 'history-nudge');
+    window.AtelierFoley?.pop?.();
+  }
+
+  const bannerStates = new WeakMap();
+  const clearBannerState = banner => {
+    const prev = bannerStates.get(banner);
+    if (!prev) return;
+    bannerStates.delete(banner);
+    prev();
+  };
+  function bannerToggle(banner, visible) {
+    if (!(banner instanceof Element)) return;
+    const show = Boolean(visible);
+    clearBannerState(banner);
+    if (!window.AtelierMotion?.isExpressive?.()) {
+      banner.hidden = !show;
+      return;
+    }
+    if (show) {
+      const wasHidden = banner.hidden;
+      banner.hidden = false;
+      if (wasHidden && banner.getClientRects().length && window.AtelierMotion?.springs?.frames) {
+        const frames = window.AtelierMotion.springs.frames(v => ({
+          clipPath: `inset(${Math.max(0, (1 - v) * 100).toFixed(1)}% -12px -12px -12px)`,
+          translate: `0 ${((v - 1) * 100).toFixed(1)}%`,
+        }), {preset: 'snappy', steps: 20});
+        const anim = window.AtelierMotion.animate(banner, frames, {duration: 300, easing: 'linear'}, 'banner-toggle');
+        if (anim) {
+          const dispose = () => {
+            if (bannerStates.get(banner) === dispose) bannerStates.delete(banner);
+            drains.delete(dispose);
+            try { anim.cancel(); } catch (_) {}
+          };
+          bannerStates.set(banner, dispose);
+          drains.add(dispose);
+          anim.finished.then(() => {
+            if (bannerStates.get(banner) === dispose) bannerStates.delete(banner);
+            drains.delete(dispose);
+          }, dispose);
+        }
+      }
+      return;
+    }
+    if (banner.hidden) return;
+    const rect = banner.getBoundingClientRect();
+    banner.hidden = true;
+    if (!rect.width || !rect.height || typeof banner.animate !== 'function') return;
+    const ghost = banner.cloneNode(true);
+    ghost.hidden = false;
+    ghost.inert = true;
+    ghost.setAttribute('aria-hidden', 'true');
+    ghost.dataset.bannerGhost = 'true';
+    ghost.classList.remove('notice-banner');
+    for (const node of [ghost, ...ghost.querySelectorAll('*')]) {
+      for (const attr of [...node.attributes]) {
+        if (attr.name === 'id' || attr.name === 'name' || attr.name === 'role' || attr.name.startsWith('aria-') || (node !== ghost && attr.name.startsWith('data-'))) {
+          node.removeAttribute(attr.name);
+        }
+      }
+    }
+    const cs = getComputedStyle(banner);
+    Object.assign(ghost.style, {
+      position: 'fixed', left: `${rect.left}px`, top: `${rect.top}px`,
+      width: `${rect.width}px`, height: `${rect.height}px`,
+      margin: '0', display: cs.display, alignItems: cs.alignItems, gap: cs.gap,
+      padding: cs.padding, background: cs.background, borderBottom: cs.borderBottom,
+      color: cs.color, font: cs.font, overflow: 'hidden', pointerEvents: 'none',
+      zIndex: 'calc(var(--studio-layer-float, 150) + 10)',
+    });
+    document.body.append(ghost);
+    let anim = null, timer = 0, cleaned = false;
+    const dispose = () => {
+      if (cleaned) return;
+      cleaned = true;
+      clearTimeout(timer);
+      if (bannerStates.get(banner) === dispose) bannerStates.delete(banner);
+      drains.delete(dispose);
+      try { anim?.cancel(); } catch (_) {}
+      ghost.remove();
+    };
+    bannerStates.set(banner, dispose);
+    drains.add(dispose);
+    try {
+      anim = ghost.animate([
+        {clipPath: 'inset(0 0 0 0)', transform: 'translate3d(0, 0, 0)'},
+        {clipPath: 'inset(0 0 100% 0)', transform: 'translate3d(0, -100%, 0)'},
+      ], {duration: 160, easing: 'cubic-bezier(0.3, 0, 1, 1)', fill: 'forwards'});
+      anim.finished.then(dispose, dispose);
+      timer = setTimeout(dispose, 220);
+    } catch (_) { dispose(); }
+  }
+
+  window.addEventListener('atelier:preferences', () => { if (!window.AtelierMotion?.isExpressive?.()) clearAllConfirms(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) clearAllConfirms(); });
+  window.addEventListener('pagehide', clearAllConfirms);
   window.addEventListener('pagehide', () => { rangeObserver.disconnect(); });
-  window.AtelierPolish=Object.freeze({count,sample,samplePalette,accent,artwork,fly,seat,foldAway,swapImage,sidebarBefore,sidebarAfter,swatchesBefore,swatchesAfter,empty,importStart,importProgress,startup,startupDone,play,leave});
+  window.AtelierPolish=Object.freeze({count,sample,samplePalette,accent,artwork,fly,seat,catchBounce,foldAway,swapImage,sidebarBefore,sidebarAfter,swatchesBefore,swatchesAfter,empty,importStart,importProgress,startup,startupDone,play,leave,confirmAction,nudge,bannerToggle});
 })();

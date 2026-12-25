@@ -20,6 +20,8 @@ Each Colour ID uses its own costume chooser entry. Inspect the body, rig and idl
 
 When a costume has its own body but appears to be missing shared equipment, compare the stock actor's exact mesh references against **Body parts & weapons**. Check both the initial pose and manual selection. A separate ability mesh can be missing from the picker even when a version of the weapon is already part of the body; do not auto-equip a duplicate.
 
+The capture probe fits each frozen pose to its own visible bounds and waits for a submitted frame. Compare shape and attachments across views. The framing can change with the pose, so pixel height alone cannot establish a scale difference. If the model changes or the WebGL context is lost during readback, retake the affected view.
+
 For each captured form, populate `review.<form>` in `checkpoint.json` using verdicts `matched`, `difference`, or `not verified`:
 
 ```json

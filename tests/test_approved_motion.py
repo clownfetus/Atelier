@@ -98,3 +98,32 @@ class ApprovedMotionTest(unittest.TestCase):
           AtelierContinuity.closeEditor(overlay);
         }''')
         self.assertFalse(exact.evaluate('el => document.activeElement === el'))
+
+    def test_from_card_uses_expressive_280ms_spring_and_question_pops(self):
+        page = self.page
+        page.set_content("""<div id=grid-area><button class=card style="width:120px;height:120px">Card</button></div>
+            <div id=material-overlay class=overlay><div class=mat-modal style="width:500px;height:400px"></div></div>
+            <div id=question class=north-question style="width:240px;height:80px">Confirm?</div>""")
+        page.add_script_tag(path=GUI / "motion" / "springs.js")
+        page.evaluate("""() => {
+          window.AtelierMotionPolicy = {mode: () => 'full', query: () => matchMedia('(prefers-reduced-motion: reduce)')};
+          window.AtelierNorthStar = {mode: () => 'full'};
+        }""")
+        page.add_script_tag(path=GUI / "north-continuity.js")
+        result = page.evaluate("""() => {
+          const overlay = document.getElementById('material-overlay');
+          const card = document.querySelector('.card');
+          AtelierNorthContinuity.fromCard(overlay, card);
+          const modalAnim = overlay.querySelector('.mat-modal').getAnimations()[0];
+          const q = document.getElementById('question');
+          AtelierNorthContinuity.acknowledge(q);
+          const qAnim = q.getAnimations()[0];
+          return {
+            modalDur: modalAnim?.effect.getTiming().duration,
+            qDur: qAnim?.effect.getTiming().duration,
+            qHasScale: !!qAnim?.effect.getKeyframes().some(f => f.scale || String(f.transform || '').includes('scale')),
+          };
+        }""")
+        self.assertEqual(result['modalDur'], 280, result)
+        self.assertEqual(result['qDur'], 280, result)
+        self.assertTrue(result['qHasScale'], result)

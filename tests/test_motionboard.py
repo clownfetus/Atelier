@@ -181,6 +181,70 @@ class MotionboardTests(unittest.TestCase):
         self.assertFalse(self.path().exists())
         self.assertEqual(result['groups'][0]['stops'],result['groups'][0]['original_stops'])
 
+    def test_transport_and_stop_spring_pop_behavior(self):
+        root = Path(__file__).resolve().parents[1]
+        script = (
+            "const fs=require('fs'),vm=require('vm'),assert=require('assert');"
+            "const state={mode:'full',palette:'studio',hidden:false,reduced:false,forced:false};"
+            "const w={AtelierMotion:{},"
+            "AtelierMotionPolicy:{mode:()=>state.mode,query:()=>({get matches(){return state.reduced||state.forced;},addEventListener(){}})},"
+            "matchMedia:q=>({get matches(){return q.includes('forced')?state.forced:state.reduced;},addEventListener(){}}),"
+            "document:{get hidden(){return state.hidden;},documentElement:{dataset:{get palette(){return state.palette;},get motionMode(){return state.mode;}}},addEventListener(){},querySelectorAll:()=>[],createElement:tag=>({tag,className:'',style:{cssText:''},attrs:{},children:[],isConnected:true,setAttribute(k,v){this.attrs[k]=v;},remove(){this.removed=true;},animate(kf,opts){this.kf=kf;this.opts=opts;return {finished:Promise.resolve(),cancel(){}};}}),},"
+            "addEventListener(){},MutationObserver:class{observe(){}}};"
+            "w.window=w;vm.createContext(w);"
+            f"vm.runInContext(fs.readFileSync({json.dumps(str(root / 'gui/motion/springs.js'))},'utf8'),w);"
+            f"const mb=fs.readFileSync({json.dumps(str(root / 'gui/vfx-motionboard.js'))},'utf8');"
+            f"const aud=fs.readFileSync({json.dumps(str(root / 'gui/audio-studio.js'))},'utf8');"
+            # Extract real functions from vfx-motionboard.js and audio-studio.js.
+            "const mbFn=mb.slice(mb.indexOf('function popTransportButton('),mb.indexOf('function setPlaying('));"
+            "const audFn=aud.slice(aud.indexOf('function popPlayButton('),aud.indexOf('async function togglePlay('));"
+            "const ring={isConnected:true,animate(kf,opts){calls.push({name:'ring',kf,opts});return {finished:Promise.resolve(),cancel(){}};}};"
+            "const core={isConnected:true,animate(kf,opts){calls.push({name:'core',kf,opts});return {finished:Promise.resolve(),cancel(){}};}};"
+            "const selStop={isConnected:true,transform:'translate(50 50)',querySelector:s=>s==='.mb-key-ring'?ring:s==='.mb-key-core'?core:null};"
+            "const calls=[];"
+            "const playBtn={isConnected:true,animate(kf,opts){calls.push({name:'btn',kf,opts});return {finished:Promise.resolve(),cancel(){}};}};"
+            "w.rows=new Map([['k1',{svg:{querySelector:s=>s==='.mb-key-selected'?selStop:null}}]]);"
+            "w.WAVE_INSET=10;"
+            "const stops=[[[1,2,3,4]]];w.stops=stops;"
+            "vm.runInContext(mbFn+audFn,w);"
+            # Motionboard transport bounce: 0.84 -> 1.12 -> 1, pure ease-out easing, curve untouched.
+            "const aMb=w.popTransportButton(playBtn);"
+            "assert(aMb && calls[0].kf[0].transform==='scale(0.84)' && calls[0].kf[1].transform==='scale(1.12)' && calls[0].kf.at(-1).transform==='scale(1)');"
+            "assert(!String(calls[0].opts.easing).includes('linear('),'must not double-apply linear() spring token');"
+            # Selected stop pops strokeWidth ONLY (never CSS transform), curve data untouched.
+            "calls.length=0;const popped=w.popSelectedStop('k1');"
+            "assert.strictEqual(popped,selStop);assert.strictEqual(calls.length,2);"
+            "for(const c of calls){for(const f of c.kf){assert('strokeWidth' in f);assert(!('transform' in f));}}"
+            "assert.strictEqual(selStop.transform,'translate(50 50)');"
+            "assert.deepStrictEqual(stops,[[[1,2,3,4]]]);"
+            # Audio Studio Play button bounce leaves playback state untouched.
+            "calls.length=0;const aAud=w.popPlayButton(playBtn);"
+            "assert(aAud && calls[0].kf[0].transform==='scale(0.84)' && calls[0].kf[1].transform==='scale(1.12)' && calls[0].kf.at(-1).transform==='scale(1)');"
+            # Audio Studio seek-point ring clamps Y inside [14, height-14] and defaults to 50%.
+            "const appended=[];"
+            "const wrap={isConnected:true,clientWidth:300,clientHeight:108,querySelectorAll:()=>[],appendChild(n){appended.push(n);}};"
+            "w.popSeekPoint(wrap,0.5,4);"
+            "assert(appended[0].style.cssText.includes('top:14.0px') && appended[0].style.cssText.includes('box-sizing:border-box'));"
+            "w.popSeekPoint(wrap,0.5,106);"
+            "assert(appended[1].style.cssText.includes('top:94.0px'));"
+            "w.popSeekPoint(wrap,0.5);"
+            "assert(appended[2].style.cssText.includes('top:50%'));"
+            "w.popSeekPoint(wrap,0.5,54);"
+            "assert(appended[3].style.cssText.includes('top:54.0px'));"
+            # Calm and High Contrast suppress all 4 pops with zero DOM insertions.
+            "for(const patch of [{mode:'calm'},{mode:'full',palette:'contrast'}]){"
+            "  Object.assign(state,patch);"
+            "  const before=appended.length;"
+            "  assert.strictEqual(w.popTransportButton(playBtn),null);"
+            "  assert.strictEqual(w.popSelectedStop('k1'),null);"
+            "  assert.strictEqual(w.popPlayButton(playBtn),null);"
+            "  assert.strictEqual(w.popSeekPoint(wrap,0.5,54),null);"
+            "  assert.strictEqual(appended.length,before);"
+            "}"
+        )
+        result = subprocess.run(['node', '-e', script], capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
 
 if __name__=='__main__':
     unittest.main()

@@ -181,6 +181,25 @@ class InstalledAssetLabelsTest(unittest.TestCase):
             self.assertTrue(costume['hero_fallback'])
             self.assertEqual(catalogue.identity_entries()['1001']['forms']['1'], 'Cooked Form')
 
+    def test_installed_colour_names_use_their_own_item_and_actor(self):
+        def row(key, actor=None, identifier=None):
+            return _row(key+'0', Identifier=identifier or [], ShowActorClass=_soft(
+                f'Characters/1001/{actor or key}/{actor or key}_ShowBP'))
+
+        skins = _table(
+            row('1001002', identifier=_fields(HeroID='1001', SkinID='002', ShapeID='0')),
+            row('1001003'),  # A colour whose identifier struct is empty in the gallery table.
+            row('1001004', actor='1001001'),
+            row('1001005', identifier=_fields(HeroID='1020', SkinID='005')),
+            row('1001006'),  # No installed directory.
+        )
+        indexed = {f'characters/1001/100100{i}/materials/mi_body.uasset': () for i in range(1,6)}
+        names = {'123_Customize_ST': {f'MarvelItemTable_ps100100{i}_ItemName': f'Colour {i}'
+                                     for i in range(2,7)}}
+        result = asset_labels._inventory_names({'skin':skins}, names, indexed)
+        self.assertEqual({key:item['name'] for key,item in result.items()},
+                         {'1001002':'Colour 2', '1001003':'Colour 3'})
+
     def test_expected_table_decode_failure_recovers_without_a_game_patch(self):
         spray = asset_labels._TABLES['spray']
         plate = asset_labels._TABLES['nameplate']

@@ -64,21 +64,27 @@
   left: 8px;
   top: 0;
   width: 3px;
-  height: 0;
+  height: 24px;
+  transform-origin: top left;
   border-radius: 2px;
   background: var(--acc);
   pointer-events: none;
   z-index: 2;
-  will-change: transform, height;
-  transition: transform 170ms var(--studio-easing-register, cubic-bezier(0.22, 1, 0.36, 1)),
-              height 170ms var(--studio-easing-register, cubic-bezier(0.22, 1, 0.36, 1));
+  will-change: transform;
+  transition: transform 170ms var(--studio-easing-register, cubic-bezier(0.22, 1, 0.36, 1));
 }
 .cmd-rail[hidden] {
   display: none;
 }
 :root[data-motion-mode="off"] .cmd-rail,
+:root[data-palette="contrast"] .cmd-rail,
 :root[data-motion="reduce"] .cmd-rail {
   transition: none;
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) .cmd-rail {
+    transition: transform 200ms var(--spring-snappy);
+  }
 }
 
 .cmd-preview {
@@ -184,6 +190,7 @@
   border-color: var(--border);
   border-left-color: var(--acc);
 }
+.cmd-list.has-rail .cmd-item:hover,
 .cmd-list.has-rail .cmd-item.is-active {
   border-left-color: transparent;
 }

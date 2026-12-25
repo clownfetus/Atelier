@@ -336,4 +336,189 @@ class IdleDiscovery(unittest.TestCase):
             self.assertEqual([row['is_lobby_idle'] for row in choices], [True, False])
 
 
+class WorkbenchMotion(unittest.TestCase):
+    ROOT = Path(__file__).resolve().parents[1]
+
+    def _run_node(self, script):
+        import subprocess
+        result = subprocess.run(['node', '-e', script], capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def _spring_harness(self):
+        springs = json.dumps(str(self.ROOT / 'gui/motion/springs.js'))
+        return (
+            "const fs=require('fs'),vm=require('vm'),assert=require('assert');"
+            "const state={mode:'full',palette:'studio',hidden:false,reduced:false,forced:false};"
+            "const w={AtelierMotion:{},"
+            "AtelierMotionPolicy:{mode:()=>state.mode,allows:t=>t<=(state.mode==='full'?3:state.mode==='calm'?1:0),query:()=>({get matches(){return state.reduced||state.forced;},addEventListener(){}})},"
+            "matchMedia:q=>({get matches(){return q.includes('forced')?state.forced:state.reduced;},addEventListener(){}}),"
+            "document:{get hidden(){return state.hidden;},documentElement:{dataset:{get palette(){return state.palette;},set palette(v){state.palette=v;},get motionMode(){return state.mode;},set motionMode(v){state.mode=v;}}},addEventListener(){},querySelectorAll:()=>[]},"
+            "addEventListener(){},MutationObserver:class{observe(){}}};"
+            "w.window=w;vm.createContext(w);"
+            f"vm.runInContext(fs.readFileSync({springs},'utf8'),w);"
+        )
+
+    def test_model_arrival_spring_behavior(self):
+        vp_path = json.dumps(str(self.ROOT / 'gui/viewport.js'))
+        self._run_node(
+            self._spring_harness()
+            + f"const src=fs.readFileSync({vp_path},'utf8');"
+            "const start=src.indexOf('let modelArrival = null;');"
+            "const end=src.indexOf('function cutModelArrivalIfDisallowed()',start);"
+            "assert(start>=0 && end>start,'arrival block missing');"
+            "let now=1000,capturing=false,invalidations=0,rafCalls=0;"
+            "const modelRoot={scale:{x:1,y:1,z:1,set(x,y,z){this.x=x;this.y=y;this.z=z;},setScalar(v){this.x=this.y=this.z=v;}}};"
+            "w.modelRoot=modelRoot;w.inited=true;w.inspection={capturing:()=>capturing};"
+            "w.performance={now:()=>now};w.invalidateFrame=()=>{invalidations++;};"
+            "w.requestAnimationFrame=()=>{rafCalls++;return 1;};"
+            "vm.runInContext(src.slice(start,end),w);"
+            # Fresh expressive reveal animates 0.95 -> ~1.0027 -> 1.0 over 280 ms using existing loop (zero extra rAF).
+            "w.triggerModelArrivalSpring();"
+            "assert.strictEqual(rafCalls,0,'arrival must not spawn its own rAF');"
+            "assert.strictEqual(invalidations,1);"
+            "let peak=0,s0=null;"
+            "for(let dt=0;dt<=280;dt+=7){"
+            "  const active=w.advanceModelArrival(1000+dt);"
+            "  if(dt===0){s0=modelRoot.scale.x;assert.strictEqual(active,true);}"
+            "  peak=Math.max(peak,modelRoot.scale.x);"
+            "  if(dt===280)assert.strictEqual(active,false);"
+            "}"
+            "assert(Math.abs(s0-0.95)<1e-9,'start scale '+s0);"
+            "assert(peak>1.0 && peak<=1.01,'peak '+peak);"
+            "assert.deepStrictEqual([modelRoot.scale.x,modelRoot.scale.y,modelRoot.scale.z],[1,1,1]);"
+            # withUnscaledModel measures at (1,1,1) and restores mid-arrival scale.
+            "now=2000;w.triggerModelArrivalSpring();w.advanceModelArrival(2020);"
+            "const mid=modelRoot.scale.x;assert(mid>0.95 && mid<1.01);"
+            "const seen=w.withUnscaledModel(()=>[modelRoot.scale.x,modelRoot.scale.y,modelRoot.scale.z]);"
+            "assert.deepStrictEqual(seen,[1,1,1]);"
+            "assert.strictEqual(modelRoot.scale.x,mid);"
+            # Capture resets synchronously and refuses to start.
+            "capturing=true;assert.strictEqual(w.advanceModelArrival(2040),false);"
+            "assert.deepStrictEqual([modelRoot.scale.x,modelRoot.scale.y,modelRoot.scale.z],[1,1,1]);"
+            "w.triggerModelArrivalSpring();assert.strictEqual(w.advanceModelArrival(2050),false);"
+            "capturing=false;"
+            # Contrast, Calm, and Off cut arrival immediately to (1,1,1).
+            "for(const patch of [{palette:'contrast'},{mode:'calm'},{mode:'off'}]){"
+            "  Object.assign(state,{mode:'full',palette:'studio'});"
+            "  now=3000;w.triggerModelArrivalSpring();w.advanceModelArrival(3020);"
+            "  assert(modelRoot.scale.x!==1);"
+            "  Object.assign(state,patch);"
+            "  assert.strictEqual(w.advanceModelArrival(3040),false);"
+            "  assert.deepStrictEqual([modelRoot.scale.x,modelRoot.scale.y,modelRoot.scale.z],[1,1,1]);"
+            "}"
+            # Verify call-site guards: variantCarry/angleRequest never replay; pose/mesh swap reset.
+            "assert(src.includes('if (!intent?.variantCarry) triggerModelArrivalSpring();'));"
+            "assert(src.includes('if (!angleRequest) triggerModelArrivalSpring();'));"
+            "const selIdx=src.indexOf('function selectPreviewMesh('),refIdx=src.indexOf('async function refreshAssemblyMeshes(');"
+            "assert(src.slice(selIdx,selIdx+80).includes('resetModelArrival()'));"
+            "assert(src.slice(refIdx,refIdx+80).includes('resetModelArrival()'));"
+        )
+
+    def test_camera_spring_overshoot_and_settle_behavior(self):
+        insp_path = json.dumps(str(self.ROOT / 'gui/viewport-inspection.js'))
+        self._run_node(
+            self._spring_harness()
+            + f"const src=fs.readFileSync({insp_path},'utf8');"
+            "const camFnStart=src.indexOf('const cameraMotionAllowed = () =>');"
+            "const camFnEnd=src.indexOf('const effects =',camFnStart);"
+            "const updStart=src.indexOf('function finishCamera(complete = true)');"
+            "const updEnd=src.indexOf('function weightedSettle(',updStart);"
+            "const runStart=src.indexOf('function updateCamera()');"
+            "const runEnd=src.indexOf('function updateAxes()',runStart);"
+            "assert(camFnStart>=0 && updStart>=0 && runStart>=0,'camera functions missing');"
+            "class Vec3{"
+            "  constructor(x=0,y=0,z=0){this.x=x;this.y=y;this.z=z;}"
+            "  copy(v){this.x=v.x;this.y=v.y;this.z=v.z;return this;}"
+            "  add(v){this.x+=v.x;this.y+=v.y;this.z+=v.z;return this;}"
+            "  lerpVectors(a,b,t){this.x=a.x+(b.x-a.x)*t;this.y=a.y+(b.y-a.y)*t;this.z=a.z+(b.z-a.z)*t;return this;}"
+            "  normalize(){const l=Math.hypot(this.x,this.y,this.z)||1;this.x/=l;this.y/=l;this.z/=l;return this;}"
+            "  applyQuaternion(){return this;}multiplyScalar(s){this.x*=s;this.y*=s;this.z*=s;return this;}"
+            "}"
+            "let lastSlerpT=null;"
+            "class Quat{copy(){return this;}slerpQuaternions(_a,_b,t){lastSlerpT=t;return this;}}"
+            "let now=0,arrivalResets=0;"
+            "w.reducedMotion={get matches(){return state.reduced;}};"
+            "w.forcedColorsMq={get matches(){return state.forced;}};"
+            "w.capture=null;w.weightedMotion=null;w.cameraMove=null;"
+            "w.reviewMotionAllowed=()=>state.mode==='full'&&!state.hidden&&!state.reduced&&!state.forced;"
+            "w.api={resetModelArrival:()=>{arrivalResets++;}};"
+            "w.camera={position:new Vec3(),up:new Vec3(0,1,0),quaternion:new Quat()};"
+            "w.controls={target:new Vec3(),enableDamping:true,update(){}};"
+            "w._arcOrientation=new Quat();w._arcOffset=new Vec3();w._arcBack=new Vec3(0,0,1);"
+            "w._yAxis=new Vec3(0,1,0);w._weightedOff=new Vec3();"
+            "w.performance={now:()=>now};"
+            "vm.runInContext(src.slice(camFnStart,camFnEnd)+src.slice(updStart,updEnd)+src.slice(runStart,runEnd),w);"
+            # Expressive Full linear frame() move: overshoot in (1, 1.02] and exact settle at 340 ms.
+            "now=0;w.cameraMove={start:0,from:new Vec3(0,0,0),to:new Vec3(10,0,0),fromTarget:new Vec3(0,0,0),target:new Vec3(2,0,0),fromUp:new Vec3(0,1,0),up:new Vec3(0,1,0),damping:true,spring:true};"
+            "let peak=0;for(let t=0;t<=340;t+=10){now=t;w.updateCamera();if(w.cameraMove)peak=Math.max(peak,w.camera.position.x/10);}"
+            "assert(peak>1.0 && peak<=1.02,'linear camera overshoot '+peak);"
+            "assert.strictEqual(w.cameraMove,null);"
+            "assert.strictEqual(w.camera.position.x,10);assert.strictEqual(w.controls.target.x,2);"
+            # Expressive Full arc preset move: slerp overshoot in (1, 1.02] and exact settle at 340 ms.
+            "now=0;lastSlerpT=null;w.cameraMove={start:0,to:new Vec3(0,0,5),target:new Vec3(0,0,0),up:new Vec3(0,1,0),damping:true,spring:true,arc:{from:new Quat(),to:new Quat(),distance:5}};"
+            "let arcPeak=0;for(let t=0;t<340;t+=10){now=t;w.updateCamera();arcPeak=Math.max(arcPeak,lastSlerpT);}"
+            "now=340;w.updateCamera();"
+            "assert(arcPeak>1.0 && arcPeak<=1.02,'arc overshoot '+arcPeak);"
+            "assert.strictEqual(w.cameraMove,null);assert.strictEqual(w.camera.position.z,5);"
+            # Mid-flight Full -> Calm keeps the captured spring flag without jumping curves.
+            "state.mode='full';now=0;w.cameraMove={start:0,from:new Vec3(0,0,0),to:new Vec3(10,0,0),fromTarget:new Vec3(0,0,0),target:new Vec3(0,0,0),fromUp:new Vec3(0,1,0),up:new Vec3(0,1,0),damping:true,spring:true};"
+            "now=170;w.updateCamera();const fullMid=w.camera.position.x;"
+            "state.mode='calm';w.updateCamera();const calmSameTick=w.camera.position.x;"
+            "assert(Math.abs(fullMid-calmSameTick)<1e-9,'mid-flight curve jumped '+fullMid+' vs '+calmSameTick);"
+            # Calm mode falls back to monotonic cubic ease (<= 1.0, 260 ms) when started in Calm.
+            "state.mode='calm';now=0;w.cameraMove={start:0,from:new Vec3(0,0,0),to:new Vec3(10,0,0),fromTarget:new Vec3(0,0,0),target:new Vec3(0,0,0),fromUp:new Vec3(0,1,0),up:new Vec3(0,1,0),damping:true,spring:false};"
+            "let calmPeak=0;for(let t=0;t<=260;t+=10){now=t;w.updateCamera();calmPeak=Math.max(calmPeak,w.camera.position.x/10);}"
+            "assert(calmPeak<=1.0+1e-9,'calm overshot '+calmPeak);assert.strictEqual(w.cameraMove,null);"
+            # Contrast / Off snap immediately to exact target.
+            "for(const patch of [{palette:'contrast'},{mode:'off'}]){"
+            "  Object.assign(state,{mode:'full',palette:'studio'});"
+            "  w.cameraMove={start:0,from:new Vec3(0,0,0),to:new Vec3(7,0,0),fromTarget:new Vec3(0,0,0),target:new Vec3(1,0,0),fromUp:new Vec3(0,1,0),up:new Vec3(0,1,0),damping:true,spring:true};"
+            "  Object.assign(state,patch);now=10;w.updateCamera();"
+            "  assert.strictEqual(w.cameraMove,null);assert.strictEqual(w.camera.position.x,7);"
+            "}"
+            # Verify capture and orbit-start reset hooks exist on viewport-inspection.js.
+            "assert(src.includes('if (captured || canonical || capture) api.resetModelArrival?.();'));"
+            "assert(src.includes(\"controls.addEventListener('start', () => { api.resetModelArrival?.();\"));"
+        )
+
+    def test_worklight_accelerating_curve_and_swatch_pop_behavior(self):
+        wl_path = json.dumps(str(self.ROOT / 'gui/assembly-worklight.js'))
+        css_path = json.dumps(str(self.ROOT / 'gui/assembly.css'))
+        self._run_node(
+            self._spring_harness()
+            + f"const wlSrc=fs.readFileSync({wl_path},'utf8').replace(/export function /g,'function ');"
+            f"const css=fs.readFileSync({css_path},'utf8');"
+            "const calls=[];"
+            "const makeEl=(rect,extra={})=>({isConnected:true,getBoundingClientRect:()=>rect,animate(kf,opts){calls.push({el:this,kf,opts});return {finished:Promise.resolve(),cancel(){}};},...extra});"
+            "const matRect={left:10,top:20,width:27,height:27};"
+            "const texRect={left:100,top:200,width:118,height:140};"
+            "const headingRect={left:300,top:40,width:160,height:24};"
+            "const swatch=makeEl(matRect,{name:'swatch'});"
+            "const preview=makeEl({left:108,top:208,width:100,height:65},{name:'preview'});"
+            "const texCard=makeEl(texRect,{name:'texCard',querySelector:sel=>sel==='.assembly-texture-preview'?preview:null});"
+            "const body={querySelector:sel=>sel.includes('assembly-material-swatch')?swatch:null,querySelectorAll:sel=>sel==='.assembly-texture-card'?[texCard]:[]};"
+            "vm.runInContext(wlSrc,w);"
+            # Matching material swatch pops with delay.
+            "const a1=w.popWorklightTarget(body,matRect,'material',140);"
+            "assert(a1 && calls.length===1 && calls[0].el===swatch && calls[0].opts.delay===140);"
+            "assert.strictEqual(calls[0].kf[0].transform,'scale(1)');"
+            "assert.strictEqual(calls[0].kf.at(-1).transform,'scale(1)');"
+            # Matching texture card pops its preview element.
+            "const a2=w.popWorklightTarget(body,texRect,'texture',0);"
+            "assert(a2 && calls.length===2 && calls[1].el===preview);"
+            # Non-matching rect (colour-regions heading) skips popping any swatch.
+            "assert.strictEqual(w.popWorklightTarget(body,headingRect,'material',0),null);"
+            "assert.strictEqual(calls.length,2);"
+            # Calm and High Contrast block popping.
+            "state.mode='calm';assert.strictEqual(w.popWorklightTarget(body,matRect,'material',0),null);"
+            "state.mode='full';state.palette='contrast';assert.strictEqual(w.popWorklightTarget(body,matRect,'material',0),null);"
+            "assert.strictEqual(calls.length,2);"
+            # CSS uses accelerating curve cubic-bezier(0.55, 0, 0.15, 1) (slower start than studio-easing, arrives by 73%).
+            "assert(css.includes('assembly-worklight-travel var(--worklight-duration) cubic-bezier(0.55, 0, 0.15, 1)'));"
+            "function bezY(xT,x1,y1,x2,y2){let lo=0,hi=1;for(let i=0;i<40;i++){const t=(lo+hi)/2,x=3*(1-t)**2*t*x1+3*(1-t)*t**2*x2+t**3;if(x<xT)lo=t;else hi=t;}const t=(lo+hi)/2;return 3*(1-t)**2*t*y1+3*(1-t)*t**2*y2+t**3;}"
+            "assert(bezY(0.25,0.55,0,0.15,1)<bezY(0.25,0.2,0,0,1));"
+            "assert(bezY(0.73,0.55,0,0.15,1)>=0.95);"
+        )
+
+
 if __name__=='__main__': unittest.main()

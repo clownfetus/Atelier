@@ -38,8 +38,9 @@ _GAMBIT_POLE = re.compile(
 BLADE_SHARED_DAGGER_SKINS = {'1044301', '1044302'}
 _NAMOR_SHARED_TRIDENT_SKINS = frozenset({'1045500', '1045501', '1045502', '1045503'})
 
+DRACULA_GREATSWORD = 'characters/1071/1071001/weapons/sword/meshes/sk_wp_1071001_sword'
 _SHARED_SHOW_WEAPONS = {
-    '1071002': 'characters/1071/1071001/weapons/sword/meshes/sk_wp_1071001_sword',
+    '1071002': DRACULA_GREATSWORD,
     '1067002': 'characters/1067/1067001/weapons/necrosword02/meshes/sk_wp_1067001_sword',
 }
 _PENI_LAUNCHER = re.compile(r'Characters/1042/(1042\d{3})/Weapons/Launcher_([LR])/Meshes/SK_WP_\1_Launcher_\2', re.I)
@@ -69,7 +70,11 @@ _STAR_LORD_GUN = re.compile(
 )
 _PANTHER_SOVEREIGN_BODY = 'Characters/1026/1026301/Meshes/SK_1026_1026301'
 _MAGNETO_RING = re.compile(
-    r'Characters/1037/1037001/Weapons/Ring/Meshes/SK_WP_1037001_Ring(?:_Lobby)?', re.I,
+    r'Characters/1037/(?:1037001/Weapons/Ring/Meshes/SK_WP_1037001_Ring(?:_Lobby)?'
+    r'|1037003/Weapon/Ring/Meshes/SK_WP_1037003_Ring)', re.I,
+)
+_NIGHTCRAWLER_SWORD = re.compile(
+    r'Characters/1068/(106800[35])/Weapons/Swords/Meshes/SK_WP_\1_Sword', re.I,
 )
 _HOOD_PISTOL = re.compile(
     r'Characters/1066/(1066\d{3})/Weapons/Gun_([LR])/Meshes/SK_WP_\1_Gun_\2', re.I,
@@ -131,6 +136,10 @@ _MANUAL_WEAPONS = {
     'characters/1029/1029002/weapons/hovertofull/shield/meshes/sk_wp_1029002_shield',
     # Bed-Stuy's entrance uses a utility pole. The standing body has its bow.
     'characters/1021/1021302/weapons/hovertofull/utilitypole/meshes/sk_wp_1021302_utilitypole001',
+    # Jingle Belle's slingshot belongs to the entrance alongside the gifts.
+    'characters/1065/1065002/weapons/hovertofull/slingshot/meshes/sk_1065002_slingshot001',
+    # The standing clip uses the left-hand sword. Sword02 is a combat prop.
+    *(f'characters/1068/{skin}/weapons/sword02/meshes/sk_wp_{skin}_sword02' for skin in ('1068003', '1068005')),
     _PUNK_RAGE_HANDGUN + '_01',
     # Green Scar's gameplay actor equips Banner's handgun. Hulk's scene props are optional.
     *(f'characters/1011/1011501/weapons/10111/{prop}/meshes/sk_wp_1011501_{prop}'
@@ -146,6 +155,8 @@ _MANUAL_WEAPONS = {
     'characters/1067/1067300/weapons/sickle/meshes/sk_wp_1067300_sickle',
     # Magneto uses the detached cannon as an ability prop.
     'characters/1037/1037001/weapons/powerfulironccannon/meshes/sk_wp_1037001_powerfulironccannon',
+    # The Doomsday standing actor inherits a hidden sword and wears the ring.
+    'characters/1037/1037003/weapon/sword/meshes/sk_wp_1037003_sword',
     # Moon Knight holds the crescents integrated into his body mesh.
     'characters/1030/1030001/weapons/emotes/scepter/meshes/sk_wp_10305032100_scepter',
     'characters/1030/1030001/weapons/moonblade/meshes/sk_wp_1030001_moonblade',
@@ -156,7 +167,21 @@ _MANUAL_WEAPONS = {
 }
 
 
+def is_stock_cap_shield(game_rel):
+    return game_rel.casefold() == 'characters/1022/1022001/weapons/shield/meshes/wp_1022001_shield'
+
+
+def is_nightcrawler_sword(game_rel):
+    return bool(_NIGHTCRAWLER_SWORD.fullmatch(game_rel))
+
+
 def body_attachment(game_rel):
+    if is_nightcrawler_sword(game_rel):
+        # Both tabs use the ShowBP standing clip with the same body socket.
+        return {'socket': 'weapon_l', 'anchor': 'Root'}
+    if is_stock_cap_shield(game_rel):
+        # The stock ShowBP places the component here, above the left hand.
+        return {'socket': 'wp_con_l_pos', 'anchor': 'Shield_Root'}
     if is_phoenix_force(game_rel) or is_squirrel_companion(game_rel):
         return {'socket': 'root', 'anchor': 'root'}
     if side := star_lord_gun_side(game_rel):
@@ -407,7 +432,18 @@ def skin_meshes(skin_id):
                     if part['shape'] == '0' and part['kind'] == 'weapon'
                     and (side := star_lord_gun_side(part['game_rel'])) and side not in sides}
             own.extend(_indexed_meshes(skin_id, sorted(guns)))
-    if skin_id in ('1037005', '1037500') and any(row['kind'] == 'body' for row in own):
+    if skin_id in ('1022001', '1022102') and any(row['kind'] == 'body' for row in own):
+        from atelier.handlers.costume_components import installed_components
+
+        # This older rig uses WP_ without SK_. Only the resolved Shield
+        # component is eligible, never every WP_ file under the character.
+        for part in installed_components(skin_id):
+            path = part['game_rel']
+            if part['shape'] == '0' and part['kind'] == 'weapon' and is_stock_cap_shield(path):
+                own.append({'name': path.rsplit('/', 1)[-1], 'game_rel': path, 'kind': 'weapon',
+                            'auto_equip': True, 'attachment': body_attachment(path), 'preview_label': 'Shield'})
+                break
+    if skin_id in ('1037003', '1037005', '1037500') and any(row['kind'] == 'body' for row in own):
         from atelier.handlers.costume_components import installed_components
 
         for part in installed_components(skin_id):
@@ -966,6 +1002,27 @@ def _preview_material_override(source, record, material):
     return entry[0][:-7] if entry else None
 
 
+def _afterglow_wrap(mesh, binding, arrays):
+    """Match the three inherited wrap sections, never the adjacent jewellery."""
+    if (not arrays or binding.get('mapping_error') or binding.get('shared_slots')
+            or binding.get('mapping_via') == 'ambiguous'
+            or not re.fullmatch(r'Characters/1015/1015802/Meshes/SK_1015_1015802(?:_Lobby)?', mesh, re.I)):
+        return False
+    # Both 1015803 actors omit the same three overrides. The base costume's
+    # FullSkin shows this wrap, whereas Afterglow's own art leaves it off.
+    lobby = mesh.casefold().endswith('_lobby')
+    folder = 'Materials/Lobby' if lobby else 'Materials'
+    expected = {
+        16: ('05_02', '06' if lobby else '07'),
+        17: ('05_03', '05'),
+        18: ('06_01', '07' if lobby else '06'),
+    }.get(binding.get('slot_index'))
+    return bool(expected and binding.get('slot_name') == 'MI_1015802_Equip_' + expected[0]
+                and binding.get('game_rel') == f'Characters/1015/1015802/{folder}/MI_1015802_Equip_{expected[1]}'
+                and all(len(row) >= 20 and row[15] == f'Characters/1015/1015803/{folder}/MI_1015803_Equip'
+                        and not any(row[16:19]) for row in arrays))
+
+
 def _stock_bindings(game_rel):
     """Use installed slot identities without opening or exporting a preview mesh."""
     from atelier import import_server
@@ -1037,6 +1094,9 @@ def material_bindings(skin_id, meshes, *, stock_slots=False):
             material = binding.get('game_rel')
             if component_arrays:
                 _apply_component_material(binding, component_arrays)
+            if not stock_slots and skin_id == '1015803' and _afterglow_wrap(gr, binding, component_arrays):
+                # Reuse the viewer's integrated section toggle. No saved visibility change.
+                binding.update(preview_ability_weapon=True, preview_optional_wrap=True)
             if (material and foreign_mesh and not any(component_arrays) and not binding.get('mapping_error')
                     and (weapon_dye := _daredevil_weapon_material(skin_id, record, material, candidates))):
                 binding.update(game_rel=weapon_dye, material_set_override=True)

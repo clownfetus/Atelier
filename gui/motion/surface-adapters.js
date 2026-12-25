@@ -10,9 +10,22 @@
     startupHost=document.createElement('span');startupHost.className='startup-glyph';startupHost.setAttribute('aria-hidden','true');splash.prepend(startupHost);
     try{startupGlyph=AtelierMotion.glyph.mount(startupHost,{state:'busy'});}catch(_){startupGlyph=null;startupHost.remove();startupHost=null;return;}
     splash.dataset.launch='true';
-    if(AtelierMotionPolicy.allows(3)&&!document.hidden)window.AtelierLogoEntranceUI?.holdStartup();
+    if(document.documentElement.hasAttribute('data-boot-active'))splash.dataset.bootWaiting='true';
+    if(AtelierMotionPolicy.allows(3)&&!document.hidden&&!window.AtelierLogoEntranceUI?.bootPlayed?.())window.AtelierLogoEntranceUI?.holdStartup();
   };
-  api.startupDone=()=>{try{startupGlyph?.destroy();}catch(_){}startupGlyph=null;startupHost?.remove();startupHost=null;window.AtelierLogoEntranceUI?.startupDone();};
+  api.startupDone=()=>{try{startupGlyph?.destroy();}catch(_){}startupGlyph=null;startupHost?.remove();startupHost=null;const splash=document.getElementById('startup-splash');if(splash)delete splash.dataset.bootWaiting;window.AtelierLogoEntranceUI?.startupDone();};
+  window.addEventListener('atelier:boot-done',()=>{
+    const splash=document.getElementById('startup-splash');
+    if(!splash)return;
+    const waiting=splash.dataset.bootWaiting==='true';
+    delete splash.dataset.bootWaiting;
+    if(waiting&&window.AtelierMotion?.isExpressive?.()){
+      window.AtelierMotion.animate(splash,[
+        {opacity:0.86,transform:'translateY(6px) scale(0.985)'},
+        {opacity:1,transform:'translateY(0px) scale(1)'},
+      ],{duration:220,easing:'cubic-bezier(0.16, 1, 0.3, 1)'},'startup-handoff');
+    }
+  });
   // Containers that couldn't be read: the X, still, at Stage, in place of the notice's own small glyph. The text is unchanged.
   api.indexFailure=notice=>{
     const host=document.createElement('span');host.className='index-failure-glyph';host.setAttribute('aria-hidden','true');notice.prepend(host);

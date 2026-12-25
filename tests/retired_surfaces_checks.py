@@ -64,6 +64,41 @@ def run_retired_surfaces_checks(context, url, report, checks):
                                             summary=False, moving=False, cleaned=True), arrival
         checks.append('The tray marks one new path or an existing excluded edit without moving the thumbnail, tick or row')
 
+        # 2A: Landing ownership yields .north-trace when a flight claims the arrival, plus canonical audio piece.
+        ownership = tab.evaluate("""async () => {
+          const prevTheme = document.documentElement.getAttribute('data-theme');
+          const readAudio = theme => {
+            if (theme === null) document.documentElement.removeAttribute('data-theme');
+            else document.documentElement.setAttribute('data-theme', theme);
+            const svg = AtelierMotion.microPiece('audio', 16);
+            document.body.append(svg);
+            const meta = {piece: svg.dataset.piece, colour: getComputedStyle(svg).color};
+            svg.remove();
+            return meta;
+          };
+          const audioMeta = readAudio(prevTheme);
+          const audioDark = readAudio('dark');
+          const audioLight = readAudio('light');
+          if (prevTheme === null) document.documentElement.removeAttribute('data-theme');
+          else document.documentElement.setAttribute('data-theme', prevTheme);
+          const hasClaim = typeof AtelierAIMotion.claimTrayLanding === 'function';
+          let tracedWhileClaimed = -1;
+          if (hasClaim) {
+            AtelierAIMotion.claimTrayLanding('Fixture/MI_Fixture', 1200);
+            await refreshSidebarEntry('Fixture/MI_Fixture', 'Material fixture', '', {
+              token:'m', game_rel:'Fixture/MI_Fixture', name:'Material fixture', file_type:'material', selected:false,
+            });
+            tracedWhileClaimed = document.querySelectorAll('.sb-item[data-token="m"] .north-trace').length;
+          }
+          return {theme: prevTheme, audioMeta, audioDark, audioLight, hasClaim, tracedWhileClaimed};
+        }""")
+        assert ownership['audioDark'] == {'piece': 'audio', 'colour': 'rgb(170, 152, 232)'}, ownership
+        assert ownership['audioLight'] == {'piece': 'audio', 'colour': 'rgb(117, 92, 180)'}, ownership
+        expected_audio = ownership['audioLight'] if ownership['theme'] == 'light' else ownership['audioDark']
+        assert ownership['audioMeta'] == expected_audio, ownership
+        assert ownership['hasClaim'] and ownership['tracedWhileClaimed'] == 0, ownership
+        checks.append('Claimed flight landings suppress duplicate .north-trace and audio microPiece uses #AA98E8 (dark) / #755CB4 (light)')
+
         # A changed texture opens down over the old one, never blending, and leaves nothing behind (P4b.7).
         swap = tab.evaluate("""async () => {
           const pixel = colour => {

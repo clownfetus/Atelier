@@ -96,15 +96,48 @@ def run_fullskin_checks(context, url, report, checks):
         expect(mesh_image).to_have_css('object-fit', 'contain')
         expect(mesh_image).to_have_css('object-position', '50% 50%')
         expect(mesh_image).to_have_js_property('complete', True)
-        for size in ('128', '156', '196', '236'):
-            page.locator('#library-size').select_option(size)
-            assert mesh_image.evaluate('''(img, size) => {
+        # The intended Full-mode card spring changes visual, not layout, width.
+        # Measure both explicitly, including a live hover, without changing the
+        # shared context's persisted appearance preferences.
+        page.wait_for_selector('#atelier-boot-stage', state='detached')
+        appearance = page.evaluate('''() => {
+          const root = document.documentElement;
+          const previous = {mode: root.dataset.motionMode, palette: root.dataset.palette};
+          root.dataset.motionMode = 'full';
+          if (root.dataset.palette === 'contrast') root.dataset.palette = 'studio';
+          return previous;
+        }''')
+        def check_geometry(size, hovered):
+            geometry = mesh_image.evaluate('''img => {
               const cover = img.closest('.card-thumb').getBoundingClientRect(),
-                    box = img.getBoundingClientRect(), card = img.closest('.card').getBoundingClientRect();
-              return img.naturalWidth > 0 && Math.abs(cover.width - box.width) < 1 &&
-                Math.abs(cover.height - box.height) < 1 && Math.abs(card.width - size) < 1;
-            }''', int(size))
-        checks.append('The Meshes folder centres its exact FullSkin cutout without clipping at all four card sizes')
+                    box = img.getBoundingClientRect(), card = img.closest('.card');
+              return {loaded: img.naturalWidth > 0, cover: cover.toJSON(), image: box.toJSON(),
+                      layoutWidth: card.offsetWidth, visualWidth: card.getBoundingClientRect().width};
+            }''')
+            assert geometry['loaded'], geometry
+            assert geometry['layoutWidth'] == size, geometry
+            assert abs(geometry['visualWidth'] - size * (1.015 if hovered else 1)) < 1, geometry
+            for axis in ('width', 'height', 'x', 'y'):
+                assert abs(geometry['cover'][axis] - geometry['image'][axis]) < 1, geometry
+
+        try:
+            for size in ('128', '156', '196', '236'):
+                page.mouse.move(0, 0)
+                page.locator('#library-size').select_option(size)
+                expect(mesh_card).to_have_css('transform', 'none')
+                check_geometry(int(size), False)
+                mesh_card.hover()
+                expect(mesh_card).to_have_css('transform', 'matrix(1.015, 0, 0, 1.015, 0, -3)')
+                check_geometry(int(size), True)
+        finally:
+            page.mouse.move(0, 0)
+            page.evaluate('''previous => {
+              const root = document.documentElement;
+              for (const [key, value] of [['motionMode', previous.mode], ['palette', previous.palette]]) {
+                if (value == null) delete root.dataset[key]; else root.dataset[key] = value;
+              }
+            }''', appearance)
+        checks.append('The Meshes folder centres its exact FullSkin cutout without clipping at all four card sizes, at rest and during the Full-mode hover spring')
 
         page.evaluate("pushNav({path:''})")
         prior_requests = len(requests)

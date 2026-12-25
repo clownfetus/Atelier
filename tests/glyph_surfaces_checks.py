@@ -260,6 +260,11 @@ def run_glyph_surfaces_checks(page, context, url, report, checks):
         tab.evaluate("document.querySelectorAll('#toast-area .toast').forEach(el=>el.remove())")
         tab.evaluate("toast('Plain warning', 'warning', 60000)")
         assert tab.locator('#toast-area .toast.warning [data-atelier-motion=glyph][data-glyph-state=warning]').count() == 1
+        # Wait for the toast's entrance spring and glyph pop so we measure the settled 31 × 20 CSS slot.
+        tab.wait_for_function("""() => {
+          const toast = document.querySelector('#toast-area .toast.warning');
+          return !!toast && toast.getAnimations({subtree: true}).every(a => a.animationName === 'toast-timer');
+        }""", timeout=4000)
         assert tab.evaluate("(()=>{const r=document.querySelector('#toast-area .toast.warning [data-atelier-motion=glyph]').getBoundingClientRect();return [r.width,r.height]})()") == [31, 20]
         assert tab.locator('#toast-area .toast.warning svg.lucide').count() == 1
         for state in ('success', 'warning', 'error'):
@@ -301,7 +306,8 @@ def run_glyph_surfaces_checks(page, context, url, report, checks):
             await new Promise(resolve => setTimeout(resolve, 50));
             if (svg.innerHTML !== first || svg.getAnimations().length) return false;
           }
-          return true;
+          const host = document.querySelector(selector);
+          return host.getAnimations({subtree: true}).length === 0;
         }""", still_glyph)
         tab.locator('#search-scope').click()
         tab.locator('#search-input').fill('no such asset anywhere')

@@ -199,6 +199,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
 
   function stopPlayback({ keepPosition = false } = {}) {
     closeSkim();
+    dlg?.querySelectorAll('.as-seek-pop').forEach(node => node.remove());
     state.auditionTime = keepPosition ? auditionPosition() : 0;
     pendingSeek = null;
     ++audioVersion;
@@ -513,10 +514,55 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     }, 100);
   }
 
+  function popPlayButton(btn = dlg?.querySelector('#as-play-btn')) {
+    const motion = window.AtelierMotion;
+    if (!motion?.isExpressive?.() || typeof motion.animate !== 'function' || !btn?.isConnected) return null;
+    return motion.animate(btn, [
+      { transform: 'scale(0.84)', offset: 0 },
+      { transform: 'scale(1.12)', offset: 0.42 },
+      { transform: 'scale(0.985)', offset: 0.74 },
+      { transform: 'scale(1)', offset: 1 },
+    ], {
+      duration: 320,
+      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+    }, 'as-play-pop');
+  }
+
+  function popSeekPoint(wrap, fraction, localY = null) {
+    const motion = window.AtelierMotion;
+    if (!motion?.isExpressive?.() || typeof motion.animate !== 'function' || !wrap?.isConnected) return null;
+    wrap.querySelectorAll('.as-seek-pop').forEach(node => node.remove());
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(fraction) ? fraction : 0));
+    const usableW = Math.max(1, (wrap.clientWidth || 0) - WAVE_INSET * 2);
+    const x = WAVE_INSET + clamped * usableW;
+    const h = wrap.clientHeight || 0;
+    const topCss = Number.isFinite(localY) && h > 0
+      ? `${Math.max(14, Math.min(Math.max(14, h - 14), localY)).toFixed(1)}px`
+      : '50%';
+    const pop = document.createElement('span');
+    pop.className = 'as-seek-pop';
+    pop.setAttribute('aria-hidden', 'true');
+    pop.style.cssText = `position:absolute;box-sizing:border-box;left:${x.toFixed(1)}px;top:${topCss};width:12px;height:12px;border-radius:999px;border:2px solid var(--acc);pointer-events:none;transform-origin:center;transform:translate(-50%,-50%);will-change:transform,opacity;z-index:3;`;
+    wrap.appendChild(pop);
+    const anim = motion.animate(pop, [
+      { transform: 'translate(-50%, -50%) scale(0.45)', opacity: 0.95, offset: 0 },
+      { transform: 'translate(-50%, -50%) scale(1.45)', opacity: 0.55, offset: 0.55 },
+      { transform: 'translate(-50%, -50%) scale(1.9)', opacity: 0, offset: 1 },
+    ], {
+      duration: 320,
+      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+    }, 'as-seek-pop');
+    if (!anim) { pop.remove(); return null; }
+    const cleanup = () => pop.remove();
+    anim.finished.then(cleanup, cleanup);
+    return anim;
+  }
+
   async function togglePlay() {
     closeSkim();
     const el = ensureAudioEl();
     if (!el.paused && !el.error) {
+      popPlayButton();
       state.auditionTime = auditionPosition();
       ++auditionRevision;
       el.pause();
@@ -527,6 +573,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       setPlaybackIssue('No preview audio is available for this recording yet.');
       return;
     }
+    popPlayButton();
     if (el.ended || auditionPosition() >= auditionDuration()) {
       state.auditionTime = 0;
       if (el.readyState && el.dataset.srcKey === auditionKey()) el.currentTime = 0;
@@ -1106,6 +1153,26 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     dlg.querySelector('#as-save-btn')?.append(pulse);
   }
 
+  function flySavedClip(gameRel, project) {
+    const motion = window.AtelierAssetHandoff;
+    if (!dlg?.open || !motion?.enabled?.()) return;
+    const fromEl = dlg.querySelector('#as-save-btn') || dlg.querySelector('#as-wave-card');
+    const toEl = [dlg.querySelector('#as-cat-edited'), dlg.querySelector('#as-review'), dlg.querySelector('#as-status')]
+      .find(el => el && motion.visiblePoint?.(el, {clip: [dlg]}));
+    const from = fromEl && motion.visiblePoint?.(fromEl, {clip: [dlg]});
+    const to = toEl && motion.visiblePoint?.(toEl, {clip: [dlg]});
+    if (!from || !to || Math.hypot(to.x - from.x, to.y - from.y) < 12) return;
+    motion.fly({
+      piece: 'audio', from, to, host: dlg, destination: gameRel, targetEl: toEl,
+      valid: () => {
+        if (!dlg?.open || !toEl?.isConnected || project !== window.atelierProject?.()) return false;
+        const pt = motion.visiblePoint?.(toEl, {clip: [dlg]});
+        return !!pt && Math.hypot(pt.x - to.x, pt.y - to.y) <= 2;
+      },
+      observe: [dlg, toEl],
+    });
+  }
+
   async function saveCurrentClip() {
     const context = clipContext();
     const { clip, project, current, sameProject } = context;
@@ -1160,7 +1227,10 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
           : 'Applied to project. Review your mod to export it.');
         renderStage();
         if (!newerReplacement && newerMix) queueMix();
-        if (!newerReplacement && !newerMix) pulseSavedClip();
+        if (!newerReplacement && !newerMix) {
+          pulseSavedClip();
+          flySavedClip(clip.game_rel, project);
+        }
       }
       if (sameProject()) notify('Audio edit applied to project', 'success');
       await refreshClipSources(context);
@@ -2347,7 +2417,10 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       if (!e.isPrimary || e.button !== 0 || wrap.dataset.seekAvailable !== 'true') return;
       stopSkimSample();
       wrap.setPointerCapture(e.pointerId);
-      seekPointer(e);
+      const r = wrap.getBoundingClientRect();
+      const frac = (e.clientX - r.left - WAVE_INSET) / Math.max(1, r.width - WAVE_INSET * 2);
+      seekToFraction(frac);
+      popSeekPoint(wrap, frac, e.clientY - r.top);
     });
     wrap.addEventListener('pointermove', e => {
       if (wrap.hasPointerCapture(e.pointerId)) seekPointer(e);

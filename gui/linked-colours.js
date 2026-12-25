@@ -41,6 +41,8 @@
     const edit = get('#lc-edit'), preview = get('#lc-preview'), choices = get('#lc-choices');
     const status = get('[role=status]'), back = get('#lc-back'), save = get('#lc-save'), close = get('#lc-close');
     const unlink = get('#lc-unlink');
+    const noMatches = element('p', 'No saved colours match. Clear the filter to see all colours.');
+    noMatches.setAttribute('role','status');
     let data, reviewing, stopTrace, busy = false;
     const checked = new Map();
     const live = () => dialog.open && atelierProject() === project;
@@ -114,6 +116,8 @@
       if (!data.targets.length) choices.append(element('p',
         'Save a texture recolour, material colour or colour curve in Effects first. Hand-painted textures stay separate.'));
       if (data.skipped.length) choices.append(element('p','Skipped changed or unreadable files · ' + data.skipped.join(', ')));
+      noMatches.hidden = true;
+      choices.append(noMatches);
       note();
     }
     function showReview(result) {
@@ -160,6 +164,7 @@
         const result = await AtelierJobs.run(endpoint + (applying ? '/apply' : '/preview'), {
           method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),project
         });
+        if (applying && result.ok && result.saved) window.AtelierMaterialBall?.invalidate(project);
         if (!live()) return;
         if (!result.ok) throw Error(result.error || 'Could not update linked colours.');
         lock(false);
@@ -182,7 +187,13 @@
     };
     search.oninput = () => {
       const query = search.value.trim().toLowerCase();
-      for (const line of choices.querySelectorAll('[data-match]')) line.hidden = !line.dataset.match.includes(query);
+      const rows = choices.querySelectorAll('[data-match]');
+      let count = 0;
+      for (const line of rows) {
+        line.hidden = !line.dataset.match.includes(query);
+        if (!line.hidden) count++;
+      }
+      noMatches.hidden = !rows.length || count > 0;
     };
     status.textContent = 'Reading saved colours…';
     document.body.append(dialog);

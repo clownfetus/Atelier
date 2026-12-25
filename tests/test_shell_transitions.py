@@ -288,6 +288,28 @@ class ShellTransitionsTest(unittest.TestCase):
         expect(page.locator('#patch-radar-banner')).to_be_hidden(timeout=1500)
         self.assertFalse(page.evaluate('AtelierPatchRadar.lastScan().needs_attention'))
 
+    def test_patch_radar_banner_uses_banner_toggle_when_available(self):
+        page = self.page
+        page.set_content('<div id="patch-radar-banner" hidden><span id="patch-radar-banner-summary"></span></div>')
+        page.evaluate("""() => {
+            window.toggles = [];
+            window.AtelierPolish = {
+                bannerToggle(el, show) { window.toggles.push([el.id, show]); el.hidden = !show; }
+            };
+            window.atelierProject = () => 'Costume';
+            window.atelierFetch = async () => ({json: async () => ({
+                ok: true, needs_attention: true, changed: [{name: 'Fixture'}]
+            })});
+        }""")
+        self.load_script('patch-radar.js')
+        page.evaluate('AtelierPatchRadar.checkQuiet()')
+        expect(page.locator('#patch-radar-banner')).to_be_visible()
+        page.evaluate('AtelierPatchRadar.hideBanner()')
+        self.assertEqual(page.evaluate('window.toggles'), [
+            ['patch-radar-banner', True],
+            ['patch-radar-banner', False],
+        ])
+
 
 
     def load_panel(self, panel, script, end_marker):

@@ -19,7 +19,22 @@
     return animation;
   }
   function acknowledge(node) {
-    if (mode() === 'full') move(node, [{translate:'0 4px'}, {translate:'0 0'}], 150);
+    if (mode() !== 'full') return;
+    if (window.AtelierMotion?.isExpressive?.() && window.AtelierMotion?.springs?.frames) {
+      const frames = window.AtelierMotion.springs.frames(v => ({
+        translate: `0 ${((1 - v) * 10).toFixed(2)}px`,
+        scale: (0.90 + 0.10 * v).toFixed(4),
+      }), {preset: 'pop', steps: 20});
+      const animation = node.animate(frames, {duration: 280, easing: 'linear'});
+      stop(node);
+      tracked.set(node, animation);
+      animation.onfinish = animation.oncancel = () => {
+        if (tracked.get(node) === animation) tracked.delete(node);
+      };
+      window.AtelierFoley?.pop?.();
+      return;
+    }
+    move(node, [{translate:'0 4px'}, {translate:'0 0'}], 150);
   }
   // Deliberate jumps already moved focus; acknowledge the destination without
   // moving either the control or its focus ring. The next interaction wins.
@@ -47,7 +62,9 @@
     stop(node);
     const final = node?.offsetHeight;
     if (!initial || !final || Math.abs(initial - final) < 2 || node.scrollHeight > final + 1) return;
-    move(node, [{height:initial+'px'}, {height:final+'px'}], 180);
+    const delta = Math.max(0, final - initial);
+    if (!delta) return;
+    move(node, [{clipPath:`inset(0 0 ${delta}px 0)`}, {clipPath:'inset(0)'}], 180);
   }
   function fromCard(overlay, card) {
     const panel = overlay.querySelector('.mat-modal');
@@ -60,30 +77,30 @@
     const left = Math.max(0, x - from.width/2), right = Math.max(0, to.width-x-from.width/2);
     const top = Math.max(0, y - from.height/2), bottom = Math.max(0, to.height-y-from.height/2);
     overlay.dataset.northOpen = '';
-    const animation = move(panel, [
-      {clipPath:`inset(${top}px ${right}px ${bottom}px ${left}px round 14px)`},
-      {clipPath:'inset(0 round 14px)'}
-    ], 205);
+    let animation;
+    if (window.AtelierMotion?.isExpressive?.() && window.AtelierMotion?.springs?.frames) {
+      const frames = window.AtelierMotion.springs.frames(v => {
+        const k = Math.max(0, 1 - v);
+        return {
+          clipPath: `inset(${(top * k).toFixed(1)}px ${(right * k).toFixed(1)}px ${(bottom * k).toFixed(1)}px ${(left * k).toFixed(1)}px round 14px)`,
+          scale: (0.94 + 0.06 * v).toFixed(4),
+        };
+      }, {preset: 'pop', steps: 22});
+      stop(panel);
+      animation = panel.animate(frames, {duration: 280, easing: 'linear'});
+      tracked.set(panel, animation);
+      animation.onfinish = animation.oncancel = () => {
+        if (tracked.get(panel) === animation) tracked.delete(panel);
+      };
+      window.AtelierFoley?.pop?.();
+    } else {
+      animation = move(panel, [
+        {clipPath:`inset(${top}px ${right}px ${bottom}px ${left}px round 14px)`},
+        {clipPath:'inset(0 round 14px)'}
+      ], 205);
+    }
     if (!animation) delete overlay.dataset.northOpen;
   }
-  function trackSelection(group, selected) {
-    if (!group) return;
-    let previous = group.querySelector(selected);
-    new MutationObserver(() => {
-      const next = group.querySelector(selected);
-      if (previous === next) return;
-      previous = next;
-      // A tiny accent on the owning selection; the labels, focus ring and
-      // hit targets do not travel. Use the existing theme's accent.
-      if (mode() !== 'off') move(next, [
-        {boxShadow:'inset 0 -2px 0 var(--acc)'},
-        {boxShadow:'inset 0 -2px 0 transparent'},
-      ], 230);
-    }).observe(group,{subtree:true,attributes:true,attributeFilter:['aria-pressed','aria-current','aria-selected']});
-  }
-  trackSelection(document.getElementById('app-pages'), '[aria-current=page]');
-  trackSelection(document.querySelector('#viewport-inspect-tools .vp-segment'), '[aria-pressed=true]');
-  trackSelection(document.getElementById('settings-tabs'), '[aria-selected=true]');
   window.addEventListener('atelier:preferences', stopAll);
   window.addEventListener('pagehide', stopAll);
   document.addEventListener('visibilitychange', stopAll);

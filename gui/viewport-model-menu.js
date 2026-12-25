@@ -30,10 +30,12 @@ export function bindModelMenu(menu) {
       const measurement = ++layout;
       const live = () => generation === current && layout === measurement && menu.open;
       const {x, y, placement} = await ui.computePosition(anchor, panel, {
-        strategy: 'fixed', placement: 'bottom-end',
+        // Open towards the inspector. The middle of the canvas contains the
+        // selected model and the recovery action when every part is hidden.
+        strategy: 'fixed', placement: 'bottom-start',
         middleware: [
           ui.offset(10),
-          ui.flip({...bounds, fallbackPlacements: ['top-end', 'bottom-start', 'top-start']}),
+          ui.flip({...bounds, fallbackPlacements: ['top-start', 'bottom-end', 'top-end']}),
           ui.shift(bounds),
           ui.size({...bounds, apply({availableWidth, availableHeight}) {
             if (!live()) return;

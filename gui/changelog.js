@@ -5,7 +5,7 @@
   const panel = overlay.querySelector('.changelog-modal');
   const body = document.getElementById('changelog-body');
   const done = document.getElementById('changelog-done');
-  let request, info, ready = false, opened = false, opener;
+  let request, info, ready = false, opened = false, opener, shimmerTimer = 0;
 
   function inline(parent, value) {
     // Keep the small subset used by CHANGELOG.md. Markdown links become their labels;
@@ -113,6 +113,37 @@
     render(data);
     overlay.classList.add('active');
     body.scrollTop = 0;
+    if (window.AtelierMotion?.isExpressive?.() && window.AtelierMotion?.springs?.frames) {
+      const badge = document.getElementById('changelog-version');
+      if (badge) {
+        clearTimeout(shimmerTimer);
+        badge.classList.remove('is-shimmering');
+        void badge.offsetWidth;
+        badge.classList.add('is-shimmering');
+        shimmerTimer = setTimeout(() => { badge.classList.remove('is-shimmering'); shimmerTimer = 0; }, 560);
+        const badgeFrames = window.AtelierMotion.springs.frames(v => ({
+          scale: (0.84 + 0.16 * v).toFixed(4),
+          translate: `0 ${((1 - v) * 8).toFixed(2)}px`,
+        }), {preset: 'bouncy', steps: 20});
+        window.AtelierMotion.animate(badge, badgeFrames, {duration: 360, easing: 'linear'}, 'version-pop');
+      }
+      const bullets = [...document.querySelectorAll('#changelog-highlights > li')];
+      if (bullets.length) {
+        const bulletFrames = window.AtelierMotion.springs.frames(v => ({
+          translate: `${((1 - v) * 12).toFixed(2)}px 0`,
+          scale: (0.96 + 0.04 * v).toFixed(4),
+        }), {preset: 'snappy', steps: 14});
+        bullets.forEach((li, idx) => {
+          window.AtelierMotion.animate(li, bulletFrames, {
+            duration: 180,
+            delay: Math.min(idx * 40, 80),
+            easing: 'linear',
+            fill: 'backwards',
+          }, 'bullet-cascade');
+        });
+      }
+      window.AtelierFoley?.pop?.();
+    }
     document.addEventListener('keydown', keys, true);
     document.addEventListener('focusin', focus, true);
     done.focus();
@@ -121,6 +152,8 @@
   function dismiss() {
     if (!opened) return;
     opened = false;
+    clearTimeout(shimmerTimer); shimmerTimer = 0;
+    document.getElementById('changelog-version')?.classList.remove('is-shimmering');
     overlay.classList.remove('active');
     document.removeEventListener('keydown', keys, true);
     document.removeEventListener('focusin', focus, true);

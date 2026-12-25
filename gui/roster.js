@@ -524,6 +524,7 @@
       const open=document.createElement('button'); open.className='roster-open'; open.textContent='Open '+hero.name; open.addEventListener('click',()=>navigate?.(hero.path)); skins.append(open);
       for (const skin of hero.skins || []) {
         const tile=document.createElement('button'); tile.className='roster-skin'; tile.setAttribute('aria-label',skin.name);
+        tile.dataset.path=skin.path;
         const full=showFullSkin && cutout(skin);
         if(full||skin.icon||skin.badge){const icon=document.createElement('img');icon.className='roster-skin-icon';icon.alt='';icon.loading='lazy';icon.decoding='async';
           window.AtelierCatalogueArt.load(icon,[full,skin.icon,skin.badge]);tile.append(icon);}
@@ -551,6 +552,7 @@
     if(filter==='recent')shown.sort((a,b)=>recent.indexOf(a.path)-recent.indexOf(b.path));
     for (const hero of shown) {
       const button=document.createElement('button'); button.className='roster-portrait'; button.setAttribute('aria-pressed','false');
+      button.dataset.path=hero.path;
       const count=editCount(hero);button.classList.toggle('has-edits',count>0);
       button.title=hero.name;button.setAttribute('aria-label',hero.name);
       const artwork=document.createElement('div');artwork.className='roster-art';artwork.append(image(hero));
@@ -613,16 +615,28 @@
         inventoryTimer = setTimeout(() => loadCatalogue({identityOnly: true}), 1500);
         if (identityOnly) return;
       }
-      if (identityOnly && data) {
-        data = {...data, identities: result.identities};
+      if (identityOnly && data && result.heroes?.length === data.heroes.length &&
+          result.heroes.every((hero, i) => {
+            const old = data.heroes[i];
+            return hero.path === old.path && hero.skins?.length === old.skins?.length &&
+              !hero.skins?.some((skin, j) => skin.path !== old.skins[j].path);
+          })) {
+        data = {...data, identities: result.identities, identities_pending:false};
         window.AtelierCatalogueArt?.setIdentities(data);
         return;
       }
       data = result;
       window.AtelierCatalogueArt?.setIdentities(data);
       const restoreFocus = retry && retry === document.activeElement;
-      if (rebuild) host()?.replaceChildren();
+      // A completed inventory may add new costume tiles to a visible hero.
+      const root = host();
+      const focusPath = root?.contains?.(document.activeElement) && document.activeElement.dataset.path;
+      if (rebuild || identityOnly) root?.replaceChildren();
       render();
+      if (focusPath && requested) {
+        const same = [...root.querySelectorAll('[data-path]')].find(tile => tile.dataset.path === focusPath);
+        (same || root.querySelector('.roster-toggle'))?.focus();
+      }
       if (restoreFocus && requested) host()?.querySelector('.roster-toggle')?.focus();
     }).catch(() => {
       if (!data) { data = {heroes: []}; render(); }

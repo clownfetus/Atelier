@@ -5,12 +5,12 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const KINDS = [
-    ['texture', 'Textures', 'Each one goes into your Mod tray. Right-click it to open it in your image app.'],
+    ['texture', 'Textures', 'After adding a texture, right-click it in the Mod tray to open it in your image app.'],
     ['material', 'Materials', 'Select the material and its new textures together to keep their links when you export.'],
-    ['mesh', 'Meshes', 'Read only for now. Save the JSON to see what the mod changes.'],
-    ['animation', 'Animations', 'Read only for now. Save the JSON to see what the mod changes.'],
+    ['mesh', 'Meshes', 'Read only here. Save the JSON to see what the mod changes.'],
+    ['animation', 'Animations', 'Read only here. Save the JSON to see what the mod changes.'],
     ['sound', 'Sounds', "Read only for now. Atelier can't play or add sounds yet."],
-    ['effect', 'Effects', 'Read only for now. Save the JSON to see what the mod changes.'],
+    ['effect', 'Effects', 'Read only here. Save the JSON to see what the mod changes.'],
     ['data', 'Data', 'Read only.'],
     ['config', 'Config files', 'Read only. Config files change game settings rather than assets.'],
     ['other', 'Other files', 'Read only.'],
@@ -212,14 +212,14 @@
     return ['readonly', asset.in_game ? "Replaces the game's file." : 'New in this mod.'];
   }
 
-  function assetRow(asset) {
+  function assetRow(asset, updateSelection) {
     const [state, text] = status(asset);
     const row = el('li', 'at-modopen-asset'); row.dataset.state = state; row.dataset.id = asset.id;
     const check = el('span', 'at-modopen-check');
     if (asset.editable) {
       const box = el('input'); box.type = 'checkbox'; box.checked = selected.has(asset.id); box.disabled = busy;
       box.setAttribute('aria-label', 'Add ' + asset.name + ' to your Mod tray');
-      box.addEventListener('change', () => { box.checked ? selected.add(asset.id) : selected.delete(asset.id); renderFoot(); });
+      box.addEventListener('change', () => { box.checked ? selected.add(asset.id) : selected.delete(asset.id); updateSelection(); });
       check.append(box);
     }
     const detail = el('div', 'at-modopen-detail');
@@ -276,15 +276,24 @@
       const h2 = el('h2', null, title + ' '); h2.append(el('span', 'at-modopen-n', String(assets.length)));
       head.append(h2, el('p', 'at-modopen-group-note', note));
       const editable = assets.filter(a => a.editable);
+      const list = el('ul', 'at-modopen-assets');
+      let updateSelection = renderFoot;
       if (editable.length > 1) {
-        const all = editable.every(a => selected.has(a.id));
-        const toggle = el('button', 'at-btn at-btn--quiet', all ? 'Select none' : 'Select all');
+        const all = () => editable.every(a => selected.has(a.id));
+        const toggle = el('button', 'at-btn at-btn--quiet');
+        const updateLabel = () => { toggle.textContent = all() ? 'Select none' : 'Select all'; };
+        updateSelection = () => { updateLabel(); renderFoot(); };
+        updateLabel();
         toggle.type = 'button'; toggle.disabled = busy;
-        toggle.addEventListener('click', () => { for (const a of editable) all ? selected.delete(a.id) : selected.add(a.id); renderGroupSections(container); renderFoot(); });
+        toggle.addEventListener('click', () => {
+          const select = !all();
+          for (const a of editable) select ? selected.add(a.id) : selected.delete(a.id);
+          for (const box of list.querySelectorAll('input[type=checkbox]')) box.checked = select;
+          updateSelection();
+        });
         head.append(toggle);
       }
-      const list = el('ul', 'at-modopen-assets');
-      for (const asset of assets) list.append(assetRow(asset));
+      for (const asset of assets) list.append(assetRow(asset, updateSelection));
       group.append(head, list); container.append(group);
     }
     if (q && !shownCount) {

@@ -4,6 +4,7 @@
 
 ## Candidate and feature checks
 
+- [Usability and material previews](atelier-usability.md) covers the Windows review, costume checks and [surface inventory](atelier-usability.csv).
 - [Combined motion preflight](combined-motion-preflight-2026-12-19.md) records the earlier combined #191/#192 candidate and its verification limits. Rerun the relevant checks against a later head; this report is not a release verdict.
 - [Editor motion studies](editor-motion-studies-2026-12-19.md) describe the implemented candidate behaviours, baseline failures and the checks that were run.
 - [Asset handoffs](asset-handoffs.md) explains when the texture tile, mesh block and material disc can move, and when selection, static feedback or a confirmed result take precedence.

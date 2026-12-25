@@ -309,9 +309,22 @@
         $('search-input')?.removeAttribute('aria-activedescendant');
         panel.style.removeProperty('height');
         panel.removeAttribute('aria-busy');
-        panel.textContent = error.message;
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'search-result';
+        retry.id = 'search-retry';
+        retry.setAttribute('role', 'option');
+        retry.setAttribute('aria-selected', 'false');
+        retry.tabIndex = -1;
+        retry.textContent = 'Search could not load. Press Enter or click to try again.';
+        retry.addEventListener('click', () => {
+          if (!current()) return;
+          $('search-input').focus();
+          lookup();
+        });
+        panel.replaceChildren(retry);
         reveal(panel);
-        announce(error.message);
+        announce(retry.textContent);
       }
     }
   }
@@ -357,7 +370,17 @@
     });
     input.addEventListener('keydown',event=>{
       const panel=$('search-results'), pending=panel.hasAttribute('aria-busy');
-      if(scope!=='everywhere'||(!pending&&!open(panel)))return;
+      if(scope!=='everywhere' || event.isComposing)return;
+      // Escape and blur dismiss results, but preserve the user's search.
+      if (!pending && input.value.trim() && !event.ctrlKey && !event.metaKey && !event.altKey &&
+          ((!open(panel) && ['ArrowDown','Enter'].includes(event.key)) ||
+            (event.key === 'Enter' && panel.querySelector('#search-retry')))) {
+        event.preventDefault();
+        event.stopPropagation();
+        lookup();
+        return;
+      }
+      if(!pending&&!open(panel))return;
       if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();reset();input.focus();}
       else if(pending && ['ArrowDown','ArrowUp','Enter'].includes(event.key)) event.preventDefault();
       else if(['ArrowDown','ArrowUp'].includes(event.key)&&rows().length){event.preventDefault();select(active<0?(event.key==='ArrowDown'?0:rows().length-1):active+(event.key==='ArrowDown'?1:-1));}

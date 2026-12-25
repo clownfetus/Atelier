@@ -10,8 +10,9 @@ it, so the vectors, the interface raster and the application icons cannot drift:
 The master drawing is for a mark drawn 32 px tall and up. The small drawing, for anything
 smaller, has a smaller disc and a wider gap so the separations survive down to 16 px. The
 application icons switch by frame size instead: small in the 16, 24 and 32 px frames, master
-from 48 px. Pieces are solid: no gradients, strokes or holes, and their colours never change
-with the theme.
+from 48 px. In-app mark pieces are solid: no gradients, strokes or holes, and their colours
+never change with the theme. The desktop application icons (`icon.png`, `icon.ico`) sit on an
+Atmospheric obsidian rounded square with a specular rim and vivid piece fills (flat at 16–32 px).
 
 The wordmarks are outlines, so this script never needs the font to check them. To redraw them:
 
@@ -25,7 +26,7 @@ import sys
 from math import acos, atan2, cos, hypot, pi, radians, sin, sqrt, tan
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[1]
 CHARCOAL = "#0D151F"
@@ -411,19 +412,105 @@ def raster(width, P=None, canvas=None):
     return im.reduce(ss)
 
 
+ICON_TILE_TOP, ICON_TILE_BOT = "#0E172C", "#03060E"
+ICON_RIM_TOP, ICON_RIM_BOT = (105, 201, 255, 105), (235, 154, 114, 38)
+ICON_PIECE_PALETTE = {
+    'tile': ("#5B98FF", "#3A74E8"),
+    'mesh': ("#3CD1A6", "#23A882"),
+    'disc': ("#FFB07C", "#EC8956"),
+}
+
+
+def _lerp(a, b, t):
+    return tuple(int(round(a[i] + (b[i] - a[i]) * t)) for i in range(len(a)))
+
+
+def _vertical_gradient(size, top, bot):
+    c0 = top if isinstance(top, tuple) else _rgb(top) + (255,)
+    c1 = bot if isinstance(bot, tuple) else _rgb(bot) + (255,)
+    strip = Image.new('RGBA', (1, size))
+    px = strip.load()
+    denom = max(1, size - 1)
+    for y in range(size):
+        px[0, y] = _lerp(c0, c1, y / denom)
+    return strip.resize((size, size), Image.Resampling.NEAREST)
+
+
+def _draw_icon_piece(canvas, shape, top_hex, bot_hex, highlight_alpha, shadow_alpha, offset_y):
+    """Draw one sharp mark piece with a subtle contact shadow, studio sheen and top catchlight."""
+    size = canvas.width
+    mask = Image.new('L', (size, size), 0)
+    md = ImageDraw.Draw(mask)
+    if isinstance(shape, tuple) and shape[0] == 'circle':
+        _, cx, cy, r = shape
+        md.ellipse([cx - r, cy - r, cx + r, cy + r], fill=255)
+    else:
+        md.polygon(shape, fill=255)
+
+    if shadow_alpha > 0:
+        sh = Image.new('RGBA', (size, size), (0, 0, 0, 0))
+        sh_mask = ImageChops.offset(mask, 0, offset_y)
+        sh.paste(Image.new('RGBA', (size, size), (0, 2, 8, shadow_alpha)), (0, 0), sh_mask)
+        canvas.alpha_composite(sh.filter(ImageFilter.GaussianBlur(radius=max(1, size * 0.012))))
+
+    piece = Image.new('RGBA', (size, size), (0, 0, 0, 0))
+    piece.paste(_vertical_gradient(size, top_hex, bot_hex), (0, 0), mask)
+
+    if highlight_alpha > 0:
+        shift = max(1, round(size * 0.0028))
+        top_edge = ImageChops.subtract(mask, ImageChops.offset(mask, 0, shift))
+        rim = Image.new('RGBA', (size, size), (255, 255, 255, highlight_alpha))
+        piece.alpha_composite(Image.composite(rim, Image.new('RGBA', (size, size), (0, 0, 0, 0)), top_edge))
+
+    canvas.alpha_composite(piece)
+
+
 def icon(size):
-    """The application icon: the mark on a Charcoal rounded square, with its clearspace inside the square."""
+    """The application icon: vivid mark on an Atmospheric obsidian rounded square, with specular rim."""
     P = SMALL if size <= 32 else MASTER
     w, h = _mark_size(P)
-    ss = max(4, 2048 // size)
+    ss = 2 if size >= 512 else max(4, 1024 // size)
     full = size * ss
-    im = Image.new('RGBA', (full, full), _rgb(CHARCOAL) + (0,))
-    draw = ImageDraw.Draw(im)
-    draw.rounded_rectangle([0, 0, full - 1, full - 1], round(full * ICON_RADIUS), fill=_rgb(CHARCOAL) + (255,))
+    radius = round(full * ICON_RADIUS)
+
+    sq_mask = Image.new('L', (full, full), 0)
+    ImageDraw.Draw(sq_mask).rounded_rectangle([0, 0, full - 1, full - 1], radius, fill=255)
+    im = Image.new('RGBA', (full, full), (0, 0, 0, 0))
+    im.paste(_vertical_gradient(full, ICON_TILE_TOP, ICON_TILE_BOT), (0, 0), sq_mask)
+
     # Bible p.12 for the master. The small drawing takes only its clearspace, so it stays legible at 16 px.
     scale = full * ICON_FILL / w if P is MASTER else full / (w + 2 * P["r"])
-    draw_mark(draw, P, (full - w * scale) / 2, (full - h * scale) / 2, scale)
-    return im.reduce(ss)
+    ox, oy = (full - w * scale) / 2, (full - h * scale) / 2
+    _, (x0, y0, _, _), tr, mr = mark_svg(P)
+    place = lambda p: (ox + (p[0] - x0) * scale, oy + (p[1] - y0) * scale)
+    t_pts, m_pts = [place(p) for p in tr], [place(p) for p in mr]
+    cx, cy = place((P["cx"], P["cy"]))
+    dr = P["r"] * scale
+
+    if size > 32:
+        oy_sh = round(5 * scale)
+        _draw_icon_piece(im, t_pts, *ICON_PIECE_PALETTE['tile'], 54, 95, oy_sh)
+        _draw_icon_piece(im, m_pts, *ICON_PIECE_PALETTE['mesh'], 54, 95, oy_sh)
+        _draw_icon_piece(im, ('circle', cx, cy, dr), *ICON_PIECE_PALETTE['disc'], 68, 105, oy_sh)
+    else:
+        draw = ImageDraw.Draw(im)
+        draw.polygon(t_pts, fill=_rgb(ICON_PIECE_PALETTE['tile'][0]) + (255,))
+        draw.polygon(m_pts, fill=_rgb(ICON_PIECE_PALETTE['mesh'][0]) + (255,))
+        draw.ellipse([cx - dr, cy - dr, cx + dr, cy + dr], fill=_rgb(ICON_PIECE_PALETTE['disc'][0]) + (255,))
+
+    if size >= 24:
+        inset = max(1, round(full * 0.008))
+        outer_m = Image.new('L', (full, full), 0)
+        inner_m = Image.new('L', (full, full), 0)
+        ImageDraw.Draw(outer_m).rounded_rectangle([0, 0, full - 1, full - 1], radius, fill=255)
+        ImageDraw.Draw(inner_m).rounded_rectangle(
+            [inset, inset, full - 1 - inset, full - 1 - inset], max(1, radius - inset), fill=255
+        )
+        rim_layer = Image.new('RGBA', (full, full), (0, 0, 0, 0))
+        rim_layer.paste(_vertical_gradient(full, ICON_RIM_TOP, ICON_RIM_BOT), (0, 0), ImageChops.subtract(outer_m, inner_m))
+        im.alpha_composite(rim_layer)
+
+    return im.resize((size, size), Image.Resampling.LANCZOS)
 
 
 def png_bytes(im):

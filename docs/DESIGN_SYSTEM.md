@@ -247,11 +247,30 @@ improve scanning without obscuring the action.
 
 | Role | Token and current recipe | Meaning |
 | --- | --- | --- |
-| Destination | `--shape-destination`, 10px | Current location, including the main switcher |
+| Destination | `--shape-destination`, 10px | Current location, including the main switcher and `#sidebar-list .sb-item` Mod-tray rows |
 | Filter | `--shape-filter`, pill | Reversible scope, not a file write |
 | Utility | `--shape-utility`, 8px | Search, project selection, secondary and quiet controls |
 | Commit | `--shape-commit`, 12px | Filled, currently eligible primary action |
+| Large surface | `--studio-shape-large`, 14px | Grouped panels and larger containers |
+| Dialog | `--studio-shape-dialog`, 20px | Modal dialogs, popovers and standalone shells |
 | Danger | `--shape-danger`, 4px | Explicit destructive confirmation, separated from the safe return |
+
+In addition to those corner roles:
+
+- **Mod tray rows & composition strip:** `#sidebar-list .sb-item` uses `10 px` rounded corners.
+  `#tray-composition .mod-comp-bar` renders at `6 px` height, `2 px` gaps, full-pill corners
+  (`--studio-shape-full`), and full opacity (`opacity: 1`), including the `audio`
+  (`#AA98E8` dark / `#755CB4` light) segment alongside `texture`, `mesh`, `material`, `vfx` and `other`.
+- **Switches & segmented tracks:** Toggle switches (`.switch`) are `44 × 24 px` tracks whose thumb
+  uses `--spring-jelly` (`360 ms`) and `--spring-snappy` (`240 ms`) under expressive `Full`.
+  Segmented controls share unified tracks with spring-gliding detent plates.
+- **Rolling counts:** Changed numeric digits (`.rolling-change`) roll inside their own clip at
+  `320 ms` in expressive `Full` (`200 ms` in `Calm`, still in `Off`/reduced motion).
+- **Scrim blur gate:** Floating modal overlays (`.overlay.active:not(.mounted):not(#viewport-overlay)`)
+  apply `backdrop-filter: blur(4px)` and a `260 ms` `@starting-style` unfold (`translate 0 12px`,
+  `scale 0.95 0.92`) **only** under expressive `Full` non-contrast motion (`prefers-reduced-motion:
+  no-preference` and `forced-colors: none`). `#viewport-overlay` (the full-screen 3D workspace) is
+  exempt so WebGL renders at crisp 1:1 scale without full-viewport blur readback.
 
 `--surface-canvas` is the background. `--surface-workspace` supports the
 subject. `--surface-pane` groups related tools and information.
@@ -259,9 +278,10 @@ subject. `--surface-pane` groups related tools and information.
 Use spacing before more outlines on a reading pane; keep control edges and
 warning boundaries. Search, commands, menus, tooltips, dialogs, drawers and
 readable HUD controls need opaque plates over busy content. No mandatory
-blur. Require measured orientation benefit and matched paint evidence before
-introducing a backdrop filter. Keep `--studio-layer-*` bands for stacking;
-visual elevation does not change keyboard ownership.
+blur; the expressive `Full` modal scrim blur above is strictly optional and
+off in `Calm`, `Off`, High contrast, reduced motion and forced colours. Keep
+`--studio-layer-*` bands for stacking; visual elevation does not change
+keyboard ownership.
 
 A chip needs a job: a choice you can operate, or a status that changes what
 you can do. Use unframed text for passive metadata; do not add a status
@@ -538,8 +558,20 @@ beside the glyph always says what happened. The rules and their ten invariants a
   maximum). Only busy loops. A result plays once and holds. Contact Light
   belongs only to confirmed success in Full at Stage size. Stop receipt playback
   on a tier downgrade and leave the final glyph in place on resize.
-- The header replay and Settings **Inspect logo assembly** are deliberate brand
-  previews. Only Settings has the close-up. Neither reports a job result.
+- The header replay and Settings **Inspect logo assembly** run the B1 Twin-Jaw Side Clamp
+  (`2200 ms` total, `1670 ms` impact, `1810 ms` halftone screen, `STAGE_FIT = 1180 ms` for relayed
+  exports). Expressive `Full` launches show the non-blocking `#atelier-boot-stage` 1A boot overlay
+  once and skip any duplicate 32 px entrance. Only Settings has the close-up. Neither reports a
+  job result.
+- **Expressive `Full` motion (`gui/motion/springs.js`):** `AtelierMotion.isExpressive()` gates all
+  analytical springs (`pop` `ζ=0.66, ω=14, 340 ms`; `snappy` `ζ=0.74, ω=16, 260 ms`; `bouncy`
+  `ζ=0.56, ω=13, 420 ms`; `jelly` `ζ=0.54, ω=14, 400 ms`), `AtelierMotion.animate(el, frames, opts, slot)`,
+  top-layer-safe GPU geometric sparks (`AtelierMotion.sparks.{burst, clear}`), 4-phase parabolic
+  pixel-optional flights (`flyCascade`, max 3 concurrent, `#AA98E8` dark / `#755CB4` light `audio` piece), the `34%`
+  progress disc stretch and `1.30×` live `100%` pop, and the `320 ms` 3D arrival spring to `Full`
+  with `data-palette !== 'contrast'`, `!document.hidden`, `prefers-reduced-motion: no-preference`,
+  and `forced-colors: none`. `Calm` retains quiet `planner.js` routes and damped transitions;
+  `Off`, High contrast, OS reduced motion and forced colours remain completely flat and still.
 
 - Keep edited artwork trustworthy: the glyph never covers a colour swatch, a dye preview or the
   material-inspection viewport.
@@ -609,7 +641,7 @@ structural seams, and do not move canvas geometry to make room for status text.
 
 The mark is three pieces: a blue texture tile, a teal mesh block and a copper material disc, in that fixed order, which together read as an A. Pieces are solid, with no outlines, gradients or holes, and they keep their colours on every surface and in every theme. Only the canvas and the wordmark's letters change. Keep an accessible name even when the wordmark is hidden. The mark itself is not an essential status indicator.
 
-`scripts/brand_mark.py` draws the mark from lines, tangent arcs and eased corners, with the tile's face leaning until it sits exactly one halo from the mesh, and writes `gui/brand/atelier-mark.svg` (the master, for a mark drawn 32px tall and up), `gui/brand/atelier-mark-small.svg` (a smaller disc and wider gap, for anything smaller), `gui/brand/atelier-mark.png` (a square interface raster), `icon.ico` (16–256px) and `icon.png` (1024px, Linux desktop entry). The icons sit on a Charcoal rounded square and switch by frame size instead: the small mark in the 16, 24 and 32px frames and the master from 48px, because the mark inside a frame is drawn well under the frame's size. Run the script after any change; `--check` fails when a file is stale, and runs with the logo browser checks. The wordmarks are outlines of Inter Display SemiBold with a crossbarless Λ and a copper disc, so checking them needs no font; `--wordmark` redraws them. See `docs/motion-v2/SPEC.md` section 3.1 for the construction.
+`scripts/brand_mark.py` draws the mark from lines, tangent arcs and eased corners, with the tile's face leaning until it sits exactly one halo from the mesh, and writes `gui/brand/atelier-mark.svg` (the master, for a mark drawn 32px tall and up), `gui/brand/atelier-mark-small.svg` (a smaller disc and wider gap, for anything smaller), `gui/brand/atelier-mark.png` (a square interface raster), `icon.ico` (16–256px) and `icon.png` (1024px, Linux desktop entry). The desktop icons sit on an Atmospheric obsidian rounded square with a specular glass rim and vivid piece fills (flat at 16–32px, with subtle vertical sheen from 48px) and switch by frame size instead: the small mark in the 16, 24 and 32px frames and the master from 48px, because the mark inside a frame is drawn well under the frame's size. In-app mark assets (`gui/brand/`) stay solid in the canonical colours across every theme. Run the script after any change; `--check` fails when a file is stale, and runs with the logo browser checks. The wordmarks are outlines of Inter Display SemiBold with a crossbarless Λ and a copper disc, so checking them needs no font; `--wordmark` redraws them. See `docs/motion-v2/SPEC.md` section 3.1 for the construction.
 
 The brand bible, `docs/brand/Atelier_Brand_Bible_v1.3.pdf`, is printed from `docs/brand/bible.html` by `scripts/brand_bible.py` (add `--edge` to print with the installed Edge). The page draws its artwork from `gui/brand/` and the glyph engine's poses, so reprint it after the mark, the colours or the poses change. SPEC wins where the two disagree.
 
