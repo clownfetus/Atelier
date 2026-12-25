@@ -1,6 +1,6 @@
 .mod-tray-tools { display: flex; flex: 0 0 auto; flex-direction: column; gap: 8px; padding: 12px 14px 6px; }
 .mod-tray-tools #bulk-edit-open { margin: 0; justify-content: center; }
-.mod-tray-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr)); gap: 8px; }
+.mod-tray-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 104px), 1fr)); gap: 6px; }
 .mod-tray-actions > * { min-width: 0; }
 .mod-tray-actions .btn { width: 100%; justify-content: center; padding-inline: 8px; font-size: var(--studio-text-detail); white-space: nowrap; }
 #process-s-maps-wrap { display: flex; }

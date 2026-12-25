@@ -30,25 +30,25 @@ body[data-page=library] {
 
 /* Only the current destination gets a solid plate. Honour detent motion:
    in Full mode its own moving element paints the same selection colour. */
-body[data-page=library] #app-pages {
+#app-pages {
   background: var(--studio-surface-recessed, var(--md-sys-color-surface-container));
   border: 1px solid var(--border);
   border-radius: var(--studio-shape-full);
   padding: 3px;
   gap: 2px;
 }
-body[data-page=library] #app-pages button {
+#app-pages button {
   min-height: var(--control-height, var(--studio-control-height));
   border-radius: var(--studio-shape-full);
   font-weight: 500;
 }
-body[data-page=library] #app-pages button[aria-current=page],
-body[data-page=library] #app-pages.at-detent-host.is-detent-active .at-detent-plate {
-  background: var(--library-selection);
+#app-pages button[aria-current=page],
+#app-pages.at-detent-host.is-detent-active .at-detent-plate {
+  background: var(--selection-bg, var(--md-sys-color-primary-container));
   border-color: transparent;
   border-radius: var(--studio-shape-full);
   box-shadow: none;
-  color: var(--library-on-selection);
+  color: var(--selection-ink, var(--md-sys-color-on-primary-container));
   font-weight: 650;
 }
 body[data-page=library] #project-chip {
@@ -237,7 +237,7 @@ body[data-page=library] #sidebar-footer {
   border-block-start-color: transparent;
 }
 @media (forced-colors: active) {
-  body[data-page=library] #app-pages button[aria-current=page],
+  #app-pages button[aria-current=page],
   body[data-page=library] .roster-filters [aria-pressed=true] { text-decoration: underline 2px; }
   body[data-page=library] #searchbar,
   body[data-page=library] #continue-ribbon { border-color: CanvasText; }

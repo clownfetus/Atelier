@@ -240,6 +240,9 @@
       if (this.modeNow === 'full' && next !== 'full') {
         this.unbend();
         this.fx.dsx = this.fx.dsy = 1;
+        this.fx.punch = 1;
+        this.fx.ringOp = 0;
+        this.fx.ringR = 0;
         this.fx.chroma = 0;
         this.fx.chromaAge = 0;
         this.clearSparks();
@@ -538,6 +541,9 @@
       if (wasMode === 'full' && nextMode !== 'full') {
         this.unbend();
         this.fx.dsx = this.fx.dsy = 1;
+        this.fx.punch = 1;
+        this.fx.ringOp = 0;
+        this.fx.ringR = 0;
         this.fx.chroma = 0;
         this.fx.chromaAge = 0;
         this.clearSparks();

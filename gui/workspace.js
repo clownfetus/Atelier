@@ -87,7 +87,7 @@
       const badge = li.querySelector(':scope > span');
       if (badge) {
         if (done && !badge.querySelector('svg')) {
-          badge.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+          badge.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg><span class="sr-only">Step ${idx + 1} completed</span>`;
         } else if (!done && badge.querySelector('svg')) {
           badge.textContent = String(idx + 1);
         }

@@ -34,10 +34,12 @@
     const createsBlock =
       (cs.transform && cs.transform !== 'none') ||
       (cs.translate && cs.translate !== 'none') ||
+      (cs.scale && cs.scale !== 'none') ||
+      (cs.rotate && cs.rotate !== 'none') ||
       (cs.filter && cs.filter !== 'none') ||
       (cs.perspective && cs.perspective !== 'none') ||
       (cs.backdropFilter && cs.backdropFilter !== 'none') ||
-      (cs.willChange && /\b(?:transform|translate|filter|perspective|backdrop-filter)\b/.test(cs.willChange)) ||
+      (cs.willChange && /\b(?:transform|translate|scale|rotate|filter|perspective|backdrop-filter)\b/.test(cs.willChange)) ||
       (cs.contain && /\b(?:paint|layout|strict|content)\b/.test(cs.contain));
     if (!createsBlock) return { x: 0, y: 0 };
     const rect = host.getBoundingClientRect();
@@ -413,7 +415,6 @@
     shape.dataset.direction = direction;
     shape.dataset.piece = normPiece;
     if (destination) shape.dataset.destination = destination;
-    if (destination) window.AtelierAIMotion?.claimTrayLanding?.(destination, 1200);
 
     let contact, faces;
     const shell = contour?.shell;
@@ -433,6 +434,7 @@
       Object.assign(disk.style, {gridArea: '1 / 1', width: '16px', height: '16px', pointerEvents: 'none', visibility: 'hidden'});
       shape.append(disk, ...faces.map(face => face.hinge), contact);
     }
+    if (destination) window.AtelierAIMotion?.claimTrayLanding?.(destination, 1200);
     Object.assign(shape.style, {position: 'fixed', zIndex: 'var(--studio-layer-top, 10000)', left: '0', top: '0', pointerEvents: 'none', transformOrigin: '8px 8px'});
 
     const startScale = contour ? contour.scale : hasSample ? sample.width / 16 : 0.92;

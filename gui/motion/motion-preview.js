@@ -167,7 +167,7 @@
       flightBtn.type = 'button';
       flightBtn.className = 'btn';
       flightBtn.dataset.previewFlight = '';
-      flightBtn.textContent = 'Window-to-Tray Flight';
+      flightBtn.textContent = 'Window-to-tray flight';
       (bootBtn?.parentElement || root.querySelector('.motion-preview-logo-row') || root).append(flightBtn);
     }
     const flightPieces = ['texture', 'mesh', 'material', 'vfx', 'audio'];

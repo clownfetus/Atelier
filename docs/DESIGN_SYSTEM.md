@@ -259,8 +259,8 @@ In addition to those corner roles:
 
 - **Mod tray rows & composition strip:** `#sidebar-list .sb-item` uses `10 px` rounded corners.
   `#tray-composition .mod-comp-bar` renders at `6 px` height, `2 px` gaps, full-pill corners
-  (`--studio-shape-full`), and full opacity (`opacity: 1`), including the `#AA98E8` `audio`
-  segment alongside `texture`, `mesh`, `material`, `vfx` and `other`.
+  (`--studio-shape-full`), and full opacity (`opacity: 1`), including the `audio`
+  (`#AA98E8` dark / `#755CB4` light) segment alongside `texture`, `mesh`, `material`, `vfx` and `other`.
 - **Switches & segmented tracks:** Toggle switches (`.switch`) are `44 × 24 px` tracks whose thumb
   uses `--spring-jelly` (`360 ms`) and `--spring-snappy` (`240 ms`) under expressive `Full`.
   Segmented controls share unified tracks with spring-gliding detent plates.
@@ -567,7 +567,7 @@ beside the glyph always says what happened. The rules and their ten invariants a
   analytical springs (`pop` `ζ=0.66, ω=14, 340 ms`; `snappy` `ζ=0.74, ω=16, 260 ms`; `bouncy`
   `ζ=0.56, ω=13, 420 ms`; `jelly` `ζ=0.54, ω=14, 400 ms`), `AtelierMotion.animate(el, frames, opts, slot)`,
   top-layer-safe GPU geometric sparks (`AtelierMotion.sparks.{burst, clear}`), 4-phase parabolic
-  pixel-optional flights (`flyCascade`, max 3 concurrent, `#AA98E8` `audio` piece), the `34%`
+  pixel-optional flights (`flyCascade`, max 3 concurrent, `#AA98E8` dark / `#755CB4` light `audio` piece), the `34%`
   progress disc stretch and `1.30×` live `100%` pop, and the `320 ms` 3D arrival spring to `Full`
   with `data-palette !== 'contrast'`, `!document.hidden`, `prefers-reduced-motion: no-preference`,
   and `forced-colors: none`. `Calm` retains quiet `planner.js` routes and damped transitions;

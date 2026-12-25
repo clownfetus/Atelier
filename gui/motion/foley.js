@@ -1,4 +1,4 @@
-// Opt-in synthesized motion sounds. No files, no audio until an enabled gesture.
+// Opt-in synthesised motion sounds. No files, no audio until an enabled gesture.
 (() => {
   'use strict';
   let enabled=false,context=null;const active=new Set();

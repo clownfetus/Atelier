@@ -947,7 +947,7 @@
       draw(context, {w:STAGE_W, h:STAGE_H, DPR:dpr, scale:.78, t,
         gain:gainAt(t),
         showRipple:Boolean(stageSuccess),
-        showSparks:true,
+        showSparks:Boolean(stageSuccess),
         stageSuccess:Boolean(stageSuccess),
         light:(root.dataset.glyphSurface || root.dataset.theme) === 'light'});
       frame = requestAnimationFrame(tick);
@@ -1041,21 +1041,22 @@
     const policyObs = new MutationObserver(policy);
     policyObs.observe(root, {attributes: true, attributeFilter: ['data-palette', 'data-motion-mode']});
     const overlayEls = !preview
-      ? [...document.querySelectorAll('#setup-overlay, #viewport-overlay, #material-overlay, #repatch-overlay, #export-review-overlay')]
+      ? [...document.querySelectorAll('#setup-overlay, #viewport-overlay, #material-overlay, #repatch-overlay, #export-review-overlay, #project-overlay, #command-overlay, #changelog-overlay, #texopt-overlay, #curve-overlay, #vfx-overlay, #mod-open-overlay')]
       : [];
     const setupObs = overlayEls.length ? new MutationObserver(() => {
       if (overlayEls.some(el => el.classList.contains('active'))) teardown();
     }) : null;
     for (const el of overlayEls) setupObs.observe(el, {attributes: true, attributeFilter: ['class']});
 
+    const cancelBoot = () => teardown(true);
     still.addEventListener('change', policy, options);
     document.addEventListener('visibilitychange', policy, options);
     window.addEventListener('atelier:preferences', policy, options);
-    window.addEventListener('pagehide', teardown, options);
-    window.addEventListener('pointerdown', teardown, captureOpts);
-    window.addEventListener('click', teardown, captureOpts);
-    window.addEventListener('keydown', teardown, captureOpts);
-    window.addEventListener('wheel', teardown, captureOpts);
+    window.addEventListener('pagehide', cancelBoot, options);
+    window.addEventListener('pointerdown', cancelBoot, captureOpts);
+    window.addEventListener('click', cancelBoot, captureOpts);
+    window.addEventListener('keydown', cancelBoot, captureOpts);
+    window.addEventListener('wheel', cancelBoot, captureOpts);
     window.addEventListener('resize', measure, options);
 
     activeBootStop = teardown;

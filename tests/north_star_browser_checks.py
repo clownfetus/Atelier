@@ -575,7 +575,7 @@ def check_assembly_preview(page):
     expect(slider).to_be_disabled()
     page.emulate_media(reduced_motion='no-preference')
     boot_btn = page.locator('#motion-preview [data-preview-boot]')
-    expect(boot_btn).to_have_text('B1 Boot / Clamp')
+    expect(boot_btn).to_have_text('Startup assembly')
     for mode in ('calm', 'off', 'full'):
         page.locator('#settings-motion').select_option(mode, force=True)
         expect(play).to_be_enabled(enabled=mode == 'full')
@@ -587,7 +587,7 @@ def check_assembly_preview(page):
       document.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true}));
       return document.getElementById('atelier-boot-stage') === null;
     }""")
-    assert dismissed, 'B1 Boot / Clamp preview must dismiss synchronously on keydown'
+    assert dismissed, 'Startup assembly preview must dismiss synchronously on keydown'
     play.click()
     view.locator('summary').click()
     expect(play).to_have_text('Replay')

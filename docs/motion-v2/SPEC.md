@@ -639,8 +639,8 @@ frames at rest). All expressive behaviour is strictly gated by
   pixel-optional retiring contour plates, a 3-flight concurrent cascade pool
   (`flyCascade`), top-layer `<dialog>` hosting, and an `audio` piece silhouette
   in `#AA98E8`.
-- **Workbench motion.** Model Studio plays a `320 ms` 3D arrival spring
-  (`0.95 → 1.0`, `ζ = 0.62, ω = 18`, bypassed for `variantCarry` and explicit
+- **Workbench motion.** Model Studio plays a `280 ms` 3D arrival spring
+  (`0.95 → 1.0`, `ζ = 0.68, ω = 9.5`, bypassed for `variantCarry` and explicit
   angle requests), paired with Worklight pop, transport bounce, clamped seek
   pop, and smooth `lightSweep` decay — all cancelled on camera/control input or
   policy cut.

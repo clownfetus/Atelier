@@ -825,7 +825,7 @@
   });
   document.addEventListener('toggle', event => {
     const el = event.target;
-    if (!(el instanceof HTMLDetailsElement) || !el.open) return;
+    if (!(el instanceof HTMLDetailsElement) || !el.open || el.matches('.vp-menu')) return;
     const armedAt = detailsUserToggle.get(el);
     detailsUserToggle.delete(el);
     if (!armedAt || performance.now() - armedAt > 250) return;

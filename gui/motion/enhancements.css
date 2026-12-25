@@ -335,11 +335,13 @@
 .at-detent-host.is-detent-active > button.active {
   background: transparent !important;
   border-color: transparent !important;
+  box-shadow: none !important;
 }
 #app-pages.at-detent-host.is-detent-active .at-detent-plate {
   border-radius: var(--studio-shape-full);
-  background: var(--bg3);
-  border: 1px solid var(--border2);
+  background: var(--selection-bg, var(--md-sys-color-primary-container));
+  border-color: transparent;
+  box-shadow: none;
 }
 #settings-tabs.at-detent-host.is-detent-active .at-detent-plate {
   border-radius: 9px;
@@ -371,6 +373,9 @@
 :root {
   --atelier-audio: #AA98E8;
   --atelier-vfx: var(--studio-emblem-vfx, #A95199);
+}
+:root[data-theme="light"] {
+  --atelier-audio: #755CB4;
 }
 
 .at-micro-piece {

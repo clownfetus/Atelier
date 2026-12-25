@@ -190,6 +190,7 @@
   border-color: var(--border);
   border-left-color: var(--acc);
 }
+.cmd-list.has-rail .cmd-item:hover,
 .cmd-list.has-rail .cmd-item.is-active {
   border-left-color: transparent;
 }

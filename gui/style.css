@@ -2006,7 +2006,7 @@ select:focus-visible { border-color: var(--acc); }
 /* Kept last: editors previously suppressed native outlines. */
 #search-results { position: absolute; right: 0; top: calc(100% + 8px); width: min(620px, 85vw); max-height: min(65vh, var(--search-results-room, 65vh)); overflow-y: auto; scroll-padding-block: 8px; z-index: calc(var(--studio-layer-overlay) + 70); padding: 12px; border: 1px solid var(--border2); border-radius: var(--studio-shape-medium); background: var(--surface-workspace); color: var(--text); box-shadow: var(--studio-elevation-menu); }
 #search-results[hidden] { display: none; }
-#search-status { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; white-space:nowrap; }
+#search-status, .sr-only { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; white-space:nowrap; }
 #search-results[aria-busy=true] { overflow:hidden; cursor:progress; }
 .search-group { margin: 12px 8px 4px; color: var(--muted); font-size: var(--studio-text-detail); font-weight: 600; letter-spacing: 0; }
 .search-result { display: flex; flex-direction: row; align-items: center; width: 100%; padding: 7px 10px; gap: 10px; text-align: left; border: 0; border-left: 2px solid transparent; border-radius: var(--studio-shape-xs); color: var(--text); background: transparent; font: inherit; cursor: pointer; transition: background-color var(--studio-motion-fast) var(--studio-easing), border-color var(--studio-motion-fast) var(--studio-easing); }
@@ -2081,21 +2081,14 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
   :root[data-motion-mode="full"]:not([data-palette="contrast"]) summary svg {
     transition: transform 260ms var(--spring-snappy);
   }
-  :root[data-motion-mode="full"]:not([data-palette="contrast"]) :is(.btn, .at-btn, .project-chip, .library-pin-open, .crumb:not(.active)) {
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) :is(.btn:not(.primary, .danger), .at-btn:not(.at-btn--primary, .at-btn--danger), .project-chip, .library-pin-open, .crumb:not(.active)) {
     transition: transform 260ms var(--spring-snappy), border-color var(--studio-motion-fast) var(--studio-easing), background-color var(--studio-motion-fast) var(--studio-easing), color var(--studio-motion-fast) var(--studio-easing);
   }
-  :root[data-motion-mode="full"]:not([data-palette="contrast"]) :is(.btn, .at-btn, .project-chip, .library-pin-open, .crumb:not(.active)):not(:disabled):active {
-    transform: scale(0.96);
-    transition-duration: 90ms;
-    transition-timing-function: var(--studio-easing);
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) :is(.btn.primary, .btn.danger, .at-btn--primary, .at-btn--danger) {
+    transition: transform 260ms var(--spring-snappy), border-color var(--studio-motion-fast) var(--studio-easing);
   }
   :root[data-motion-mode="full"]:not([data-palette="contrast"]) .card {
     transition: transform 220ms var(--spring-snappy), box-shadow 200ms var(--studio-easing), border-color var(--studio-motion-fast) var(--studio-easing), background-color var(--studio-motion-fast) var(--studio-easing);
-  }
-  :root[data-motion-mode="full"]:not([data-palette="contrast"]) .card:active {
-    transform: translateY(0) scale(0.96);
-    transition-duration: 70ms;
-    transition-timing-function: var(--studio-easing);
   }
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
@@ -2105,6 +2098,18 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
   }
   :root[data-motion-mode="full"]:not([data-palette="contrast"]) :is(.btn, .at-btn, .project-chip, .library-pin-open, .crumb:not(.active)):not(:disabled):hover {
     transform: translateY(-1px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) :is(.btn, .at-btn, .project-chip, .library-pin-open, .crumb:not(.active)):not(:disabled):active {
+    transform: scale(0.96);
+    transition-duration: 90ms;
+    transition-timing-function: var(--studio-easing);
+  }
+  :root[data-motion-mode="full"]:not([data-palette="contrast"]) .card:active {
+    transform: translateY(0) scale(0.96);
+    transition-duration: 70ms;
+    transition-timing-function: var(--studio-easing);
   }
 }
 :root:is([data-motion-mode="calm"], [data-motion-mode="off"], [data-palette="contrast"], [data-motion="reduce"]) .card:is(:hover, :active) {
