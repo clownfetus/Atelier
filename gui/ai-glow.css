@@ -631,7 +631,7 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
   overflow: hidden;
 }
 
-#changelog-overlay.active .changelog-version::after {
+:root:not([data-palette="contrast"]) #changelog-overlay.active .changelog-version::after {
   content: "";
   position: absolute;
   inset: 0;

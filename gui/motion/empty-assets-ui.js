@@ -24,10 +24,10 @@
     readyProject = project;
   }
 
-  function mount(project, wrapper) {
+  function mount(project, wrapper, options) {
     dispose();
     if (!wrapper || readyProject !== project || !empty.get(project)) return;
-    active = window.AtelierEmptyGlyph?.mount(wrapper) || null;
+    active = window.AtelierEmptyGlyph?.mount(wrapper, 'info', options) || null;
   }
 
   window.AtelierEmptyAssetsUI = Object.freeze({begin, confirmed, mount, dispose});

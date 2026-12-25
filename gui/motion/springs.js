@@ -16,10 +16,10 @@
   }
 
   const PRESETS = Object.freeze({
-    pop:    Object.freeze({ zeta: 0.48, omega: 15, ms: 340 }),
-    snappy: Object.freeze({ zeta: 0.62, omega: 17, ms: 260 }),
-    bouncy: Object.freeze({ zeta: 0.42, omega: 14, ms: 420 }),
-    jelly:  Object.freeze({ zeta: 0.38, omega: 16, ms: 400 }),
+    pop:    Object.freeze({ zeta: 0.66, omega: 14, ms: 340 }),
+    snappy: Object.freeze({ zeta: 0.74, omega: 16, ms: 260 }),
+    bouncy: Object.freeze({ zeta: 0.56, omega: 13, ms: 420 }),
+    jelly:  Object.freeze({ zeta: 0.54, omega: 14, ms: 400 }),
   });
 
   /**

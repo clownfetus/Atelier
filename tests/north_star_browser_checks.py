@@ -56,6 +56,7 @@ def run(page, report=None):
     ok={"ok":True, "pak_path":"exports/North_Star_Fixture_P.pak", "skipped":[]}
     stage=page.locator('.export-review-stage')
     start()
+    page.evaluate("() => Promise.allSettled(document.querySelector('.export-review-modal').getAnimations().map(a => a.finished))")
     before = stage.bounding_box()
     page.evaluate("""() => {
       window.phaseJob = {project:northFixture.project, id:'north-star-fixture', kind:'export', state:'running',
@@ -120,6 +121,7 @@ def run(page, report=None):
     viewport = page.viewport_size
     page.set_viewport_size({'width': 405, 'height': 395})
     start()
+    page.evaluate("() => Promise.allSettled(document.querySelector('.export-review-modal').getAnimations().map(a => a.finished))")
     compact = stage.bounding_box()
     finish(ok)
     assert stage.bounding_box() == compact
@@ -253,6 +255,25 @@ def check_contact_frames(page):
       }
     }""")
     assert samples == [True] * 4, ('fitting, impact, screen, settlement', samples)
+    preview_clipped = page.evaluate("""() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 660;
+      canvas.height = 378;
+      const ctx = canvas.getContext('2d');
+      AtelierNorthStar.drawPreview(ctx, 1810, false);
+      const {width: w, height: h} = canvas;
+      const img = ctx.getImageData(0, 0, w, h).data;
+      let maxEdgeAlpha = 0;
+      for (let x = 0; x < w; x++) {
+        maxEdgeAlpha = Math.max(maxEdgeAlpha, img[x * 4 + 3], img[((h - 1) * w + x) * 4 + 3]);
+      }
+      for (let y = 0; y < h; y++) {
+        maxEdgeAlpha = Math.max(maxEdgeAlpha, img[y * w * 4 + 3], img[(y * w + (w - 1)) * 4 + 3]);
+      }
+      const midAlpha = img[(Math.floor(h / 2) * w + Math.floor(w / 2)) * 4 + 3];
+      return {maxEdgeAlpha, midAlpha};
+    }""")
+    assert preview_clipped['maxEdgeAlpha'] == 0 and preview_clipped['midAlpha'] > 0, preview_clipped
 
 
 def run_relay(page, report=None):

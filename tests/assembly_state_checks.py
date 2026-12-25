@@ -139,9 +139,25 @@ def _rim(context, url, report, checks):
       }
       g.destroy();return {samples,mismatches,sawBend,maxClip,discR}}""", FRAME)
     assert r['samples'] > 10 and r['sawBend'] and r['mismatches'] == 0 and r['maxClip'] <= r['discR'] * .85, r
+    # Frame-to-frame scale continuity across 16 ms frames (roll -> end-stop compression -> recovery).
+    cont = tab.evaluate("""async () => {
+      const g = __mount(128, {state: 'busy', asset: 'material'});
+      let prevSx = 1, maxDelta = 0, minSx = 1, maxSx = 1;
+      for (let i = 0; i < 120; i++) {
+        await __step(16);
+        const sx = g.engine.bend ? g.engine.bend.sx : 1;
+        maxDelta = Math.max(maxDelta, Math.abs(sx - prevSx));
+        minSx = Math.min(minSx, sx);
+        maxSx = Math.max(maxSx, sx);
+        prevSx = sx;
+      }
+      g.destroy();
+      return {maxDelta, minSx, maxSx};
+    }""")
+    assert cont['maxDelta'] <= 0.10 and cont['minSx'] < 0.90 and cont['maxSx'] > 1.15, cont
     assert not errors, errors
     tab.close()
-    checks.append("Glyph: Material's specular band and clip transform match the bent disc rim at all times")
+    checks.append("Glyph: Material's specular band and clip transform match the bent disc rim and end-stop bounce stays continuous (|Δsx| <= 0.10 per 16 ms frame)")
 
 
 def _lands(context, url, report, checks):

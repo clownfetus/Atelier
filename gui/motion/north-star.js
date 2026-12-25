@@ -570,7 +570,7 @@
 
   function draw(c, {w = 680, h = 410, t = T, liveSec = 0, scale = 0.94,
                     bgColor = null, light = false, compact = false, gain = 1,
-                    useHalftone = true, showAuras = true, showRipple = false,
+                    useHalftone = true, showAuras = true, auraMask = false, showRipple = false,
                     showSparks = false, stageSuccess = false, focus = 0,
                     DPR = c.canvas.width / w} = {}) {
     const pieceDots = screenFor(compact);
@@ -602,6 +602,19 @@
 
     if (showAuras && aiGain > 0.005) {
       drawAuras(c, aiGain, light, waveTime, age);
+      if (auraMask) {
+        c.save();
+        c.setTransform(DPR, 0, 0, DPR, 0, 0);
+        c.globalCompositeOperation = 'destination-in';
+        c.translate(w / 2, h / 2);
+        c.scale(w / 2, h / 2);
+        const mask = c.createRadialGradient(0, 0, 0.56, 0, 0, 0.98);
+        mask.addColorStop(0, 'rgba(0,0,0,1)');
+        mask.addColorStop(1, 'rgba(0,0,0,0)');
+        c.fillStyle = mask;
+        c.fillRect(-1, -1, 2, 2);
+        c.restore();
+      }
     }
     if (!compact && age >= 0 && (showRipple || showSparks)) {
       drawRippleAndSparks(c, age, gain, stageSuccess, showRipple, showSparks);
@@ -868,6 +881,7 @@
     const focus = closeUp ? smooth((t - 1180) / 420) * (1 - smooth((t - 1960) / 240)) : 0;
     draw(context, {w:660, h:378, t, focus, scale:.78 + .08 * smooth((t - 430) / 750),
       gain:gainAt(t),
+      auraMask:true,
       showRipple:true,
       showSparks:true,
       stageSuccess:false,
@@ -973,9 +987,9 @@
     function measure() {
       const vw = Math.max(240, window.innerWidth || 960);
       const vh = Math.max(180, window.innerHeight || 640);
-      const w = Math.min(Math.round(vw * 0.84), 760);
-      const h = Math.min(Math.round(vh * 0.72), 480);
-      const scale = Math.min(w / 680, h / 420);
+      const w = vw;
+      const h = vh;
+      const scale = Math.min(Math.min(vw * 0.76, 720) / 680, Math.min(vh * 0.60, 420) / 420);
       const DPR = Math.min(2, window.devicePixelRatio || 1);
       canvas.width = Math.round(w * DPR);
       canvas.height = Math.round(h * DPR);

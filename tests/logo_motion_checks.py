@@ -165,6 +165,39 @@ def run_logo_motion_checks(page, context, url, report, checks):
           return document.getElementById('atelier-boot-stage') === null;
         }""")
         assert ok_wheel
+        # Full-viewport canvas geometry and unclipped bottom-edge ambient glow at SCREEN (t = 1810 ms).
+        boot_bounds = tab.evaluate("""() => {
+          const raf = window.requestAnimationFrame;
+          const now = Object.getOwnPropertyDescriptor(performance, 'now');
+          let tick, stop;
+          try {
+            window.requestAnimationFrame = cb => { tick = cb; return 1; };
+            performance.now = () => 0;
+            stop = AtelierNorthStar.playBoot({preview: true});
+            const canvas = document.querySelector('#atelier-boot-stage canvas');
+            const rect = canvas.getBoundingClientRect();
+            tick(1670);
+            tick(1810);
+            const ctx = canvas.getContext('2d');
+            const bottom = ctx.getImageData(0, canvas.height - 1, canvas.width, 1).data;
+            let bottomMaxAlpha = 0;
+            for (let i = 3; i < bottom.length; i += 4) bottomMaxAlpha = Math.max(bottomMaxAlpha, bottom[i]);
+            const mid = ctx.getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1).data[3];
+            return {
+              width: rect.width, height: rect.height,
+              innerWidth, innerHeight,
+              bottomMaxAlpha, midAlpha: mid,
+            };
+          } finally {
+            stop?.();
+            window.requestAnimationFrame = raf;
+            if (now) Object.defineProperty(performance, 'now', now);
+            else delete performance.now;
+          }
+        }""")
+        assert boot_bounds['width'] >= boot_bounds['innerWidth'] - 2 and boot_bounds['height'] >= boot_bounds['innerHeight'] - 2, boot_bounds
+        assert boot_bounds['bottomMaxAlpha'] == 0 and boot_bounds['midAlpha'] > 0, boot_bounds
+        checks.append('Boot stage canvas spans the full viewport with alpha === 0 on the bottom edge at SCREEN (1810 ms)')
     finally:
         tab.close()
 

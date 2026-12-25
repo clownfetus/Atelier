@@ -200,15 +200,29 @@ loader.loadAsync=async()=>{const root=new THREE.Group(),material=new THREE.MeshS
               return {count: anims.length, infinite: anims.some(a => !Number.isFinite(a.effect.getComputedTiming().endTime))};
             }""")
         first, repeat = empty_effects('zzqx'), empty_effects('zzqxy')
+        # Toggling Library filter dropdowns while already empty must not replay the hop.
+        filter_hop = tab.evaluate("""async () => {
+          const status = document.getElementById('library-status');
+          status.value = 'edited';
+          status.dispatchEvent(new Event('change', {bubbles: true}));
+          await new Promise(requestAnimationFrame);
+          await new Promise(requestAnimationFrame);
+          const host = document.querySelector('#empty-state > .empty-state-glyph');
+          const count = host ? host.getAnimations({subtree:true}).length : -1;
+          status.value = 'all';
+          status.dispatchEvent(new Event('change', {bubbles: true}));
+          return count;
+        }""")
         if full and tab.evaluate('AtelierMotion.isExpressive()'):
             assert first['count'] == 3 and not first['infinite'], first
-            assert repeat['count'] == 3 and not repeat['infinite'], repeat
+            assert repeat['count'] == 0, repeat
+            assert filter_hop == 0, filter_hop
             tab.wait_for_function("document.querySelector('#empty-state > .empty-state-glyph').getAnimations({subtree:true}).length === 0", timeout=1500)
         else:
-            assert first['count'] == 0 and repeat['count'] == 0, (first, repeat)
+            assert first['count'] == 0 and repeat['count'] == 0 and filter_hop == 0, (first, repeat, filter_hop)
         tab.locator('#search-input').fill('')
         tab.locator('#search-scope').click()
-        checks.append('A dismissed toast leaves its slot at once and folds away from an inert layer, with no fade; empty-state glyph plays a finite one-shot hop only in expressive Full mode')
+        checks.append('A dismissed toast leaves its slot at once and folds away from an inert layer, with no fade; empty-state glyph hops once when entering empty and stays still on search/filter changes')
 
         check_tray_filter_motion(tab)
         checks.append('Mod tray filtering preserves focus without sliding rows or copying filtered edits; only visible deletions fold and Undo clears them')

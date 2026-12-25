@@ -97,11 +97,11 @@ class PixelSpringsTests(unittest.TestCase):
                     # 1. Analytical spring solver and presets
                     spring_checks = page.evaluate("""() => {
                         const { springs } = window.AtelierMotion;
-                        const s0 = springs.solve(0, 0.48, 15);
-                        const s1 = springs.solve(1, 0.48, 15);
+                        const s0 = springs.solve(0, 0.66, 14);
+                        const s1 = springs.solve(1, 0.66, 14);
                         let peak = 0;
                         for (let i = 0; i <= 40; i++) {
-                            peak = Math.max(peak, springs.solve(i / 40, 0.48, 15));
+                            peak = Math.max(peak, springs.solve(i / 40, 0.66, 14));
                         }
                         const crit0 = springs.solve(0, 1, 15);
                         const critMid = springs.solve(0.25, 1, 15);
@@ -121,16 +121,17 @@ class PixelSpringsTests(unittest.TestCase):
                     }""")
                     self.assertEqual(spring_checks['s0'], 0)
                     self.assertEqual(spring_checks['s1'], 1)
-                    self.assertGreater(spring_checks['peak'], 1.12)
+                    self.assertGreater(spring_checks['peak'], 1.04)
+                    self.assertLess(spring_checks['peak'], 1.12)
                     self.assertEqual(spring_checks['crit0'], 0)
                     self.assertGreater(spring_checks['critMid'], 0)
                     self.assertLessEqual(spring_checks['critMid'], 1)
                     self.assertEqual(spring_checks['crit1'], 1)
                     self.assertEqual(spring_checks['presets'], {
-                        'pop': {'zeta': 0.48, 'omega': 15, 'ms': 340},
-                        'snappy': {'zeta': 0.62, 'omega': 17, 'ms': 260},
-                        'bouncy': {'zeta': 0.42, 'omega': 14, 'ms': 420},
-                        'jelly': {'zeta': 0.38, 'omega': 16, 'ms': 400},
+                        'pop': {'zeta': 0.66, 'omega': 14, 'ms': 340},
+                        'snappy': {'zeta': 0.74, 'omega': 16, 'ms': 260},
+                        'bouncy': {'zeta': 0.56, 'omega': 13, 'ms': 420},
+                        'jelly': {'zeta': 0.54, 'omega': 14, 'ms': 400},
                     })
                     self.assertGreaterEqual(spring_checks['frameCount'], 24)
                     self.assertEqual(spring_checks['firstFrame']['transform'], 'scale(0.0000)')

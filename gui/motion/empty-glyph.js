@@ -15,10 +15,10 @@
   const HOP_ORDER = ['teal', 'blue', 'disc'];
   const HOP_FRAMES = [
     {translate: '0px 0px', scale: '1 1', offset: 0},
-    {translate: '0px 3px', scale: '1.08 0.90', offset: 0.14},
-    {translate: '0px -24px', scale: '0.94 1.07', offset: 0.44},
-    {translate: '0px 0px', scale: '1.09 0.91', offset: 0.72},
-    {translate: '0px -4px', scale: '0.97 1.03', offset: 0.86},
+    {translate: '0px 2px', scale: '1.05 0.94', offset: 0.14},
+    {translate: '0px -12px', scale: '0.97 1.04', offset: 0.44},
+    {translate: '0px 0px', scale: '1.05 0.95', offset: 0.72},
+    {translate: '0px -2px', scale: '0.985 1.015', offset: 0.86},
     {translate: '0px 0px', scale: '1 1', offset: 1},
   ];
 
@@ -31,7 +31,7 @@
       el.style.transformBox = 'fill-box';
       el.style.transformOrigin = 'center bottom';
       motion.animate(el, HOP_FRAMES, {
-        duration: 360,
+        duration: 340,
         delay: idx * 45,
         easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
       }, 'empty-hop');
@@ -44,9 +44,10 @@
     }
   }
 
-  function mount(container, state = 'info') {
+  function mount(container, state = 'info', options = {}) {
     const glyph = window.AtelierMotion?.glyph;
     if (!container || !glyph) return null;
+    const shouldHop = options?.hop !== false && state === 'info';
     const host = document.createElement('span');
     host.className = 'empty-state-glyph';
     host.setAttribute('aria-hidden', 'true');
@@ -71,11 +72,11 @@
           requestAnimationFrame(() => {
             if (destroyed || !host.isConnected) return;
             centre();
-            if (state === 'info') playHop(host);
+            if (shouldHop) playHop(host);
           });
           return;
         }
-        if (state === 'info') playHop(host);
+        if (shouldHop) playHop(host);
       };
       requestAnimationFrame(settleAndHop);
       if (!live.size) watcher.observe(document.documentElement, {childList: true, subtree: true});

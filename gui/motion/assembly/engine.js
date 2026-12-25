@@ -1306,13 +1306,19 @@
           this.bend = sx > 1.001 ? {sx, sy: 1 / sx, ang: 0} : null;
         }, () => tk === this.token)) break;
         right = !right;
-        // Elastic squash bounce off end stop.
-        if (!await this.animate(180, E.linear, (_e, p) => {
-          const s = springSolve(p, 0.38, 16);
-          this.bend = {sx: lerp(0.78, 1, s), sy: lerp(1.24, 1, s), ang: 0};
+        this.load = null;
+        this.bend = null;
+        this.touch();
+        // Smooth ramp into end-stop compression (55 ms cubic easeOut: 1.0 -> 0.86 X, 1.0 -> 1.15 Y).
+        if (!await this.animate(55, p => 1 - (1 - p) ** 3, e => {
+          this.bend = {sx: lerp(1, 0.86, e), sy: lerp(1, 1.15, e), ang: 0};
+        }, () => tk === this.token)) break;
+        // Smooth damped spring recovery back to 1.0 x 1.0 (220 ms, zeta = 0.65, omega = 15).
+        if (!await this.animate(220, E.linear, (_e, p) => {
+          const s = springSolve(p, 0.65, 15);
+          this.bend = {sx: lerp(0.86, 1, s), sy: lerp(1.15, 1, s), ang: 0};
         }, () => tk === this.token)) break;
         this.bend = null;
-        this.load = null;
         this.touch();
         if (tk !== this.token || !await this.sleep(right ? 80 : 180, tk)) break;
       }

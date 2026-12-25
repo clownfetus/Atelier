@@ -28,6 +28,7 @@ class VisualPolishTests(unittest.TestCase):
         self.assertIn('--studio-elevation-card-hover:', tokens)
 
         ai_glow = (ROOT / 'gui' / 'ai-glow.css').read_text(encoding='utf-8')
+        self.assertIn(':root:not([data-palette="contrast"]) #changelog-overlay.active .changelog-version::after', ai_glow)
         self.assertNotIn(':is(.mesh-edit-modal, .mat-modal, #hero-theme-dialog)::after', ai_glow)
         self.assertNotIn('.mat-restore:hover::after', ai_glow)
         self.assertNotIn('#sidebar-footer::before', ai_glow)

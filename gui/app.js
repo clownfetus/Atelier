@@ -862,6 +862,7 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
     return;
   }
   const windowed = nav.path && window.AtelierLibraryWindow?.shouldWindow(area, cards.length, !!_gridWindow);
+  const wasEmpty = !!area.querySelector('#empty-state, .empty-state-glyph');
   releaseGrid();
 
   if (!filtered.length) {
@@ -870,7 +871,7 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
       <div style="margin-top:8px">${narrowed ? "No matches in this folder. Clear filters to see all items." : "Empty folder"}</div>
     </div>`;
     lucide.createIcons({ nodes: [area] });
-    window.AtelierPolish?.empty(area.firstElementChild, narrowed ? 'No matches in this folder' : 'Empty folder', narrowed ? 'Clear filters to see all items.' : 'Choose another folder to continue exploring.');
+    window.AtelierPolish?.empty(area.firstElementChild, narrowed ? 'No matches in this folder' : 'Empty folder', narrowed ? 'Clear filters to see all items.' : 'Choose another folder to continue exploring.', {hop: !wasEmpty});
     return;
   }
 
@@ -3978,6 +3979,7 @@ function renderSidebar({filterOnly = false, quietTrayPath, savedPath} = {}) {
     if(focused?.isConnected&&document.activeElement===document.body)focused.focus({preventScroll:true});
     window.AtelierPolish?.sidebarAfter(previousRows, list);
   });
+  const wasSidebarEmpty = !!list.querySelector('.sidebar-empty .empty-state-glyph');
   window.AtelierEmptyAssetsUI?.dispose();
   // Keep unchanged rows connected. Detaching and re-appending even the same
   // element restarts an in-progress Undo acknowledgement on a second refresh.
@@ -4028,7 +4030,7 @@ function renderSidebar({filterOnly = false, quietTrayPath, savedPath} = {}) {
       input.select();
     });
     lucide.createIcons({ nodes: [list] });
-    window.AtelierEmptyAssetsUI?.mount(_activeProjectName, list.querySelector('.sidebar-empty'));
+    window.AtelierEmptyAssetsUI?.mount(_activeProjectName, list.querySelector('.sidebar-empty'), {hop: !wasSidebarEmpty});
     updateInstallBtn();
     return;
   }
