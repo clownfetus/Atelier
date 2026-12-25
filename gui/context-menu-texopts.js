@@ -141,7 +141,7 @@ function _textureReplacementReceipt(origin, gameRel, project) {
         piece:'texture', from, to, valid, sample, sourceArt:image,
         stateValid: current,
         observe: [grid, tray, origin, target].filter(Boolean),
-        destination:gameRel,
+        destination:gameRel, targetEl:rows[0],
       });
     },
     dispose: stop,
@@ -500,6 +500,7 @@ async function openTexOpts(item) {
   const current = () => revision === _texOptRevision && project === _activeProjectName;
   texOpts = null;
   const ov = document.getElementById("texopt-overlay");
+  window.AtelierMaterialSaveFeedback?.stopRetiring(ov);
   document.getElementById("texopt-title").textContent = " — " + item.name;
   document.getElementById("texopt-status").textContent = "";
   document.getElementById("texopt-save").disabled = false;
@@ -608,8 +609,19 @@ async function saveTexOpts() {
     }
     stopWorking();
     toast(`Export options saved: ${editor.name}`, "success");
-    if (texOpts === editor) closeTexOpts();
+    let receipt, held = false;
+    if (texOpts === editor) {
+      const ov = document.getElementById("texopt-overlay");
+      try {
+        receipt = window.AtelierMaterialSaveFeedback?.beginRetiringReceipt?.(
+          project, editor.game_rel, 'texture', ov, () => !ov.classList.contains('active'));
+      } catch (_) { /* Optional presentation never blocks saving. */ }
+      held = receipt?.retire(() => {}) || false;
+      closeTexOpts();
+    }
     loadSidebar();
+    if (held) receipt();
+    else receipt?.dispose();
   } catch (e) {
     if (texOpts === editor && project === _activeProjectName) st.textContent = "Error: " + e.message;
   } finally {

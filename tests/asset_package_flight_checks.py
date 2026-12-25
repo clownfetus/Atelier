@@ -22,8 +22,24 @@ def check_asset_packages(page, report):
     page.evaluate("window.AtelierMotionPolicy={mode:()=>window.fullMode ? 'full' : 'off'};window.fullMode=true; window.AtelierMotion={ease:{standard:'linear'}}")
     for name in ('enhancements.js', 'asset-handoff.js'):
         page.add_script_tag(path=ROOT / 'gui' / 'motion' / name)
+    page.add_style_tag(path=ROOT / 'gui' / 'motion' / 'enhancements.css')
     # Let the fixture's initial viewport resize settle before testing interruption.
     page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    # 2A: canonical audio piece with --atelier-audio (#AA98E8)
+    audio_piece = page.evaluate("""() => {
+      const svg = AtelierMotion.microPiece('audio', 16);
+      document.body.append(svg);
+      const out = {
+        tag: svg.tagName.toLowerCase(),
+        piece: svg.dataset.piece,
+        colour: getComputedStyle(svg).color,
+        token: getComputedStyle(document.documentElement).getPropertyValue('--atelier-audio').trim().toUpperCase(),
+      };
+      svg.remove();
+      return out;
+    }""")
+    assert audio_piece['tag'] == 'svg' and audio_piece['piece'] == 'audio', audio_piece
+    assert audio_piece['token'] == '#AA98E8' and audio_piece['colour'] == 'rgb(170, 152, 232)', audio_piece
     signatures = []
     for kind in ('texture', 'mesh', 'material'):
         page.evaluate(r"""kind=>{
@@ -74,7 +90,7 @@ def check_asset_packages(page, report):
              contour.every(frame=>frame.clipPath.startsWith('polygon(')));
           return {art:art.dataset.piece===kind, path:owner.dataset.destination==='Fixture/'+kind,
              package:!!shell, shellMatched, noFade, trueMorph, sample:preview===window.previewSample.canvas,
-             anchored:holds&&matches(move.at(-1),to.x,to.y)&&move[1].transform===move[0].transform,
+             anchored:holds&&matches(move.at(-1),to.x,to.y)&&(shell?move[1].transform===move[0].transform:move[1].transform!==move[0].transform),
              seal:faces.map(face=>face.dataset.assetFacet).join(','), facets:faces.length,
              hidden:getComputedStyle(art).visibility==='hidden', duration:main.effect.getTiming().duration}
         }""", kind)
@@ -82,6 +98,26 @@ def check_asset_packages(page, report):
         assert facts['package'] == (kind!='texture'), facts
         assert facts['facets'] == (2 if kind=='texture' else 0), facts
         if kind=='texture': signatures.append(facts['seal'])
+        # 2A: parabolic arc lift at t ≈ 0.72 >= 24 px above straight chord between from and to.
+        arc_check = page.evaluate("""() => {
+          const owner = window.moveOwner, main = owner.getAnimations()[0];
+          const to = AtelierAssetHandoff.visiblePoint(document.querySelector('#target'));
+          const from = window.previewSample.from;
+          const frames = main.effect.getKeyframes();
+          const parseXY = tr => Array.from(tr.matchAll(/(-?[\\d.]+)px/g), m => +m[1]);
+          const lerpY = (u) => from.y + (to.y - from.y) * u;
+          let bestLift = -Infinity;
+          for (const f of frames) {
+            if (f.offset == null || f.offset < 0.62 || f.offset > 0.84) continue;
+            const [x, y] = parseXY(f.transform);
+            const u = Math.abs((x + 8) - from.x) / Math.max(1, Math.abs(to.x - from.x));
+            const chordY = lerpY(Math.max(0, Math.min(1, u)));
+            bestLift = Math.max(bestLift, chordY - (y + 8));
+          }
+          return { bestLift, frameCount: frames.length, duration: main.effect.getTiming().duration };
+        }""")
+        assert arc_check['bestLift'] >= 24, (kind, arc_check)
+        assert 660 <= arc_check['duration'] <= 760, (kind, arc_check)
         for label, progress in (('source',0),('early',.13),('fold',.21),('sealed',.58),('travel',.78),('contact',.97)):
             page.evaluate("ms=>document.getAnimations().forEach(a=>a.currentTime=ms)", progress*facts['duration'])
             assert page.evaluate("window.moveOwner===document.querySelector('[data-asset-flight]')")
@@ -101,13 +137,38 @@ def check_asset_packages(page, report):
                     silhouette = page.locator('[data-asset-flight] svg').evaluate("""svg => {
                       const r=svg.firstElementChild.getBoundingClientRect(), matrix=new DOMMatrixReadOnly(
                         getComputedStyle(svg.parentElement).transform);
-                      return {width:r.width, height:r.height, frontFacing:matrix.b===0&&matrix.c===0&&matrix.a===matrix.d};
+                      return {width:r.width, height:r.height, frontFacing:Math.abs(matrix.b)<1e-6&&Math.abs(matrix.c)<1e-6&&Math.abs(matrix.a-matrix.d)<1e-6};
                     }""")
                     assert silhouette['width']>=27.5 and silhouette['height']>=32 and silhouette['frontFacing'], silhouette
             if report: page.screenshot(path=str(report / f'{kind}-{label}.png'))
         page.keyboard.press('Tab')
         assert not page.locator('[data-asset-flight],[data-asset-package]').count()
     assert signatures == ['paper-back,paper-flap'], signatures
+    # 2A: right-to-left banking stays continuous (no ~350 deg spin) and flyCascade cancels synchronously.
+    cascade_check = page.evaluate("""async () => {
+      if (typeof AtelierAssetHandoff.flyCascade !== 'function') return {missing: true};
+      const stop = AtelierAssetHandoff.flyCascade([
+        {piece:'texture', from:{x:820, y:260}, to:{x:120, y:260}},
+        {piece:'mesh', from:{x:820, y:280}, to:{x:120, y:280}},
+        {piece:'audio', from:{x:820, y:300}, to:{x:120, y:300}},
+      ], 10);
+      await new Promise(r => setTimeout(r, 45));
+      const nodes = [...document.querySelectorAll('[data-asset-flight]')];
+      const rotations = nodes[0]?.getAnimations()[0]?.effect.getKeyframes().map(f => {
+        const m = /rotate\\((-?[\\d.]+)deg\\)/.exec(f.transform || '');
+        return m ? Number(m[1]) : 0;
+      }) || [];
+      let maxJump = 0;
+      for (let i = 1; i < rotations.length; i++) maxJump = Math.max(maxJump, Math.abs(rotations[i] - rotations[i - 1]));
+      const activeCount = nodes.length;
+      document.dispatchEvent(new PointerEvent('pointerdown', {bubbles:true}));
+      const remaining = document.querySelectorAll('[data-asset-flight],[data-pixel-spark]').length;
+      stop?.();
+      return {activeCount, rotations, maxJump, remaining};
+    }""")
+    assert not cascade_check.get('missing'), 'AtelierAssetHandoff.flyCascade must exist'
+    assert cascade_check['activeCount'] == 3 and cascade_check['remaining'] == 0, cascade_check
+    assert cascade_check['maxJump'] <= 45, cascade_check
     page.emulate_media(reduced_motion='reduce')
     assert page.evaluate("!AtelierAssetHandoff.enabled()")
     assert page.evaluate("AtelierAssetHandoff.fly({piece:'material',from:{x:120,y:120},to:{x:320,y:120}})") is None
@@ -149,7 +210,9 @@ def check_asset_package_routes(context, url, report, checks):
       Element.prototype.animate=function(frames,timing) {
         const a=animate.call(this,frames,timing);
         if(this.matches('[data-asset-flight]')){
-          __flights.push({piece:this.dataset.piece,path:this.dataset.destination,sample:!!(this.querySelector('canvas')||document.querySelector('[data-asset-contour] canvas')),
+          const hasCanvas = !!(this.querySelector('canvas')||document.querySelector('[data-asset-contour] canvas'));
+          const hasPlate = !!document.querySelector('[data-asset-contour] [data-asset-sample]');
+          __flights.push({piece:this.dataset.piece,path:this.dataset.destination,sample:hasCanvas,plate:hasPlate,
             package:!!document.querySelector('[data-asset-package]')});
           a.updatePlaybackRate(.3);
         }
@@ -158,6 +221,7 @@ def check_asset_package_routes(context, url, report, checks):
       window.__allowMesh=async (path,req)=>{
         if(path==='/api/mesh_replace')return {ok:true,state:'fit-preview',fit_token:'package-fit',validation:{lods:1}};
         if(path==='/api/mesh_fit_accept')return {ok:true,game_rel:mesh,state:'replacement'};
+        if(path==='/api/assets/add')return {ok:true,game_rel:'Custom/Meshes/SK_ContourTest',name:'SK_ContourTest',file_type:'mesh'};
         throw Error('Unexpected fixture job '+path);
       };
       AtelierJobs.run=(...args)=>__allowMesh(...args);
@@ -180,7 +244,7 @@ def check_asset_package_routes(context, url, report, checks):
     page.wait_for_selector('[data-token="texture-package"] .sb-thumb', state='visible')
     page.evaluate('__textureSave()')
     assert page.evaluate('__flights.length') == 1
-    assert page.evaluate('__flights[0]') == {'piece':'texture','path':texture,'sample':True,'package':False}
+    assert page.evaluate('__flights[0]') == {'piece':'texture','path':texture,'sample':True,'plate':False,'package':False}
     capture('asset-texture-library-fold')
     assert page.locator('[data-asset-borrowed]').evaluate("node=>getComputedStyle(node).visibility==='visible'")
     page.keyboard.press('Tab')
@@ -203,7 +267,7 @@ def check_asset_package_routes(context, url, report, checks):
     rows.append({'token':'mesh-package','game_rel':mesh,'name':'Receipt mesh','file_type':'mesh','selected':True})
     page.get_by_role('button',name='Use replacement',exact=True).click()
     page.wait_for_function('__flights.length===2', timeout=5000)
-    assert page.evaluate('__flights[1]') == {'piece':'mesh','path':mesh,'sample':True,'package':True}
+    assert page.evaluate('__flights[1]') == {'piece':'mesh','path':mesh,'sample':True,'plate':True,'package':True}
     assert not page.locator('#mesh-edit-overlay.active').count()
     assert page.evaluate('_gridRequest') == grid_request, 'Library artwork reload interrupted the mesh contour'
     retired=page.locator('#mesh-edit-overlay')
@@ -233,7 +297,7 @@ def check_asset_package_routes(context, url, report, checks):
     assert page.locator('#mesh-edit-overlay.active').count() == 1
     page.wait_for_function('__flights.length===3', timeout=2500)
     assert page.evaluate('_gridRequest') == grid_request, 'Library banner rerendered underneath the live sample'
-    assert page.evaluate('__flights[2]') == {'piece':'mesh','path':mesh,'sample':True,'package':False}
+    assert page.evaluate('__flights[2]') == {'piece':'mesh','path':mesh,'sample':True,'plate':False,'package':False}
     assert retired.evaluate("node=>getComputedStyle(node).display!=='none' && !!node.getClientRects().length")
     assert retired.get_attribute('data-asset-package-retired') is None
     assert not page.locator('[data-asset-package]').count()
@@ -245,9 +309,106 @@ def check_asset_package_routes(context, url, report, checks):
     page.wait_for_function("!document.querySelector('#mesh-edit-overlay.active')")
     assert not page.locator('[data-asset-contour]').count()
     assert page.evaluate('__flights.length') == previous_flights
+
+    # 2A: pixel-optional retiring contour flights for Curve (vfx), TexOpt (texture), and Add Asset (mesh).
+    page.route('**/api/curve_params?*', lambda route: route.fulfill(json={
+        'ok': True, 'channels': {'R': [{'time': 0, 'value': 0, 'interp': 'RCIM_Linear'}], 'G': [], 'B': [], 'A': []},
+        'stops': [{'time': 0, 'rgba': [0, 0, 0, 1]}]}))
+    page.route('**/api/curve_save', lambda route: route.fulfill(json={'ok': True}))
+    page.route('**/api/asset_opts?*', lambda route: route.fulfill(json={
+        'ok': True, 'opts': {'blank': False, 'no_mips': False, 'lq_twin': False, 'lod_group': ''},
+        'groups': ['TEXTUREGROUP_UI'], 'current_group': '', 'blank_alpha': True, 'has_lq': False}))
+    page.route('**/api/asset_opts', lambda route: route.fulfill(json={'ok': True}))
+    page.route('**/api/assets/add', lambda route: route.fulfill(json={
+        'ok': True, 'game_rel': 'Custom/Meshes/SK_ContourTest', 'name': 'SK_ContourTest', 'file_type': 'mesh'}))
+
+    # Curve retiring contour without pixel sample
+    before = page.evaluate('__flights.length')
+    page.evaluate("openCurveEditor({game_rel:'Fixture/C_Test', name:'C_Test'})")
+    page.locator('#curve-overlay.active .curve-key').first.wait_for()
+    page.evaluate("curveAddKey('R'); saveCurve();")
+    page.wait_for_function('n => __flights.length === n + 1', arg=before, timeout=4000)
+    assert page.evaluate('__flights.at(-1)') == {'piece': 'vfx', 'path': 'Fixture/C_Test', 'sample': False, 'plate': True, 'package': True}
+    assert not page.locator('#curve-overlay.active').count()
+    assert page.locator('#curve-overlay').get_attribute('data-asset-package-retired') == ''
+    page.keyboard.press('Escape')
+    assert page.locator('#curve-overlay').get_attribute('data-asset-package-retired') is None
+    assert not page.locator('[data-asset-contour]').count()
+
+    # TexOpt retiring contour without pixel sample
+    before = page.evaluate('__flights.length')
+    page.evaluate("openTexOpts({game_rel: 'Fixture/T_PackageReceipt', name: 'Receipt texture'})")
+    page.locator('#texopt-overlay.active #opt-blank').wait_for()
+    page.evaluate("texOptSet('blank', true); saveTexOpts();")
+    page.wait_for_function('n => __flights.length === n + 1', arg=before, timeout=4000)
+    assert page.evaluate('__flights.at(-1)') == {'piece': 'texture', 'path': 'Fixture/T_PackageReceipt', 'sample': False, 'plate': True, 'package': True}
+    assert not page.locator('#texopt-overlay.active').count()
+    page.locator('#grid-area').click(position={'x': 10, 'y': 10})
+    assert page.locator('#texopt-overlay').get_attribute('data-asset-package-retired') is None
+
+    # Add Asset retiring contour matching kind ('mesh')
+    before = page.evaluate('__flights.length')
+    page.evaluate("""() => {
+      AtelierAddAsset.open('Custom/Meshes');
+      document.getElementById('add-asset-type').value = 'mesh';
+      document.getElementById('add-asset-type').dispatchEvent(new Event('change'));
+      document.getElementById('add-asset-mode').value = 'game';
+      document.getElementById('add-asset-mode').dispatchEvent(new Event('change'));
+      document.getElementById('add-asset-name').value = 'ContourTest';
+      document.getElementById('add-asset-source').value = 'Fixture/SK_Source';
+      document.getElementById('add-asset-name').dispatchEvent(new Event('input'));
+      document.querySelector('.add-asset-form').requestSubmit();
+    }""")
+    page.wait_for_function('n => __flights.length === n + 1', arg=before, timeout=4000)
+    assert page.evaluate('__flights.at(-1)') == {'piece': 'mesh', 'path': 'Custom/Meshes/SK_ContourTest', 'sample': False, 'plate': True, 'package': True}
+    assert not page.locator('#add-asset-overlay.active').count()
+    page.keyboard.press('Escape')
+    assert page.locator('#add-asset-overlay').get_attribute('data-asset-package-retired') is None
+
+    # Audio Studio top-layer <dialog> flight mounts inside open <dialog>
+    audio_clip = {
+        'ok': True, 'kind': 'bank', 'bank_id': 'b1', 'bank_rel': 'WwiseAudio/Windows/voices.bnk',
+        'stem': 'Voices', 'bank_stem': 'Voices', 'group_label': 'English voices', 'media_id': '7',
+        'game_rel': 'Audio/Banks/b1/7', 'label': 'Test line', 'category': 'hero',
+        'wem': {'codec': 'PCM', 'sample_rate': 48000, 'duration': 1, 'channels': 1},
+        'original_wave': {'peaks': [0.2, 0.4, 0.2], 'duration': 1}, 'edited': True,
+        'edited_wave': {'peaks': [0.2, 0.4, 0.2], 'duration': 1}, 'dsp': {},
+    }
+    page.route('**/api/audio/catalog', lambda route: route.fulfill(json={
+        'ok': True, 'banks': [{k: audio_clip[k] for k in ('bank_id', 'bank_rel', 'stem', 'group_label', 'category')}],
+        'streams': [], 'tools': {'vgmstream': True, 'wav2wem': True}}))
+    page.route('**/api/audio/bank?*', lambda route: route.fulfill(json={'ok': True, 'clips': [audio_clip]}))
+    page.route('**/api/audio/clip?*', lambda route: route.fulfill(json=audio_clip))
+    page.route('**/api/audio/save', lambda route: route.fulfill(json={'ok': True, 'clip': audio_clip}))
+    page.route('**/api/audio/labels/clips', lambda route: route.fulfill(json={'ok': True, 'clips': [], 'has_labels': False}))
+    page.route('**/api/audio/labels/sheet', lambda route: route.fulfill(json={'ok': True, 'labels': 0, 'cached': True}))
+    before = page.evaluate('__flights.length')
+    page.evaluate("AtelierAudioStudio.open()")
+    page.locator('#audio-studio-dialog[open]').wait_for(timeout=5000)
+    bank_btn = page.locator('#audio-studio-dialog [data-audio-bank="b1"]')
+    bank_btn.wait_for(timeout=5000)
+    if bank_btn.get_attribute('aria-expanded') != 'true':
+        bank_btn.click()
+    page.locator('#audio-studio-dialog [data-audio-clip="Audio/Banks/b1/7"]').click()
+    page.locator('#as-save-btn:not([disabled])').wait_for(timeout=5000)
+    page.evaluate("document.getElementById('as-save-btn').click()")
+    page.wait_for_function('n => __flights.length === n + 1', arg=before, timeout=4000)
+    assert page.evaluate("document.querySelector('#audio-studio-dialog [data-asset-flight]')?.dataset.piece === 'audio'"), 'Audio flight must mount inside open top-layer <dialog>'
+    page.keyboard.press('Tab')
+    assert not page.locator('[data-asset-flight]').count()
+    page.locator('#as-close-btn').click()
+
+    # Settings preview flight button
+    assert page.locator('[data-preview-flight]').count() == 1, 'Settings must expose [data-preview-flight]'
+
+    # Contrast/Calm/Off negative safety
+    for mode, palette in (('calm', 'graphite'), ('off', 'graphite'), ('full', 'contrast')):
+        page.evaluate("({mode, palette}) => { document.documentElement.dataset.palette = palette; const s = document.getElementById('settings-motion'); s.value = mode; s.dispatchEvent(new Event('change')); }", {'mode': mode, 'palette': palette})
+        assert page.evaluate("AtelierAssetHandoff.fly({piece:'texture', from:{x:100,y:200}, to:{x:400,y:200}})") is None, (mode, palette)
+    page.evaluate("document.documentElement.dataset.palette = 'graphite'; const s = document.getElementById('settings-motion'); s.value = 'full'; s.dispatchEvent(new Event('change'));")
     assert not errors, errors
     page.close()
-    checks.append('Confirmed texture and reviewed mesh use real rendered source pixels and exact rows; only the retiring fit gets a continuous window contour')
+    checks.append('Confirmed texture, mesh, curve, texopt, add-asset, and top-layer Audio Studio flights obey parabolic arc, pixel-optional contours, cancellation, and policy gates')
 
 
 if __name__ == '__main__':

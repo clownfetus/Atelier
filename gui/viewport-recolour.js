@@ -446,6 +446,11 @@ export function createViewportRecolour(api) {
     controls.apply.disabled = true; controls.status.textContent = '';
     refreshPreviewLabel();
     let stopWorking = working(controls.message);
+    const flightOrigin = (() => {
+      const motion = window.AtelierAssetHandoff;
+      if (!motion?.enabled?.()) return null;
+      return motion.visiblePoint?.(controls.apply) || motion.visiblePoint?.(controls.heading) || null;
+    })();
     let saved = false, completed = false;
     try {
       const result = await api.fetch('/api/texture_recolour', {method:'POST', headers:{'Content-Type':'application/json'},
@@ -504,6 +509,31 @@ export function createViewportRecolour(api) {
       if (completed && current() && !drafts.has(name) && stateKey(textureOf(info)) === key) {
         savePulse = {key, name, at:performance.now()};
         api.confirmed?.(name, textureOf(info));
+        const motion = window.AtelierAssetHandoff;
+        const texRel = textureOf(info);
+        if (motion?.enabled?.() && texRel) {
+          const isWs = document.body.dataset.page === 'workspace';
+          const list = document.getElementById(isWs ? 'workspace-dock-list' : 'sidebar-list');
+          const rowSel = isWs ? '.workspace-slot' : '.sb-item';
+          const thumbSel = isWs ? '.workspace-slot-visual' : '.sb-thumb';
+          const rows = list ? [...list.querySelectorAll(rowSel)].filter(node => node.dataset.gameRel === texRel) : [];
+          const matchedRow = rows.length === 1 ? rows[0] : null;
+          const thumb = matchedRow?.querySelector(thumbSel);
+          const rawDockPt = thumb && motion.visiblePoint?.(thumb, {clip: [list]});
+          const dockHit = rawDockPt && document.elementFromPoint(rawDockPt.x, rawDockPt.y);
+          const dockPt = rawDockPt && dockHit && thumb.contains(dockHit) ? rawDockPt : null;
+          const localBadge = !dockPt ? [document.getElementById('viewport-status'), document.getElementById('viewport-save-feedback'), document.getElementById('viewport-head')]
+            .find(node => node && motion.visiblePoint?.(node)) : null;
+          const targetEl = dockPt ? matchedRow : localBadge;
+          const to = dockPt || (localBadge && motion.visiblePoint?.(localBadge));
+          const from = flightOrigin || motion.visiblePoint?.(controls.heading) || motion.visiblePoint?.(document.getElementById('viewport-stage'));
+          if (from && to && Math.hypot(to.x - from.x, to.y - from.y) >= 12) {
+            motion.fly({
+              piece: 'texture', from, to, destination: texRel, targetEl,
+              valid: () => !document.hidden && !!targetEl?.isConnected,
+            });
+          }
+        }
       }
       if (saved && panel?.key === key) api.rebuild();
     }

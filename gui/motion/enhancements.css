@@ -373,6 +373,11 @@
 /* ═══════════════════════════════════════════════════════════════════════════
    06 · Canonical Micro Piece Silhouettes, Mod Composition Strip & Subtree Pips
    ═══════════════════════════════════════════════════════════════════════════ */
+:root {
+  --atelier-audio: #AA98E8;
+  --atelier-vfx: var(--studio-emblem-vfx, #A95199);
+}
+
 .at-micro-piece {
   display: inline-block;
   flex: none;
@@ -382,7 +387,8 @@
 .at-micro-piece[data-piece="mesh"]     { color: var(--atelier-mesh); }
 .at-micro-piece[data-piece="material"] { color: var(--atelier-material); }
 .at-micro-piece[data-piece="vfx"],
-.at-micro-piece[data-piece="curve"]    { color: var(--studio-emblem-vfx, var(--acc)); }
+.at-micro-piece[data-piece="curve"]    { color: var(--atelier-vfx, var(--studio-emblem-vfx, var(--acc))); }
+.at-micro-piece[data-piece="audio"]    { color: var(--atelier-audio, #AA98E8); }
 .at-micro-piece[data-piece="other"]    { color: var(--muted); }
 
 /* Mod Composition Strip — flat opaque segments separated by 2px halo gaps */
@@ -415,7 +421,8 @@
 .mod-comp-seg[data-piece="texture"]  { background: var(--atelier-texture); }
 .mod-comp-seg[data-piece="mesh"]     { background: var(--atelier-mesh); }
 .mod-comp-seg[data-piece="material"] { background: var(--atelier-material); }
-.mod-comp-seg[data-piece="vfx"]      { background: var(--studio-emblem-vfx, var(--acc)); }
+.mod-comp-seg[data-piece="vfx"]      { background: var(--atelier-vfx, var(--studio-emblem-vfx, var(--acc))); }
+.mod-comp-seg[data-piece="audio"]    { background: var(--atelier-audio, #AA98E8); }
 .mod-comp-seg[data-piece="other"]    { background: var(--muted); }
 
 .mod-comp-legend {

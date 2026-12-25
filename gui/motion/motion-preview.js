@@ -161,27 +161,59 @@
     }
     root.querySelector('[data-preview-logo]').addEventListener('click', () => playLogo(root));
     const bootBtn = root.querySelector('[data-preview-boot]');
+    let flightBtn = root.querySelector('[data-preview-flight]');
+    if (!flightBtn) {
+      flightBtn = document.createElement('button');
+      flightBtn.type = 'button';
+      flightBtn.className = 'btn';
+      flightBtn.dataset.previewFlight = '';
+      flightBtn.textContent = 'Window-to-Tray Flight';
+      (bootBtn?.parentElement || root.querySelector('.motion-preview-logo-row') || root).append(flightBtn);
+    }
+    const flightPieces = ['texture', 'mesh', 'material', 'vfx', 'audio'];
+    let flightIndex = 0;
+    const syncControls = () => {
+      if (bootBtn) bootBtn.disabled = window.AtelierNorthStar?.mode?.() !== 'full' || document.hidden;
+      flightBtn.disabled = !window.AtelierAssetHandoff?.enabled?.() || document.hidden;
+    };
     if (bootBtn) {
-      const syncBoot = () => {
-        bootBtn.disabled = window.AtelierNorthStar?.mode?.() !== 'full' || document.hidden;
-      };
       bootBtn.addEventListener('click', () => {
         window.AtelierNorthStar?.playBoot?.({preview: true});
       });
-      const media = window.AtelierMotionPolicy?.query?.() || matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)');
-      const bootObs = new MutationObserver(syncBoot);
-      bootObs.observe(document.documentElement, {attributes: true, attributeFilter: ['data-palette', 'data-motion-mode']});
-      const lifecycle = new AbortController();
-      const {signal} = lifecycle;
-      window.addEventListener('atelier:preferences', syncBoot, {signal});
-      document.addEventListener('visibilitychange', syncBoot, {signal});
-      media.addEventListener('change', syncBoot, {signal});
-      window.addEventListener('pagehide', () => {
-        lifecycle.abort();
-        bootObs.disconnect();
-      }, {once: true});
-      syncBoot();
     }
+    flightBtn.addEventListener('click', () => {
+      const motion = window.AtelierAssetHandoff;
+      if (!motion?.enabled?.()) return;
+      const stageEl = root.querySelector('.motion-preview-stage') || root;
+      const figures = stageEl.querySelectorAll('figure');
+      const rect = stageEl.getBoundingClientRect();
+      const leftAnchor = figures[0] && motion.visiblePoint(figures[0]);
+      const rightAnchor = figures.length > 1 && motion.visiblePoint(figures[figures.length - 1]);
+      const from = leftAnchor || (rect.width ? {x: rect.left + Math.min(72, rect.width * 0.2), y: rect.top + rect.height * 0.5} : null);
+      const to = rightAnchor || (rect.width ? {x: rect.right - Math.min(72, rect.width * 0.2), y: rect.top + rect.height * 0.5} : null);
+      if (!from || !to) return;
+      const piece = flightPieces[flightIndex++ % flightPieces.length];
+      const host = root.closest('dialog[open]') || root.closest('.modal') || document.body;
+      motion.fly({
+        piece, from, to, host,
+        targetEl: figures.length > 1 ? figures[figures.length - 1] : null,
+        valid: () => !!root.isConnected && !!root.getClientRects().length,
+        observe: [stageEl],
+      });
+    });
+    const media = window.AtelierMotionPolicy?.query?.() || matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)');
+    const previewObs = new MutationObserver(syncControls);
+    previewObs.observe(document.documentElement, {attributes: true, attributeFilter: ['data-palette', 'data-motion-mode']});
+    const lifecycle = new AbortController();
+    const {signal} = lifecycle;
+    window.addEventListener('atelier:preferences', syncControls, {signal});
+    document.addEventListener('visibilitychange', syncControls, {signal});
+    media.addEventListener('change', syncControls, {signal});
+    window.addEventListener('pagehide', () => {
+      lifecycle.abort();
+      previewObs.disconnect();
+    }, {once: true});
+    syncControls();
     const firstSeen = new IntersectionObserver(entries => {
       if (!entries.some(entry => entry.isIntersecting)) return;
       firstSeen.disconnect();

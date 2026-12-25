@@ -111,7 +111,8 @@
     if (type === 'texture') return 'var(--atelier-texture)';
     if (type === 'mesh') return 'var(--atelier-mesh)';
     if (type === 'material') return 'var(--atelier-material)';
-    if (type === 'vfx' || type === 'curve') return 'var(--studio-emblem-vfx)';
+    if (type === 'vfx' || type === 'curve') return 'var(--atelier-vfx, var(--studio-emblem-vfx))';
+    if (type === 'audio') return 'var(--atelier-audio, #AA98E8)';
     return 'var(--energy-sky)';
   }
 
@@ -160,6 +161,18 @@
   // A render can detach and re-append every row. Compare saved project paths, never rendered rows,
   // display names, or a server token that may be refreshed for the same asset.
   let traySnapshot = null, arrival = null, arrivalRevision = 0;
+  const claimedLandings = new Map();
+  function claimTrayLanding(path, ttlMs = 1200) {
+    if (!path) return;
+    claimedLandings.set(path, performance.now() + Math.max(0, Number(ttlMs) || 1200));
+  }
+  function isLandingClaimed(path) {
+    if (!path) return false;
+    const until = claimedLandings.get(path);
+    if (!until) return false;
+    if (until < performance.now()) { claimedLandings.delete(path); return false; }
+    return true;
+  }
   function stopArrival() {
     ++arrivalRevision;
     arrival?.();
@@ -167,7 +180,7 @@
   }
   function trayRow(path, kind, colour) {
     const list = document.getElementById('sidebar-list');
-    if (!path || !list || document.getElementById('tray-controls')?.hidden) return;
+    if (!path || isLandingClaimed(path) || !list || document.getElementById('tray-controls')?.hidden) return;
     const matches = [...list.querySelectorAll('.sb-item')].filter(row => row.dataset.gameRel === path);
     if (matches.length !== 1) return;
     const row = matches[0];
@@ -176,7 +189,7 @@
     return trace(row, kind, list, colour);
   }
   function trayUpdate(path) {
-    if (!canTrace() || !traySnapshot?.paths.has(path) || traySnapshot.project !== window.atelierProject()) return;
+    if (!canTrace() || isLandingClaimed(path) || !traySnapshot?.paths.has(path) || traySnapshot.project !== window.atelierProject()) return;
     stopArrival();
     arrival = trayRow(path, 'update');
   }
@@ -190,17 +203,18 @@
       const path = item.game_rel || item.token;
       if (!path || paths.has(path)) continue;
       paths.add(path);
-      if (!before || path === quietTrayPath || before.has(path)) continue;
+      if (!before || path === quietTrayPath || isLandingClaimed(path) || before.has(path)) continue;
       count++;
       if (!added || (!added.selected && item.selected)) added = item;
     }
     traySnapshot = {project, paths};
-    if (!before || (!added && (!savedPath || savedPath === quietTrayPath)) || !canTrace()) return;
+    const effectiveSaved = savedPath && savedPath !== quietTrayPath && !isLandingClaimed(savedPath) ? savedPath : null;
+    if (!before || (!added && !effectiveSaved) || !canTrace()) return;
     const revision = arrivalRevision;
     // renderSidebar restores scroll and focus in its preceding microtask.
     queueMicrotask(() => {
       if (revision !== arrivalRevision || traySnapshot?.paths !== paths || !canTrace() || project !== window.atelierProject()) return;
-      if (!added) return trayUpdate(savedPath);
+      if (!added) return trayUpdate(effectiveSaved);
       const type = window.AtelierMotion?.normalisePieceType?.(added.file_type) || 'other';
       if (count === 1) {
         arrival = trayRow(added.game_rel, 'arrival', pieceColour(type));
@@ -443,6 +457,7 @@
     sweepViewportHead,
     trayItems,
     trayUpdate,
+    claimTrayLanding,
     stopArrival,
     trace,
     pulseClass,

@@ -197,9 +197,13 @@
     if (animate) {
       for (const entry of previous.values()) if (entry.rect)
         departures.push(window.AtelierPolish?.foldAway(entry.row, entry.rect, $('workspace')) || (() => {}));
-      for (const {row, fresh} of added) window.AtelierPolish?.seat(row, fresh, {
-        thumb: row.querySelector('.workspace-slot-visual'), parts: row.querySelectorAll('.workspace-slot-check, .workspace-slot-text, .workspace-restore'), horizontal: true,
-      });
+      for (const {row, fresh} of added) {
+        const rel = row.dataset.gameRel || '';
+        const hasFlight = rel && document.querySelector(`[data-asset-flight][data-destination="${CSS.escape(rel)}"]`);
+        if (!hasFlight) window.AtelierPolish?.seat(row, fresh, {
+          thumb: row.querySelector('.workspace-slot-visual'), parts: row.querySelectorAll('.workspace-slot-check, .workspace-slot-text, .workspace-restore'), horizontal: true,
+        });
+      }
     }
   }
 

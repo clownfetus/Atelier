@@ -113,25 +113,32 @@
     const curves = window.AtelierMotion?.assembly?.curves;
     if (!curves || !thumb || typeof row.animate !== 'function' || reduced() || document.hidden || !row.getClientRects().length) return;
     const squash = window.AtelierMotionPolicy?.allows(3) !== false;
-    const lead = fresh ? 450 : 0, T = lead + 320 + (squash ? 60 : 0), at = ms => ms / T;
+    const bouncy = getComputedStyle(document.documentElement).getPropertyValue('--spring-bouncy').trim() || curves.recoil;
+    const lead = fresh ? 450 : 0, T = lead + 360 + (squash ? 60 : 0), at = ms => ms / T;
     const run = (el, frames) => el.animate(frames, {duration: T, fill: 'backwards'});
     // The library sits to one side of the tray; the piece travels from it.
     const grid = document.getElementById('grid-area')?.getBoundingClientRect(), box = row.getBoundingClientRect();
     const s = grid && grid.width && grid.left > box.left ? -1 : 1;
-    const x = v => v ? `translateX(${v}px)` : 'none';
+    const x = v => v ? `translateX(${v}px)` : 'translateX(0px)';
     const travel = [
-      ...(fresh ? [{offset: 0, transform: x(-s * 120), easing: curves.move},
-        {offset: at(340), transform: x(-s * 12), easing: curves.out}] : []),
-      {offset: at(lead), transform: 'none', easing: curves.snap},
-      {offset: at(lead + 80), transform: x(s * 3), easing: curves.recoil},
-      {offset: at(lead + 190), transform: x(s), easing: curves.rest},
-      {offset: at(lead + 320), transform: 'none'}, ...(T > lead + 320 ? [{offset: 1, transform: 'none'}] : [])];
+      ...(fresh ? [{offset: 0, transform: x(-s * 128), easing: curves.move},
+        {offset: at(340), transform: x(-s * 16), easing: curves.out}]
+        : [{offset: 0, transform: x(-s * 3), easing: curves.out}]),
+      {offset: at(lead), transform: x(0), easing: curves.snap},
+      {offset: at(lead + 82), transform: x(s * 5), easing: bouncy},
+      {offset: at(lead + 205), transform: x(-s * 1.6), easing: curves.rest},
+      {offset: at(lead + 340), transform: x(0)}, ...(T > lead + 340 ? [{offset: 1, transform: x(0)}] : [])];
     const animations = [run(thumb, travel)];
     if (squash) {
-      const hit = at(lead + 80);
-      animations.push(art.animate([{offset: 0, transform: 'none'}, {offset: hit, transform: 'none'},
-        {offset: hit, transform: 'scale(.88,1.12)', easing: curves.punchBack}, {offset: Math.min(1, at(lead + 380)), transform: 'none'},
-        ...(at(lead + 380) < 1 ? [{offset: 1, transform: 'none'}] : [])], {duration: T}));
+      const hit = at(lead + 82);
+      animations.push(art.animate([
+        {offset: 0, transform: 'scale(1, 1)'},
+        {offset: hit, transform: 'scale(1, 1)'},
+        {offset: Math.min(1, hit + 0.001), transform: 'scale(0.80, 1.24)', easing: curves.punchBack},
+        {offset: Math.min(1, at(lead + 230)), transform: 'scale(1.06, 0.95)', easing: curves.rest},
+        {offset: Math.min(1, at(lead + 390)), transform: 'scale(1, 1)'},
+        ...(at(lead + 390) < 1 ? [{offset: 1, transform: 'scale(1, 1)'}] : []),
+      ], {duration: T}));
     }
     if (fresh) {
       const cs = getComputedStyle(row), h = box.height + 'px';
@@ -145,14 +152,18 @@
       const open = horizontal ? {flexBasis: cs.flexBasis, minWidth: '0px', paddingLeft: cs.paddingLeft, paddingRight: cs.paddingRight}
         : {height: h, paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom};
       animations.push(run(row, [{offset: 0, ...closed, easing: curves.move}, {offset: at(340), ...open}, {offset: 1, ...open}]));
-      // A wipe, not a fade: the text is revealed from the impact by a clip.
+      // Crisp text wipe revealed from the impact edge (no fade).
       for (const part of parts) {
-        animations.push(run(part, [{offset: 0, clipPath: 'inset(0 100% 0 0)'}, {offset: at(530), clipPath: 'inset(0 100% 0 0)', easing: curves.out},
-          {offset: Math.min(1, at(770)), clipPath: 'inset(0 0 0 0)'}, ...(at(770) < 1 ? [{offset: 1, clipPath: 'inset(0 0 0 0)'}] : [])]));
+        animations.push(run(part, [
+          {offset: 0, clipPath: 'inset(0 100% 0 0)'},
+          {offset: at(515), clipPath: 'inset(0 100% 0 0)', easing: curves.out},
+          {offset: Math.min(1, at(740)), clipPath: 'inset(0 0% 0 0)'},
+          ...(at(740) < 1 ? [{offset: 1, clipPath: 'inset(0 0% 0 0)'}] : []),
+        ]));
       }
     }
     let done = false;
-    const foleyTimer = squash ? setTimeout(() => window.AtelierFoley?.seat?.(), lead + 80) : 0;
+    const foleyTimer = squash ? setTimeout(() => window.AtelierFoley?.seat?.(), lead + 82) : 0;
     const dispose = () => {
       if (done) return; done = true;
       clearTimeout(foleyTimer);
@@ -161,6 +172,39 @@
     };
     seating.set(row, dispose); drains.add(dispose);
     Promise.all(animations.map(a => a.finished)).then(dispose, dispose);
+  }
+
+  // Coordinated recoil for a landing asset-handoff flight on .sb-item, .workspace-slot, or summary strip.
+  function catchBounce(row) {
+    if (!row?.isConnected || typeof row.animate !== 'function') return;
+    if (window.AtelierMotion?.isExpressive ? !window.AtelierMotion.isExpressive() : (reduced() || document.hidden)) return;
+    if (!row.getClientRects().length) return;
+    const isRow = row.matches?.('.sb-item, .workspace-slot');
+    const thumb = isRow ? row.querySelector('.sb-thumb, .workspace-slot-visual') : null;
+    const grid = document.getElementById('grid-area')?.getBoundingClientRect();
+    const box = row.getBoundingClientRect();
+    const dir = grid && grid.width && grid.left > box.left ? -1 : 1;
+    const easing = getComputedStyle(document.documentElement).getPropertyValue('--spring-bouncy').trim() ||
+      window.AtelierMotion?.assembly?.curves?.recoil || 'cubic-bezier(.34, 1.56, .64, 1)';
+    const rowFrames = [
+      {transform: 'translate3d(0px, 0px, 0px) scale(1, 1)', offset: 0},
+      {transform: `translate3d(${dir * 4}px, 0px, 0px) scale(1.03, 0.97)`, offset: 0.28},
+      {transform: `translate3d(${-dir * 1.2}px, 0px, 0px) scale(0.99, 1.01)`, offset: 0.64},
+      {transform: 'translate3d(0px, 0px, 0px) scale(1, 1)', offset: 1},
+    ];
+    if (window.AtelierMotion?.animate) {
+      window.AtelierMotion.animate(row, rowFrames, {duration: 360, easing}, 'catch-bounce');
+      if (thumb) {
+        window.AtelierMotion.animate(thumb, [
+          {transform: 'scale(1, 1)', offset: 0},
+          {transform: 'scale(0.80, 1.24)', offset: 0.22},
+          {transform: 'scale(1.08, 0.94)', offset: 0.56},
+          {transform: 'scale(1, 1)', offset: 1},
+        ], {duration: 380, easing}, 'catch-thumb');
+      }
+    } else {
+      row.animate(rowFrames, {duration: 360, easing});
+    }
   }
   // A removed slot leaves the live controls immediately; its inert copy completes the tray's fold.
   // Callers keep the disposer so a project switch, filter or Undo can clear an old departure.
@@ -431,5 +475,5 @@
     });
   }
   window.addEventListener('pagehide', () => { rangeObserver.disconnect(); });
-  window.AtelierPolish=Object.freeze({count,sample,samplePalette,accent,artwork,fly,seat,foldAway,swapImage,sidebarBefore,sidebarAfter,swatchesBefore,swatchesAfter,empty,importStart,importProgress,startup,startupDone,play,leave});
+  window.AtelierPolish=Object.freeze({count,sample,samplePalette,accent,artwork,fly,seat,catchBounce,foldAway,swapImage,sidebarBefore,sidebarAfter,swatchesBefore,swatchesAfter,empty,importStart,importProgress,startup,startupDone,play,leave});
 })();

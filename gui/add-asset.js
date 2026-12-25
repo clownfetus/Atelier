@@ -193,7 +193,17 @@
       const result = await AtelierJobs.run('/api/assets/add', {method: 'POST', body, project,
         onUpdate: job => { if (project === atelierProject()) message(job.stage); else stopMotion(); }});
       if (!result.ok) throw Error(result.error || 'Could not add the asset.');
+      let receipt, held = false;
+      if (project === atelierProject() && overlay.classList.contains('active')) {
+        try {
+          receipt = window.AtelierMaterialSaveFeedback?.beginRetiringReceipt?.(
+            project, result.game_rel, result.file_type || kind.value, overlay, () => !overlay.classList.contains('active'));
+        } catch (_) { /* Optional presentation never blocks saving. */ }
+        held = receipt?.retire(() => {}) || false;
+      }
       hide(); window.dispatchEvent(new CustomEvent('atelier-asset-added', {detail: {...result, project}}));
+      if (held) receipt();
+      else receipt?.dispose();
     } catch (error) { AtelierIntake.mark(intake, 'failed'); message(error.message, true); }
     finally {
       stopMotion();
@@ -205,6 +215,7 @@
   window.AtelierAddAsset = Object.freeze({
     open(path = '') {
       if (!overlay) init();
+      window.AtelierMaterialSaveFeedback?.stopRetiring(overlay);
       if (!busy) {
         project = atelierProject(); form.reset(); folder.value = path; browser.hidden = true; browseRequest++;
         message('The asset will be added to your Mod tray.'); refresh();

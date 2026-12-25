@@ -315,6 +315,27 @@
       const motion = window.AtelierMotionPolicy?.mode?.();
       if (materials && result.changed_assets > 0 && project === window.atelierProject() &&
           overlay.classList.contains('active') && ['full', 'calm'].includes(motion)) panel.dataset.batchResult = motion;
+      if (result.changed_assets > 0 && project === window.atelierProject()) {
+        const handoff = window.AtelierAssetHandoff;
+        if (handoff?.enabled?.() && typeof handoff.flyCascade === 'function') {
+          const from = handoff.visiblePoint(applyButton) || handoff.visiblePoint(panel);
+          const comp = document.getElementById('tray-composition');
+          const targetEl = [comp, document.querySelector('#sidebar .sb-head'), document.getElementById('sidebar'), status]
+            .find(node => node && handoff.visiblePoint(node));
+          const to = targetEl && handoff.visiblePoint(targetEl);
+          if (from && to && Math.hypot(to.x - from.x, to.y - from.y) >= 12) {
+            const count = Math.max(1, Math.min(3, Number(result.changed_assets) || 1));
+            const piece = materials ? 'material' : 'vfx';
+            const specs = Array.from({length: count}, (_, i) => ({
+              piece,
+              from: {x: from.x + (i - (count - 1) / 2) * 8, y: from.y},
+              to, targetEl,
+              valid: () => project === window.atelierProject() && !!targetEl?.isConnected,
+            }));
+            handoff.flyCascade(specs, 60);
+          }
+        }
+      }
       window.dispatchEvent(new CustomEvent('atelier-bulk-saved', {detail:{project, assets: result.assets}}));
     } catch (error) {
       previewId = null;

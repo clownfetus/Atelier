@@ -132,6 +132,21 @@ def run_composition_checks(context, url, report, checks):
         assert '1 mesh' in result['summary'] and '1 material' in result['summary'], result
         assert len(result['frames']) == 1 and result['idle'] == 0, result
         assert all('transform' in frame and 'flexGrow' not in frame for frame in result['frames'][0]), result
+        # 2A: Non-audio composition counts stay backward-compatible and catchBounce plays without .north-trace collision.
+        compat = tab.evaluate("""async () => {
+          const keys = Object.keys(AtelierMotion.countPieces([{file_type:'texture'}, {file_type:'mesh'}, {file_type:'material'}]));
+          const row = document.querySelector('#sidebar-list .sb-item');
+          const hasCatch = typeof AtelierPolish.catchBounce === 'function';
+          let bounced = false;
+          if (hasCatch && row) {
+            AtelierAIMotion.claimTrayLanding?.(row.dataset.gameRel, 1200);
+            AtelierPolish.catchBounce(row);
+            bounced = row.getAnimations({subtree:true}).length > 0 && row.querySelectorAll('.north-trace').length === 0;
+            row.getAnimations({subtree:true}).forEach(a => a.cancel());
+          }
+          return {keys, hasCatch, bounced};
+        }""")
+        assert compat == {'keys': ['texture', 'mesh', 'material', 'vfx', 'other'], 'hasCatch': True, 'bounced': True}, compat
         for density in ('comfortable', 'compact'):
             tab.locator('#settings-density').select_option(density, force=True)
             assert tab.evaluate("""async () => {

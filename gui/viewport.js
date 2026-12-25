@@ -2944,7 +2944,7 @@ async function saveEdits() {
     source.classList.contains('active') && source.classList.contains('mounted');
   let receipt;
   try {
-    if (receiptCurrent()) receipt = window.AtelierMaterialSaveFeedback?.beginTrayReceipt(project, trayPath, receiptCurrent);
+    if (receiptCurrent()) receipt = window.AtelierMaterialSaveFeedback?.beginTrayReceipt(project, trayPath, receiptCurrent, $('viewport-mat-save'));
     stopBadge = window.AtelierMaterialSaveFeedback?.saving($('viewport-mat-save'), stillCurrent, 'material');
   } catch (_) { /* Optional presentation never blocks saving. */ }
   let ok = 0;

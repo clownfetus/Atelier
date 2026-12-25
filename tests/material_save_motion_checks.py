@@ -312,13 +312,12 @@ def run_material_save_motion_checks(page, context, url, report, checks):
           focus.hidden=false; focus.focus({preventScroll:true});
           const observer=new MutationObserver(records => {
             for (const record of records) for (const el of record.addedNodes) {
-              if (el.nodeType===1 && el.classList.contains('material-tray-receipt'))
-                window.assetReceipts.push([record.target.closest('.workspace-slot')?.dataset.gameRel,
-                  el.classList.contains('at-micro-piece'), el.dataset.piece, el.getAttribute('aria-hidden')]);
+              if (el.nodeType===1 && el.hasAttribute('data-asset-flight'))
+                window.assetReceipts.push([el.dataset.destination, el.dataset.piece, el.getAttribute('aria-hidden')]);
             }
           });
           window.assetReceipts=[];
-          observer.observe(dock,{subtree:true,childList:true});
+          observer.observe(document.body,{subtree:true,childList:true});
         }""")
         material_page.route('**/api/material_changes?*', lambda route: route.fulfill(json={'ok': True, 'changes': []}))
         material_page.evaluate('loadSidebar()')
@@ -359,15 +358,10 @@ def run_material_save_motion_checks(page, context, url, report, checks):
         material_page.locator('#workspace-dock').evaluate('el => el.style.removeProperty("visibility")')
         material_page.locator('#workspace-dock').scroll_into_view_if_needed()
         save_body({'ok': True})
-        assert material_page.evaluate('assetReceipts') == [['Fixture/MI_Body', True, 'material', 'true']], material_page.evaluate(r"""() => {
-          const el = document.querySelector('[data-token=receipt-body] .workspace-slot-visual');
-          const rect=el?.getBoundingClientRect();
-          return [assetReceipts, document.documentElement.dataset.motionMode, rect?.toJSON(),
-            rect && document.elementFromPoint(rect.x + rect.width/2,rect.y + rect.height/2)?.outerHTML.slice(0,200)];
-        }""")
+        assert material_page.evaluate('assetReceipts') == [['Fixture/MI_Body', 'material', 'true']], material_page.evaluate('assetReceipts')
         assert material_page.evaluate('document.activeElement.id') == 'workspace-choose'
         assert 'Saved recolours to 1 material' in material_page.locator('#viewport-status').inner_text()
-        material_page.locator('.material-tray-receipt').wait_for(state='detached')
+        material_page.evaluate('AtelierAssetHandoff.stop()')
         material_page.evaluate('loadSidebar()')
         assert material_page.evaluate('assetReceipts.length') == 1
         material_page.set_viewport_size({'width': 1400, 'height': 1400})
@@ -393,12 +387,12 @@ def run_material_save_motion_checks(page, context, url, report, checks):
         assert material_page.evaluate('assetFlights.length') == 0
         save.fulfill(json={'ok': True})
         material_page.evaluate('viewportSavePending')
-        assert material_page.evaluate('assetFlights.length') == 0
-        assert material_page.evaluate('assetReceipts')[-1] == ['Fixture/MI_Body', True, 'material', 'true']
+        assert material_page.evaluate('assetFlights.length') == 1
+        assert material_page.evaluate('assetFlights[0].kind') == 'material'
+        assert material_page.evaluate('assetReceipts')[-1] == ['Fixture/MI_Body', 'material', 'true']
         assert material_page.evaluate('assetReceipts.length') == 2
-        material_page.locator('.material-tray-receipt').wait_for(state='detached')
-        checks.append('An inline material save with no verified sphere confirms its exact row in place; a title never flies as a drawn stand-in')
-        checks.append('Confirmed single material save contacts only the matching visible Workspace tray row; failure, non-Full modes, reduced motion, hidden/reopened surfaces and refresh never replay it')
+        material_page.evaluate('AtelierAssetHandoff.stop()')
+        checks.append('Confirmed single inline material save pops a copper disc flight to the matching visible Workspace tray row; failure, non-Full modes, reduced motion, hidden/reopened surfaces and refresh never replay it')
         # Exercise the actual UI and routing with a deterministic renderer contract.
         # The renderer has separate coverage for real texture/raster output.
         material_page.evaluate(r"""() => {
@@ -631,10 +625,9 @@ def run_material_save_motion_checks(page, context, url, report, checks):
         anchored(positions[0], source['x'] + source['width']/2 - 8, source['y'] + source['height']/2 - 8)
         exact = launched['tray']
         anchored(positions[-1], exact['left'] + exact['width']/2 - 8, exact['top'] + exact['height']/2 - 8)
-        for folded in positions[1:3]:
-            anchored(folded, source['x'] + source['width']/2 - 8, source['y'] + source['height']/2 - 8)
+        anchored(positions[1], source['x'] + source['width']/2 - 8, source['y'] + source['height']/2 - 8)
         assert positions[0]['transform'] == positions[1]['transform'], 'The canonical disc waits at the source until the contour seals'
-        assert positions[1]['transform'] == positions[2]['transform'] and 'scale(2.625)' in positions[2]['transform'], 'The face-on sealed disc holds at the morph endpoint before travelling'
+        assert 'scale(2.625' in positions[1]['transform'] and re.search(r'rotate\(0(?:\.0+)?deg\)', positions[1]['transform']), 'The face-on sealed disc holds at the morph endpoint before seal pop'
         material_page.keyboard.press('Tab')
         assert material_page.locator('[data-asset-flight="sphere"]').count() == 0
         assert retired.get_attribute('data-asset-package-retired') is None

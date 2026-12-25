@@ -42,6 +42,7 @@ async function openCurveEditor(item) {
   window.AtelierRoster?.rememberEditor(item.game_rel,'curve',_activeProjectName);
   _syncBulkEditorAction();
   const ov = document.getElementById("curve-overlay");
+  window.AtelierMaterialSaveFeedback?.stopRetiring(ov);
   document.getElementById("curve-title").textContent = item.name;
   document.getElementById("curve-sub").textContent = item.game_rel || "";
   _beginEditorRead("curve");
@@ -296,9 +297,23 @@ async function saveCurve() {
       c.savedChannels = JSON.parse(submitted);
       const newer = _curveDirty();
       stopWorking();
-      toast(`Saved: ${c.name}`, "success"); loadSidebar();
-      if (newer) document.getElementById("curve-status").textContent = "Submitted edits saved; newer changes remain unsaved.";
-      else closeCurveEditor(true);
+      toast(`Saved: ${c.name}`, "success");
+      if (newer) {
+        loadSidebar();
+        document.getElementById("curve-status").textContent = "Submitted edits saved; newer changes remain unsaved.";
+      } else {
+        const ov = document.getElementById('curve-overlay');
+        let receipt;
+        try {
+          receipt = window.AtelierMaterialSaveFeedback?.beginRetiringReceipt?.(
+            project, c.game_rel, 'vfx', ov, () => !ov.classList.contains('active'));
+        } catch (_) { /* Optional presentation never blocks saving. */ }
+        const held = receipt?.retire(() => {});
+        closeCurveEditor(true);
+        loadSidebar();
+        if (held) receipt();
+        else receipt?.dispose();
+      }
     }
     else { stopWorking('error'); document.getElementById("curve-status").textContent = "Error: " + (res.error || "save failed"); }
   } catch (e) { stopWorking('error'); if (current()) document.getElementById("curve-status").textContent = "Error: " + e.message; }
@@ -400,6 +415,7 @@ async function openVfxEditor(item) {
   window.AtelierMotionboard?.destroy(); vfxEditor = null;
   _syncBulkEditorAction();
   const ov = document.getElementById("vfx-overlay");
+  window.AtelierMaterialSaveFeedback?.stopRetiring(ov);
   ov.classList.remove('has-motionboard');
   document.getElementById("vfx-title").textContent = item.name;
   document.getElementById("vfx-sub").textContent = item.game_rel || "";
@@ -707,7 +723,20 @@ async function saveVfx() {
         const newer = _vfxSnapshot(v) !== v.baseline;
         stopWorking();
         if (newer) { document.getElementById('vfx-status').textContent = 'Submitted edits saved; newer changes remain unsaved.'; window.AtelierMotionboard?.sync(); }
-        else closeVfxEditor(true);
+        else {
+          const ov = document.getElementById('vfx-overlay');
+          let receipt;
+          try {
+            const mbCanvas = v.kind !== 'mpc' ? document.getElementById('mb-canvas') : null;
+            const sample = mbCanvas ? window.AtelierAssetHandoff?.samplePixels?.(mbCanvas) : null;
+            receipt = window.AtelierMaterialSaveFeedback?.beginRetiringReceipt?.(
+              project, v.game_rel, 'vfx', ov, () => !ov.classList.contains('active'), sample);
+          } catch (_) { /* Optional presentation never blocks saving. */ }
+          const held = receipt?.retire(() => {});
+          closeVfxEditor(true);
+          if (held) receipt();
+          else receipt?.dispose();
+        }
       }
     } else { stopWorking('error'); if (current()) document.getElementById("vfx-status").textContent = "Error: " + (res.error || "save failed"); }
   } catch (e) { stopWorking('error'); if (current()) document.getElementById("vfx-status").textContent = "Error: " + e.message; }

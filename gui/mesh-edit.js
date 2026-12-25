@@ -175,10 +175,11 @@
       if (current && !other && result.game_rel===target.game_rel && motion?.enabled()) {
         try {
           const bounds = retires && motion.foldBounds(panel);
-          const sample = (!retires || bounds) && active.snapshot?.();
-          if (sample) receipt = window.AtelierMaterialSaveFeedback?.beginCapturedReceipt(
+          const sample = active.snapshot?.() || null;
+          if (sample || (retires && bounds)) receipt = window.AtelierMaterialSaveFeedback?.beginCapturedReceipt(
             project, target.game_rel, 'mesh', sample, () => returnContext === context &&
-              (retires ? !overlay.classList.contains('active') : overlay.classList.contains('active') && !fit), bounds);
+              (retires ? !overlay.classList.contains('active') : overlay.classList.contains('active') && !fit),
+            bounds, {pixelOptional: !!retires});
         } catch (_) { /* A missing frame must never block a successful save. */ }
       }
       const held = retires && receipt?.retire(() => {

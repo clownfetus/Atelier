@@ -1106,6 +1106,22 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     dlg.querySelector('#as-save-btn')?.append(pulse);
   }
 
+  function flySavedClip(gameRel) {
+    const motion = window.AtelierAssetHandoff;
+    if (!dlg?.open || !motion?.enabled?.()) return;
+    const fromEl = dlg.querySelector('#as-save-btn') || dlg.querySelector('#as-wave-card');
+    const toEl = [dlg.querySelector('#as-cat-edited'), dlg.querySelector('#as-review'), dlg.querySelector('#as-status')]
+      .find(el => el && motion.visiblePoint?.(el, {clip: [dlg]}));
+    const from = fromEl && motion.visiblePoint?.(fromEl, {clip: [dlg]});
+    const to = toEl && motion.visiblePoint?.(toEl, {clip: [dlg]});
+    if (!from || !to || Math.hypot(to.x - from.x, to.y - from.y) < 12) return;
+    motion.fly({
+      piece: 'audio', from, to, host: dlg, destination: gameRel, targetEl: toEl,
+      valid: () => dlg?.open && !!toEl?.isConnected,
+      observe: [dlg],
+    });
+  }
+
   async function saveCurrentClip() {
     const context = clipContext();
     const { clip, project, current, sameProject } = context;
@@ -1160,7 +1176,10 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
           : 'Applied to project. Review your mod to export it.');
         renderStage();
         if (!newerReplacement && newerMix) queueMix();
-        if (!newerReplacement && !newerMix) pulseSavedClip();
+        if (!newerReplacement && !newerMix) {
+          pulseSavedClip();
+          flySavedClip(clip.game_rel);
+        }
       }
       if (sameProject()) notify('Audio edit applied to project', 'success');
       await refreshClipSources(context);

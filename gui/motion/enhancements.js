@@ -16,6 +16,7 @@
     mesh: '<path d="M4.2 1.2h4.2l5.8 13.6H9.6l-1.3-3.1a2.2 2.2 0 0 0 0-3.4z"/>',
     material: '<circle cx="8" cy="8" r="6.2"/>',
     vfx: '<path d="M7.1 2.2l1.6 4.2 4.2 1.6-4.2 1.6-1.6 4.2-1.6-4.2-4.2-1.6 4.2-1.6z"/><circle cx="12.7" cy="3.3" r="1.8"/>',
+    audio: '<rect x="2" y="3.5" width="12" height="9" rx="4.5"/><rect x="5" y="6.3" width="1.4" height="3.4" rx=".7" fill="var(--bg, #14161d)"/><rect x="7.3" y="4.9" width="1.4" height="6.2" rx=".7" fill="var(--bg, #14161d)"/><rect x="9.6" y="6.3" width="1.4" height="3.4" rx=".7" fill="var(--bg, #14161d)"/>',
     other: '<rect x="3" y="3" width="10" height="10" rx="2"/>',
   });
 
@@ -25,6 +26,7 @@
     if (t === 'mesh' || t === 'meshes' || t === 'geometry') return 'mesh';
     if (t === 'material' || t === 'materials') return 'material';
     if (t === 'vfx' || t === 'curve' || t === 'curves') return 'vfx';
+    if (t === 'audio' || t === 'sound' || t === 'voice' || t === 'wem' || t === 'wav') return 'audio';
     return 'other';
   }
 
@@ -47,7 +49,8 @@
     const counts = { texture: 0, mesh: 0, material: 0, vfx: 0, other: 0 };
     for (const item of items || []) {
       const k = normalisePieceType(item?.file_type);
-      counts[k] += 1;
+      if (k === 'audio') counts.audio = (counts.audio || 0) + 1;
+      else counts[k] += 1;
     }
     return counts;
   }
@@ -57,6 +60,7 @@
     ['mesh', 'mesh', 'meshes'],
     ['material', 'material', 'materials'],
     ['vfx', 'VFX', 'VFX'],
+    ['audio', 'audio', 'audio'],
     ['other', 'other', 'other'],
   ];
 
