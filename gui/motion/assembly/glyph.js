@@ -386,8 +386,8 @@
       if (kind === 'material') {
         shine ||= makeShine();
         shine.group.removeAttribute('display');
-        shine.group.setAttribute('transform', `translate(${f(d.x)} ${f(d.y)})`);
-        shine.circle.setAttribute('r', f(d.r * (1 - SHINE_RIM))); // the light stays inside the rim, so the disc's edge stays whole
+        shine.group.setAttribute('transform', parts.disc.el.getAttribute('transform') || '');
+        shine.circle.setAttribute('r', f(d.r * (1 - SHINE_RIM))); // the light stays inside the rim, even when stretched or squashed
         shine.turn.setAttribute('transform', `rotate(${f(load.ang)})`);
         const w = d.r * .56, w2 = d.r * .16, x = load.at * d.r;
         shine.wide.setAttribute('x', f(x - w / 2)); shine.wide.setAttribute('y', f(-d.r * 1.3));
@@ -561,9 +561,11 @@
     const opts = options || {};
     let told = false;
     const onDone = () => { if (!told) { told = true; opts.onDone?.(); } };
-    const mode = window.AtelierMotionPolicy ? window.AtelierMotionPolicy.mode() : 'full';
+    const policy = window.AtelierMotionPolicy;
+    const mode = policy ? policy.mode() : (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'off' : 'full');
+    const forced = Boolean(window.matchMedia?.('(forced-colors: active)').matches);
     const rootData = document.documentElement?.dataset;
-    const blocked = mode !== 'full' || rootData?.palette === 'contrast' || rootData?.motionMode === 'off' || rootData?.motionMode === 'calm';
+    const blocked = mode !== 'full' || forced || rootData?.palette === 'contrast' || rootData?.motionMode === 'off' || rootData?.motionMode === 'calm';
     if ((entered && !opts.preview) || blocked || document.hidden) { onDone(); return null; }
     if (!opts.preview) entered = true;
     const size = opts.size || 32, frame = assembly.pieces.frameOf(assembly.pieces.POSES.master);

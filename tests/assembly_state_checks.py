@@ -121,15 +121,27 @@ def _compact(context, url, report, checks):
 
 
 def _rim(context, url, report, checks):
-    # Material's light stays inside the disc, on every surface, so the rim stays whole.
+    # Material's light stays inside the disc, even while stretched or squashed in Full mode.
     tab, errors = open_glyph_page(context, url, clock=True)
     tab.evaluate(HELPERS)
-    r = tab.evaluate("""async dt=>{const g=__mount(128,{state:'busy',asset:'material'});await __step(dt,40);const e=g.engine;
-      return {clip:+[...e.view.svg.querySelectorAll('clipPath circle')][0].getAttribute('r'),disc:e.cur.disc.r}}""", FRAME)
-    assert r['clip'] <= r['disc'] * .85, r
+    r = tab.evaluate("""async dt=>{const g=__mount(128,{state:'busy',asset:'material'});let samples=0,mismatches=0,sawBend=false,maxClip=0,discR=0;
+      for(let i=0;i<60;i++){
+        await __step(dt);const e=g.engine;if(!e.load||e.load.kind!=='material')continue;
+        const shineG=e.view.svg.querySelector('g[clip-path^="url(#glyph-shine-"]');
+        if(!shineG||shineG.getAttribute('display')==='none')continue;
+        samples++;
+        const clip=+[...e.view.svg.querySelectorAll('clipPath circle')][0].getAttribute('r');
+        maxClip=Math.max(maxClip,clip);discR=e.cur.disc.r;
+        const discTf=e.view.svg.querySelector('[data-piece="disc"]').getAttribute('transform')||'';
+        const shineTf=shineG.getAttribute('transform')||'';
+        if(e.bend&&Math.abs(e.bend.sx-1)>0.08)sawBend=true;
+        if(shineTf!==discTf)mismatches++;
+      }
+      g.destroy();return {samples,mismatches,sawBend,maxClip,discR}}""", FRAME)
+    assert r['samples'] > 10 and r['sawBend'] and r['mismatches'] == 0 and r['maxClip'] <= r['discR'] * .85, r
     assert not errors, errors
     tab.close()
-    checks.append("Glyph: Material's band stays inside the disc's rim")
+    checks.append("Glyph: Material's specular band and clip transform match the bent disc rim at all times")
 
 
 def _lands(context, url, report, checks):
@@ -278,17 +290,36 @@ def _entrance(context, url, report, checks):
     assert r['second'] and r['again'] == 1, r
     assert not errors, errors
     tab.close()
-    # Calm, Off, High Contrast and a hidden window: nothing plays, and the still logo is simply there.
-    for motion, hide, palette in (('calm', False, ''), ('off', False, ''), ('full', False, 'contrast'), ('full', True, '')):
+    # Calm, Off, High Contrast, forced-colors, no-policy reduced-motion and hidden window: nothing plays, and the still logo is simply there.
+    for motion, hide, palette, forced, no_policy_reduce in (
+        ('calm', False, '', False, False),
+        ('off', False, '', False, False),
+        ('full', False, 'contrast', False, False),
+        ('full', False, '', True, False),
+        ('full', False, '', False, True),
+        ('full', True, '', False, False),
+    ):
         tab, errors = open_glyph_page(context, url, clock=True, motion=motion)
-        skip = tab.evaluate("""([hide,palette])=>{if(hide)Object.defineProperty(document,'hidden',{get:()=>true});
+        skip = tab.evaluate("""([hide,palette,forced,noPolicyReduce])=>{
+          if(hide)Object.defineProperty(document,'hidden',{get:()=>true});
           if(palette)document.documentElement.dataset.palette=palette;
+          if(forced||noPolicyReduce){
+            const origMM=window.matchMedia.bind(window);
+            window.matchMedia=q=>{
+              if(forced&&q.includes('forced-colors'))return {matches:true,addEventListener(){},removeEventListener(){}};
+              if(noPolicyReduce&&q.includes('prefers-reduced-motion'))return {matches:true,addEventListener(){},removeEventListener(){}};
+              return origMM(q);
+            };
+            if(noPolicyReduce)window.AtelierMotionPolicy=undefined;
+          }
           const host=document.createElement('div');let done=0;
-          const g=AtelierMotion.glyph.entrance(host,{onDone:()=>{done++}});return {none:g===null,done,empty:!host.hasChildNodes()}}""", [hide, palette])
-        assert skip['none'] and skip['done'] == 1 and skip['empty'], (motion, hide, palette, skip)
+          const g=AtelierMotion.glyph.entrance(host,{onDone:()=>{done++}});
+          return {none:g===null,done,empty:!host.hasChildNodes(),styled:!!host.style.height||!!host.style.width};
+        }""", [hide, palette, forced, no_policy_reduce])
+        assert skip['none'] and skip['done'] == 1 and skip['empty'] and not skip['styled'], (motion, hide, palette, forced, no_policy_reduce, skip)
         assert not errors, errors
         tab.close()
-    checks.append(f"Glyph: miniature B1 logo entrance runs once in {r['t']:.0f} ms, never green/clicks/sparks, ends on the mark, and skips Calm, Off, contrast and hidden windows")
+    checks.append(f"Glyph: miniature B1 logo entrance runs once in {r['t']:.0f} ms, never green/clicks/sparks, ends on the mark, and skips Calm, Off, contrast, forced-colors, reduced-motion fallback and hidden windows")
 
 
 def _sound(context, url, report, checks):
@@ -419,8 +450,18 @@ def _b1_pixel(context, url, report, checks):
       const P=AtelierMotion.assembly.pieces;
       // 1. Working -> success retargets mid-orbit immediately, hits twin-jaw spread + disc pinch + Stage SVG sparks, settles to 0 frames.
       const g=__mount(128,{state:'busy'}),e=g.engine,svg=e.view.svg;
-      let sawMorph=false;
-      for(let i=0;i<24;i++){await __step(dt);if((e.cur.blue.morphAmt??0)>0.1||(e.cur.teal.morphAmt??0)>0.1)sawMorph=true}
+      let sawMorph=false,morphPops=[],prevMorph={blue:{name:e.cur.blue.morph||'',amt:e.cur.blue.morphAmt||0},teal:{name:e.cur.teal.morph||'',amt:e.cur.teal.morphAmt||0}};
+      for(let i=0;i<260;i++){
+        await __step(10);
+        for(const id of ['blue','teal']){
+          const nm=e.cur[id].morph||'',amt=e.cur[id].morphAmt||0;
+          if(amt>0.1)sawMorph=true;
+          if(prevMorph[id].name&&nm&&prevMorph[id].name!==nm&&Math.min(prevMorph[id].amt,amt)>0.08){
+            morphPops.push({i,id,from:prevMorph[id].name,fromAmt:prevMorph[id].amt,to:nm,toAmt:amt});
+          }
+          prevMorph[id]={name:nm,amt};
+        }
+      }
       const startTok=e.token;
       g.set('success');
       const retargetedNow=e.token!==startTok;
@@ -433,7 +474,7 @@ def _b1_pixel(context, url, report, checks):
         sparkDomPeak=Math.max(sparkDomPeak,svg.querySelectorAll('.glyph-sparks > *').length);
       }
       await __step(dt,3);const bf=window.__frames;await __step(dt,30);
-      const suc={sawMorph,retargetedNow,t,jawSpread,pinch,sparksPeak,sparkDomPeak,
+      const suc={sawMorph,morphPops,retargetedNow,t,jawSpread,pinch,sparksPeak,sparkDomPeak,
         sparksEnd:(e.fx.sparks||[]).length,sparkDomEnd:svg.querySelectorAll('.glyph-sparks > *').length,
         frames:window.__frames-bf,A:__isA(e.cur),cat:__cat(e)};
       g.destroy();
@@ -486,21 +527,34 @@ def _b1_pixel(context, url, report, checks):
       delete document.documentElement.dataset.motionMode;
       gm.destroy();
 
-      // Mid-celebration spark cancellation on contrast switch.
+      // Mid-celebration spark + chroma cancellation on contrast switch: zero post-cancel clock wake-ups.
       const gs=__mount(128,{state:'busy'}),es=gs.engine;
       await __step(dt,12);gs.set('success');let ts=0;
       while((es.fx.sparks||[]).length===0&&ts<3000){await __step(dt);ts+=dt}
       const hadSparks=(es.fx.sparks||[]).length;
+      const bfs=window.__frames;
       document.documentElement.dataset.palette='contrast';
-      await Promise.resolve();
+      await Promise.resolve();await Promise.resolve();await Promise.resolve();
       const afterSparks=(es.fx.sparks||[]).length,afterDom=es.view.svg.querySelectorAll('.glyph-sparks > *').length;
-      const bfs=window.__frames;await __step(dt,15);const sFrames=window.__frames-bfs;
+      const afterTasks=es.tasks.length,afterDirty=es.dirty,immediateFrames=window.__frames-bfs;
+      await __step(dt,15);const sFrames=window.__frames-bfs;
       delete document.documentElement.dataset.palette;
       gs.destroy();
 
-      return {suc,err,warn,contrast:{cMode,cTasks,cSparks,cFrames},motionOff:{mMode,mTasks,mSparks,mFrames},sparkCut:{hadSparks,afterSparks,afterDom,sFrames}};
+      // Mid-cascade texture loader cancellation on contrast switch: no dead pause().then() tasks queued.
+      const gt=__mount(128,{state:'busy',asset:'texture'}),et=gt.engine;
+      await __step(dt,22);
+      const bft=window.__frames;
+      document.documentElement.dataset.palette='contrast';
+      await Promise.resolve();await Promise.resolve();await Promise.resolve();
+      const tTasks=et.tasks.length,tDirty=et.dirty,tImmediateFrames=window.__frames-bft;
+      await __step(dt,15);const tFrames=window.__frames-bft;
+      delete document.documentElement.dataset.palette;
+      gt.destroy();
+
+      return {suc,err,warn,contrast:{cMode,cTasks,cSparks,cFrames},motionOff:{mMode,mTasks,mSparks,mFrames},sparkCut:{hadSparks,afterSparks,afterDom,afterTasks,afterDirty,immediateFrames,sFrames},texCut:{tTasks,tDirty,tImmediateFrames,tFrames}};
     }""", FRAME)
-    assert res['suc']['sawMorph'] and res['suc']['retargetedNow'], res['suc']
+    assert res['suc']['sawMorph'] and not res['suc']['morphPops'] and res['suc']['retargetedNow'], res['suc']
     assert res['suc']['jawSpread'] and res['suc']['pinch'], res['suc']
     assert res['suc']['sparksPeak'] > 0 and res['suc']['sparkDomPeak'] > 0, res['suc']
     assert res['suc']['sparksEnd'] == 0 and res['suc']['sparkDomEnd'] == 0 and res['suc']['frames'] == 0, res['suc']
@@ -510,7 +564,9 @@ def _b1_pixel(context, url, report, checks):
     assert res['warn']['maxSwing'] >= 6.5 and res['warn']['inlineSwing'] >= 6.5 and res['warn']['inlineSettled'] and res['warn']['inlineFrames'] == 0, res['warn']
     assert res['contrast'] == {'cMode': 'off', 'cTasks': 0, 'cSparks': 0, 'cFrames': 0}, res['contrast']
     assert res['motionOff'] == {'mMode': 'off', 'mTasks': 0, 'mSparks': 0, 'mFrames': 0}, res['motionOff']
-    assert res['sparkCut']['hadSparks'] > 0 and res['sparkCut']['afterSparks'] == 0 and res['sparkCut']['afterDom'] == 0 and res['sparkCut']['sFrames'] == 0, res['sparkCut']
+    assert res['sparkCut']['hadSparks'] > 0 and res['sparkCut']['afterSparks'] == 0 and res['sparkCut']['afterDom'] == 0, res['sparkCut']
+    assert res['sparkCut']['afterTasks'] == 0 and not res['sparkCut']['afterDirty'] and res['sparkCut']['immediateFrames'] == 0 and res['sparkCut']['sFrames'] == 0, res['sparkCut']
+    assert res['texCut'] == {'tTasks': 0, 'tDirty': False, 'tImmediateFrames': 0, 'tFrames': 0}, res['texCut']
     assert not errors, errors
     tab.close()
     checks.append('Glyph: Full B1 twin-jaw clamp, mid-orbit retarget, SVG sparks, ±42° error rattle, ±8° warning swing, and contrast/off mid-orbit cuts all hold')

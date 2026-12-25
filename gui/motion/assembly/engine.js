@@ -119,7 +119,7 @@
     const bWave = Math.sin(Math.PI * ((p * 2) % 1));
     const tWave = Math.sin(Math.PI * ((p * 2 + 0.5) % 1));
     const bMorph = p < 0.5 ? 'squircle' : 'pill';
-    const tMorph = p < 0.5 ? 'pill' : 'star4';
+    const tMorph = (p < 0.25 || p >= 0.75) ? 'pill' : 'star4';
     return {
       blue: {...M.blue, x: bx, y: by, w: M.blue.w * S, h: 260 * S, k: M.blue.k * S, rot: 18 * Math.sin(th) + 32 * Math.cos(2 * th), sx: bSx, sy: 1 / bSx, morph: bMorph, morphAmt: 0.92 * bWave * bWave},
       teal: {...M.teal, x: tx, y: ty, w: M.teal.w * S, h: 260 * S, k: M.teal.k * S, rot: -20 * Math.sin(th + (2 * Math.PI) / 3) - 28 * Math.cos(2 * th), sx: tSx, sy: 1 / tSx, morph: tMorph, morphAmt: 0.92 * tWave * tWave},
@@ -825,17 +825,21 @@
           fx.chromaAge = age;
           fx.chroma = smooth(age / 140) * (1 - smooth((age - 620) / 540));
         }, () => tk === this.token && this.modeNow === 'full' && this.tier === 'stage')
-          .then(() => { fx.chroma = 0; fx.chromaAge = 0; this.touch(); });
+          .then(() => {
+            if (tk === this.token && this.modeNow === 'full') {
+              fx.chroma = 0; fx.chromaAge = 0; this.touch();
+            }
+          });
       }
       const sparkTask = this.tier === 'stage' ? this.spawnSparks(M.disc.x, M.disc.y, 16, tk) : null;
       const recoilPose = {blue: {...M.blue, x: M.blue.x - 3.5, rot: 0}, teal: {...M.teal, x: M.teal.x + 3.5, rot: 0}, disc: {...M.disc}};
       const springDisc = this.animate(320, E.linear, (_e, p) => {
         const s = springSolve(p, 0.38, 16);
         fx.dsx = lerp(0.76, 1, s); fx.dsy = lerp(1.28, 1, s);
-      }, () => tk === this.token).then(() => { fx.dsx = 1; fx.dsy = 1; });
+      }, () => tk === this.token).then(() => { if (tk === this.token) { fx.dsx = 1; fx.dsy = 1; } });
       const springPunch = this.animate(280, E.linear, (_e, p) => {
         fx.punch = lerp(1.09, 1, springSolve(p, 0.48, 15));
-      }, () => tk === this.token).then(() => { fx.punch = 1; });
+      }, () => tk === this.token).then(() => { if (tk === this.token) fx.punch = 1; });
       const lock = this.animate(85, E.out, e => { this.cur = lerpPose(clamped, recoilPose, e); }, () => tk === this.token)
         .then(ok => ok && this.animate(190, E.linear, (_e, p) => {
           this.cur = lerpPose(recoilPose, M, springSolve(p, 0.48, 15));
@@ -1203,34 +1207,36 @@
     async loadTexture(tk) {
       const R = rest(), lift = clone(R);
       lift.blue.y = R.blue.y - RISE - 8;
-      await this.animate(180, E.linear, (_e, p) => {
+      if (!await this.animate(180, E.linear, (_e, p) => {
         this.cur = lerpPose(R, lift, springSolve(p, 0.42, 14));
-      }, () => tk === this.token);
+      }, () => tk === this.token)) return;
       let n = 0;
       while (tk === this.token) {
         const load = this.load = {kind: 'texture', gap: 0, off: [0, 0, 0, 0, 0], tone: Array(BANDS).fill(CAT.blue)};
-        await this.animate(110, E.linear, (_e, p) => {
+        if (!await this.animate(110, E.linear, (_e, p) => {
           const s = springSolve(p, 0.44, 15);
           load.gap = 12 * s;
           this.cur.blue.sy = 1 + 0.08 * Math.sin(Math.PI * p);
           this.cur.blue.sx = 1 / this.cur.blue.sy;
-        }, () => tk === this.token);
+        }, () => tk === this.token)) break;
         for (let r = 0; r < 2 && tk === this.token; r++) {
           const from = [...load.off], to = PATTERNS[n++ % PATTERNS.length].map(v => v * 1.35);
           load.tone = load.tone.map((_, i) => PLATES[(i + n + r * 2) % PLATES.length]); // a pop, never a blend
-          await this.animate(120, E.linear, (_e, p) => {
+          if (!await this.animate(120, E.linear, (_e, p) => {
             const s = springSolve(p, 0.46, 16);
             load.off = from.map((f, i) => f + (to[i] - f) * s);
-          }, () => tk === this.token);
+          }, () => tk === this.token)) break;
           if (!await this.sleep(160, tk)) break;
         }
+        if (tk !== this.token) break;
         // Cascade back top to bottom with bouncy overshoot, snapping each band to #4F80CC.
         const from = [...load.off];
-        await Promise.all(from.map((f, i) => this.pause(i * 45)
-          .then(() => this.animate(120, E.linear, (_e, p) => {
+        await Promise.all(from.map((f, i) => this.sleep(i * 45, tk)
+          .then(ok => ok && this.animate(120, E.linear, (_e, p) => {
             load.off[i] = f * (1 - springSolve(p, 0.48, 16));
           }, () => tk === this.token))
-          .then(() => { if (tk === this.token) load.tone[i] = CAT.blue; })));
+          .then(ok => { if (ok && tk === this.token) load.tone[i] = CAT.blue; })));
+        if (tk !== this.token) break;
         if (!await this.animate(90, E.windup, e => { load.gap = 12 * (1 - e); }, () => tk === this.token)) break;
         this.load = null;
         this.cur.blue.sx = 1; this.cur.blue.sy = 1;
