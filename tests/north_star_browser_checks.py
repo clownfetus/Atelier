@@ -222,6 +222,23 @@ def check_contact_frames(page):
           return host.querySelector('canvas')?.toDataURL();
         }
         stop = AtelierNorthStar.playStage(host);
+        const canvas = host.querySelector('canvas');
+        const ctx = canvas.getContext('2d');
+        const borderClear = ms => {
+          tick(ms);
+          const {width: w, height: h} = canvas;
+          const img = ctx.getImageData(0, 0, w, h).data;
+          for (let x = 0; x < w; x++) {
+            if (img[x * 4 + 3] > 0 || img[((h - 1) * w + x) * 4 + 3] > 0) return ms;
+          }
+          for (let y = 0; y < h; y++) {
+            if (img[y * w * 4 + 3] > 0 || img[(y * w + (w - 1)) * 4 + 3] > 0) return ms;
+          }
+          return null;
+        };
+        const clippedAt = [0, 260, 750, 1180, 1500, 1575, 1670, 1810, 1950, 2100]
+          .map(borderClear).filter(v => v !== null);
+        if (clippedAt.length) return ['clipped', clippedAt];
         const fit = frame(1180), impact = frame(1670), screen = frame(1810);
         stop();
         stop = AtelierNorthStar.playStage(host, {contacts:['material']});
@@ -292,6 +309,47 @@ def run_relay(page, report=None):
         hasStretch: frames.some(k => /scale\\([^,]+,[^)]+\\)/.test(k.transform || ''))};
     }""")
     assert relay_arc and relay_arc['count'] >= 7 and relay_arc['hasStretch'], relay_arc
+    # Verify continuous unwrapped tangent angles and uniform 4-function transform lists on right-to-left arcs.
+    rtl_style = page.add_style_tag(content="""
+      .export-review-modal[data-stage] .export-review-content {
+        grid-template-columns: var(--export-stage-width, 188px) minmax(0, 1fr) !important;
+      }
+      .export-review-stage { grid-column: 1 !important; }
+      .export-review-scroll { grid-column: 2 !important; }
+    """)
+    try:
+        flight.evaluate("(node) => { node.getAnimations()[0].finish(); }")
+        stage.evaluate("(node) => { node.getAnimations({subtree: true}).forEach(a => a.finish()); }")
+        expect(stage).not_to_have_attribute('data-relay-fitting', '')
+        event('material', 'A/Materials/MI_A', 3, 3, 0)
+        expect(flight).to_have_attribute('data-export-relay-flight', 'material')
+        rtl_check = flight.evaluate("""node => {
+          const anim = node.getAnimations()[0];
+          const re = /^translate3d\\([^)]+\\)\\s+rotate\\((-?[\\d.]+)deg\\)\\s+scale\\([^,]+,[^)]+\\)\\s+rotate\\((-?[\\d.]+)deg\\)$/;
+          const frames = anim.effect.getKeyframes();
+          const parsed = frames.map(k => {
+            const m = re.exec(k.transform || '');
+            return m ? [Number(m[1]), Number(m[2])] : null;
+          });
+          if (parsed.some(p => !p)) return {ok: false, reason: 'bad-list', transforms: frames.map(k => k.transform)};
+          let maxStep1 = 0, maxStep2 = 0;
+          for (let i = 1; i < parsed.length; i++) {
+            maxStep1 = Math.max(maxStep1, Math.abs(parsed[i][0] - parsed[i - 1][0]));
+            maxStep2 = Math.max(maxStep2, Math.abs(parsed[i][1] - parsed[i - 1][1]));
+          }
+          return {ok: maxStep1 <= 90 && maxStep2 <= 90, count: parsed.length, maxStep1, maxStep2};
+        }""")
+        assert rtl_check['ok'], rtl_check
+    finally:
+        flight.evaluate("(node) => { node.getAnimations()[0].cancel(); }")
+        rtl_style.evaluate("node => node.remove()")
+    # Restart a clean relay fixture for the remaining left-to-right relay assertions.
+    page.evaluate("AtelierExportReview.finish(relayFixture, {ok: true, pak_path: 'exports/RTL.pak'})")
+    modal.get_by_role('button', name='Close', exact=True).click()
+    page.evaluate('startRelay()')
+    event('mesh', 'B/Meshes/Body', 2, 2, 0 if report else None)
+    expect(flight).to_have_count(1)
+    expect(flight).to_have_attribute('data-export-relay-flight','mesh')
     expect(page.locator('#export-job-stage .export-relay-label')).to_have_attribute('title','B/Meshes/Body')
     if report:
         # Freeze only local visual evidence; production uses live SVG with WAAPI.

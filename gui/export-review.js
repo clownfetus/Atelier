@@ -148,27 +148,33 @@
     const ctrlX = point.x + dx * .52;
     const ctrlY = Math.min(point.y, y) - Math.min(82, Math.max(32, dist * .28));
     const tilt = Math.max(-10, Math.min(10, (dx >= 0 ? -1 : 1) * Math.min(9.5, dist / 40)));
-    const arcFrame = t => {
+    const sampleTs = [0, 0.14, 0.28, 0.42, 0.56, 0.70, 0.82, 0.92, 1];
+    let prevTang = null;
+    const keyframes = sampleTs.map(t => {
       const u = 1 - t;
       const bx = u * u * point.x + 2 * u * t * ctrlX + t * t * x;
       const by = u * u * point.y + 2 * u * t * ctrlY + t * t * y;
       const vx = 2 * u * (ctrlX - point.x) + 2 * t * (x - ctrlX);
       const vy = 2 * u * (ctrlY - point.y) + 2 * t * (y - ctrlY);
-      const tangDeg = Math.atan2(vy, vx) * 180 / Math.PI;
+      let tangDeg = Math.atan2(vy, vx) * 180 / Math.PI;
+      if (prevTang !== null) {
+        while (tangDeg - prevTang > 180) tangDeg -= 360;
+        while (tangDeg - prevTang < -180) tangDeg += 360;
+      }
+      prevTang = tangDeg;
       const env = Math.sin(Math.PI * t);
       const s = startScale + (1 - startScale) * (1 - u * u);
       const stretch = 1 + 0.20 * env;
       const squash = 1 - 0.16 * env;
       const rot = tilt * u * u;
-      const tx = (bx - x).toFixed(2), ty = (by - y).toFixed(2);
-      if (t <= 0 || t >= 1) {
-        return 'translate3d(' + tx + 'px,' + ty + 'px,0) rotate(' + rot.toFixed(2) + 'deg) scale(' +
-          s.toFixed(4) + ',' + s.toFixed(4) + ')';
-      }
-      return 'translate3d(' + tx + 'px,' + ty + 'px,0) rotate(' + tangDeg.toFixed(1) + 'deg) scale(' +
-        (s * stretch).toFixed(4) + ',' + (s * squash).toFixed(4) + ') rotate(' + (-tangDeg + rot).toFixed(1) + 'deg)';
-    };
-    const origin = arcFrame(0);
+      const tx = (t >= 1 ? 0 : bx - x).toFixed(2);
+      const ty = (t >= 1 ? 0 : by - y).toFixed(2);
+      const transform = 'translate3d(' + tx + 'px,' + ty + 'px,0) rotate(' + tangDeg.toFixed(1) +
+        'deg) scale(' + (s * stretch).toFixed(4) + ',' + (s * squash).toFixed(4) +
+        ') rotate(' + (-tangDeg + rot).toFixed(1) + 'deg)';
+      return t > 0 && t < 1 ? {transform, offset: t} : {transform};
+    });
+    const origin = keyframes[0].transform;
     Object.assign(flight.style, {left:box.left+'px', top:box.top+'px', width:box.width+'px', height:box.height+'px',
       transformOrigin:(x-box.left)+'px '+(y-box.top)+'px', transform:origin});
     stageHost.dataset.relaying = '';
@@ -193,17 +199,7 @@
     };
     relayFlight = {stop:() => done(), speed:() => animation?.updatePlaybackRate(2.4)};
     try {
-      animation = flight.animate([
-        {transform:origin},
-        {transform:arcFrame(.14), offset:.14},
-        {transform:arcFrame(.28), offset:.28},
-        {transform:arcFrame(.42), offset:.42},
-        {transform:arcFrame(.56), offset:.56},
-        {transform:arcFrame(.70), offset:.70},
-        {transform:arcFrame(.82), offset:.82},
-        {transform:arcFrame(.92), offset:.92},
-        {transform:'translate3d(0px,0px,0) rotate(0deg) scale(1,1)'},
-      ], {duration:340, fill:'forwards', easing:'cubic-bezier(.20,.74,.22,1)'});
+      animation = flight.animate(keyframes, {duration:340, fill:'forwards', easing:'cubic-bezier(.20,.74,.22,1)'});
       animation.finished.then(() => done(true), () => done());
       const verify = () => {
         if (!stillValid()) return done();

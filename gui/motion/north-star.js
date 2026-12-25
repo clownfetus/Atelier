@@ -28,6 +28,8 @@
   const SCREEN = IMPACT + 140;
   const T = 2200;
   const STAGE_FIT = 1180;
+  const STAGE_W = 600;
+  const STAGE_H = 480;
   const SEAM_X = 202;
   const SEAM_Y = 146;
   const BASE_RGB = [[79, 128, 204], [69, 171, 145], [235, 154, 114]];
@@ -890,8 +892,8 @@
     canvas.className = 'north-star-stage';
     canvas.setAttribute('aria-hidden', 'true');
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = 440 * dpr;
-    canvas.height = 310 * dpr;
+    canvas.width = STAGE_W * dpr;
+    canvas.height = STAGE_H * dpr;
     host.append(canvas);
     host.dataset.northStar = 'playing';
     // Once success is confirmed, fit the full opaque mark even when only
@@ -928,7 +930,7 @@
         : previous < SCREEN && elapsed >= SCREEN ? SCREEN : elapsed;
       previous = t;
       if (offset && t === IMPACT) host.dataset.northStarBeat = 'contact';
-      draw(context, {w:440, h:310, DPR:dpr, scale:.78, t,
+      draw(context, {w:STAGE_W, h:STAGE_H, DPR:dpr, scale:.78, t,
         gain:gainAt(t),
         showRipple:Boolean(stageSuccess),
         showSparks:true,

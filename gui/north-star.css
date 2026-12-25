@@ -22,9 +22,11 @@
 }
 .north-star-stage {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  left: 50%;
+  top: 50%;
+  width: 136.3636%;
+  height: 154.8387%;
+  transform: translate(-50%, -50%);
   object-fit: contain;
   pointer-events: none;
 }
