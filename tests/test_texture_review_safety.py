@@ -156,6 +156,21 @@ class DirectTextureSafety(unittest.TestCase):
             self.save(colour='#FF0000')
         self.assertEqual((self.target.read_bytes(), self.saved_recipe()), original)
 
+    def test_preview_cannot_be_issued_for_a_replaced_project_during_render(self):
+        render = fixture.R.reviewed_preview
+
+        def switch(*args, **kwargs):
+            result = render(*args, **kwargs)
+            root = Path(self.case.root)
+            root.rename(root.with_name('before-preview'))
+            root.mkdir()
+            return result
+
+        with patch.object(fixture.R, 'reviewed_preview', switch):
+            status, headers, _ = self.case._call('POST', '/api/texture_recolour/preview', self.payload)
+        self.assertEqual(status, 400)
+        self.assertFalse(headers.get('X-Atelier-Recolour'))
+
     def test_mcp_callback_runs_once_with_the_old_destination_before_publication(self):
         self.assertTrue(self.save()['ok'])
         original = self.target.read_bytes(), self.saved_recipe()

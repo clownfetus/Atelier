@@ -759,14 +759,23 @@ def register(app, R):
             return json.dumps({"ok": False, "error": str(e)})
 
 
-    def _recolour_review(gr, spec, source_hash):
+    def _recolour_project():
+        from atelier import storage
+        root = R.get_import_root()
+        return root, storage.project_identity(root)
+
+
+    def _recolour_review(gr, spec, source_hash, project):
         """Bind a displayed preview or confirmation to its project, source and current edit."""
         import hashlib
         from atelier import storage
         relative, target = _recolour_target(gr)
         revision = storage._revision(target)
-        saved = R._project_meta.get_recolour(R.get_import_root(), gr)
-        identity = [gr, spec, source_hash, target, revision, saved]
+        root, directory = project
+        saved = R._project_meta.get_recolour(root, gr)
+        if _recolour_project() != project:
+            raise StaleRecolour(_stale_recolour)
+        identity = [gr, spec, source_hash, directory, target, revision, saved]
         review = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
         return review, relative, target, revision and revision[-1], saved
 
@@ -775,9 +784,10 @@ def register(app, R):
     def api_texture_recolour_preview():
         from atelier.handlers import texture_recolour
         try:
+            project = _recolour_project()
             gr, spec, source, _ = _recolour_request()
             path, digest = texture_recolour.reviewed_preview(source, spec, os.path.join(R.CACHE_3DVIEW, "recolour"))
-            review, *_ = _recolour_review(gr, spec, digest)
+            review, *_ = _recolour_review(gr, spec, digest, project)
         except OSError:
             response.status = 400
             response.content_type = "application/json"
@@ -805,11 +815,12 @@ def register(app, R):
         from atelier import jobs, storage
         from atelier.handlers import hdr_texture, texture_recolour
 
-        root = R.get_import_root()
+        project = _recolour_project()
+        root, _ = project
         with open(source, "rb") as stream:
             pixels = stream.read()
         digest = hashlib.sha256(pixels).hexdigest()
-        expected, relative, target, before, saved = _recolour_review(gr, spec, digest)
+        expected, relative, target, before, saved = _recolour_review(gr, spec, digest, project)
         same_file = os.path.normcase(os.path.realpath(source)) == os.path.normcase(target)
         if (same_file and before != digest) or (review is not _no_review and review != expected):
             return {"ok": False, "stale": True, "error": _stale_recolour}
@@ -826,7 +837,8 @@ def register(app, R):
         def verify():
             jobs.checkpoint()
             # When the source is the target, the transaction checks its old and new bytes itself.
-            if ((not same_file and (not os.path.isfile(source) or storage._digest(source) != digest))
+            if (_recolour_project() != project
+                    or (not same_file and (not os.path.isfile(source) or storage._digest(source) != digest))
                     or _recolour_target(gr)[1] != target or hdr_texture.project_info(target[:-4])):
                 raise StaleRecolour(_stale_recolour)
 
@@ -835,6 +847,8 @@ def register(app, R):
             texture_recolour.save(io.BytesIO(pixels), staged, spec)
             new_recipe = {**spec, "sha256": storage._digest(staged)}
             with storage.project_transaction():
+                if _recolour_project() != project:
+                    raise StaleRecolour(_stale_recolour)
                 meta_rel = ".atelier/project.json"
                 meta_path = storage._project_target(root, meta_rel)
                 meta_hash = storage._digest(meta_path) if os.path.isfile(meta_path) else None
