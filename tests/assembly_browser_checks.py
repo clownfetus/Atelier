@@ -6,6 +6,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 from unittest.mock import patch
 
 from playwright.sync_api import expect
+from interface_roles_checks import check_focus_ring
 import json
 from PIL import Image
 
@@ -726,7 +727,7 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False, isola
         tab.locator('#assembly-textures-collapse').click()
         handle = tab.get_by_role('separator',name='Resize material panel'); handle.focus(); handle.press('ArrowLeft')
         assert int(handle.get_attribute('aria-valuenow')) > 292
-        assert handle.evaluate('el=>getComputedStyle(el).outlineWidth') == '2px'
+        check_focus_ring(handle)
         checks.append('Geometry and Effects open over the model at narrow widths, and panels resize from the keyboard at desktop widths')
         texture_card = tab.locator('.assembly-texture-card[data-slot="BaseColor"]')
         texture_card.click(button='right')
@@ -900,6 +901,10 @@ def check_target_discovery(tab, report, checks):
             after = choose.bounding_box()
             assert abs(after['y'] - before['y']) <= 1, (width, before, after)
             expect(target).to_be_focused()
+            tab.keyboard.press('Tab')
+            check_focus_ring(tab.locator('#mesh-edit-weapons button').first)
+            tab.keyboard.press('Shift+Tab')
+            check_focus_ring(target)
             expect(choose).to_be_in_viewport(ratio=1)
             tab.screenshot(path=str(report / f'assembly-replace-ready-{width}.png'), animations='disabled')
             # Move off the asset path tooltip before testing the dialog's Escape handler.

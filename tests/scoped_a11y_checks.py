@@ -34,15 +34,10 @@ def assert_audit_dependency():
     return version
 
 
-def run_scoped_a11y_audit(page, report, checks, state, theme='default'):
-    version = assert_audit_dependency()
-    target = SCOPES[state]
-    assert page.locator(target).is_visible(), f'Audit target must be open and visible: {target}'
-    if not page.evaluate('!!window.axe?.run'):
-        page.add_script_tag(path=str(AXE_DIR / 'axe.min.js'))
+def wait_for_theme(page, target, theme):
     # The finished promise can outlive a completed CSS transition. A second
     # transition can also replace the first. Observe the live set each frame
-    # so axe only samples the requested theme after two quiet frames.
+    # so measurements use the requested theme after two quiet frames.
     page.evaluate("""async ([selector, theme]) => {
       const scope = document.querySelector(selector);
       if (!scope) throw Error('Missing audit scope');
@@ -73,6 +68,15 @@ def run_scoped_a11y_audit(page, report, checks, state, theme='default'):
       }
     }""", [target, theme.rsplit('-', 1)[-1]])
     assert page.locator(target).is_visible(), f'Audit target disappeared before measurement: {target}'
+
+
+def run_scoped_a11y_audit(page, report, checks, state, theme='default'):
+    version = assert_audit_dependency()
+    target = SCOPES[state]
+    assert page.locator(target).is_visible(), f'Audit target must be open and visible: {target}'
+    if not page.evaluate('!!window.axe?.run'):
+        page.add_script_tag(path=str(AXE_DIR / 'axe.min.js'))
+    wait_for_theme(page, target, theme)
     audit = page.evaluate("""async selector => {
       const config = {
         runOnly: {type:'tag', values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']},

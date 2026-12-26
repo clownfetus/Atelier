@@ -28,9 +28,10 @@
 .mat-lobby-link input { margin: 0; accent-color: var(--accent); }
 .mat-lobby-link input:not(:checked) + svg { color: var(--muted); }
 #mat-pair-review:not([hidden]) {
-  display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px;
+  display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px;
   margin-top:4px; color:var(--text); font:var(--studio-type-label);
-  max-height:min(25vh, 200px); overflow:auto; padding:3px;
+  /* Leave the keyboard outline inside the scrolling area. */
+  max-height:min(25vh, 200px); overflow:auto; padding:6px; scroll-padding:6px;
 }
 #mat-pair-review [hidden] { display:none; }
 #mat-pair-review .btn {
@@ -56,6 +57,7 @@
   border: 1px solid var(--border); border-radius: var(--studio-shape-small);
   background: var(--bg2); color: var(--text); font: var(--studio-type-detail);
 }
+#material-overlay .mat-filter-input::placeholder { color:var(--muted); opacity:1; }
 #material-overlay .mat-filter-bar .seg-btn { border: 1px solid var(--border); border-radius: var(--studio-shape-small); min-height: 32px; padding: 4px 10px; }
 #material-overlay .mat-filter-empty { padding: 18px 12px; text-align: center; color: var(--muted); font-size: var(--studio-text-detail); }
 #material-overlay .mat-parameter[hidden], #material-overlay .mat-parameter-group[hidden] { display: none !important; }

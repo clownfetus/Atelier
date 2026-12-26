@@ -203,6 +203,8 @@ def run_material_workflow_checks(page, context, url, report, checks):
 def _check_pair_actions(context, url, report, checks):
     """A delayed proof cannot vote for another editor, draft or project."""
     from playwright.sync_api import expect
+    from interface_roles_checks import CONTROL, check_focus_ring
+    from scoped_a11y_checks import wait_for_theme
     tab = context.new_page()
     errors, visits, held, saves, cancelled, undone = [], [], [], [], [], []
     tab.on('pageerror', lambda error: errors.append(str(error)))
@@ -314,6 +316,17 @@ def _check_pair_actions(context, url, report, checks):
                                   arg=[theme, motion, forced])
             expect(button).to_be_in_viewport()
             assert panel.evaluate("el=>el.scrollWidth<=el.clientWidth+1")
+            wait_for_theme(tab, '#material-overlay', theme)
+            tab.locator('#mat-pair-details summary').focus()
+            for action in ('cancel', 'replace', 'single'):
+                tab.keyboard.press('Shift+Tab')
+                check_focus_ring(tab.locator('#mat-pair-' + action))
+            if not forced:
+                search = tab.locator('#mat-param-search:placeholder-shown')
+                expect(search).to_be_visible()
+                assert search.get_attribute('placeholder').strip()
+                hint = search.evaluate(CONTROL, '::placeholder')
+                assert hint['ratio'] >= 4.5, (width, hint)
             tab.screenshot(path=str(report / f'pair-conflict-{width}.png'), animations='disabled')
         tab.emulate_media(forced_colors='none', reduced_motion='no-preference')
         activity.select_option(initial_motion, force=True)
