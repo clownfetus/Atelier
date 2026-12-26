@@ -85,6 +85,12 @@ class Review(unittest.TestCase):
             self.assertEqual(result, dict(ok=True, path=TEXTURE, ownership='shared'))
             check.assert_called_once_with([TEXTURE], limit=32)
 
+    def test_only_quiet_patch_checks_skip_relationship_reads(self):
+        with patch('atelier.patch_radar.scan_project', return_value={'ok': True}) as scan:
+            for query, quiet in [({}, False), ({'quiet': '1'}, True), ({'quiet': 'false'}, False)]:
+                self.assertTrue(call('patch_radar', query=query)['ok'])
+                self.assertIs(scan.call_args.kwargs.get('quiet'), quiet)
+
 
 if __name__ == '__main__':
     unittest.main()
