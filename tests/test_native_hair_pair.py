@@ -120,7 +120,7 @@ class StormPair(unittest.TestCase):
 
         def body(x):
             return SimpleNamespace(model=model(x), levels=[[0, 1]], roles={1: (0, 'MI_Hair')},
-                                   scalp_masks=(), detail_index=lambda *a, **k: None)
+                                   scalp_masks=(), hair_layers=(), detail_index=lambda *a, **k: None)
 
         before, donor = body(1), body(2)
         with patch.object(hair_swap, '_sections', side_effect=lambda m, level: m.parts):
