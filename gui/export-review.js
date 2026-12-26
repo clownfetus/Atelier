@@ -1034,6 +1034,31 @@
     if (current?.snapshot.project === project && window.atelierProject() === project) syncBatchExport(count);
   });
 
+  function donorReview(rows) {
+    const section = el('section', undefined, 'review-table');
+    section.id = 'export-review-hair';
+    section.append(el('p', 'Hair edits also affect the donor costume and other swaps that use the same files.'));
+    if (rows.some(row => row.kind === 'unknown')) {
+      section.append(el('p', 'Some hair colours could not be checked. Inspect the listed materials in Model Studio before exporting.', 'export-review-notice'));
+    }
+    if (rows.some(row => row.kind !== 'unknown' && !row.selected)) {
+      section.append(el('p', 'Unticked edits use the installed colours. To include them, tick the files in the Mod tray and refresh this review.', 'export-review-notice'));
+    }
+    const details = el('details');
+    details.append(el('summary', 'Hair materials and textures'));
+    for (const row of rows) {
+      const label = row.kind === 'unknown' ? 'Could not check' :
+        row.bundled ? 'Included with material' : row.selected ? 'Selected' : 'Not selected';
+      const line = el('p', label);
+      const chain = [row.owner, row.donor];
+      if (row.path !== row.donor) chain.push(row.path);
+      line.append(el('small', chain.join(' → ')));
+      details.append(line);
+    }
+    section.append(details);
+    return section;
+  }
+
   async function reviewDependencies(review, build) {
     const {snapshot, callbacks} = review;
     if (!callbacks.dependencies || !snapshot.included.length || snapshot.missingLinks?.length) return;
@@ -1056,7 +1081,12 @@
     const paths = new Set(items);
     const exact = result?.ok === true && Array.isArray(result.selected) &&
       result.selected.length === paths.size && result.selected.every(path => paths.delete(path));
-    if (!valid || !exact || result.action !== 'allow' || result.outcome !== 'complete' ||
+    const hair = result?.hair_edits ?? [];
+    const validHair = Array.isArray(hair) && hair.every(row => items.includes(row?.owner) &&
+      [row.path, row.donor].every(path => typeof path === 'string' && path.length) &&
+      ['material', 'texture', 'unknown'].includes(row.kind) && typeof row.selected === 'boolean' &&
+      (row.bundled === undefined || (row.bundled === true && row.selected)));
+    if (!valid || !exact || !validHair || result.action !== 'allow' || result.outcome !== 'complete' ||
         !Array.isArray(result.issues) || result.issues.length || !Array.isArray(result.dependencies) ||
         !/^[0-9a-f]{64}$/.test(result.dependency_check)) {
       status.className = 'export-review-notice';
@@ -1074,6 +1104,8 @@
     }
     review.snapshot = Object.freeze({...review.snapshot, dependency_check: result.dependency_check});
     status.dataset.outcome = 'complete';
+    status.replaceChildren();
+    if (hair.length) status.append(donorReview(hair));
     if (result.dependencies.length) {
       const details = el('details', undefined, 'review-table');
       details.append(el('summary', 'Linked assets checked · ' + result.dependencies.length));
@@ -1084,8 +1116,8 @@
         line.append(el('small', edge.owner + ' → ' + edge.target));
         details.append(line);
       }
-      status.replaceChildren(details);
-    } else status.hidden = true;
+      status.append(details);
+    } else if (!hair.length) status.hidden = true;
     build.disabled = false;
   }
 

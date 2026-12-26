@@ -210,7 +210,8 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         expect(confirm).to_be_disabled()
         expect(notice).to_contain_text('Fixture/T_Gone')
         assert review.locator('#export-review-kit').is_checked() and destination.input_value() == 'export'
-        for malformed in (dict(outcome='partial'), dict(dependency_check=''), dict(selected=['Other/Asset'])):
+        for malformed in (dict(outcome='partial'), dict(dependency_check=''), dict(selected=['Other/Asset']),
+                          dict(hair_edits=[{'owner': 'Other/Asset'}])):
             wait_links.append(True)
             review.locator('#export-review-refresh').click()
             wait_for_request(held_links, 'incomplete dependencies')
@@ -672,6 +673,33 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         expect(overlay.locator('.export-review-stage svg')).to_have_count(0)
         overlay.locator('.export-review-modal').screenshot(path=str(report / 'linked-texture-included.png'), animations='disabled')
         assert review.evaluate('Object.values(sidebarData).map(i => i.selected)') == [True, False, True, False]
+        # A stock external donor is a valid dependency even if its edited
+        # colours were left out. An advisory must never tick those edits.
+        wait_links.append(True)
+        review.locator('#export-review-refresh').click()
+        wait_for_request(held_links, 'donor scope')
+        current, data = held_links.pop()
+        owner, colour = 'Characters/Fixture/SK_Body', 'Characters/Fixture/MI_Hair'
+        rows = [dict(owner=owner, donor=colour, path=colour, kind='material', selected=False),
+                dict(owner=owner, donor=colour, path='Characters/Fixture/T_Body', kind='texture', selected=True),
+                dict(owner=owner, donor=colour, path='Characters/Fixture/MI_Parent', kind='unknown', selected=False),
+                dict(owner=owner, donor='Characters/Fixture/MI_Body', path='Characters/Fixture/T_Custom',
+                     kind='texture', selected=True, bundled=True)]
+        current.fulfill(json=dict(data, hair_edits=rows))
+        hair = overlay.locator('#export-review-hair')
+        expect(hair).to_contain_text('Some hair colours could not be checked')
+        expect(hair).to_contain_text('Unticked edits use the installed colours')
+        expect(hair).to_contain_text('donor costume')
+        hair.locator('summary').click()
+        expect(hair).to_contain_text('Included with material')
+        expect(hair).to_contain_text('Characters/Fixture/T_Custom')
+        expect(hair).to_contain_text('Characters/Fixture/MI_Parent')
+        expect(hair).to_contain_text(colour)
+        expect(confirm).to_be_enabled()
+        assert review.evaluate('Object.values(sidebarData).map(i => i.selected)') == [True, False, True, False]
+        expect(filename).to_have_value('Linked fixture')
+        assert destination.input_value() == 'export'
+        checks.append('Review mod shows shared, included, omitted and unverified hair edits without changing selection.')
         conflict_response.update(default=False, mods=False)
         confirm.click()
         wait_for_request(pending, 'linked texture export')
