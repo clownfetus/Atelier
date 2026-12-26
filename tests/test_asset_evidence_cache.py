@@ -138,6 +138,36 @@ def cancel_during_build(read):
 
 
 class StoreControl(unittest.TestCase):
+    def test_cold_index_writes_the_same_cache_in_bounded_batches(self):
+        from atelier import storage
+
+        # Include a short final batch, empty lists and characters which must
+        # be escaped. The current version must still read every row verbatim.
+        with stock() as root, patch.object(index, "_OPT_MIPS", set()):
+            prefix = "../../../Marvel/Content/Marvel/"
+            names = [f'Characters/T_é"\\{i:04d}' for i in range(8193)]
+            entries = [(prefix + name + ext, 0) for name in names for ext in ('.uasset', '.uptnl')]
+            with (patch.object(io_lib, "parse_dir_index", return_value=entries),
+                  patch.object(storage, 'atomic_json', wraps=storage.atomic_json) as save):
+                built = index.ensure_index()
+            self.assertEqual(len(built), len(names))
+            self.assertEqual(len(index.optional_mips()), len(names))
+            expected = dict(key=index._utoc_key(), entries=built, failed=[],
+                            optional_mips=sorted(index.optional_mips()))
+            path = Path(index._CACHE_FILE)
+            self.assertEqual(path.read_bytes(), json.dumps(expected).encode())
+            encoder = save.call_args.kwargs.get("cls", json.JSONEncoder)()
+            chunks = list(encoder.iterencode(expected))
+            self.assertLessEqual(max(part.count(".uasset") for part in chunks), 1024)
+            self.assertLess(len(chunks), 64)
+            with patch.object(index, "_INDEX", None), patch.object(io_lib, 'parse_toc',
+                                                                  side_effect=AssertionError('cold read')):
+                self.assertEqual(index.ensure_index(), built)
+            with self.assertRaises(TypeError):
+                storage.atomic_json(path, dict(expected, entries=built + [object()]), cls=type(encoder))
+            self.assertEqual(path.read_bytes(), json.dumps(expected).encode())
+            self.assertFalse(list((root / "_cache").glob(".atelier-write-*")))
+
     def test_container_has_real_material_and_mesh_imports(self):
         with stock() as root:
             self.assertEqual(len(index.ensure_index()), len(_IMPORTS))

@@ -358,6 +358,33 @@ def index_warnings():
     return list(_FAILED)
 
 
+class _IndexEncoder(json.JSONEncoder):
+    """Encode the v14 lists in batches without buffering a second full index.
+
+    Normal json.dump streams individual fields for hundreds of thousands
+    of rows. Keep its default separators, escaping and order, but batch the
+    two large lists so the encoder and the file each see fewer calls.
+    """
+
+    def iterencode(self, data, _one_shot=False):
+        batch = 1024
+        yield "{"
+        for number, (key, value) in enumerate(data.items()):
+            if number:
+                yield self.item_separator
+            yield json.dumps(key) + self.key_separator
+            if not isinstance(value, list):
+                yield json.dumps(value)
+                continue
+            yield "["
+            for start in range(0, len(value), batch):
+                if start:
+                    yield self.item_separator
+                yield json.dumps(value[start:start+batch])[1:-1]
+            yield "]"
+        yield "}"
+
+
 def ensure_index():
     global _INDEX, _FAILED, _OPT_MIPS
     # Fast path without the lock: once built, _INDEX is only ever replaced wholesale.
@@ -447,7 +474,7 @@ def ensure_index():
         else:
             from atelier.storage import atomic_json
             atomic_json(_CACHE_FILE, {"key": key, "entries": _INDEX, "failed": [],
-                                      "optional_mips": sorted(_OPT_MIPS)})
+                                      "optional_mips": sorted(_OPT_MIPS)}, cls=_IndexEncoder)
         warm_views()
         return _INDEX
 
