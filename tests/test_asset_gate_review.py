@@ -1,9 +1,14 @@
 """Independent safety checks for the pilot with synthetic package stores."""
 import json
+import os
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 
 import test_private_texture as fixture
+with patch.dict(os.environ):
+    import test_texture_review_safety as direct
+from atelier.handlers import texture_recolour
 from atelier import added_assets, private_texture, storage
 
 
@@ -62,6 +67,43 @@ class PrivatePublication(unittest.TestCase):
 
     def test_new_saved_png_during_publication_invalidates_game_original_choice(self):
         self.change_after_first_move(self.case.source, fixture.image_bytes())
+
+
+class DirectRecolour(unittest.TestCase):
+    def setUp(self):
+        self.case = direct.DirectTextureSafety()
+        self.addCleanup(self.case.doCleanups)
+        self.case.setUp()
+        self.project = Path(self.case.case.root)
+        self.case.preview()
+
+    def replace_project(self):
+        old_identity = self.project.stat().st_ino
+        self.project.rename(self.project.with_name('previous'))
+        self.project.mkdir()
+        self.assertNotEqual(self.project.stat().st_ino, old_identity)
+
+    def assert_rejected(self, response):
+        self.assertFalse(response.get('ok'), 'A previous project authorised recolouring this one')
+        self.assertFalse(self.case.target.exists())
+        self.assertIsNone(self.case.saved_recipe())
+
+    def test_recreated_project_cannot_inherit_a_displayed_texture_preview(self):
+        self.replace_project()
+        self.assert_rejected(self.case.save(review=self.case.review))
+
+    def test_recreated_project_during_bake_cannot_receive_png_and_recipe(self):
+        bake = texture_recolour.bake
+
+        def change(*args, **kwargs):
+            result = bake(*args, **kwargs)
+            self.replace_project()
+            return result
+
+        with patch.object(texture_recolour, 'bake', change):
+            response = self.case.save(review=self.case.review)
+        self.assertTrue(self.project.with_name('previous').is_dir())
+        self.assert_rejected(response)
 
 
 if __name__ == '__main__':
