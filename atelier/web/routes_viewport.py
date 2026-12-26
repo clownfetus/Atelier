@@ -670,17 +670,24 @@ def register(app, R):
 
     # ── texture recolour (bake a colour into a part's base-colour map) ─────────────
 
+    def _recolour_target(gr):
+        from atelier import storage
+        root = R.get_import_root()
+        relative = os.path.relpath(R._import_base(gr) + ".png", root).replace(os.sep, "/")
+        storage._project_target(root, ".atelier/project.json")
+        return relative, storage._project_target(root, relative)
+
+
     def _recolour_state(gr):
         """What the recolour panel needs to know about one texture in the active project."""
         from atelier.handlers import texture_recolour, hdr_texture
-        base = R._import_base(gr)
-        png = base + ".png"
+        _, png = _recolour_target(gr)
         saved = R._project_meta.get_recolour(R.get_import_root(), gr)
         edited = os.path.isfile(png)
         current = edited and saved and texture_recolour.is_current(png, saved)
         return {"recipe": {k: saved[k] for k in ("colour", "mode", "strength", "curve", "regions") if k in saved} if current else None,
                 "edited": edited, "hand_edited": bool(edited and not current), "token": R.token(gr),
-                "hdr": bool(hdr_texture.project_info(base))}
+                "hdr": bool(hdr_texture.project_info(png[:-4]))}
 
 
     @app.get("/api/texture_recolour")
@@ -746,34 +753,97 @@ def register(app, R):
             return json.dumps({"ok": False, "error": str(e)})
 
 
+    def _recolour_review(gr, spec, source_hash):
+        """Bind a displayed preview or confirmation to its project, source and current edit."""
+        import hashlib
+        from atelier import storage
+        relative, target = _recolour_target(gr)
+        revision = storage._revision(target)
+        saved = R._project_meta.get_recolour(R.get_import_root(), gr)
+        identity = [gr, spec, source_hash, target, revision, saved]
+        review = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+        return review, relative, target, revision and revision[-1], saved
+
+
     @app.post("/api/texture_recolour/preview")
     def api_texture_recolour_preview():
         from atelier.handlers import texture_recolour
         try:
             gr, spec, source, _ = _recolour_request()
-            path = texture_recolour.preview(source, spec, os.path.join(R.CACHE_3DVIEW, "recolour"))
+            path, digest = texture_recolour.reviewed_preview(source, spec, os.path.join(R.CACHE_3DVIEW, "recolour"))
+            review, *_ = _recolour_review(gr, spec, digest)
+        except OSError:
+            response.status = 400
+            response.content_type = "application/json"
+            return json.dumps({"ok": False, "error": "The texture preview could not be read. Try again."})
         except Exception as e:
             response.status = 400
             response.content_type = "application/json"
             return json.dumps({"ok": False, "error": str(e)})
-        response.set_header("Cache-Control", "no-store")
-        return static_file(os.path.basename(path), root=os.path.dirname(path), mimetype="image/png")
+        result = static_file(os.path.basename(path), root=os.path.dirname(path), mimetype="image/png")
+        result.headers["Cache-Control"] = "no-store"
+        result.headers["X-Atelier-Recolour"] = review
+        return result
 
 
-    def _save_recolour(gr, spec, source, *, replace=False, before_replace=None):
-        from atelier.handlers import texture_recolour
-        state = _recolour_state(gr)
-        if state["hdr"]:
+    _no_review = object()
+    _stale_recolour = "The texture changed. Preview the recolour again before saving."
+
+    class StaleRecolour(ValueError):
+        pass
+
+    def _save_recolour(gr, spec, source, *, replace=False, before_replace=None, review=_no_review):
+        """Older clients without a review token pin their inputs from the start of this save."""
+        import hashlib
+        import io
+        from atelier import jobs, storage
+        from atelier.handlers import hdr_texture, texture_recolour
+
+        root = R.get_import_root()
+        with open(source, "rb") as stream:
+            pixels = stream.read()
+        digest = hashlib.sha256(pixels).hexdigest()
+        expected, relative, target, before, saved = _recolour_review(gr, spec, digest)
+        same_file = os.path.normcase(os.path.realpath(source)) == os.path.normcase(target)
+        if (same_file and before != digest) or (review is not _no_review and review != expected):
+            return {"ok": False, "stale": True, "error": _stale_recolour}
+        if hdr_texture.project_info(target[:-4]):
             raise ValueError("HDR textures can't be recoloured here.")
-        if state["hand_edited"] and replace is not True:
-            return {"ok": False, "needs_replace": True,
+        if (before and replace is not True
+                and not texture_recolour.matches_bake(pixels, target, before, saved)):
+            return {"ok": False, "needs_replace": True, "review": expected,
                     "error": "This texture has other edits. Recolouring replaces them."}
         cb = R.ensure_work_base(gr)
         if not cb or not os.path.exists(cb + ".uasset"):
             raise ValueError("The game texture could not be extracted, so it can't ship in a mod.")
-        target = R._import_base(gr) + ".png"
-        stamp = texture_recolour.save(source, target, spec, before_replace=before_replace)
-        R._project_meta.set_recolour(R.get_import_root(), gr, {**spec, "stamp": stamp})
+
+        def verify():
+            jobs.checkpoint()
+            # When the source is the target, the transaction checks its old and new bytes itself.
+            if ((not same_file and (not os.path.isfile(source) or storage._digest(source) != digest))
+                    or _recolour_target(gr)[1] != target or hdr_texture.project_info(target[:-4])):
+                raise StaleRecolour(_stale_recolour)
+
+        with tempfile.TemporaryDirectory(prefix="atelier-recolour-") as stage:
+            staged = os.path.join(stage, "bake.png")
+            texture_recolour.save(io.BytesIO(pixels), staged, spec)
+            new_recipe = {**spec, "sha256": storage._digest(staged)}
+            with storage.project_transaction():
+                meta_rel = ".atelier/project.json"
+                meta_path = storage._project_target(root, meta_rel)
+                meta_hash = storage._digest(meta_path) if os.path.isfile(meta_path) else None
+                meta = R._project_meta.load(root)
+                if meta["recolours"].get(gr) != saved:
+                    raise StaleRecolour(_stale_recolour)
+                meta["recolours"][gr] = new_recipe
+                R._project_meta._write(stage, meta)
+                # The MCP callback also checks the old destination, so run it once before publication.
+                if before_replace is not None:
+                    before_replace()
+                storage.publish_project_files(root, [
+                    {"path": relative, "before": before, "source": staged},
+                    {"path": meta_rel, "before": meta_hash, "source": os.path.join(stage, meta_rel)},
+                ], verify=verify)
         thumb = os.path.join(R.THUMBS_DIR, *gr.split("/")) + ".png"
         try:
             if os.path.exists(thumb): os.remove(thumb)
@@ -785,10 +855,20 @@ def register(app, R):
 
     @app.post("/api/texture_recolour")
     def api_texture_recolour_save():
+        from atelier import storage
         response.content_type = "application/json"
         try:
             gr, spec, source, body = _recolour_request()
-            return json.dumps(_save_recolour(gr, spec, source, replace=body.get("replace")))
+            return json.dumps(_save_recolour(gr, spec, source, replace=body.get("replace"),
+                                             review=body.get("review", _no_review)))
+        except storage.PublicationRecoveryError:
+            return json.dumps({"ok": False, "error": "Recolour recovery is pending. Reopen the project before saving."})
+        except (OSError, RuntimeError) as e:
+            if str(e) == storage._STALE:
+                return json.dumps({"ok": False, "stale": True, "error": _stale_recolour})
+            return json.dumps({"ok": False, "error": "Could not save the recolour. Check the project folder and try again."})
+        except StaleRecolour:
+            return json.dumps({"ok": False, "stale": True, "error": _stale_recolour})
         except Exception as e:
             return json.dumps({"ok": False, "error": str(e)})
 
