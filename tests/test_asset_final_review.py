@@ -8,8 +8,8 @@ from unittest.mock import patch
 from PIL import Image
 
 import test_asset_publication_review as publication
-from atelier import project_meta, storage
-from atelier.handlers import custom_texture
+from atelier import asset_evidence, config, project_meta, storage
+from atelier.handlers import custom_texture, material
 from atelier.web.browse import all_imported
 
 
@@ -77,6 +77,55 @@ class UndoGuard(unittest.TestCase):
             result = self.undo()
         self.assertEqual(path.read_bytes(), independent)
         self.assert_pair_intact(result)
+
+
+class StockDraft(unittest.TestCase):
+    """An editor may have an unsaved draft when the installed index is refreshed."""
+
+    def setUp(self):
+        self.case = publication.MaterialPublication()
+        self.addCleanup(self.case.doCleanups)
+        self.case.setUp()
+        prior = asset_evidence.reader_revision()
+        old = material._parameters(publication.document(_SRC))
+        with patch.object(material, '_import_parameters', return_value=old):
+            opened = publication.api.call('material_params', project=self.case.case.project.name,
+                                          query={'game_rel': _SRC, 'inspect': '1'})
+        self.assertTrue(opened['ok'])
+        self.assertFalse(self.case.source.exists())
+        self.tint = next(row['rgba'] for row in opened['colors'] if row['name'] == 'BaseTint')
+        self.assertEqual(self.tint, [1, 1, 1, 0])
+
+        # The uncompressed fixture's body is its path. Change its bytes in place
+        # and the decoded green channel, keeping the path, width and import graph.
+        package = self.case.case.root / 'Paks' / 'pakchunkBase.ucas'
+        raw = package.read_bytes()
+        self.assertIn(_SRC.encode(), raw)
+        package.write_bytes(raw.replace(_SRC.encode(), (_SRC[:-1] + 'Z').encode(), 1))
+        config.invalidate_index()
+        self.assertNotEqual(asset_evidence.reader_revision(), prior)
+
+        def current(path, *args):
+            return publication.document(path, (1, .5 if path == _SRC else .8, 1, 0))
+
+        self.enterContext(patch.object(material, '_original_document', side_effect=current))
+        self.enterContext(patch.object(material, 'read_indexed_material_document', side_effect=current))
+        self.tint[0] = .25  # Only red was changed in the old editor.
+        self.payload = dict(self.case.edit, colors={'BaseTint': self.tint}, edit_revision=opened['edit_revision'])
+
+    def test_single_save_cannot_replace_new_stock_with_unedited_channels(self):
+        result = self.case.call('material_save', dict(self.payload, sync_lobby=False))
+        self.assertFalse(result.get('ok'), 'A stale editor overwrote the new stock green channel')
+        self.assertFalse(self.case.source.exists())
+        self.assertFalse(self.case.target.exists())
+
+    def test_old_editor_cannot_authorise_a_new_review_after_stock_change(self):
+        review = self.case.call('material_pair', self.payload)
+        if review.get('action') == 'allow' and review.get('review_id'):
+            self.case.call('material_save', dict(self.payload, sync_lobby=True, review_id=review['review_id']))
+        self.assertFalse(self.case.target.exists(), 'An untouched Lobby channel was overwritten')
+        self.assertFalse(self.case.source.exists())
+        self.assertNotEqual(review.get('action'), 'allow')
 
 
 if __name__ == '__main__':
