@@ -24,7 +24,7 @@ import io_lib
 
 
 _SCHEMA = 'atelier-asset-evidence-v1'
-_REVISION = 'NoExportInfo-3/components-1/material-imports-1'
+_REVISION = 'NoExportInfo-3/components-1/material-imports-1/readers-2'
 _TOOLS = ('AtelierNative/AtelierNative.exe', 'AtelierNative/AtelierNative.dll',
           'AtelierNative/CUE4Parse.dll', 'AtelierNative/oo2core_9_win64.dll',
           'libooz.so', 'liboo2corelinux64.so.9', 'liboo2corelinux64.so',
@@ -90,6 +90,15 @@ def _reader_path(name):
     return Path(hostos.installed_tool(path) or path) if name.endswith('.exe') else path
 
 
+def _reader_stamps():
+    """Local only. A reinstalled tool can have identical contents but a new file identity."""
+    tools = []
+    for name in ('mapping', *_TOOLS):
+        path = _reader_path(name)
+        tools.append((name, str(path), index.file_stamp(path, path.stat()) if path.is_file() else None))
+    return tuple(tools)
+
+
 def draft_revision() -> tuple[int, str]:
     """Identify the stock that supplied an open colour draft without opening any package."""
     jobs.checkpoint()
@@ -102,27 +111,27 @@ def draft_revision() -> tuple[int, str]:
         if os.path.isdir(index.PAKS):
             raise ValueError("The installed packages changed. Reopen the material.") from None
         signature = None
-    tools = []
-    for name in ('mapping', *_TOOLS):
-        path = _reader_path(name)
-        tools.append((str(path), index.file_stamp(path, path.stat()) if path.is_file() else None))
+    tools = _reader_stamps()
     if _epoch != epoch:
         raise ValueError("The installed packages changed. Reopen the material.")
     return epoch, _digest((signature, tools))
 
 
-def _manifest(stamp, *, fresh=False):
+def _manifest(stamp, readers=None, *, fresh=False):
     # No key fingerprints, user directories or project state in the manifest.
     _, ordered, containers = stamp
     inputs, versions = {}, {}
-    for name in ('mapping', *_TOOLS):
-        path = _reader_path(name)
-        if not path.is_file():
+    if readers is None:
+        readers = _reader_stamps()
+    for name, filename, signature in readers:
+        if signature is None:
             inputs[name] = None
             continue
-        signature = index.file_stamp(path, path.stat())
+        path = Path(filename)
         value = _file_hash(path) if fresh or signature[2] is None else _input_hash(path, signature)
-        inputs[name] = (*signature[:2], value)
+        # A fresh extraction changes the modification time of the same signed tool.
+        # Preserve the full stamp in local receipts and only the bytes in this digest.
+        inputs[name] = (signature[0], value)
         if name == 'tools.json':
             versions = _versions(path, value)
     commit = os.environ.get('ATELIER_SOURCE_SHA', '')
@@ -157,7 +166,8 @@ def reader_revision() -> tuple[int, str, str]:
         stamp = material_owners.installation()
         if not stamp[1] or not stamp[2] or any(row[-1] is None for row in stamp[2]):
             raise ValueError("Missing installed package identities.")
-        identity = (epoch, _digest(_manifest(stamp)), _digest(stamp))
+        readers = _reader_stamps()
+        identity = (epoch, _digest(_manifest(stamp, readers)), _digest((stamp, readers)))
     except _READ_ERRORS as error:
         raise ValueError("The installed packages could not be checked.") from error
     if epoch != _epoch:
@@ -237,11 +247,13 @@ def _reference(store, path, gen):
     return References(path, gen, tuple(sorted(names)), 'partial' if issues else 'complete', issues)
 
 
-def _current(gen, epoch, stamp=None):
+def _current(gen, epoch, stamp=None, readers=None):
     jobs.checkpoint()
     try:
         now = material_owners.installation()
-        return (stamp is None or stamp == now) and _digest(_manifest(now)) == gen and epoch == _epoch
+        files = _reader_stamps()
+        return ((stamp is None or stamp == now) and (readers is None or readers == files)
+                and _digest(_manifest(now, files)) == gen and epoch == _epoch)
     except _READ_ERRORS:
         return stamp is None and epoch == _epoch and gen == _digest((_SCHEMA, _REVISION, 'unavailable'))
 
@@ -262,13 +274,14 @@ def references_many(paths, generation) -> dict[str, References]:
         return failure('invalid')
     try:
         stamp = material_owners.installation()
-        if _digest(_manifest(stamp)) != generation:
+        readers = _reader_stamps()
+        if _digest(_manifest(stamp, readers)) != generation:
             return failure('stale')
         store = material_owners.stock(stamp)
         result = {r.path: r for r in _batch(store, paths, generation)}
     except _READ_ERRORS:
         return failure('unavailable' if _current(generation, epoch) else 'stale')
-    return result if _current(generation, epoch, stamp) else failure('stale')
+    return result if _current(generation, epoch, stamp, readers) else failure('stale')
 
 
 def references(asset, generation) -> References:
@@ -474,19 +487,19 @@ def _decode(data):
                     tuple(map(references, data['references'])), data['outcome'], problems(data['issues']))
 
 
-def _cache_key(path, stamp, store=None):
+def _cache_key(path, stamp, readers, store=None):
     if all(row[3] is not None for row in stamp[2]):
-        return path, stamp
+        return path, stamp, readers
     # The fallback owner check may have rebuilt a changed store with the
     # same coarse timestamps. Bind the scope to its actual reverse inputs.
     store = store or material_owners.stock(stamp)
-    return path, stamp, tuple((toc, header) for _, toc, _, header in store.sources)
+    return path, stamp, readers, tuple((toc, header) for _, toc, _, header in store.sources)
 
 
-def _cached(path, stamp):
+def _cached(path, stamp, readers):
     # Authenticate against the in-process receipt, never a hash supplied by
     # the cache itself. A new process must establish its own stock evidence.
-    key = _cache_key(path, stamp)
+    key = _cache_key(path, stamp, readers)
     with _lock:
         receipt = _trusted.get(key)
         recent = _recent.get(key)
@@ -524,15 +537,16 @@ def review_current(snapshot: Snapshot) -> bool:
         stamp = material_owners.installation()
         if any(row[3] is None for row in stamp[2]):
             return revalidate(snapshot)
-        if _digest(_manifest(stamp)) != snapshot.generation:
+        readers = _reader_stamps()
+        if _digest(_manifest(stamp, readers)) != snapshot.generation:
             return False
         path = _scope(snapshot.generation, snapshot.skin_id, snapshot.forms)
-        key = _cache_key(path, stamp)
+        key = _cache_key(path, stamp, readers)
         with _lock:
             recent = _recent.get(key)
             if recent and recent[0] is snapshot:
                 return True
-        return _cached(path, stamp) == snapshot
+        return _cached(path, stamp, readers) == snapshot
     except _READ_ERRORS:
         return False
 
@@ -585,7 +599,7 @@ def _expire(root):
             _drop_empty(path.parent)
 
 
-def _publish(path, stamp, manifest, result, epoch, store):
+def _publish(path, stamp, readers, manifest, result, epoch, store):
     """Return a reason if the result cannot receive a verifiable receipt."""
     record = dict(schema=_SCHEMA, snapshot=asdict(result))
     raw = json.dumps(record, **_JSON).encode()
@@ -613,18 +627,18 @@ def _publish(path, stamp, manifest, result, epoch, store):
                 if _file_hash(stage/path.name) != digest.hex():
                     return 'cache'
             with _lock:
-                if not _current(result.generation, epoch, stamp):
+                if not _current(result.generation, epoch, stamp, readers):
                     return 'stale'
                 if not _contained(path) or not _contained(marker):
                     return 'cache'
                 jobs.checkpoint()
-                key = _cache_key(path, stamp, store)
+                key = _cache_key(path, stamp, readers, store)
                 created = not path.parent.exists()
                 path.parent.mkdir(exist_ok=True)
                 try:
                     if not _valid_manifest(path.parent):
                         os.replace(stage/marker.name, marker)
-                        if not _current(result.generation, epoch, stamp):
+                        if not _current(result.generation, epoch, stamp, readers):
                             _drop_empty(path.parent)
                             return 'stale'
                     jobs.checkpoint()
@@ -635,7 +649,7 @@ def _publish(path, stamp, manifest, result, epoch, store):
                         # cancellation nor a patch during it earns a receipt.
                         accepted = False
                         try:
-                            accepted = _current(result.generation, epoch, stamp)
+                            accepted = _current(result.generation, epoch, stamp, readers)
                         finally:
                             if not accepted:
                                 _trusted.pop(key, None)
@@ -686,19 +700,20 @@ def snapshot(skin_id, forms, *, generation) -> Snapshot:
     with key_lock('stock-costume-evidence', path):
         try:
             stamp = material_owners.installation()
-            manifest = _manifest(stamp)
+            readers = _reader_stamps()
+            manifest = _manifest(stamp, readers)
             if epoch != _epoch or generation != _digest(manifest):
                 return failure('stale')
-            hit = _cached(path, stamp)
+            hit = _cached(path, stamp, readers)
             weak = any(row[3] is None for row in stamp[2])
             if hit is not None:
                 if weak and not revalidate(hit):
                     return failure('stale')
-                return hit if _current(generation, epoch, stamp) else failure('stale')
+                return hit if _current(generation, epoch, stamp, readers) else failure('stale')
             store = material_owners.stock(stamp)
             result = _collect(skin_id, forms, generation, store)
             jobs.checkpoint()
-            if not _current(generation, epoch, stamp):
+            if not _current(generation, epoch, stamp, readers):
                 return failure('stale')
             if result.outcome == 'complete':
                 if any(i.code == 'bytes' for i in result.issues):
@@ -708,14 +723,14 @@ def snapshot(skin_id, forms, *, generation) -> Snapshot:
                     # component decode but before we hash it. Confirm the
                     # same immutable facts and consumed bytes on both sides.
                     if (not store.unchanged() or _collect(skin_id, forms, generation, store) != result
-                            or not store.unchanged() or not _current(generation, epoch, stamp)):
+                            or not store.unchanged() or not _current(generation, epoch, stamp, readers)):
                         return failure('stale')
-                error = _publish(path, stamp, manifest, result, epoch, store)
+                error = _publish(path, stamp, readers, manifest, result, epoch, store)
                 if error == 'stale':
                     return failure('stale')
                 if error:
                     result = replace(result, outcome='partial', issues=(*result.issues, _issue(error, skin_id)))
-            return result if _current(generation, epoch, stamp) else failure('stale')
+            return result if _current(generation, epoch, stamp, readers) else failure('stale')
         except _READ_ERRORS as error:
             if not _current(generation, epoch) or str(error) == 'stale':
                 return failure('stale')
@@ -732,16 +747,17 @@ def revalidate(snapshot: Snapshot) -> bool:
         stamp = material_owners.installation()
         # Never rebuild and silently bless an old review on a new private
         # identity, even when all portable size and mtime stamps match.
-        if _digest(_manifest(stamp)) != gen:
+        readers = _reader_stamps()
+        if _digest(_manifest(stamp, readers)) != gen:
             return False
         path = _scope(gen, snapshot.skin_id, snapshot.forms)
-        if _cached(path, stamp) != snapshot:
+        if _cached(path, stamp, readers) != snapshot:
             return False
         store = material_owners.stock(stamp)
         if store.unchanged() and _digest(_manifest(stamp, fresh=True)) == gen:
             assets, errors = _read_assets(store, [a.path for a in snapshot.assets])
             if not errors and assets == snapshot.assets:
-                return _current(gen, epoch, stamp)
+                return _current(gen, epoch, stamp, readers)
     except _READ_ERRORS:
         pass
     invalidate()

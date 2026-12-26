@@ -327,6 +327,56 @@ class StockCache(unittest.TestCase):
             remaining = [g for g in generations if (self.cache / g).exists()]
             self.assertLessEqual(len(remaining), 4)
 
+    def test_fresh_reader_copies_have_portable_evidence_but_expire_local_reviews(self):
+        for name in ("fixture.usmap", "AtelierNative/AtelierNative.exe", "UAssetTool.exe"):
+            with self.subTest(input=name):
+                previous = self.complete()
+                revision = self.reader.reader_revision()
+                draft = self.reader.draft_revision()
+                path = self.root / "Tools" / name
+                stamp = path.stat()
+                os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 5_000_000_000))
+                self.assertFalse(self.reader.review_current(previous))
+                self.assertFalse(self.reader.revalidate(previous))
+                self.assertNotEqual(self.reader.draft_revision(), draft)
+                self.assertNotEqual(self.reader.reader_revision(), revision)
+                with read_counts() as counts:
+                    current = self.complete()
+                self.assertEqual(counts["builds"], 1)
+                self.assertEqual(_digest(current), _digest(previous))
+
+    def test_tool_replaced_during_evidence_read_cannot_publish_the_old_review(self):
+        reader = costume_components.stock_evidence
+        tool = self.root / "Tools/UAssetTool.exe"
+
+        def replaced(*args, **kwargs):
+            result = reader(*args, **kwargs)
+            stamp = tool.stat()
+            copy = tool.with_suffix(".new")
+            copy.write_bytes(tool.read_bytes())
+            os.utime(copy, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+            copy.replace(tool)
+            return result
+
+        with patch.object(costume_components, "stock_evidence", replaced):
+            invalid = self.current()
+        self.assertEqual(invalid.outcome, "stale")
+        self.assertFalse(self.published())
+        self.assertFalse(self.reader.revalidate(invalid))
+        self.complete()
+
+    def test_changed_reader_bytes_with_preserved_size_and_time_change_generation(self):
+        for name in ("fixture.usmap", "AtelierNative/AtelierNative.exe", "UAssetTool.exe"):
+            with self.subTest(input=name):
+                previous = self.complete()
+                path = self.root / "Tools" / name
+                stamp = path.stat()
+                path.write_bytes(path.read_bytes()[::-1])
+                os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+                self.assertNotEqual(self.reader.generation(), previous.generation)
+                self.assertFalse(self.reader.review_current(previous))
+                self.assertFalse(self.reader.revalidate(previous))
+
     def test_generation_covers_partitions_mapping_tools_and_rules(self):
         initial = self.reader.generation()
         self.assertRegex(initial, r"^[a-f0-9]{64}$")
