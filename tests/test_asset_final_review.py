@@ -169,5 +169,39 @@ class ExportOwner(unittest.TestCase):
         self.assert_staging_blocked()
 
 
+class ExportPublication(unittest.TestCase):
+    def test_required_image_moved_during_replacement_keeps_previous_bundle(self):
+        from test_export_dependencies import Export, MAGIC, OWNER, TARGET, document
+
+        # Use the synthetic package encoder, but real selection, staging and publication.
+        case = Export()
+        self.addCleanup(case.doCleanups)
+        case.setUp()
+        case.doc.update(document('MI_Coat', 'material', OWNER.rsplit('/', 1)[0]))
+        case.edit(OWNER + '.json', case.doc)
+        review = case.review(OWNER, TARGET)
+        self.assertEqual(review['action'], 'allow')
+        self.assertEqual(review['required'], [TARGET])
+        case.out.mkdir()
+        bundle = [case.out / (MAGIC + '_9999999_P' + ext) for ext in ('.pak', '.utoc', '.ucas')]
+        for path in bundle:
+            path.write_bytes(b'old')
+        replace = storage._replace_reviewed
+        moved = case.target.with_suffix('.moved')
+
+        def move_image(folder, index, *args, **kwargs):
+            result = replace(folder, index, *args, **kwargs)
+            if index == 0:
+                case.target.rename(moved)
+            return result
+
+        with patch.object(storage, '_replace_reviewed', side_effect=move_image):
+            result = case.build((TARGET,), dependency_check=review['dependency_check'], before_replace=lambda: None)
+        self.assertEqual(moved.read_bytes(), b'private')
+        self.assertEqual(case.review(OWNER, TARGET)['action'], 'block')
+        self.assertFalse(result.get('ok'), 'Export accepted an incomplete set of required inputs')
+        self.assertEqual([path.read_bytes() for path in bundle], [b'old'] * 3)
+
+
 if __name__ == '__main__':
     unittest.main()
