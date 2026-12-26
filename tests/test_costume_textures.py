@@ -185,3 +185,7 @@ class MovedTextureTests(unittest.TestCase):
             with (patch('atelier.index.index_lookup', return_value=lookup),
                   patch('atelier.import_server.material', return_value={'textures': {'BaseColor': current}})):
                 self.assertIn({'previous': old, 'path': current}, guide.moved_textures(root + '/Texture'))
+
+
+if __name__ == "__main__":
+    unittest.main()
