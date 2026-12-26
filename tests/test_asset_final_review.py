@@ -203,5 +203,61 @@ class ExportPublication(unittest.TestCase):
         self.assertEqual([path.read_bytes() for path in bundle], [b'old'] * 3)
 
 
+class ProjectIdentity(unittest.TestCase):
+    def setUp(self):
+        self.case = publication.MaterialPublication()
+        self.addCleanup(self.case.doCleanups)
+        self.case.setUp()
+        self.root = self.case.case.project
+
+    def assert_no_split(self, response):
+        self.assertNotIn('color_inten', project_meta.get_asset_opts(self.root, _SRC))
+        self.assertTrue(response.get('partial') or not response.get('ok'))
+        self.assertFalse(response.get('inten_saved'))
+        self.assertFalse(response.get('edit_revision'))
+
+    def test_single_save_cannot_write_options_in_a_recreated_project(self):
+        payload = dict(self.case.open_saved(), inten={'BaseTint': 1.5}, sync_lobby=False)
+        publish = publication.api.routes.save_material
+        original = self.root.stat().st_ino
+
+        def recreate(*args, **kwargs):
+            result = publish(*args, **kwargs)
+            saved = self.case.source.read_bytes()
+            self.root.rename(self.root.with_name('Previous'))
+            self.case.source.parent.mkdir(parents=True)
+            self.case.source.write_bytes(saved)
+            return result
+
+        with patch.object(publication.api.routes, 'save_material', side_effect=recreate):
+            response = self.case.call('material_save', payload)
+        self.assertNotEqual(original, self.root.stat().st_ino)
+        self.assert_no_split(response)
+
+    def change_during_metadata(self, payload):
+        changed = json.dumps(publication.document(_SRC, (.5, 1, 1, 0))).encode()
+        write = storage.atomic_json
+        edited = False
+
+        def edit(path, *args, **kwargs):
+            nonlocal edited
+            if Path(path).name == 'project.json' and not edited:
+                edited = True
+                self.case.source.write_bytes(changed)
+            return write(path, *args, **kwargs)
+
+        with patch.object(storage, 'atomic_json', side_effect=edit):
+            response = self.case.call('material_save', dict(payload, inten={'BaseTint': 1.5}))
+        self.assertTrue(edited)
+        self.assertEqual(self.case.source.read_bytes(), changed)
+        self.assert_no_split(response)
+
+    def test_single_late_source_change_during_metadata_does_not_inherit_split(self):
+        self.change_during_metadata(self.case.open_saved())
+
+    def test_paired_late_source_change_during_metadata_does_not_inherit_split(self):
+        self.change_during_metadata(self.case.reviewed())
+
+
 if __name__ == '__main__':
     unittest.main()
