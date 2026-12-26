@@ -293,14 +293,14 @@ def _apply_mat_edits(d, colors, scalars, *, from_editor=False):
                 applied = True
     return applied
 
-def mat_json(game_rel, out_dir=None, prefer_exact=False):
+def mat_json(game_rel, out_dir=None, prefer_exact=False, *, inspect=False):
     """Read project material JSON or publish one validated conversion per asset."""
     from atelier.inflight import key_lock
     with key_lock('material-json', os.path.realpath(out_dir or get_import_root()), game_rel):
-        return _mat_json(game_rel, out_dir, prefer_exact)
+        return _mat_json(game_rel, out_dir, prefer_exact, inspect=inspect)
 
 
-def _mat_json(game_rel, out_dir=None, prefer_exact=False):
+def _mat_json(game_rel, out_dir=None, prefer_exact=False, *, inspect=False):
     """Extract the MI + convert to JSON as <basename>.json. Returns the json path.
     The active project dir always takes priority (edits/explicit imports live there); if no
     project copy exists, the JSON is produced in out_dir (defaults to the project dir — the
@@ -308,7 +308,7 @@ def _mat_json(game_rel, out_dir=None, prefer_exact=False):
     pollute the project folder."""
     from atelier.handlers.texture import ensure_work_base
     import_root = get_import_root()
-    change = _project_document(import_root, game_rel)
+    change = _project_document(import_root, game_rel, inspect=inspect)
     target = str(Path(import_root) / change["path"])
     if change["before"] is not None and not _holds_nothing(change["data"]):
         return target
@@ -368,12 +368,11 @@ def read_material(game_rel, cache_only=False, *, bounded=False):
         if native is not None:
             return native
         if bounded:
-            saved = _project_document(get_import_root(), game_rel)["data"]
+            saved = _project_document(get_import_root(), game_rel, inspect=True)["data"]
             if saved is not None and not _holds_nothing(saved):
                 return _parameters(_require_decoded(saved, game_rel))
             return _coverage_parameters(game_rel)
-    path = mat_json(game_rel, out_dir=CACHE_3DVIEW if cache_only else None,
-                    **({'prefer_exact': True} if cache_only else {}))
+    path = mat_json(game_rel, out_dir=CACHE_3DVIEW if cache_only else None, prefer_exact=cache_only, inspect=True)
     with open(path, encoding="utf-8-sig") as stream:
         d = json.load(stream)
     _require_material_owner(d, game_rel)
@@ -1030,13 +1029,26 @@ def _ordinary_file(path):
     return True
 
 
-def _saved_material_path(game_rel, root=None):
-    """Prefer the current layout and reject aliases before reading a document."""
+class _AmbiguousMaterial(ValueError):
+    """A package has two independently editable project documents."""
+
+
+def _saved_material_path(game_rel, root=None, *, inspect=False):
+    """Resolve one ordinary document using the same eligible layouts as export review."""
     _check_material_path(game_rel)
-    for base in (project_base(game_rel, root), project_base_legacy(game_rel, root)):
-        path = Path(base + ".json")
-        if _ordinary_file(path):
-            return path
+    current = Path(project_base(game_rel, root) + ".json")
+    legacy = Path(project_base_legacy(game_rel, root) + ".json")
+    saved = current if _ordinary_file(current) else None
+    # Diagnostic reads retain their exact-file preference. Review tokens and
+    # every publication, including repairs during import, need one winner.
+    if inspect and saved is not None:
+        return saved
+    if legacy != current and _ordinary_file(legacy):
+        if saved is not None:
+            raise _AmbiguousMaterial(f"There are two project files for {game_rel}. "
+                                     "Check the flat copy and the copy in its folder before editing.")
+        return legacy
+    return saved
 
 
 def first_edit_document(game_rel):
@@ -1053,9 +1065,9 @@ def lobby_material(game_rel):
     return result["target"] if result["action"] == "allow" else None
 
 
-def _project_document(root, game_rel):
+def _project_document(root, game_rel, *, inspect=False):
     """Capture the document and its revision together, before any stock or cache read."""
-    path = _saved_material_path(game_rel, root)
+    path = _saved_material_path(game_rel, root, inspect=inspect)
     if path is None:
         return {"path": game_rel + ".json", "before": None, "data": None}
     raw = path.read_bytes()
@@ -1090,13 +1102,11 @@ def _publish_document(root, game_rel, change, *, metadata=None, verify=None):
     def guard():
         nonlocal published
         expected = target if published or change["before"] is not None else None
-        if get_import_root() != root or _saved_material_path(game_rel, root) != expected:
-            raise RuntimeError(_MATERIAL_CHANGED)
-        if published and change["before"] is None:
-            # Our new nested file would hide a competing first save to the flat path.
-            flat = Path(project_base_legacy(game_rel, root) + ".json")
-            if flat != target and _ordinary_file(flat):
+        try:
+            if get_import_root() != root or _saved_material_path(game_rel, root) != expected:
                 raise RuntimeError(_MATERIAL_CHANGED)
+        except _AmbiguousMaterial as error:
+            raise RuntimeError(_MATERIAL_CHANGED) from error
         if metadata is not None and metadata["before"] is None and os.path.lexists(Path(root) / metadata["path"]):
             raise RuntimeError(_MATERIAL_CHANGED)
         if not published and verify is not None:

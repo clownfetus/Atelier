@@ -61,6 +61,45 @@ class PairOverlays(unittest.TestCase):
         with patch.object(storage, 'atomic_json', competing_write):
             return self.save(ticket)
 
+    def test_duplicate_material_cannot_be_approved_or_written_even_with_identical_bytes(self):
+        from atelier.web import material_edits
+        flat = self.root / self.source.name
+        before = self.write(self.source, document(_SRC))
+        flat.write_bytes(before)
+        for action in (lambda: material_edits.revision(_SRC), lambda: material.mat_json(_SRC),
+                       lambda: material.save_material(_SRC, self.colours, {})):
+            with self.subTest(action=action), self.assertRaisesRegex(ValueError, 'two project files'):
+                action()
+            self.assertEqual(self.source.read_bytes(), before)
+            self.assertEqual(flat.read_bytes(), before)
+        self.assertEqual(material_pairing.check(_SRC)['code'], 'ambiguous_edit')
+
+    def test_distinct_flat_owner_does_not_block_the_exact_material(self):
+        flat = self.root / self.source.name
+        foreign = self.write(flat, document(_WRONG))
+        self.write(self.source, document(_SRC))
+        with patch('atelier.asset_cache.by_name', return_value=_WRONG):
+            self.save(self.reviewed())
+        self.assertEqual(flat.read_bytes(), foreign)
+        self.assertEqual(json.loads(self.source.read_bytes()), document(_SRC, (.25, .5, 1, 0)))
+        self.assertTrue(self.target.is_file())
+
+    def test_competing_flat_copy_after_an_existing_single_save_rolls_back(self):
+        before = self.write(self.source, document(_SRC))
+        flat = self.root / self.source.name
+        intervening = json.dumps(document(_SRC, scalar=2)).encode()
+        write = storage.atomic_json
+
+        def second_edit(path, *args, **kwargs):
+            write(path, *args, **kwargs)
+            if Path(path) == self.source:
+                flat.write_bytes(intervening)
+
+        with patch.object(storage, 'atomic_json', second_edit), self.assertRaisesRegex(RuntimeError, 'changed'):
+            material.save_material(_SRC, self.colours, {})
+        self.assertEqual(flat.read_bytes(), intervening)
+        self.assertEqual(self.source.read_bytes(), before)
+
     def test_recheck_staged_pair_before_publishing_either_file(self):
         ticket = self.reviewed()
         mesh = self.root / (_BODY + '.graft.json')

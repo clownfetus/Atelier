@@ -527,7 +527,11 @@ def _revision(rows, *, published=None):
 def _changes(rows, originals):
     changes = []
     for row, raw in zip(rows, originals):
-        change = material._material_change(row.material, original=raw)
+        try:
+            change = material._material_change(row.material, original=raw)
+        except material._AmbiguousMaterial as error:
+            raise _Blocked('ambiguous_edit', str(error),
+                           'Keep one saved copy for each material, then reopen it.') from error
         if '/' not in change['path']:
             if (change['data'].get('FolderName') != '/Game/Marvel/' + row.material or
                     sum(r.material.rsplit('/', 1)[-1].casefold() == row.material.rsplit('/', 1)[-1].casefold()
