@@ -204,7 +204,20 @@ def main():
             page.wait_for_selector('#matsw0',timeout=120000)
             parameter=page.locator('#matrow0 label').inner_text()
             page.locator('#matsw0').evaluate("input=>{input.value='#496faa';input.dispatchEvent(new Event('input',{bubbles:true}));}")
-            page.locator('#mat-save').click()
+            # This fixture verifies a single Gameplay edit. Choose that scope
+            # explicitly, even if the separate Lobby check is still running.
+            if page.locator('#mat-pair-review').is_visible():
+                single = page.locator('#mat-pair-single')
+                paired = page.locator('#mat-sync-lobby')
+                if single.is_visible():
+                    single.click()
+                elif paired.is_checked():
+                    paired.uncheck()
+                assert not paired.is_checked()
+            with page.expect_response(lambda r: urlsplit(r.url).path == '/api/material_save', timeout=120000) as saved:
+                page.locator('#mat-save').click()
+            outcome = saved.value.json()
+            assert outcome.get('ok') and not outcome.get('partial') and not outcome.get('lobby_saved')
             page.wait_for_selector('#viewport-overlay.active',timeout=120000)
             page.wait_for_function('__assemblyReal.ready()',timeout=180000)
             page.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
