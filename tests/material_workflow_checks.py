@@ -166,6 +166,7 @@ def run_material_workflow_checks(page, context, url, report, checks):
         behavior['save'] = 'delay'
         tab.evaluate("() => {matScalar(0,'.5',false); window.workflowSave=saveMaterial();}")
         old = pending(delayed_saves)
+        assert writes[-1]['colors'] == {} and writes[-1]['scalars'] == {'Roughness': .5}
         tab.evaluate("matScalar(0,'.7',false)")
         old.fulfill(json={'ok': True, 'inten_saved': True})
         tab.evaluate('workflowSave')
@@ -212,7 +213,8 @@ def _check_pair_actions(context, url, report, checks):
                   target=target, review_id='initial', conflicts=[],
                   texture_impact={'path': 'Characters/Common/T_Test', 'outcome': 'complete',
                                   'importers': [source, target, 'Characters/1000/1000002/Material/MI_Fabric']})
-    fixture = dict(ok=True, pair_available=True, colors=[{'name': 'BaseTint', 'rgba': [1, 1, 1, 0]}],
+    fixture = dict(ok=True, pair_available=True, inspect=True, edit_revision='pair-v1',
+                   colors=[{'name': 'BaseTint', 'rgba': [1, 1, 1, 0]}],
                    scalars=[{'name': 'Roughness', 'value': .5}], textures={})
     behavior = {'answer': 'hold', 'save': 'stale'}
     def review(route):
@@ -380,6 +382,8 @@ def _check_pair_actions(context, url, report, checks):
         expect(button).to_be_disabled()
         tab.keyboard.press('Control+s')
         assert len(saves) == 2, 'A discovery handle cannot save a clean model'
+        tab.evaluate("matColor(0,'#4080bf')")
+        expect(button).to_be_enabled()
         tab.evaluate('window.sectionStillCurrent = false')
         tab.keyboard.press('Control+s')
         expect(panel).to_contain_text('model section')
@@ -431,6 +435,7 @@ def _check_pair_actions(context, url, report, checks):
         button.click()
         expect(tab.locator('#material-overlay')).to_be_hidden()
         assert len(saves) == 5 and saves[-1]['game_rel'] == source
+        assert all(body['edit_revision'] == 'pair-v1' for body in saves)
         assert not saves[-1].get('sync_lobby') and 'review_id' not in saves[-1]
         expect(tab.locator('.toast').filter(has_text='Lobby left unchanged')).to_have_count(0)
         assert not errors, errors

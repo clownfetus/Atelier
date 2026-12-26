@@ -3023,6 +3023,9 @@ function matColor(i, hex, historyKey = "color:" + i) {
 
 const matColourError = "Enter a hex colour or three RGB values before saving.";
 function matColorText(i, el, typing = false) {
+  // Ctrl+S can retire the editor before the focused input fires change.
+  // Ignore a late commit from a closed panel or a previous row.
+  if (!matEditor?.colors?.[i] || el.isConnected === false) return;
   _setMatActiveColor(i);
   const rgb = parseColor01(el.value);
   if (!rgb) {
