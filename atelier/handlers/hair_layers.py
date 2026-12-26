@@ -90,6 +90,7 @@ def _decode(path, doc, _base):
         _require(cls['ObjectName'] in ('Texture2D', 'Material'))
         return _Package(cls['ObjectName'])
 
+    material._require_decoded(doc, path)
     props = material._ex_props(main)
     parent = material._instance_parent(doc)
     _require(parent)
@@ -147,6 +148,37 @@ def _validate_links(store, records, path):
         _require(store.package(target)[0] in imported)
         if kind == 'Object':
             _require(records[target].kind == 'Texture2D')
+
+
+def fitted_inputs(store, path, origin):
+    """Reuse an indexed fit for stock-only donor notices. Always recheck the observed links."""
+    with _lock:
+        if not _recent:
+            return None
+        epoch = _epoch
+    revision = asset_evidence.reader_revision()
+    with _lock:
+        hit = _recent.get((revision, path))
+        if not hit or hit[0].kind != _INSTANCE:
+            return None
+        row, source = hit
+        records, expected = {path: row}, {path: source}
+        for key in {row.parent} | {target for _, target, kind in row.textures if kind == 'Object'}:
+            link = _recent.get((revision, key))
+            if not link:
+                return None
+            records[key], expected[key] = link
+    _require(store.directory_complete and store.lookup is index.index_lookup() and not index.index_warnings()
+             and (source.container, source.mount, source.package_id, source.digest) == origin)
+    _mounted(path, row)
+    _validate_links(store, records, path)
+    _require(_assets(store, expected.keys()) == expected and store.lookup is index.index_lookup()
+             and asset_evidence.reader_revision() == revision)
+    jobs.checkpoint()
+    with _lock:
+        _require(epoch == _epoch)
+    # _decode requires unique global parameters, with no zero or missing entries.
+    return row.textures, row.parent if records[row.parent].kind == _INSTANCE else None
 
 
 def advisory_links(store, path, document, origin):

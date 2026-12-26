@@ -140,6 +140,54 @@ class Evidence(unittest.TestCase):
         self.store.targets.remove(self.store.ids[MASK])
         self.invalid()
 
+    def test_fitted_donor_review_reuses_only_rechecked_stock_links(self):
+        from atelier.handlers import export_dependencies
+        from types import SimpleNamespace
+        self.verify()
+        count = len(self.reads)
+
+        def review(path):
+            origin = ('stock.utoc', MOUNT, f'{self.store.ids[path]:016x}', self.versions[path])
+            edited = {(MASK, 'texture')}
+            current = SimpleNamespace(hair_donors={('Target',path)}, hair_materials={}, material_inputs={},
+                                      stock={path:origin}, selected=set(), bundled=set(), dependencies=[],
+                                      hair_edit=lambda p,k:(p,k) in edited)
+            export_dependencies.Selection.hair_notices(current, self.store)
+            return [(row['path'], row['kind']) for row in current.hair_edits]
+
+        with patch.object(material, 'read_indexed_material_document', side_effect=ValueError('no extraction')) as reader:
+            self.assertEqual(review(LOOSE), [(MASK, 'texture')])
+            self.assertEqual(review(MAIN), [(MASK, 'texture')])
+            reader.assert_not_called()
+            self.assertEqual(len(self.reads), count)
+            # The installed object, the source reader and the direct import must still agree.
+            with patch.dict(self.versions, {DETAIL:'d'*64}):
+                self.assertEqual(review(LOOSE), [(LOOSE,'unknown')])
+            with patch.dict(self.native[LOOSE]['textures'], {'Normal':BASE}):
+                self.assertEqual(review(LOOSE), [(LOOSE,'unknown')])
+            self.store.targets.remove(self.store.ids[MASK])
+            self.assertEqual(review(LOOSE), [(LOOSE,'unknown')])
+            self.store.targets.add(self.store.ids[MASK])
+            layers.invalidate()
+            self.assertEqual(review(LOOSE), [(LOOSE,'unknown')])
+            self.assertIn(LOOSE,[call.args[0] for call in reader.call_args_list])
+
+    def test_material_replacement_or_custom_slot_always_reads_the_actual_layout(self):
+        from atelier.handlers import export_dependencies
+        from types import SimpleNamespace
+        self.verify()
+        origins = {p:('stock.utoc', MOUNT, f'{self.store.ids[p]:016x}', self.versions[p]) for p in (LOOSE,MAIN)}
+        state = SimpleNamespace(hair_donors={('Target',LOOSE)}, stock=origins, selected=set(), bundled=set(),
+                                dependencies=[], hair_edit=lambda p,k:False)
+        for source, custom in [(MAIN,{}), (LOOSE,{'BaseColor':{'name':'T_Replacement'}})]:
+            state.material_inputs = {LOOSE:source}
+            state.hair_materials = {LOOSE:({},custom)}
+            with patch.object(material,'read_indexed_material_document',side_effect=ValueError('test')) as reader:
+                export_dependencies.Selection.hair_notices(state, self.store)
+                self.assertEqual(state.hair_edits[0]['kind'],'unknown')
+                reader.assert_called_once()
+                self.assertEqual(reader.call_args.args[0], source)
+
     def test_confirming_both_sides_rechecks_the_exact_hashes(self):
         left = self.verify()
         other = []

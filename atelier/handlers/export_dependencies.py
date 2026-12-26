@@ -15,7 +15,6 @@ from atelier.handlers import custom_texture, material, meshtextures
 
 
 _STALE = 'The selected edits or game files changed. Review the mod again.'
-_UNRESOLVED = object()
 _READ_ERRORS = (OSError, ValueError, TypeError, LookupError, AttributeError, RuntimeError, OverflowError)
 _SUFFIXES = {'material': ('.json',), 'mesh': ('.mesh.json', '.blend', '.graft.json'),
              'texture': ('.png', '.dds'), 'audio': ('.audio.json', '.wav')}
@@ -524,36 +523,43 @@ class Selection:
                 raise ValueError('Unverified hair input')
 
         def inputs(path):
-            if path not in cache:
-                jobs.checkpoint()
-                saved, custom = self.hair_materials.get(path, ({}, {}))
-                source = self.material_inputs.get(path, path)
-                if source is None:
-                    document = saved
-                else:
-                    origin = self.stock.get(source)
-                    if origin is None:
-                        # Inherited stock instances need not appear as direct mesh dependencies.
-                        exact_stock(source)
-                        assets, _ = asset_evidence._read_assets(store, [source])
-                        asset, = assets
-                        origin = asset.container, asset.mount, asset.package_id, asset.digest
-                    document = material.read_indexed_material_document(source, *origin[:2], expected=origin[2:])
-                slots, incomplete = _hair_slots(document, source or path, path, saved, custom)
-                # A single-container read can miss a cross-container import's class.
-                # Keep existing notices, even if the independent check fails.
-                confirmed = _UNRESOLVED
-                if source and any(item.get('ClassName') == 'Object' for item in document['Imports']):
-                    from atelier.handlers import hair_layers
-                    try:
-                        maps, parent = hair_layers.advisory_links(store, source, document, origin)
-                        slots, incomplete = _hair_slots(document, source, path, saved, custom, maps)
-                        if not saved.get(material._PARENT_KEY):
-                            confirmed = parent
-                    except _READ_ERRORS + (StructError, SubprocessError):
-                        pass
-                cache[path] = slots, incomplete, document, saved, confirmed
-            return cache[path]
+            from atelier.handlers import hair_layers
+            jobs.checkpoint()
+            saved, custom = self.hair_materials.get(path, ({}, {}))
+            source = self.material_inputs.get(path, path)
+            if source is None:
+                document = saved
+            else:
+                origin = self.stock.get(source)
+                if origin is None:
+                    # Inherited stock instances need not appear as direct mesh dependencies.
+                    exact_stock(source)
+                    assets, _ = asset_evidence._read_assets(store, [source])
+                    asset, = assets
+                    origin = asset.container, asset.mount, asset.package_id, asset.digest
+                if path == source and not saved and not custom:
+                    verified = hair_layers.fitted_inputs(store, source, origin)
+                    if verified is not None:
+                        textures, parent = verified
+                        slots = {(name.casefold(), 'GlobalParameter', -1): (_path(target), False)
+                                 for name, target, _ in textures}
+                        return slots, False, parent
+                document = material.read_indexed_material_document(source, *origin[:2], expected=origin[2:])
+            slots, incomplete = _hair_slots(document, source or path, path, saved, custom)
+            # A single-container read can miss a cross-container import's class.
+            # Keep existing notices, even if the independent check fails.
+            if source and any(item.get('ClassName') == 'Object' for item in document['Imports']):
+                try:
+                    maps, parent = hair_layers.advisory_links(store, source, document, origin)
+                    slots, incomplete = _hair_slots(document, source, path, saved, custom, maps)
+                    if not saved.get(material._PARENT_KEY):
+                        return slots, incomplete, parent
+                except _READ_ERRORS + (StructError, SubprocessError):
+                    pass
+            try:
+                return slots, incomplete, _hair_parent(document, saved)
+            except _READ_ERRORS:
+                return slots, True, None
 
         rows = {}
         for owner, donor in sorted(self.hair_donors):
@@ -577,7 +583,9 @@ class Selection:
                     except _READ_ERRORS:
                         # An unreadable omitted edit does not shadow the installed material.
                         note(current, 'unknown')
-                    slots, incomplete, document, saved, confirmed = inputs(current)
+                    if current not in cache:
+                        cache[current] = inputs(current)
+                    slots, incomplete, parent = cache[current]
                     for slot, (target, custom) in slots.items():
                         if slot in overridden:
                             continue
@@ -598,7 +606,7 @@ class Selection:
                         note(current, 'unknown')
                         break
                     overridden.update(slots)
-                    current = _hair_parent(document, saved) if confirmed is _UNRESOLVED else confirmed
+                    current = parent
                 except _READ_ERRORS + (StructError, SubprocessError):
                     note(current, 'unknown')
                     break
