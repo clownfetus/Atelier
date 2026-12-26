@@ -24,6 +24,7 @@ _STALE = 'The original hair materials changed. Preview the hairstyle again.'
 _READ_ERRORS = (AttributeError, LookupError, OSError, RuntimeError, TypeError, OverflowError, struct.error)
 _lock = threading.Lock()
 _recent = OrderedDict()
+_notices = OrderedDict()
 _epoch = 0
 
 
@@ -32,6 +33,7 @@ def invalidate():
     with _lock:
         _epoch += 1
         _recent.clear()
+        _notices.clear()
 
 
 def _require(valid):
@@ -151,23 +153,28 @@ def _validate_links(store, records, path):
 
 
 def fitted_inputs(store, path, origin):
-    """Reuse an indexed fit for stock-only donor notices. Always recheck the observed links."""
+    """Recheck the stock links observed during a fit or an earlier donor review."""
     with _lock:
-        if not _recent:
+        if not _recent and not _notices:
             return None
         epoch = _epoch
     revision = asset_evidence.reader_revision()
     with _lock:
         hit = _recent.get((revision, path))
-        if not hit or hit[0].kind != _INSTANCE:
-            return None
-        row, source = hit
-        records, expected = {path: row}, {path: source}
-        for key in {row.parent} | {target for _, target, kind in row.textures if kind == 'Object'}:
-            link = _recent.get((revision, key))
-            if not link:
+        if hit and hit[0].kind == _INSTANCE:
+            row, source = hit
+            records, expected = {path: row}, {path: source}
+            for key in {row.parent} | {target for _, target, kind in row.textures if kind == 'Object'}:
+                link = _recent.get((revision, key))
+                if not link:
+                    return None
+                records[key], expected[key] = link
+        else:
+            notice = _notices.get((revision, path))
+            if not notice:
                 return None
-            records[key], expected[key] = link
+            records, expected = notice
+            row, source = records[path], expected[path]
     _require(store.directory_complete and store.lookup is index.index_lookup() and not index.index_warnings()
              and (source.container, source.mount, source.package_id, source.digest) == origin)
     _mounted(path, row)
@@ -184,6 +191,9 @@ def fitted_inputs(store, path, origin):
 def advisory_links(store, path, document, origin):
     """Resolve a numbered object for donor notices only. Never make a slot writable."""
     jobs.checkpoint()
+    with _lock:
+        epoch = _epoch
+    revision = asset_evidence.reader_revision()
     row = _decode(path, document, None)
     _require(row.kind == _INSTANCE and store.directory_complete and not index.index_warnings()
              and store.lookup is index.index_lookup())
@@ -198,10 +208,20 @@ def advisory_links(store, path, document, origin):
     _mounted(path, row)
     records = costume_components._Stock().batch(needed, 'hair_notice', _decode)
     _require(records.keys() == needed)
-    _validate_links(store, {path: row, **records}, path)
+    records = {path: row, **records}
+    _validate_links(store, records, path)
     jobs.checkpoint()
     _require(before == _assets(store, before.keys()) and stamp == material_owners.installation()
-             and store.lookup is index.index_lookup())
+             and store.lookup is index.index_lookup() and asset_evidence.reader_revision() == revision)
+    # Reviews can run without a prior fit after reopening a project. Keep these
+    # direct links separate so they can never supply evidence for a new fit.
+    jobs.checkpoint()
+    with _lock:
+        _require(epoch == _epoch)
+        _notices[revision, path] = records, before
+        _notices.move_to_end((revision, path))
+        while len(_notices) > 32:
+            _notices.popitem(last=False)
     return placeholders, row.parent if records[row.parent].kind == _INSTANCE else None
 
 

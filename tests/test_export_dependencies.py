@@ -902,6 +902,10 @@ class Export(unittest.TestCase):
                                (doc['Imports'][3], 'ObjectName', 'Export_-1'),
                                (doc['Imports'][2], 'OuterIndex', -1)):
             with self.subTest(key=key, bad=bad), patch.dict(item, {key:bad}):
+                # The fake package bytes stay constant when the stub decoder changes.
+                # Bump that reader generation, but exercise mounted changes on a warm hit.
+                if item is not native['textures'] and item is not native['texture_classes']:
+                    asset_evidence.invalidate()
                 self.assertEqual(self.review(MESH, STOCK)['hair_edits'], [
                     dict(owner=MESH, donor=EXTERNAL, path=EXTERNAL, kind='unknown', selected=False)])
 
@@ -914,6 +918,8 @@ class Export(unittest.TestCase):
         for item, key, bad in ((classes, LOBBY, 'Texture2D'), (native['surface'], 'parent_path', OWNER),
                                (parent, 'ObjectName', 'Export_1')):
             with self.subTest(key=key), patch.dict(item, {key:bad}):
+                if item is not native['surface']:
+                    asset_evidence.invalidate()
                 self.assertEqual(self.review(MESH)['hair_edits'], [
                     dict(owner=MESH, donor=EXTERNAL, path=EXTERNAL, kind='unknown', selected=False)])
 

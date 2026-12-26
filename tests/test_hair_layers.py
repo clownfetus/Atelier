@@ -172,6 +172,58 @@ class Evidence(unittest.TestCase):
             self.assertEqual(review(LOOSE), [(LOOSE,'unknown')])
             self.assertIn(LOOSE,[call.args[0] for call in reader.call_args_list])
 
+    def test_donor_notice_invalidated_mid_read_cannot_be_reused(self):
+        path = LOOSE
+        origin = ('stock.utoc', MOUNT, f'{self.store.ids[path]:016x}', self.versions[path])
+        def changing(*args):
+            result = self.batch(*args)
+            layers.invalidate()
+            return result
+        with patch.object(costume_components._Stock, 'batch', side_effect=changing), self.assertRaises(ValueError):
+            layers.advisory_links(self.store, path, self.docs[path], origin)
+        self.assertIsNone(layers.fitted_inputs(self.store, path, origin))
+        layers.advisory_links(self.store, path, self.docs[path], origin)
+        self.assertIsNotNone(layers.fitted_inputs(self.store, path, origin))
+        with patch.dict(self.native[LOOSE]['texture_classes'], Normal='TextureCube'), self.assertRaises(ValueError):
+            layers.fitted_inputs(self.store, path, origin)
+        self.store.targets.remove(self.store.ids[DETAIL])
+        with self.assertRaises(ValueError):
+            layers.fitted_inputs(self.store, path, origin)
+        layers.invalidate()
+        self.assertIsNone(layers.fitted_inputs(self.store, path, origin))
+
+    def test_reopened_project_reuses_stock_donor_links_but_cannot_prime_a_fit(self):
+        from atelier.handlers import export_dependencies
+        from types import SimpleNamespace
+        # No in-memory fit is available after an application restart.
+        path = LOOSE
+        origin = ('stock.utoc', MOUNT, f'{self.store.ids[path]:016x}', self.versions[path])
+        edited = set()
+        current = SimpleNamespace(hair_donors={('Target',path)}, hair_materials={}, material_inputs={},
+                                  stock={path:origin}, selected=set(), bundled=set(), dependencies=[],
+                                  hair_edit=lambda p,k:(p,k) in edited)
+        def review():
+            export_dependencies.Selection.hair_notices(current, self.store)
+            return [(row['path'], row['kind']) for row in current.hair_edits]
+
+        with patch.object(material, 'read_indexed_material_document',
+                          side_effect=lambda p,*a,**kw: self.docs[p]) as reader:
+            self.assertEqual(review(), [])
+            initial = list(self.reads)
+            self.assertIn(DETAIL, initial)
+            edited.add((DETAIL, 'texture'))
+            self.assertEqual(review(), [(DETAIL, 'texture')])
+            self.assertEqual(initial, self.reads)
+            reader.assert_called_once()
+            # A fit needs its own evidence. It must still read the donor.
+            self.verify()
+            self.assertIn(path, self.reads[len(initial):])
+            self.rev = (2, 'a'*64, 'b'*64)
+            self.assertEqual(review(), [(DETAIL, 'texture')])
+            self.assertEqual(reader.call_count, 2)
+            self.versions[DETAIL] = 'e'*64
+            self.assertEqual(review(), [(path, 'unknown')])
+
     def test_material_replacement_or_custom_slot_always_reads_the_actual_layout(self):
         from atelier.handlers import export_dependencies
         from types import SimpleNamespace
