@@ -310,6 +310,7 @@ window.continuityFixture = {
         tab.locator('#mat-pair-single').wait_for()
         assert 'donor costume' in tab.locator('#mat-pair-message').inner_text()
         assert tab.locator('#mat-sync-lobby').is_disabled()
+        _check_shared_hair_options(tab, donor, question)
         tab.locator('#mat-pair-single').click()
         tab.evaluate("matColor(0, '#4080bf')")
         tab.locator('#mat-save').click()
@@ -330,6 +331,59 @@ window.continuityFixture = {
             try: route.abort()
             except Exception: pass
         tab.close()
+
+
+def _check_shared_hair_options(tab, donor, question):
+    """Saving an image, replacement or dye setting bypasses the ordinary Save button."""
+    writes = []
+
+    def reject(route):
+        writes.append(route.request.url.split('/api/')[1])
+        route.fulfill(json={'ok': False, 'error': 'Fixture stop after confirmation'})
+
+    for endpoint in ('asset_opts', 'material_reset', 'material_replace', 'material_custom_texture',
+                     'material_custom_texture/clear', 'material_custom_texture/location'):
+        tab.route('**/api/'+endpoint, reject)
+    tab.route('**/api/material_custom_texture/preview?*', lambda r: r.fulfill(
+        content_type='image/svg+xml', body='<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>'))
+    tab.evaluate("""() => {
+        Object.assign(matEditor, {dyeable:true,dyeOff:false,dyeMask:'Fixture/T_Mask',
+            textures:{BaseColor:'Fixture/T_Main'},
+            custom:{BaseColor:{name:'T_New', file:'new.png', game_rel:'Fixture/T_New'}}});
+        renderMatEditor();
+        document.getElementById('mat-source-path').value='Fixture/MI_Replacement';
+    }""")
+    upload = """matCustomTextureUpload({editor:matEditor,slot:'BaseColor',project:_activeProjectName},
+        new File(['x'],'fixture.png',{type:'image/png'}))"""
+    location = "matCustomTextureLocation(0,document.querySelector('.mat-texture-location button'))"
+    for task in ('matDyeOff(true)', upload, location, 'matCustomTextureClear(0)',
+                 'resetMaterial()', 'replaceMaterialFromSource()'):
+        tab.evaluate('() => {window.donorOption = '+task+';}')
+        question.wait_for(timeout=3500)
+        body = question.inner_text()
+        assert donor in body and 'donor costume' in body, (task, body)
+        if task == 'matDyeOff(true)':
+            assert 'mask' in body and not tab.locator('#mat-dye-off').is_checked()
+        tab.keyboard.press('Escape')
+        tab.evaluate('window.donorOption')
+        assert not writes and tab.evaluate('!matEditor.dyeOff && !!matEditor.custom.BaseColor'), task
+
+    tab.evaluate('() => {window.donorOption = matCustomTextureClear(0);}')
+    question.wait_for()
+    tab.evaluate("matEditor.editRevision = 'updated-while-open'")
+    tab.locator('#atelier-confirm-ok').click()
+    tab.evaluate('window.donorOption')
+    assert not writes
+    tab.evaluate("matEditor.editRevision = 'fixture-strand'")
+    tab.evaluate('() => {window.donorOption = matCustomTextureClear(0);}')
+    tab.locator('#atelier-confirm-ok').click()
+    tab.evaluate('window.donorOption')
+    assert writes == ['material_custom_texture/clear']
+    assert 'Fixture stop' in tab.locator('#mat-status').text_content()
+    tab.evaluate("""() => {
+        Object.assign(matEditor,{dyeable:false,dyeMask:'',textures:{},custom:{}});
+        renderMatEditor();
+    }""")
 
 
 def run_hero_artwork_checks(page, context, url, report, checks, *, reuse_page=False):

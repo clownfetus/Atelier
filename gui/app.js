@@ -2342,9 +2342,32 @@ async function refreshSavedMaterial(editor, lobby, options) {
   return refreshed;
 }
 
+async function confirmMaterialAction(editor, body, title, label) {
+  const project = _activeProjectName, path = editor.game_rel, revision = editor.editRevision;
+  if (matEditor !== editor || _materialSaving.has(editor)) return false;
+  if (editor.hairSwap) {
+    body += '\n\nThis also affects the donor costume and any other swaps using this material. '
+      + 'On some costumes this includes facial details.\n\n' + path;
+  }
+  if (!(await _confirmAction(body, title, label))) return false;
+  return matEditor === editor && project === _activeProjectName && !_materialSaving.has(editor)
+    && editor.game_rel === path && editor.editRevision === revision;
+}
+
 async function matDyeOff(on) {
   if (!matEditor) return;
-  const editor = matEditor, project = _activeProjectName, prev = !!editor.dyeOff, seq = ++_matDyeOffSeq;
+  const editor = matEditor, project = _activeProjectName, prev = !!editor.dyeOff;
+  if (editor.hairSwap) {
+    const toggle = document.getElementById('mat-dye-off');
+    if (toggle) toggle.checked = prev;
+    const seq = _matDyeOffSeq;
+    const message = on
+      ? 'Turning dyeing off exports a neutral ColorID mask. This can change other materials using that mask.'
+      : 'Turning dyeing on restores the region colours for this material.';
+    if (!(await confirmMaterialAction(editor, message, 'Change shared hair dyeing?', 'Change dyeing'))
+        || seq !== _matDyeOffSeq) return;
+  }
+  const seq = ++_matDyeOffSeq;
   editor.dyeOff = !!on;
   window.AtelierMaterialPair.changed(editor, 'The dye settings changed. Check the material again.');
   renderMatEditor();
@@ -2400,7 +2423,7 @@ function _matTexturesHtml(m, expanded) {
   let h = `<details class="mat-parameter-group mat-textures" data-mat-group="Textures" ${open ? "open" : ""}>
     <summary>Texture slots<span>${used ? `${used} of ${slots.length} using your images` : slots.length}</span><span class="mat-immediate-tag">Saves immediately</span></summary>
     <p class="mat-texture-help">Give a slot your own image and it ships as a <b>new texture</b> that only this
-      material uses. The game texture stays as it is, so other skins that share it don't change. For 2D slots,
+      material uses. The game texture stays as it is. ${m.hairSwap ? 'The donor costume and all swaps using this material will show the new image.' : "Other skins that only share the game texture don't change."} For 2D slots,
       Atelier keeps the slot's texture format and each side must be a power of two, such as 1024 or 2048.</p>`;
   slots.forEach((slot, i) => {
     const own = custom[slot], cls = (m.textureClasses || {})[slot] || "Texture2D", is2d = cls === "Texture2D", isCube = cls === 'TextureCube';
@@ -2441,6 +2464,8 @@ async function matCustomTextureLocation(i, button) {
   const editor=matEditor,project=_activeProjectName,slot=_matTextureSlots(editor)[i];
   if(!editor.custom?.[slot])return;
   const name=document.getElementById(`mattex-name-${i}`).value,folder=document.getElementById(`mattex-folder-${i}`).value;
+  if (editor.hairSwap && !(await confirmMaterialAction(editor,
+    `Save the new package location for ${slot} as ${folder}/${name}?`, 'Move shared hair image?', 'Save location'))) return;
   const status=document.getElementById('mat-status');button.disabled=true;
   let result;
   try{result=await api('/api/material_custom_texture/location',{project,method:'POST',headers:{'Content-Type':'application/json'},
@@ -2461,7 +2486,7 @@ function matCustomTexturePick(i) {
   if (!matEditor) return;
   const slot = _matTextureSlots(matEditor)[i];
   if (!slot) return;
-  _matTexTarget = { editor: matEditor, slot, project: _activeProjectName };
+  _matTexTarget = { editor: matEditor, slot, project: _activeProjectName, revision: matEditor.editRevision };
   _matTexInput.accept = matEditor.textureClasses?.[slot] === 'TextureCube' ? '.hdr,.exr,.dds' : '.png,.jpg,.jpeg,.tga,.bmp,.tif,.tiff,.webp';
   _matTexInput.value = "";
   _matTexInput.click();
@@ -2474,8 +2499,11 @@ _matTexInput.addEventListener("change", () => {
   _matTexInput.value = "";
 });
 
-async function matCustomTextureUpload({ editor, slot, project }, file) {
+async function matCustomTextureUpload({ editor, slot, project, revision = editor.editRevision }, file) {
   const current = () => matEditor === editor && project === _activeProjectName;
+  if (!current() || editor.editRevision !== revision) return;
+  if (editor.hairSwap && !(await confirmMaterialAction(editor,
+    `Use ${file.name} in ${slot}? This saves the image immediately.`, 'Change shared hair image?', 'Use image'))) return;
   const st = document.getElementById("mat-status");
   st.textContent = `Adding ${file.name} to ${slot}…`;
   const fd = new FormData();
@@ -2508,7 +2536,8 @@ async function matCustomTextureClear(i) {
   const editor = matEditor, project = _activeProjectName, slot = _matTextureSlots(editor)[i];
   const own = slot && (editor.custom || {})[slot];
   if (!own) return;
-  if (!(await _confirmAction(`Use the game texture in ${slot} again? Your image ${own.source || own.name} is removed from this material.`, 'Remove custom texture?', 'Remove'))) return;
+  if (!(await confirmMaterialAction(editor, `Use the game texture in ${slot} again? Your image ${own.source || own.name} is removed from this material.`, 'Remove custom texture?', 'Remove'))) return;
+  if (editor.custom?.[slot] !== own) return;
   const st = document.getElementById("mat-status");
   let res;
   try {
@@ -2944,7 +2973,7 @@ async function replaceMaterialFromSource() {
   ];
   if (customSlots.length) consequences.push(`Clears custom images from these slots: ${customSlots.join(', ')}.`);
   if (materialDirtyCount()) consequences.push("Unsaved parameter changes will be discarded.");
-  if (!(await _confirmAction(consequences.join(' '), 'Replace material?', 'Replace'))) return;
+  if (!(await confirmMaterialAction(editor, consequences.join(' '), 'Replace material?', 'Replace'))) return;
   if (matEditor !== editor || project !== _activeProjectName || _materialSaving.has(editor)) return;
   const current = () => matEditor === editor && project === _activeProjectName;
   _materialSaving.add(editor); _matRefreshDirty();
@@ -3237,7 +3266,7 @@ async function resetMaterial() {
   if (!matEditor || _materialSaving.has(matEditor)) return;
   const editor = matEditor, project = _activeProjectName;
   const ownTextures = Object.keys(matEditor.custom || {}).length;
-  if (!(await _confirmAction("Restore this material's original game values? This replaces the project's saved material parameters and discards the current draft."
+  if (!(await confirmMaterialAction(editor, "Restore this material's original game values? This replaces the project's saved material parameters and discards the current draft."
                + (ownTextures ? ` Your ${ownTextures === 1 ? "image is" : "images are"} also removed from its texture slots.` : ""), 'Restore game values?', 'Restore'))) return;
   if (matEditor !== editor || project !== _activeProjectName || _materialSaving.has(editor)) return;
   const structural = !!(editor.materialSource || editor.materialParent);
