@@ -283,6 +283,34 @@ class StockCache(unittest.TestCase):
                 self.reader.invalidate()
                 self.assertEqual(self.complete(), first)
 
+    def test_oversized_scopes_bound_marker_only_generations_and_preserve_foreign_files(self):
+        # Force the in-memory fallback without allocating large costume snapshots.
+        with patch.object(self.reader, "_MAX_RECORD", 1024):
+            first = self.complete()
+            sibling = self.cache / first.generation / "notes.txt"
+            sibling.write_bytes(b"keep these notes")
+            # A digest-shaped directory alone does not establish ownership.
+            external = b'{"schema":"another-program"}'
+            marker = self.cache / sha256(external).hexdigest() / "manifest.json"
+            marker.parent.mkdir()
+            marker.write_bytes(external)
+            os.utime(marker, (1, 1))
+
+            generations = set()
+            for _ in range(66):
+                with Path(config.USMAP).open("ab") as mapping:
+                    mapping.write(b"x")
+                latest = self.complete()
+                generations.add(latest.generation)
+            self.assertEqual(len(generations), 66)
+            self.assertEqual(sibling.read_bytes(), b"keep these notes")
+            self.assertEqual(marker.read_bytes(), external)
+            self.assertEqual(self.published(), [])
+            self.assertTrue(self.reader.revalidate(latest))
+            # No more orphaned manifests than the four retained in-memory scopes.
+            remaining = [g for g in generations if (self.cache / g).exists()]
+            self.assertLessEqual(len(remaining), 4)
+
     def test_generation_covers_partitions_mapping_tools_and_rules(self):
         initial = self.reader.generation()
         self.assertRegex(initial, r"^[a-f0-9]{64}$")
