@@ -1,0 +1,536 @@
+"""On-demand, immutable evidence from the stock package store.
+
+Direct imports are a limit on ownership claims, not an assertion about what
+an actor wears. Only the component reader can supply the latter. No project
+document or assertion from a client contributes to a stock record.
+"""
+from collections import OrderedDict, defaultdict
+from dataclasses import asdict
+from functools import lru_cache
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+import struct
+import sys
+import tempfile
+import threading
+
+from atelier import config, hostos, index, jobs, material_owners, storage
+from atelier.asset_records import Asset, Binding, Issue, References, Snapshot
+from atelier.inflight import key_lock
+import io_lib
+
+
+_SCHEMA = 'atelier-asset-evidence-v1'
+_REVISION = 'NoExportInfo-3/components-1/material-imports-1'
+_TOOLS = ('AtelierNative/AtelierNative.exe', 'AtelierNative/AtelierNative.dll',
+          'AtelierNative/CUE4Parse.dll', 'AtelierNative/oo2core_9_win64.dll',
+          'libooz.so', 'liboo2corelinux64.so.9', 'liboo2corelinux64.so',
+          'UAssetTool.exe', 'UAssetTool.dll',
+          'retoc/retoc-rivals-cli.exe', 'shaders/retoc-rivals-cli.exe', 'tools.json')
+_JSON = dict(ensure_ascii=False, sort_keys=True, allow_nan=False, separators=(',', ':'))
+_MAX_PATHS = 2048
+_MAX_RECORD = 8 << 20
+_READ_ERRORS = (OSError, ValueError, LookupError, RuntimeError, OverflowError, struct.error)
+_lock = threading.Lock()
+_epoch = 0
+_trusted = OrderedDict()
+
+
+def _digest(data):
+    return sha256(json.dumps(data, **_JSON).encode()).hexdigest()
+
+
+def _file_hash(path):
+    digest = sha256()
+    with open(path, 'rb') as f:
+        while chunk := f.read(1 << 20):
+            jobs.checkpoint()
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+@lru_cache(maxsize=32)
+def _input_hash(path, stamp):
+    return _file_hash(path)
+
+
+@lru_cache(maxsize=1)
+def _reader_hash():
+    if getattr(sys, 'frozen', False):
+        return _file_hash(sys.executable)
+    root = Path(__file__).parent
+    sources = ('asset_evidence.py', 'asset_records.py', 'index.py', 'material_owners.py',
+               'handlers/costume_components.py', 'handlers/meshstudio.py',
+               'handlers/mesh_lods.py', 'handlers/lobby_forms.py', '../io_lib.py')
+    return _digest([(name, _file_hash(root/name)) for name in sources])
+
+
+@lru_cache(maxsize=4)
+def _versions(path, digest):
+    try:
+        with path.open('rb') as f:
+            raw = f.read((1 << 20)+1)
+        if len(raw) <= 1 << 20 and sha256(raw).hexdigest() == digest:
+            tools = json.loads(raw)['tools']
+            return {name: version for name in ('AtelierNative', 'UAssetTool', 'retoc', 'retoc-shaders')
+                    if isinstance(version := tools.get(name, {}).get('version'), str)
+                    and re.fullmatch('[A-Za-z0-9.+_-]{1,100}', version)}
+    except (KeyError, ValueError, TypeError, AttributeError, RecursionError):
+        pass
+    return {}
+
+
+def _manifest(stamp, *, fresh=False):
+    # No key fingerprints, user directories or project state in the manifest.
+    _, ordered, containers = stamp
+    inputs, versions = {}, {}
+    for name in ('mapping', *_TOOLS):
+        path = Path(config.USMAP or '') if name == 'mapping' else Path(config.TOOLS)/name
+        if name.endswith('.exe'):
+            path = Path(hostos.installed_tool(path) or path)
+        if not path.is_file():
+            inputs[name] = None
+            continue
+        st = path.stat()
+        signature = st.st_size, st.st_mtime_ns, st.st_ctime_ns
+        value = _file_hash(path) if fresh else _input_hash(path, signature)
+        inputs[name] = (*signature[:2], value)
+        if name == 'tools.json':
+            versions = _versions(path, value)
+    commit = os.environ.get('ATELIER_SOURCE_SHA', '')
+    return dict(schema=_SCHEMA, parser=_REVISION, reader_sha256=_reader_hash(),
+                source_sha=commit if re.fullmatch('[a-f0-9]{40}', commit) else _reader_hash(),
+                game_build=max(map(config._pak_build, ordered), default=-1),
+                mapping_build=config._usmap_build(config.USMAP or ''),
+                inputs=inputs, versions=versions, index=index._CACHE_VER, mounts=index._CONTENT_PREFIXES,
+                excluded=sorted(index._MODLOADER_STEMS), containers=[row[:3] for row in containers],
+                priority=[os.path.basename(p) for p in ordered],
+                capture='IoStore directory, package-store imports and winning export bytes')
+
+
+def generation() -> str:
+    """Cheap selection identity. Actual package bytes are checked again on save."""
+    jobs.checkpoint()
+    try:
+        return _digest(_manifest(material_owners.installation()))
+    except _READ_ERRORS:
+        return _digest((_SCHEMA, _REVISION, 'unavailable'))
+
+
+def invalidate() -> None:
+    """Invalidate pending builders as well as completed records."""
+    global _epoch
+    with _lock:
+        _epoch += 1
+        _trusted.clear()
+        _input_hash.cache_clear()
+        material_owners.invalidate()
+
+
+_REASONS = {
+    'invalid': 'Choose an exact indexed asset path.',
+    'stale': 'The installed assets changed during the check.',
+    'missing': 'The package is missing from the installed index.',
+    'spelling': 'The path spelling differs from the mounted package.',
+    'winner': 'The indexed package does not match the winning container.',
+    'collision': 'The package identity is ambiguous.',
+    'unresolved': 'A package ID has no exact indexed path.',
+    'redirect': 'The package has a redirect or a localised reference.',
+    'limit': 'This selection exceeds the size of a single check.',
+    'unavailable': 'Some installed package references could not be checked.',
+    'components': 'The installed costume components could not be read.',
+    'bytes': 'The exact installed package could not be read.',
+}
+
+
+def _issue(code, path):
+    return Issue(code, path, _REASONS[code], 'Refresh the game index and check again.')
+
+
+def _valid(path):
+    try:
+        config.validate_game_rel(path)
+        return len(path) <= io_lib.MAX_PATH_CHARS and '\\' not in path and '.' not in path.rsplit('/', 1)[-1]
+    except ValueError:
+        return False
+
+
+def _unverified(path, gen, code):
+    state = {'stale': 'stale', 'unavailable': 'failed'}.get(code, 'unverified')
+    return References(path, gen, (), state, (_issue(code, path),))
+
+
+def _reference(store, path, gen):
+    if not _valid(path):
+        return _unverified(path, gen, 'invalid')
+    try:
+        pid, *_ = store.package(path)
+        users = store.importers(pid)
+    except LookupError as error:
+        return _unverified(path, gen, error.args[0])
+    reasons = set()
+    if store.failed:
+        reasons.add('unavailable')
+    if store.redirected(pid):
+        reasons.add('redirect')
+    names = []
+    for user in users:
+        try:
+            names.append(store.name(user)[0])
+            if store.redirected(user):
+                reasons.add('redirect')
+        except LookupError as error:
+            reasons.add(error.args[0])
+    issues = tuple(_issue(code, path) for code in sorted(reasons))
+    return References(path, gen, tuple(sorted(names)), 'partial' if issues else 'complete', issues)
+
+
+def _current(gen, epoch):
+    return generation() == gen and epoch == _epoch
+
+
+def references_many(paths, generation) -> dict[str, References]:
+    """Resolve all requested paths against a single, bounded reverse pass."""
+    epoch = _epoch
+    paths = tuple(dict.fromkeys(paths))
+    if not paths:
+        return {}
+
+    def failure(code):
+        return {p: _unverified(p, generation, code) for p in paths}
+
+    if len(paths) > _MAX_PATHS:
+        return failure('limit')
+    if not any(map(_valid, paths)):
+        return failure('invalid')
+    try:
+        stamp = material_owners.installation()
+        if _digest(_manifest(stamp)) != generation:
+            return failure('stale')
+        store = material_owners.stock(stamp)
+        result = {r.path: r for r in _batch(store, paths, generation)}
+    except _READ_ERRORS:
+        return failure('unavailable' if _current(generation, epoch) else 'stale')
+    return result if _current(generation, epoch) else failure('stale')
+
+
+def references(asset, generation) -> References:
+    return references_many((asset,), generation)[asset]
+
+
+def _batch(store, paths, generation):
+    remaining = 250_000
+    for path in paths:
+        jobs.checkpoint()
+        if remaining <= 0:
+            yield _unverified(path, generation, 'limit')
+            continue
+        row = _reference(store, path, generation)
+        remaining -= len(row.importers)
+        yield row
+
+
+def _dependencies(store, components):
+    """Follow *winning* material imports. Include mesh defaults and overrides.
+
+    This records package identities, not shader roles. Consumers still need
+    the exact decoded object and parameter links before offering an action.
+    """
+    roots = set(components.dependencies)
+    pending = set()
+    for row in components.bindings:
+        roots.update((row.actor, row.mesh))
+        pending.update(p for p in (row.material, row.default) if p)
+    seen = set()
+    issues = set()
+    while pending:
+        jobs.checkpoint()
+        path = pending.pop()
+        if path in seen:
+            continue
+        seen.add(path)
+        if len(seen) + len(pending) > _MAX_PATHS:
+            raise ValueError('limit')
+        try:
+            pid, _, container, _ = store.package(path)
+            imports = store.headers[container].imports(pid)
+        except LookupError as error:
+            issues.add(_issue(error.args[0], path))
+            continue
+        if len(imports) > _MAX_PATHS:
+            raise ValueError('limit')
+        for key in imports:
+            try:
+                target, _ = store.name(int(key))
+                if target not in seen:
+                    pending.add(target)
+            except LookupError as error:
+                issues.add(_issue(error.args[0], path))
+    paths = roots | seen
+    if len(paths) > _MAX_PATHS:
+        raise ValueError('limit')
+    return sorted(paths), sorted(issues, key=lambda i: (i.path, i.code))
+
+
+def _read_assets(store, paths):
+    """Hash each exact Zen export once, grouped by winning TOC."""
+    sources = {os.path.basename(p): (p, digest) for p, digest, _, _ in store.sources}
+    groups = defaultdict(list)
+    issues = []
+    for path in paths:
+        if not _valid(path):
+            issues.append(_issue('invalid', path))
+            continue
+        try:
+            pid, pos, container, mount = store.package(path)
+            groups[container].append((path, pid, pos, mount))
+        except LookupError as error:
+            issues.append(_issue(error.args[0], path))
+    assets = []
+    total = 0
+    for container, items in groups.items():
+        jobs.checkpoint()
+        source, digest = sources[container]
+        toc = io_lib.parse_toc(source)
+        if sha256(toc.buf).digest() != digest:
+            raise ValueError('stale')
+        ucas = str(Path(source).with_suffix('.ucas'))
+        for path, pid, pos, mount in items:
+            jobs.checkpoint()
+            _, size = toc.offlen[pos]
+            total += size
+            if total > 1 << 30:
+                raise ValueError('limit')
+            if not 0 < size <= 128 << 20:
+                issues.append(_issue('limit', path))
+                continue
+            try:
+                data = io_lib.read_chunk(toc, ucas, pos)
+                if len(data) != size:
+                    raise ValueError('bytes')
+                assets.append(Asset(path, mount, container, f'{pid:016x}', sha256(data).hexdigest()))
+                del data
+            except _READ_ERRORS:
+                issues.append(_issue('bytes', path))
+        del toc
+    return tuple(sorted(assets, key=lambda a: a.path)), issues
+
+
+def _collect(skin_id, forms, gen, store):
+    from atelier.handlers import costume_components
+
+    jobs.progress('Checking installed costume components…')
+    # A fresh empty root keeps the activated project and legacy fallbacks out
+    # of this read, even when the caller is already inside project_context.
+    with tempfile.TemporaryDirectory(prefix='atelier-stock-') as scratch, config.project_context(scratch):
+        components = costume_components.stock_evidence(skin_id, forms)
+    jobs.checkpoint()
+    paths, issues = _dependencies(store, components)
+    assets, unreadable = _read_assets(store, paths)
+    issues.extend(unreadable)
+    refs = tuple(_batch(store, paths, gen))
+    # A local slot limitation cannot hide unrelated observed occurrences.
+    # Missing form/actor evidence or a partial package store affects the
+    # entire scan. Each path still needs its own checked asset and references.
+    local = ('slot_', 'mesh_')
+    missing_form = set(forms) != {b.form for b in components.bindings}
+    incomplete = (store.failed or missing_form or
+                  any(not i.code.startswith(local) for i in components.issues))
+    if missing_form:
+        issues.append(_issue('components', skin_id))
+    if store.failed:
+        issues.append(_issue('unavailable', skin_id))
+    per_slot = {p for b in components.bindings for p in (b.mesh, b.default, b.material)}
+    per_slot.update(i.path for i in components.issues if i.code.startswith(local))
+    required = set(components.dependencies) - per_slot
+    required.update(b.actor for b in components.bindings)
+    if required.difference(a.path for a in assets):
+        incomplete = True
+    issues.extend(components.issues)
+    return Snapshot(gen, skin_id, forms, tuple(components.bindings), assets, refs,
+                    'partial' if incomplete else 'complete', tuple(dict.fromkeys(issues)))
+
+
+def _scope(gen, skin_id, forms):
+    folder = Path(config._CACHE).absolute()/'asset-evidence'/'v1'/gen
+    return folder/(_digest([skin_id, forms])+'.json')
+
+
+def _contained(path):
+    # The only variable filenames are local digests. Also refuse redirection
+    # via a pre-existing symlink or junction anywhere below the data root.
+    return path.resolve() == path and not path.is_symlink() and not path.is_junction()
+
+
+def _valid_manifest(folder):
+    marker = folder/'manifest.json'
+    return (_contained(marker) and marker.is_file() and marker.stat().st_size <= 1 << 20
+            and _file_hash(marker) == folder.name)
+
+
+def _decode(data):
+    def problems(items):
+        return tuple(Issue(**item) for item in items)
+
+    def binding(item):
+        item['sections'] = tuple(tuple(s) for s in item['sections'])
+        item['proof'] = tuple(item['proof'])
+        return Binding(**item)
+
+    def references(item):
+        item['issues'] = problems(item['issues'])
+        item['importers'] = tuple(item['importers'])
+        return References(**item)
+
+    return Snapshot(data['generation'], data['skin_id'], tuple(data['forms']),
+                    tuple(map(binding, data['bindings'])), tuple(Asset(**a) for a in data['assets']),
+                    tuple(map(references, data['references'])), data['outcome'], problems(data['issues']))
+
+
+def _cached(path, stamp):
+    # Authenticate against the in-process receipt, never a hash supplied by
+    # the cache itself. A new process must establish its own stock evidence.
+    with _lock:
+        receipt = _trusted.get((path, stamp))
+    if not receipt:
+        return None
+    try:
+        if not _contained(path) or path.stat().st_size > _MAX_RECORD or not _valid_manifest(path.parent):
+            return None
+        with path.open('rb') as stream:
+            raw = stream.read(_MAX_RECORD+1)
+        if sha256(raw).digest() != receipt:
+            return None
+        record = json.loads(raw)
+        if record['schema'] == _SCHEMA and record['snapshot']['generation'] == path.parent.name:
+            return _decode(record['snapshot'])
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+        pass
+    return None
+
+
+def _owned(path):
+    try:
+        if not _contained(path) or path.stat().st_size > _MAX_RECORD:
+            return False
+        with path.open('rb') as f:
+            record = json.loads(f.read(_MAX_RECORD+1))
+        data = record['snapshot']
+        return (record['schema'] == _SCHEMA and data['generation'] == path.parent.name
+                and _scope(data['generation'], data['skin_id'], data['forms']) == path)
+    except (KeyError, ValueError, TypeError, OSError, RecursionError):
+        return False
+
+
+def _expire(root, keep):
+    """Bound only records in our digest-named, manifest-identified cache."""
+    files = []
+    for folder in root.iterdir():
+        if not re.fullmatch('[0-9a-f]{64}', folder.name) or not _contained(folder):
+            continue
+        if not _valid_manifest(folder):
+            continue
+        for f in folder.iterdir():
+            if re.fullmatch(r'[0-9a-f]{64}\.json', f.name) and _contained(f) and f.is_file():
+                st = f.stat()
+                files.append((f == keep, st.st_mtime_ns, f, st.st_size))
+    total = 0
+    for i, (_, _, path, size) in enumerate(sorted(files, reverse=True)):
+        total += size
+        if (i >= 64 or total > 32 << 20) and _owned(path):
+            path.unlink(missing_ok=True)
+            if list(path.parent.iterdir()) == [path.parent/'manifest.json']:
+                (path.parent/'manifest.json').unlink()
+                path.parent.rmdir()
+
+
+def _publish(path, stamp, manifest, result, epoch):
+    record = dict(schema=_SCHEMA, snapshot=asdict(result))
+    raw = json.dumps(record, **_JSON).encode()
+    if len(raw) > _MAX_RECORD:
+        return
+    marker = path.parent/'manifest.json'
+    try:
+        if not _contained(path) or not _contained(marker):
+            return
+        with _lock:
+            jobs.checkpoint()
+            if epoch != _epoch:
+                return
+            if not _valid_manifest(path.parent):
+                storage.atomic_json(marker, manifest, **_JSON)
+            storage.atomic_json(path, record, **_JSON)
+            jobs.checkpoint()
+            _trusted[path, stamp] = sha256(raw).digest()
+            while len(_trusted) > 64:
+                _trusted.popitem(last=False)
+            _expire(path.parent.parent, path)
+    except (OSError, RuntimeError):
+        pass  # A read-only cache cannot invalidate a fresh, in-memory proof.
+
+
+def snapshot(skin_id, forms, *, generation) -> Snapshot:
+    """Read the requested stock forms together. Cancellation propagates to jobs."""
+    epoch = _epoch
+    forms = tuple(forms)
+
+    def failure(code):
+        return Snapshot(generation, skin_id, forms, (), (), (),
+                        'stale' if code == 'stale' else 'failed', (_issue(code, skin_id),))
+
+    if (not isinstance(skin_id, str) or not re.fullmatch('[0-9]{7}', skin_id)
+            or not forms or any(f not in ('gameplay', 'lobby') for f in forms)
+            or len(set(forms)) != len(forms)):
+        return failure('invalid')
+    if not isinstance(generation, str) or not re.fullmatch('[0-9a-f]{64}', generation):
+        return failure('stale')
+    path = _scope(generation, skin_id, forms)
+    with key_lock('stock-costume-evidence', path):
+        try:
+            stamp = material_owners.installation()
+            manifest = _manifest(stamp)
+            if epoch != _epoch or generation != _digest(manifest):
+                return failure('stale')
+            hit = _cached(path, stamp)
+            if hit is not None:
+                return hit if _current(generation, epoch) else failure('stale')
+            store = material_owners.stock(stamp)
+            result = _collect(skin_id, forms, generation, store)
+            jobs.checkpoint()
+            if not _current(generation, epoch):
+                return failure('stale')
+            if result.outcome == 'complete' and not any(i.code == 'bytes' for i in result.issues):
+                _publish(path, stamp, manifest, result, epoch)
+            return result if _current(generation, epoch) else failure('stale')
+        except _READ_ERRORS as error:
+            if not _current(generation, epoch) or str(error) == 'stale':
+                return failure('stale')
+            return failure('limit' if str(error) == 'limit' else 'unavailable')
+
+
+def _matches_current(record):
+    return snapshot(record.skin_id, record.forms, generation=record.generation) == record
+
+
+def revalidate(snapshot: Snapshot) -> bool:
+    """At publication verify the stock receipt, reverse inputs and all consumed bytes."""
+    if not isinstance(snapshot, Snapshot) or snapshot.outcome != 'complete':
+        return False
+    epoch = _epoch
+    gen = snapshot.generation
+    try:
+        if not _current(gen, epoch) or not _matches_current(snapshot):
+            return False
+        stamp = material_owners.installation()
+        store = material_owners.stock(stamp)
+        if store.unchanged() and _digest(_manifest(stamp, fresh=True)) == gen:
+            assets, errors = _read_assets(store, [a.path for a in snapshot.assets])
+            if not errors and assets == snapshot.assets:
+                return _current(gen, epoch)
+    except _READ_ERRORS:
+        pass
+    invalidate()
+    return False

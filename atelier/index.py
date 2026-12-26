@@ -150,6 +150,26 @@ def _index_utocs():
     # Process all base containers strictly before any _P.utoc patch containers so patches always win.
     return sorted(utocs, key=lambda p: (os.path.basename(p).lower().endswith("_p.utoc"), os.path.basename(p).lower()))
 
+
+def stock_signature():
+    """Ordered index inputs plus every sibling the native stock provider can read.
+
+    Only on demand. A new importer or an updated UCAS partition can invalidate
+    ownership even when the directory cache and selected texture are unchanged.
+    """
+    ordered = tuple(_index_utocs())
+    files = []
+    with os.scandir(PAKS) as entries:
+        for entry in entries:
+            stem, ext = os.path.splitext(entry.name.lower())
+            if (ext not in ('.utoc', '.ucas', '.pak') or stem in _MODLOADER_STEMS
+                    or not entry.is_file()):
+                continue
+            st = entry.stat()
+            files.append((entry.name, st.st_size, st.st_mtime_ns, st.st_ctime_ns))
+    return ordered, tuple(sorted(files))
+
+
 def _aes_fingerprint():
     """Identifies the key an index was built under, without writing the key itself into the cache.
     Read live from io_lib (not captured at import) because config.set_aes_key rewrites it in place."""
