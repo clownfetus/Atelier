@@ -1,0 +1,380 @@
+"""Stock cache regressions using readable, uncompressed synthetic IoStore containers."""
+import atexit
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from dataclasses import asdict, replace
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+_data = tempfile.TemporaryDirectory(prefix="atelier-evidence-")
+atexit.register(_data.cleanup)
+os.environ["ATELIER_DATA_DIR"] = _data.name
+# Supply even the initial config before importing Atelier so it needn't discover Steam.
+Path(_data.name, "mr_config.json").write_text(
+    json.dumps({"paks": str(Path(_data.name, "Paks"))}), encoding="utf-8")
+
+from atelier import config, index, jobs, material_owners, texture_history
+from atelier.asset_records import Components
+from atelier.handlers import costume_components
+from fake_paks import serialize_dir_index
+import io_lib
+from benchmark_asset_evidence import cache_bytes, read_counts, summary
+from test_asset_contract import _BODY, _DST, _FORMS, _MASTER, _SKIN, _SRC, _TEXTURE, surface
+
+_STOCK = surface()[0]
+_OTHER = "Characters/1002/1002001/Materials/MI_Shared"
+_PKG = {a.path: int(a.package_id, 16) for a in _STOCK.assets} | {_OTHER: 20}
+_IMPORTS = {a.path: () for a in _STOCK.assets}
+for _slot in _STOCK.bindings:
+    _IMPORTS[_slot.actor] = (_slot.mesh,)
+    _IMPORTS[_slot.mesh] = (_slot.material,)
+    _IMPORTS[_slot.material] = (_TEXTURE, _MASTER)
+
+
+def _container(path, identity, imports, *, unlisted=None):
+    """One block per export and one real NoExportInfo container header."""
+    count = len(imports)
+    packages, rows, refs = bytearray(), bytearray(), bytearray()
+    for i, (name, targets) in enumerate(imports.items()):
+        packages.extend(struct.pack("<Q", _PKG[name]))
+        # Array offsets are relative to the start of each 16-byte store entry.
+        offset = 16 * (count - i) + len(refs) if targets else 0
+        rows.extend(struct.pack("<4I", len(targets), offset, 0, 0))
+        for target in targets:
+            refs.extend(struct.pack("<Q", _PKG[target]))
+    store = (struct.pack("<IIQI", 0x496F436E, 3, identity, count) + packages
+             + struct.pack("<I", len(rows) + len(refs)) + rows + refs + bytes(20))
+    directory = serialize_dir_index([(name + ".uasset", i) for i, name in enumerate(imports)
+                                     if name != unlisted],
+                                    mount="../../../Marvel/Content/Marvel")
+    chunks = [(_PKG[name], 1, name.encode()) for name in imports] + [(identity, 6, store)]
+    header = bytearray(144)
+    header[:17] = b"-==--==--==--==-\x05"
+    struct.pack_into("<9IQ", header, 20, 144, len(chunks), len(chunks), 12,
+                     0, 32, 65536, len(directory), 1, identity)
+    header[80] = 8
+    ids, extents, blocks, payload = bytearray(), bytearray(), bytearray(), bytearray()
+    for i, (package, kind, chunk) in enumerate(chunks):
+        ids.extend(struct.pack("<Q3xB", package, kind))
+        extents.extend((i * 65536).to_bytes(5, "big") + len(chunk).to_bytes(5, "big"))
+        blocks.extend(len(payload).to_bytes(5, "little") + len(chunk).to_bytes(3, "little") * 2 + b"\0")
+        payload.extend(chunk)
+    path.write_bytes(header + ids + extents + blocks + directory + bytes(33 * len(chunks)))
+    path.with_suffix(".ucas").write_bytes(payload)
+    path.with_suffix(".pak").write_bytes(b"fixture")
+
+
+@contextmanager
+def stock():
+    with tempfile.TemporaryDirectory(dir=_data.name) as folder:
+        root = Path(folder)
+        paks, cache, tools = root / "Paks", root / "_cache", root / "Tools"
+        paks.mkdir()
+        cache.mkdir()
+        (tools / "AtelierNative").mkdir(parents=True)
+        for tool in ("fixture.usmap", "AtelierNative/AtelierNative.exe", "UAssetTool.exe"):
+            (tools / tool).write_bytes(tool.encode())
+        _container(paks / "pakchunkBase.utoc", 100, _IMPORTS)
+        # Match the stock stamps across otherwise independent cold runs.
+        for source in root.rglob("*"):
+            if source.is_file():
+                os.utime(source, (1700000000, 1700000000))
+
+        def components(skin_id, forms):
+            if skin_id != _SKIN:
+                raise ValueError("Unknown synthetic costume")
+            return Components(tuple(b for b in _STOCK.bindings if b.form in forms),
+                              dependencies=(_TEXTURE, _MASTER))
+
+        with (patch.multiple(config, DATA_ROOT=str(root), PAKS=str(paks), _CACHE=str(cache),
+                             TOOLS=str(tools), USMAP=str(tools / "fixture.usmap")),
+              patch.multiple(index, PAKS=str(paks), _CACHE=str(cache), _INDEX=None, _FAILED=[],
+                             _CACHE_FILE=str(cache / "index.json"), warm_views=lambda: None),
+              patch.object(texture_history, "compare", lambda entries: None),
+              patch.object(costume_components, "stock_evidence", components, create=True)):
+            yield root
+
+
+def _digest(snapshot):
+    data = json.dumps(asdict(snapshot), sort_keys=True, ensure_ascii=False,
+                      allow_nan=False, separators=(",", ":"))
+    return sha256(data.encode()).hexdigest()
+
+
+def simultaneous(read):
+    ready = threading.Barrier(8, timeout=10)
+
+    def worker():
+        ready.wait()
+        return read()
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        requests = [pool.submit(worker) for _ in range(8)]
+        return [request.result(timeout=30) for request in requests]
+
+
+def cancel_during_build(read):
+    """Request cooperative cancellation after component extraction starts."""
+    cancelled = threading.Event()
+    original = costume_components.stock_evidence
+
+    def stop(*args, **kwargs):
+        result = original(*args, **kwargs)
+        cancelled.set()
+        return result
+
+    with (jobs.cancellation_scope(cancelled),
+          patch.object(costume_components, "stock_evidence", stop)):
+        return read()
+
+
+class StoreControl(unittest.TestCase):
+    def test_container_has_real_material_and_mesh_imports(self):
+        with stock() as root:
+            self.assertEqual(len(index.ensure_index()), len(_IMPORTS))
+            toc = io_lib.parse_toc(root / "Paks/pakchunkBase.utoc")
+            blob = material_owners._header(toc.path, toc, [len(_IMPORTS)])
+            mi, mesh, actor = (struct.pack("<Q", _PKG[key])
+                               for key in (_SRC, _BODY, _STOCK.bindings[0].actor))
+            packages = [_PKG[key] for key in _IMPORTS]
+            self.assertEqual(material_owners._imports(blob, 100, packages, (mi, mesh)),
+                             {mi: {mesh}, mesh: {actor}})
+
+    def test_counter_separates_header_from_export_reads(self):
+        with stock() as root, read_counts() as counts:
+            toc = io_lib.parse_toc(root / "Paks/pakchunkBase.utoc")
+            self.assertEqual(len(io_lib.parse_dir_index(toc)), len(_IMPORTS))
+            material_owners._header(toc.path, toc, [len(_IMPORTS)])
+            data = io_lib.read_chunk(toc, str(toc.path.with_suffix(".ucas")), 0)
+            self.assertEqual(data, _BODY.encode())
+            self.assertEqual([counts[k] for k in ("tables", "directories", "headers", "packages")],
+                             [1, 1, 1, 1])
+
+    def test_timing_summary_preserves_tail_and_sample_size(self):
+        self.assertEqual(summary(range(20, 0, -1)),
+                         {"n": 20, "median": 10.5, "p95": 19, "min": 1, "max": 20})
+
+    def test_listing_and_incremental_search_do_not_read_package_headers(self):
+        from atelier import search
+        from atelier.handlers import asset_labels
+        with (stock() as root, patch.object(asset_labels, "get_labels", return_value={}),
+              read_counts() as counts):
+            self.assertEqual(index.children(_TEXTURE.rpartition("/")[0] + "/")[1],
+                             {"t_fabric": "T_Fabric"})
+            for query in ("Fab", "Fabr", "Fabric"):
+                hits = search.search(query)["assets"]
+                self.assertIn(_TEXTURE, [item["game_rel"] for item in hits])
+            self.assertEqual((counts["builds"], counts["headers"], counts["packages"]), (0, 0, 0))
+            self.assertEqual(cache_bytes(root / "_cache/asset-evidence"), 0)
+
+
+class StockCache(unittest.TestCase):
+    def setUp(self):
+        self.root = self.enterContext(stock())
+        from atelier import asset_evidence
+        self.reader = asset_evidence
+        self.reader.invalidate()
+        self.addCleanup(self.reader.invalidate)
+        self.base = self.root / "Paks/pakchunkBase.ucas"
+        self.cache = self.root / "_cache/asset-evidence/v1"
+
+    def current(self):
+        generation = self.reader.generation()
+        return self.reader.snapshot(_SKIN, _FORMS, generation=generation)
+
+    def complete(self):
+        value = self.current()
+        self.assertEqual(value.outcome, "complete", value.issues)
+        self.assertEqual({b.material for b in value.bindings}, {_SRC, _DST})
+        return value
+
+    def published(self):
+        return [p for p in self.cache.rglob("*.json") if b"Outer_fabric" in p.read_bytes()]
+
+    def test_parallel_then_warm_reads_only_build_once(self):
+        with read_counts() as cold:
+            replies = simultaneous(self.current)
+        self.assertEqual(len(replies), 8)
+        self.assertEqual({row.outcome for row in replies}, {"complete"})
+        self.assertEqual(len({_digest(row) for row in replies}), 1)
+        self.assertEqual((cold["builds"], cold["headers"]), (1, 1))
+        self.assertGreater(cold["packages"], 0)
+        self.assertEqual(cold["duplicate_package_reads"], 0)
+        size = cache_bytes(self.cache)
+        self.assertGreater(size, 0)
+        with read_counts() as warm:
+            for _ in range(20):
+                self.assertEqual(self.current(), replies[0])
+        self.assertEqual([warm[k] for k in ("builds", "headers", "packages", "unpack_calls")],
+                         [0, 0, 0, 0])
+        self.assertEqual(cache_bytes(self.cache), size)
+
+    def test_cancelled_snapshot_is_absent_and_retryable(self):
+        with self.assertRaises(jobs.Cancelled):
+            cancel_during_build(self.current)
+        self.assertEqual(self.published(), [])
+        with read_counts() as retry:
+            self.complete()
+        self.assertEqual(retry["builds"], 1)
+
+    def test_refresh_keeps_project_edits_out_of_stock_and_intact(self):
+        before = self.complete()
+        with config.project_context(self.root / "project"):
+            path = Path(config.project_base(_DST) + ".json")
+            path.parent.mkdir(parents=True)
+            saved = b'{"Other":"untouched edit"}'
+            path.write_bytes(saved)
+            config.invalidate_index()
+            self.assertEqual(self.complete(), before)
+            self.assertEqual(path.read_bytes(), saved)
+        for entry in self.cache.rglob("*.json"):
+            self.assertNotIn(b"untouched edit", entry.read_bytes())
+
+    def test_late_completion_after_invalidation_cannot_publish(self):
+        started, finish = threading.Event(), threading.Event()
+        original = costume_components.stock_evidence
+
+        def blocked(*args, **kwargs):
+            result = original(*args, **kwargs)
+            started.set()
+            if not finish.wait(10):
+                raise TimeoutError("Snapshot builder did not resume")
+            return result
+
+        with (patch.object(costume_components, "stock_evidence", blocked),
+              ThreadPoolExecutor(max_workers=1) as pool):
+            late = pool.submit(self.current)
+            try:
+                self.assertTrue(started.wait(10))
+                self.reader.invalidate()
+            finally:
+                finish.set()
+            self.assertEqual(late.result(timeout=10).outcome, "stale")
+        self.assertEqual(self.published(), [])
+        self.complete()
+
+    def test_transient_header_error_cannot_be_reused_as_absence(self):
+        generation = self.reader.generation()
+        with patch.object(io_lib, "read_chunk", side_effect=OSError("synthetic read failure")):
+            unavailable = self.reader.references(_TEXTURE, generation)
+        self.assertNotEqual(unavailable.outcome, "complete")
+        self.assertTrue(unavailable.issues)
+        retry = self.reader.references(_TEXTURE, generation)
+        self.assertEqual((retry.outcome, set(retry.importers)), ("complete", {_SRC, _DST}))
+
+    def test_cache_handles_damaged_and_decodable_but_changed_payloads(self):
+        first = self.complete()
+        for damage in ("tampered", "truncated"):
+            with self.subTest(damage=damage):
+                (entry,) = self.published()
+                data = entry.read_bytes()
+                self.assertNotIn(self.root.name.encode(), data)
+                entry.write_bytes(data.replace(b"Outer_fabric", b"Other_fabric")
+                                  if damage == "tampered" else data[:13])
+                self.reader.invalidate()
+                self.assertEqual(self.complete(), first)
+
+    def test_generation_covers_partitions_mapping_tools_and_rules(self):
+        initial = self.reader.generation()
+        self.assertRegex(initial, r"^[a-f0-9]{64}$")
+        self.reader.invalidate()
+        self.assertEqual(self.reader.generation(), initial)
+        for change in ("Paks/pakchunkBase_s1.ucas", "Paks/pakchunkBase.pak",
+                       "Tools/fixture.usmap", "Tools/AtelierNative/AtelierNative.exe",
+                       "Tools/UAssetTool.exe"):
+            with self.subTest(change=change):
+                previous = self.reader.generation()
+                with (self.root / change).open("ab") as out:
+                    out.write(b"changed")
+                self.assertNotEqual(self.reader.generation(), previous)
+        previous = self.reader.generation()
+        with patch.object(self.reader, "_REVISION", "synthetic-rule-change"):
+            self.assertNotEqual(self.reader.generation(), previous)
+
+    def test_case_insensitive_index_cannot_upgrade_alias_to_verified(self):
+        generation = self.reader.generation()
+        alias = _TEXTURE.replace("Fabric", "fabric")
+        batch = self.reader.references_many([alias, _TEXTURE, _SRC], generation)
+        self.assertNotEqual(batch[alias].outcome, "complete")
+        self.assertTrue(batch[alias].issues)
+        self.assertEqual(set(batch[_TEXTURE].importers), {_SRC, _DST})
+        self.assertEqual(batch[_SRC].importers, (_BODY,))
+        self.assertEqual(batch, self.reader.references_many([_SRC, _TEXTURE, alias], generation))
+
+    def test_partial_directory_cannot_hide_an_unknown_user(self):
+        _container(self.root / "Paks/patch_P.utoc", 200, {_OTHER: (_TEXTURE,)}, unlisted=_OTHER)
+        result = self.reader.references(_TEXTURE, self.reader.generation())
+        self.assertNotEqual(result.outcome, "complete")
+        self.assertTrue(result.issues)
+
+    def test_same_stamp_material_replacement_blocks_save(self):
+        before = self.complete()
+        self.assertTrue(self.reader.revalidate(before))
+        original = self.base.stat()
+        self.base.write_bytes(self.base.read_bytes().replace(b"MI_Cloth", b"MI_Other"))
+        os.utime(self.base, ns=(original.st_atime_ns, original.st_mtime_ns))
+        self.assertEqual(self.base.stat().st_size, original.st_size)
+        self.assertFalse(self.reader.revalidate(before))
+
+    def test_same_stamp_changed_importer_blocks_save(self):
+        patch_toc = self.root / "Paks/patch_P.utoc"
+        _container(patch_toc, 200, {_OTHER: (_MASTER,)})
+        before = self.complete()
+        self.assertTrue(self.reader.revalidate(before))
+        # Only change the other costume's import. Its export, TOC and all
+        # target packages remain byte-identical and stock stamps still match.
+        payload = patch_toc.with_suffix(".ucas")
+        original = payload.stat()
+        data = payload.read_bytes()
+        self.assertEqual(data[-28:-20], struct.pack("<Q", _PKG[_MASTER]))
+        payload.write_bytes(data[:-28] + struct.pack("<Q", _PKG[_TEXTURE]) + data[-20:])
+        os.utime(payload, ns=(original.st_atime_ns, original.st_mtime_ns))
+        self.assertFalse(self.reader.revalidate(before))
+
+    def test_actor_changes_shape_and_invalidates_previous_binding(self):
+        before = self.complete()
+        initial = _STOCK.bindings[1].actor.encode()
+        self.base.write_bytes(self.base.read_bytes().replace(initial, initial[:-1] + b"2"))
+        original = costume_components.stock_evidence
+
+        def new_shape(*args, **kwargs):
+            result = original(*args, **kwargs)
+            rows = tuple(replace(b, shape="2") if b.form == "lobby" else b for b in result.bindings)
+            return replace(result, bindings=rows)
+
+        with patch.object(costume_components, "stock_evidence", new_shape):
+            self.assertFalse(self.reader.revalidate(before))
+            after = self.complete()
+        self.assertNotEqual(after.generation, before.generation)
+        self.assertEqual([(b.form, b.shape) for b in after.bindings if b.form == "lobby"],
+                         [("lobby", "2")])
+
+    def test_new_importer_without_a_single_changed_target_byte(self):
+        first = self.reader.generation()
+        before = self.reader.references(_TEXTURE, first)
+        self.assertEqual((before.outcome, set(before.importers)), ("complete", {_SRC, _DST}))
+        _container(self.root / "Paks/patch_P.utoc", 200, {_OTHER: (_TEXTURE,)})
+        config.invalidate_index()
+        second = self.reader.generation()
+        self.assertNotEqual(first, second)
+        self.assertNotEqual(self.reader.references(_TEXTURE, first).outcome, "complete")
+        after = self.reader.references(_TEXTURE, second)
+        self.assertEqual((after.outcome, set(after.importers)), ("complete", {_SRC, _DST, _OTHER}))
+        # The same package drops this import in a later update.
+        _container(self.root / "Paks/patch_P.utoc", 200, {_OTHER: ()})
+        config.invalidate_index()
+        removed = self.reader.references(_TEXTURE, self.reader.generation())
+        self.assertEqual((removed.outcome, set(removed.importers)), ("complete", {_SRC, _DST}))
+
+
+if __name__ == "__main__":
+    unittest.main()
