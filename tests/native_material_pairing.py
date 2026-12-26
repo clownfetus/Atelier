@@ -378,7 +378,9 @@ def private_dependency(root, result):
     raw = path.read_bytes()
     # A missing file and an unticked file are distinct cases. Move only this
     # new fixture, restoring its exact bytes before the positive control.
-    parked = case.report / 'held.png'
+    # The report can live on another disk. Keep the reversible rename local
+    # to this new project and outside the supported texture extensions.
+    parked = path.with_suffix('.held')
     assert not parked.exists() and path.resolve().is_relative_to(case.project)
     path.rename(parked)
     try:
