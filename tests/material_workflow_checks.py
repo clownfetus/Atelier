@@ -226,6 +226,9 @@ def _check_pair_actions(context, url, report, checks):
         if behavior['answer'] == 'conflict' and body['colors']:
             reply.update(action='review', preselect=False,
                          conflicts=[{'field': 'BaseTint.R', 'current': .1, 'proposed': body['colors']['BaseTint'][0]}])
+        if behavior['answer'] == 'shared':
+            reply.update(action='block', code='shared', target=None, preselect=False, review_id=None,
+                         reason='Both forms use one material.')
         if behavior['answer'] == 'unsupported':
             reply.update(action='block', preselect=False, reason='Diffuse inputs differ.',
                          recovery='Compare the Lobby material.', inspectable=True, review_id=None)
@@ -350,8 +353,13 @@ def _check_pair_actions(context, url, report, checks):
         tab.evaluate('closeMaterialEditor(true)')
         start()
         late = awaiting()
+        single = tab.locator('#mat-pair-single')
+        expect(single).to_have_text('Edit this file')
+        expect(panel).to_contain_text('Other forms or costumes may use this file.')
         tab.locator('#mat-pair-cancel').click()
         expect(tab.locator('#mat-pair-retry')).to_be_visible()
+        expect(single).to_have_text('Edit this file')
+        expect(panel).to_contain_text('Other forms or costumes may use this file.')
         tab.keyboard.press('Escape')
         expect(tab.locator('#material-overlay')).to_be_hidden()
         behavior['answer'] = 'unsupported'
@@ -369,6 +377,9 @@ def _check_pair_actions(context, url, report, checks):
         behavior['answer'] = 'allow'
         start()
         expect(sync).to_be_checked()
+        expect(button).to_be_disabled()
+        tab.keyboard.press('Control+s')
+        assert len(saves) == 2, 'A discovery handle cannot save a clean model'
         tab.evaluate('window.sectionStillCurrent = false')
         tab.keyboard.press('Control+s')
         expect(panel).to_contain_text('model section')
@@ -397,6 +408,33 @@ def _check_pair_actions(context, url, report, checks):
         expect(tab.locator('.toast.success').filter(has_text='Paired material save undone.')).to_be_visible()
         assert undone == [{'undo_id': 'restore-one'}] and len(saves) == 4 and not errors, errors
         checks.append('Partial intensity storage gives a warning and a confirmed paired save has one keyboard undo')
+
+        # Start this control in a fresh page so earlier test notifications
+        # cannot obscure the shared material decision at 125% scaling.
+        tab.reload()
+        tab.wait_for_function("window.atelierProject?.() && _gridStatus==='ready'")
+        behavior.update(answer='shared', save='ok')
+        start()
+        tab.evaluate("matColor(0,'#5283c6')")
+        expect(single).to_have_text('Edit shared file')
+        expect(sync).not_to_be_checked()
+        expect(button).to_be_disabled()
+        tab.keyboard.press('Control+s')
+        assert len(saves) == 4
+        expect(panel).to_contain_text('Both forms use one material.')
+        expect(panel).not_to_contain_text('Gameplay only')
+        single.press('Enter')
+        expect(button).to_be_focused()
+        expect(panel).to_contain_text('Changes apply everywhere this file is used.')
+        expect(panel).not_to_contain_text('Gameplay only')
+        tab.screenshot(path=str(report / 'pair-shared-file.png'))
+        button.click()
+        expect(tab.locator('#material-overlay')).to_be_hidden()
+        assert len(saves) == 5 and saves[-1]['game_rel'] == source
+        assert not saves[-1].get('sync_lobby') and 'review_id' not in saves[-1]
+        expect(tab.locator('.toast').filter(has_text='Lobby left unchanged')).to_have_count(0)
+        assert not errors, errors
+        checks.append('Shared and unchecked files explain their wider impact before the explicit single-file choice')
     finally:
         tab.close()
 

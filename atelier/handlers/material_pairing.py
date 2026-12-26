@@ -27,7 +27,7 @@ _FORMS = ('gameplay', 'lobby')
 _MOUNT = 'Marvel/Content/Marvel/'
 _MASTER = 'Characters/Common/Materials/M_Common_Body'
 _TINT = ('vector', 'BaseTint', 'GlobalParameter', -1)
-_SEPARATE = 'Save Gameplay alone or inspect the Lobby material separately.'
+_SEPARATE = 'Check where this file is used or inspect the Lobby material separately.'
 _REFRESH = 'Refresh the game index and check both forms again.'
 
 
@@ -102,6 +102,10 @@ def _visible(stock, row):
 
 
 def _surface(stock, source, context):
+    for issue in stock.issues:
+        if issue.code in ('actor_shared', 'actor_unverified'):
+            reason = issue.reason if issue.path in issue.reason else f'{issue.path} · {issue.reason}'
+            raise _Blocked(issue.code, reason, issue.recovery)
     if (stock.outcome != 'complete' or sorted(stock.forms) != list(_FORMS)
             or not re.fullmatch('[0-9a-f]{64}', stock.generation)
             or any(i.code.startswith(('actor_', 'component_', 'form_', 'table_')) for i in stock.issues)):
@@ -128,7 +132,7 @@ def _surface(stock, source, context):
         raise _Blocked('counterpart', 'There is no unique Lobby surface with this slot and shape.')
     b = targets[0]
     if a.material == b.material:
-        raise _Blocked('shared', 'Both forms use one material. Editing it can affect both forms.',
+        raise _Blocked('shared', 'Both forms use one material.',
                        'Check the shared material before saving once.')
     if len({p.casefold() for r in (a, b) for p in (r.mesh, r.actor, r.material)}) != 6:
         raise _Blocked('alias', 'The two forms do not identify distinct packages.')
@@ -786,6 +790,13 @@ def review(game_rel, colors, scalars, *, selection=None, previous=None):
             _fresh(proof)
         proposal = _proposal(proof, colors, scalars)
         result = _describe(proof, proposal)
+        # A displayed colour can round to the authored value. An intensity
+        # edit on black also leaves the cooked RGB unchanged. Only discovery
+        # may reuse a handle without a non-empty write mask.
+        if (colors or scalars) and not proposal.mask:
+            result.update(action='block', code='unchanged_rgb', preselect=False,
+                          reason='No BaseTint RGB components changed at game precision.',
+                          recovery='Edit this file to keep its own intensity settings.')
         jobs.checkpoint()
         with _lock:
             if (proof.epoch != _epoch or version != session.version or monotonic() >= session.expires

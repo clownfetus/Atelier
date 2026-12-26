@@ -95,7 +95,9 @@
     sync.checked = selected;
     state.editor.lobbyMaterial = reply.target || null;
     single.hidden = keep || (!!canPair && selected);
-    single.textContent = conflict ? 'Keep Lobby' : 'Gameplay only';
+    const shared = reply.code === 'shared';
+    single.textContent = conflict ? 'Keep Lobby' : canPair ? 'Gameplay only'
+      : shared ? 'Edit shared file' : 'Edit this file';
     retry.hidden = pending || !!canPair || !!conflict || state.unverified;
     cancel.hidden = !pending && !conflict;
     cancel.textContent = pending ? 'Cancel check' : 'Cancel';
@@ -114,14 +116,18 @@
     } else if (canPair) {
       text = target + (selected ? ' · ' + reply.reason : ' · Lobby will stay unchanged.');
     } else {
-      text = [target, reply.reason, keep ? 'Saving Gameplay only.' : reply.recovery].filter(Boolean).join(' ');
+      text = [target, reply.reason, keep ? '' : reply.recovery].filter(Boolean).join(' ');
+    }
+    if (!canPair && !conflict) {
+      text += keep ? ' Changes apply everywhere this file is used.'
+        : shared ? '' : ' Other forms or costumes may use this file.';
     }
     if (selected && reply.keep_lobby_intensity != null) {
       text += ' Lobby will keep its saved intensity of ' + reply.keep_lobby_intensity + '.';
     }
     if (message.textContent !== text) message.textContent = text;
     const status = byId('mat-status');
-    if (status.textContent === 'Check Lobby or choose to save Gameplay only.' &&
+    if (status.textContent === 'Check Lobby or choose which file to edit.' &&
         (selected || conflict || keep)) status.textContent = '';
     details.hidden = pending || !evidence.childElementCount;
     region.dataset.decision = conflict ? 'review' : reply.action || 'checking';
@@ -218,7 +224,9 @@
       if (state.previous && !state.request) schedule(state);
     }
     render(state);
-    return state.choice === 'single' || !!paired(state);
+    // Discovery can preselect a distinct partner, but it never grants a
+    // paired write. A changed draft receives its own one-use ticket.
+    return state.choice === 'single' || (!!paired(state) && materialDirtyCount() > 0);
   }
   function approval(editor) {
     if (!current(active) || active.editor !== editor || !paired(active)) return {};

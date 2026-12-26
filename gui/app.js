@@ -3093,7 +3093,8 @@ async function saveMaterial() {
   }
   if (matEditor.previewOnly && !materialDirtyCount()) return;
   if (!window.AtelierMaterialPair.ready(matEditor)) {
-    document.getElementById('mat-status').textContent = 'Check Lobby or choose to save Gameplay only.';
+    if (!materialDirtyCount()) return;
+    document.getElementById('mat-status').textContent = 'Check Lobby or choose which file to edit.';
     document.querySelector('#mat-pair-review button:not([hidden]):enabled')?.focus();
     return;
   }
@@ -3132,7 +3133,7 @@ async function saveMaterial() {
       let message = newerEdits ? `${name}: ${status}` : `Saved: ${name}`;
       if (res.lobby_saved) message += "\nAlso saved to Lobby · " + res.lobby_saved.split('/').pop();
       else if (res.lobby_unchanged) message += "\nLobby already matched.";
-      else if (submitted.sync_lobby === false) message += "\nLobby left unchanged.";
+      else if (submitted.sync_lobby === false) message += "\nSaved only the selected material file.";
       if (res.lobby_skipped) message += "\nLobby has no match for " + res.lobby_skipped + (res.lobby_skipped === 1 ? " change." : " changes.");
       if (res.keep_lobby_intensity != null) message += "\nKept the saved Lobby intensity of " + res.keep_lobby_intensity + ".";
       if (res.lobby_inten_saved === false) message += "\nLobby colours saved, but their intensity settings could not be stored.";

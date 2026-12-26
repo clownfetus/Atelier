@@ -119,6 +119,24 @@ class PairResolution(unittest.TestCase):
         both = tuple(replace(i, parameters=(_KEY, other)) for i in self.context.inputs)
         self.assertEqual(self.decide(context=replace(self.context, inputs=both), keys=(_KEY, other)).action, 'block')
 
+    def test_shared_actor_keeps_the_affected_costume_and_recovery(self):
+        for code in ('actor_shared', 'actor_unverified'):
+            with self.subTest(code=code):
+                detail = Issue(code, self.b.actor, 'Another costume appears in the table at 1000002.',
+                               'Inspect its Lobby uses before editing this material.')
+                decision = self.decide(outcome='partial', issues=(detail,))
+                self.assertEqual((decision.code, decision.action), (code, 'block'))
+                self.assertIn(detail.reason, decision.reason)
+                self.assertIn(detail.path, decision.reason)
+                self.assertEqual(detail.recovery, decision.recovery)
+                self.assertIsNone(decision.target)
+
+    def test_unverified_users_never_promise_a_gameplay_only_edit(self):
+        also_used = replace(self.a, shape='other', mesh=self.a.mesh + '_Other')
+        decision = self.decide(bindings=(self.a, self.b, also_used))
+        self.assertEqual(decision.action, 'block')
+        self.assertNotIn('Gameplay alone', decision.recovery)
+
     def test_shared_material_is_one_edit(self):
         result = self.decide(bindings=(self.a, replace(self.b, default=_SRC, material=_SRC)))
         self.assertEqual((result.action, result.code), ('block', 'shared'))
@@ -468,6 +486,26 @@ class PairReview(unittest.TestCase):
                 result = self.review(_SRC, {'BaseTint': [number, 1, 1, 0]}, {})
                 self.assertEqual(result['action'], 'block')
                 self.assertFalse(result['review_id'])
+
+    def test_an_intensity_only_or_rounded_change_cannot_offer_a_discovery_handle_for_save(self):
+        from atelier.handlers import material_pairing
+        for colour in ((0, 0, 0, 0), (.125123, 1, .5, 0)):
+            with self.subTest(colour=colour):
+                # Each case has a different original at the same synthetic path.
+                material_pairing.invalidate()
+                self.fixture.documents[_SRC] = document(_SRC, colour)
+                discovery = self.review(_SRC, {}, {})
+                handle = discovery['review_id']
+                draft = {'BaseTint': [round(x, 5) for x in colour]}
+                result = self.review(_SRC, draft, {}, previous=handle)
+                self.assertEqual(result['action'], 'block')
+                self.assertFalse(result['preselect'])
+                self.assertIsNone(result['review_id'])
+                self.assertIn('RGB', result['reason'])
+                changed = self.review(_SRC, self.colors, {}, previous=handle)
+                self.assertEqual(changed['action'], 'allow')
+                self.assertNotEqual(changed['review_id'], handle)
+        self.assertFalse(list(self.root.rglob('*.json')))
 
     def test_discovery_and_changes_share_one_scan_and_no_project_writes(self):
         first = self.review(_SRC, {}, {}, selection=self.selection)
