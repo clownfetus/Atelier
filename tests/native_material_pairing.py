@@ -1,0 +1,323 @@
+"""Opt-in installed paired material and private texture regression. Export only."""
+import argparse
+from dataclasses import dataclass
+import json
+from pathlib import Path
+import struct
+from unittest.mock import patch
+
+from native_asset_case import Case, MOUNT, digest, isolated, sha
+
+BODY = 'Characters/Common/Materials/M_Common_Body'
+TINT = ('vector', 'BaseTint', 'GlobalParameter', -1)
+RGB = [.25, .5, .75]
+
+
+@dataclass(frozen=True)
+class Pair:
+    skin: str
+    mesh: str
+    slot: int
+    source: str
+    target: str
+    base: str
+    users: int
+    fourth: int
+
+    @property
+    def edit(self):
+        return {'game_rel': self.source, 'colors': {'BaseTint': [*RGB, self.fourth]}, 'scalars': {}}
+
+    @property
+    def selection(self):
+        return dict(skin_id=self.skin, mesh=self.mesh, slot_index=self.slot)
+
+
+EMMA = Pair('1053003', 'Characters/1053/1053003/Meshes/SK_1053_1053003', 1,
+            'Characters/1053/1053003/Materials/MI_1053003_Equip_04',
+            'Characters/1053/1053003/Materials/Lobby/MI_1053003_Equip_02',
+            'Characters/1053/1053003/Texture/T_1053003_Equip_02_D', 8, 1)
+WIDOW = Pair('1033003', 'Characters/1033/1033003/Meshes/SK_1033_1033003', 3,
+             'Characters/1033/1033003/Materials/MI_1033003_Equip_02',
+             'Characters/1033/1033003/Materials/Lobby/MI_1033003_Equip_02',
+             'Characters/1033/1033003/Textures/T_1033003_Equip_02_D', 4, 0)
+WRONG = 'Characters/1053/1053003/Materials/Lobby/MI_1053003_Equip_04'
+CRYSTAL = 'Characters/1053/1053003/Materials/MI_1053003_Equip_08'
+CRYSTAL_LOBBY = 'Characters/1053/1053003/Materials/Lobby/MI_1053003_Equip_07'
+
+
+def f32(value):
+    return struct.pack('<f', value).hex()
+
+
+def controls(document, path):
+    """Record dependency identities, switches and all numeric fields at cooked precision."""
+    from atelier.handlers import material, material_rebuild
+    export = material._material_export(document, path)
+    values = material_rebuild.parameter_values(export)
+    assert TINT in values
+    numeric = [[*key, [f32(n) for n in (value if isinstance(value, (tuple, list)) else [value])]]
+               for key, value in sorted(values.items()) if key != TINT]
+    imports = document['Imports']
+
+    def chain(row, seen=()):
+        name = (row.get('ClassPackage'), row.get('ClassName'), row['ObjectName'])
+        index = row.get('OuterIndex') or 0
+        if not index:
+            return (name,)
+        assert type(index) is int and -len(imports) <= index < 0 and index not in seen
+        return (*chain(imports[-index - 1], (*seen, index)), name)
+
+    flags = [prop for prop in material._ex_props(export)
+             if prop.get('Name', '').startswith(('Static', 'BasePropertyOverrides'))]
+    return dict(tint=list(values[TINT]), numeric_count=len(numeric), numeric_sha256=digest(numeric),
+                switches_sha256=digest(flags), imports=sorted(chain(row) for row in imports),
+                parent=material._instance_parent(document),
+                texture_keys=material_rebuild._texture_layout(export),
+                textures=material._mat_textures(document))
+
+
+def stock(pair):
+    from atelier import index
+    from atelier.handlers import material
+    result = {}
+    for path in (pair.source, pair.target):
+        name, container, mount = index.index_lookup()[path.lower() + '.uasset']
+        assert name == path + '.uasset' and mount == MOUNT
+        doc = material.read_indexed_material_document(path, container, mount)
+        raw = controls(doc, path)
+        assert raw['tint'] == [1, 1, 1, pair.fourth]
+        assert raw['parent'] == BODY and raw['textures']['BaseColor'] == pair.base
+        native = material._import_parameters(path, original=True)
+        assert native and native['surface']['parent_path'] == BODY
+        [tint] = [c['rgba'] for c in native['colors'] if c['name'] == 'BaseTint']
+        assert tint == raw['tint'] and native['textures']['BaseColor'] == pair.base
+        result[path] = dict(controls=raw, sha256=digest(doc), mount=mount, container=container)
+    return result
+
+
+def compare(original, actual, expected):
+    assert set(original) == set(actual)
+    for name, value in original.items():
+        if name != 'tint':
+            assert actual[name] == value, 'An unrelated control changed: ' + name
+    assert list(map(f32, actual['tint'])) == list(map(f32, expected)), 'Changed colour or fourth component'
+    return dict(tint=actual['tint'], tint_f32=list(map(f32, actual['tint'])),
+                unchanged_inputs_sha256=digest({k: v for k, v in actual.items() if k != 'tint'}),
+                dependencies=actual['imports'], other_numeric_fields=actual['numeric_count'])
+
+
+def saved(case, path):
+    return case.project / (path + '.json')
+
+
+def hashes(case, pair):
+    return {p: sha(saved(case, p)) if saved(case, p).exists() else None
+            for p in (pair.source, pair.target, WRONG, pair.base)}
+
+
+def check_reopened(case, pair, original, selected, label):
+    from atelier import added_assets
+    assert sorted(selected) == case.imported()
+    assert WRONG not in selected and pair.base not in selected
+    before = hashes(case, pair)
+    receipt, packages = case.export(selected, label)
+    assert hashes(case, pair) == before
+    receipt['readback'] = {}
+    for path, asset in packages.items():
+        compiled = added_assets._read_package(str(asset.with_suffix('')), case.report / label / 'decoded')
+        actual = controls(compiled, path)
+        readback = compare(original[path]['controls'], actual, [*RGB, pair.fourth])
+        readback['sha256'] = digest(compiled)
+        readback['project_sha256'] = sha(saved(case, path))
+        readback['stock_sha256'] = original[path]['sha256']
+        assert controls(json.loads(saved(case, path).read_bytes()), path) == actual
+        receipt['readback'][path] = readback
+    return receipt
+
+
+def proposal(case, pair, *, model=False, conflict=False):
+    source = pair.source
+    context = {'selection': pair.selection} if model else {}
+    details = case.request('material_params', query={'game_rel': source})
+    assert details['ok'] and details['pair_available'] and not details.get('lobby_material')
+    discovery = case.request('material_pair', dict(game_rel=source, colors={}, scalars={}, **context))
+    assert discovery['ok'] and discovery.get('target') == pair.target, discovery.get('code')
+    assert discovery.get('review_id') and discovery['preselect'] is not conflict
+    review = case.request('material_pair', dict(pair.edit, previous=discovery['review_id'], **context))
+    assert review['ok'] and review['target'] == pair.target
+    assert review['action'] == ('review' if conflict else 'allow')
+    assert review['preselect'] is not conflict and review['review_id'] != discovery['review_id']
+    impact = review['texture_impact']
+    assert impact['path'] == pair.base and impact['ownership'] == 'shared' and impact['outcome'] == 'complete'
+    assert len(set(impact['importers'])) == impact['importer_count'] == pair.users
+    assert {pair.source, pair.target} <= set(impact['importers'])
+    record = {k: review[k] for k in ('action', 'target', 'code', 'preselect', 'conflicts', 'texture_impact')}
+    payload = dict(pair.edit, inten={}, sync_lobby=True, review_id=review['review_id'])
+    return record, payload
+
+
+def coverage(case, pair, both):
+    result = case.job('project/coverage', {'skin_id': pair.skin})
+    assert set(result['covered']) == set(case.imported())
+    [row] = [r for r in result['rows'] if any(c['gameRel'] == pair.source for c in r['gameplay'])]
+    assert row['status'] == 'separate' and len(row['gameplay']) == len(row['lobby']) == 1
+    assert row['gameplay'][0]['edited'] and row['lobby'][0]['edited'] is both
+    assert row['lobby'][0]['gameRel'] == pair.target and row['gameplay'][0]['slotIndex'] == pair.slot
+    assert row['pair_decision']['target'] == pair.target and row['pair_decision']['action'] == 'allow'
+    assert not row['pair_decision'].get('review_id')
+    return dict(row=row, partial=result['partial'], unmatched=result['unmatched'])
+
+
+def both_and_single(root, result, pair):
+    case = Case(root, pair.skin + '-paired')
+    record = result['cases'][pair.skin] = dict(timings=case.timings)
+    assert not case.imported()
+    original = record['stock'] = stock(pair)
+    record['before'] = hashes(case, pair)
+    record['decision'], payload = proposal(case, pair, model=pair is EMMA)
+    assert not case.imported()
+    response = case.request('material_save', payload)
+    assert response['ok'] and response['lobby_saved'] == pair.target
+    assert not response['partial'] and not response.get('lobby_skipped') and response['undo_id']
+    record['after'] = hashes(case, pair)
+    assert not case.request('material_save', payload)['ok'] and record['after'] == hashes(case, pair)
+    record['coverage'] = coverage(case, pair, True)
+    record['pair'] = check_reopened(case, pair, original, [pair.source, pair.target], 'both')
+    print('PASS', pair.skin, 'exact pair exported and reopened', flush=True)
+    if pair is WIDOW:
+        for path in (pair.source, pair.target):
+            assert case.request('material_reset', {'game_rel': path})['ok']
+            assert controls(json.loads(saved(case, path).read_bytes()), path) == original[path]['controls']
+        record['reset'] = hashes(case, pair)
+        assert not case.request('material_pair_undo', dict(undo_id=response['undo_id']))['ok']
+        assert hashes(case, pair) == record['reset']
+    else:
+        assert case.request('material_pair_undo', dict(undo_id=response['undo_id']))['ok']
+        assert not case.imported() and hashes(case, pair) == record['before']
+        assert not case.request('material_pair_undo', dict(undo_id=response['undo_id']))['ok']
+        record['undo'] = True
+    # A reset may leave a saved stock document. Use a clean project to prove
+    # that choosing Gameplay alone really leaves the other path absent.
+    single = Case(root, pair.skin + '-single')
+    record['single_timings'] = single.timings
+    proposal(single, pair, model=pair is WIDOW)
+    reply = single.request('material_save', dict(pair.edit, sync_lobby=False, inten={}))
+    assert reply['ok'] and not reply['partial'] and not reply.get('lobby_saved')
+    assert not saved(single, pair.target).exists()
+    record['single_coverage'] = coverage(single, pair, False)
+    record['single'] = check_reopened(single, pair, original, [pair.source], 'gameplay')
+    print('PASS', pair.skin, 'Gameplay only, no Lobby material or texture shipped', flush=True)
+
+
+def rejected_requests(root, result):
+    from atelier import storage
+    pair = EMMA
+    case, other = Case(root, 'reject'), Case(root, 'other')
+    record = result['cases']['rejected'] = {'timings': case.timings}
+    for label, path in [('wrong_slot', pair.source), ('unmatched', CRYSTAL),
+                        ('ambiguous', 'Characters/1053/1053003/Materials/MI_1053003_Hair_02'),
+                        ('foreign', 'Characters/1031/1031001/Materials/MI_1031001_Equip_01')]:
+        body = dict(game_rel=path, colors={}, scalars={})
+        if label == 'wrong_slot':
+            body['selection'] = dict(pair.selection, slot_index=10)
+        review = case.request('material_pair', body)
+        assert review['action'] == 'block' and not review.get('review_id')
+        if label == 'unmatched':
+            assert review['target'] == CRYSTAL_LOBBY and review['inspectable']
+        record[label] = {k: review[k] for k in ('code', 'reason', 'target', 'inspectable')}
+    assert not case.imported()
+    _, payload = proposal(case, pair)
+    assert not other.request('material_save', payload)['ok'] and not other.imported()
+    prior = dict(game_rel=pair.target, colors={'BaseTint': [.125, 1, 1, pair.fourth]}, scalars={})
+    assert case.request('material_save', prior)['ok']
+    before = hashes(case, pair)
+    assert not case.request('material_save', payload)['ok']
+    assert hashes(case, pair) == before
+    record['stale'] = before
+    review, overwrite = proposal(case, pair, conflict=True)
+    assert review['conflicts'] == [dict(field='BaseTint.R', current=.125, proposed=RGB[0])]
+    assert not case.request('material_save', overwrite)['ok'] and hashes(case, pair) == before
+    _, replace = proposal(case, pair, conflict=True)
+    reply = case.request('material_save', dict(replace, replace_lobby=True))
+    assert reply['ok'] and not reply['partial'] and reply['lobby_saved'] == pair.target
+    assert case.request('material_pair_undo', dict(undo_id=reply['undo_id']))['ok']
+    assert hashes(case, pair) == before and case.imported() == [pair.target]
+    record['prior'] = dict(conflicts=review['conflicts'], restored=True)
+    fail = Case(root, 'failure')
+    _, valid = proposal(fail, pair)
+    actual_write, calls = storage.atomic_json, []
+
+    def fail_lobby(path, *args, **kwargs):
+        if Path(path) in (saved(fail, pair.source), saved(fail, pair.target)):
+            calls.append(Path(path).relative_to(fail.project).as_posix())
+            if len(calls) == 2:
+                assert saved(fail, pair.source).is_file()
+                raise OSError('Simulated second material failure')
+        return actual_write(path, *args, **kwargs)
+
+    with patch.object(storage, 'atomic_json', side_effect=fail_lobby):
+        answer = fail.request('material_save', valid)
+    assert not answer['ok'] and calls == [pair.source + '.json', pair.target + '.json']
+    assert not fail.imported() and not any(hashes(fail, pair).values())
+    assert not fail.request('material_save', valid)['ok']
+    record['failed_transaction'] = dict(attempted=calls, applied=fail.imported(), replay_blocked=True)
+    print('PASS selection, project, existing Lobby edit, stale review, second write, rollback and replay', flush=True)
+
+
+def private_dependency(root, result):
+    from atelier import added_assets, config
+    from atelier.handlers import meshstudio, material
+    case = Case(root, 'private')
+    pair = EMMA
+    with config.project_context(str(case.project)):
+        [link] = [row for row in meshstudio.cooked_slots(pair.mesh) if row['mi'] == pair.source]
+        assert link['index'] == pair.slot and link['via'] == 'imports'
+    selected = dict(mesh=pair.mesh, material=pair.source, gameRel=pair.base, slotIndex=link['index'],
+                    slot=link['slot'], textureSlot='BaseColor', fileType='texture')
+    # These routes run the real binding, ownership and package preconditions.
+    plan = case.job('private_texture/review', selected)['review']
+    assert not case.imported()
+    created = case.job('private_texture/create', plan)
+    target = created['asset']['game_rel']
+    assert case.imported() == sorted([target, pair.source]) and target != pair.base
+    record = result['cases']['private'] = dict(owner=pair.source, path=target, original=pair.base, timings=case.timings)
+    omitted = case.export([pair.source], 'omitted', refuse=True)
+    assert any(r['code'] == 'omitted_texture' and r['path'] == target for r in omitted['issues'])
+    record['omitted'] = omitted
+    path = case.project / (target + '.png')
+    raw = path.read_bytes()
+    # A missing file and an unticked file are distinct cases. Move only this
+    # new fixture, restoring its exact bytes before the positive control.
+    parked = case.report / 'held.png'
+    assert not parked.exists() and path.resolve().is_relative_to(case.project)
+    path.rename(parked)
+    try:
+        missing = case.export([pair.source], 'missing', refuse=True)
+        assert any(r['code'] == 'missing_texture' and r['path'] == target for r in missing['issues'])
+        record['missing'] = missing
+    finally:
+        assert not path.exists()
+        parked.rename(path)
+    assert path.read_bytes() == raw
+    built, assets = case.export([target, pair.source], 'private-pair')
+    readback = added_assets._read_package(str(assets[pair.source].with_suffix('')), case.report / 'decoded')
+    assert material._mat_textures(readback)['BaseColor'] == target
+    assert assets[target].stat().st_size and pair.base not in assets
+    record.update(export=built, reopened_link=target)
+    print('PASS omitted and missing private dependency blocked, included package points to its private copy', flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--report-dir', type=Path, required=True)
+    args = parser.parse_args()
+    with isolated(args.report_dir) as (root, result):
+        for pair in (EMMA, WIDOW):
+            both_and_single(root, result, pair)
+        rejected_requests(root, result)
+        private_dependency(root, result)
+
+
+if __name__ == '__main__':
+    main()
