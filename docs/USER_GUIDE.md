@@ -145,10 +145,13 @@ or name, or tick **Shared only**. Select an editable texture to focus the exact
 card in Library. References the Library cannot edit, such as some lighting
 cubemaps, offer **Copy path** instead.
 
-This shows installed material links, not the active project's edits or runtime-only
-effects. A **Shared** map is in a shared game folder. Its row shows the materials
-that use it on this costume; replacing it may affect other costumes.
-Opening or copying a link does not import or edit the texture.
+These links describe the installed costume. A **Shared** map can sit inside
+one costume’s folder and still appear on other costumes. Before you change
+the image, check which material files refer to it. Two of them can belong to
+the same costume. The list covers the direct references Atelier could read.
+Other uses may exist, especially when a link is unverified. Opening or copying
+a link leaves the image alone. To change a tint without painting the image,
+open the material instead.
 
 ### Check both forms before export
 
@@ -158,10 +161,16 @@ and material links. **Shared** counts the same path once. **Separate** means the
 other form has its own file. Choose an **Untouched** or **Excluded** link to open
 that form and inspect the exact slot in Assembly. This does not add it to the tray.
 
-**No binding** means the other form has no matching slot in the surfaces checked.
-**Unknown** means a reference was unavailable or there were several possible
-matches. Check those forms directly. Effects, runtime changes and separate mods
-can still change what appears in game.
+**Missing binding** means the other form has no matching slot in the surfaces
+checked. **Unknown** means a reference was unavailable or several matches were
+possible. Check those forms directly. A separate file only qualifies for a
+paired edit when the row also says **Verified BaseTint pair**.
+
+**Included** marks a selected edit. **Excluded** is saved in the project but
+left out of this export. **Untouched** has no saved edit. You can export a
+verified Gameplay edit by itself. If a selected material requires a private
+image or a link to another project file, include the required path or restore
+the link before exporting. An unchanged installed texture can stay in the game.
 
 ### Make a texture private to one costume
 
@@ -451,9 +460,11 @@ baseline now** to record the current game files for your project. Each export
 also updates the baseline for the paths that actually made it into the mod.
 Skipped and unticked edits keep their previous comparison where one exists.
 
-After a game update, choose **Inspect changes** on the banner or reopen the
-radar from **Menu**. Open changed entries and check the game original before
-reapplying a change. A missing target may have moved. **Show untracked edits**
+The quick check at startup compares file information. After a game update,
+choose **Inspect changes** on the banner or reopen the radar from **Menu**
+to check the tracked links too. Open changed entries and compare the game
+original before reapplying an edit. A new user of the same image can change
+its scope. A missing target may have moved. **Show untracked edits**
 lists paths without a comparison. Newly added packages with no game original
 can stay untracked. A clean result only covers tracked files.
 
@@ -676,29 +687,50 @@ If several materials share the mask, choose the one you want. Hover over the
 little chain to see whether a texture is shared, opens a linked material or
 is needed by a material in the Mod tray.
 
-1. Open the Gameplay material and edit its colours, dye regions or sliders.
-   Compare with **Game original** or restore individual values if needed.
-2. When Atelier finds the same material in this skin’s **Lobby** folder,
-   **Also save to Lobby** is ticked. Untick it for a Gameplay-only edit.
-3. **Save changes** copies just the changed values that match in Lobby.
-   Check both paths in the Mod tray and tick both to export them together.
+1. Open the Gameplay material from Library or its surface in Model Studio.
+   Change the **BaseTint** colour. You can keep editing while Atelier checks
+   which material the Lobby model wears on that part.
+2. Check the file beside **Also save to Lobby**. The names can differ. For
+   example, Frostbite Femme’s Gameplay `Equip_04` and Lobby `Equip_02` use the
+   same equipment slot on the checked build. Atelier checks your installed files
+   each time. Expand the details to see the paths and the texture’s other users.
+3. Leave the box ticked to copy the changed red, green and blue components
+   when Atelier verifies the pair. Untick it to save Gameplay by itself.
+   A separate Lobby edit may need a decision. Compare each old and new value,
+   then choose **Keep Lobby**, **Replace reviewed fields** or **Cancel**.
+4. Choose **Save changes**. **Undo paired save** restores both files while
+   the offer is active and both edits are still current. Tick both files in
+   the Mod tray if you want both in the export.
+
+Atelier currently pairs the global **BaseTint** on verified common body
+materials with the same base colour image. It preserves the fourth component
+on each side. If other fields or a different shader prevent transfer, review
+the explanation. **Open Lobby material** opens an exact counterpart for
+inspection when one is known. Finish or discard your draft before switching.
+
+**Edit shared file** changes the file used by both forms. **Edit this file**
+also saves one file, which can affect every costume using it. If the check
+was interrupted, choose **Check again** before relying on its scope. A changed
+project, model or saved value can invalidate a review. Check the new values
+before trying again.
 
 Textured materials need the model with its original UV layout. Open
 **Model Studio** in Assembly, select a verified material surface and choose
 **Isolate material preview**. When several parts share the material, click
-the exact part first. **Restore view** brings back the whole model without
-changing the camera or your edits. A material without a verified model
-binding cannot be isolated this way.
+the exact part first or select its section in Assembly with the keyboard.
+**Restore view** or Escape brings back the whole model without changing the
+camera or your edits. A material without a verified model binding cannot be
+isolated this way.
 
 The standalone material editor reports when it cannot show a verified
-preview. A sphere is reserved for verified property-only materials; no
-such recipe is established in this release. If a preview fails to load
+preview. Textures need the model’s UV layout. No property-only shader
+currently qualifies for a sphere. If a preview fails to load
 and offers **Retry preview**, you can retry without saving. Preview lighting
 and shading can differ from the game.
 
-Editing the Lobby file directly leaves Gameplay alone. Restoring game defaults,
-replacing a material, assigning a texture and changing the dye switch apply
-only to the material you have open.
+Editing a Lobby file directly, restoring game defaults, replacing a material,
+assigning a texture or changing the dye switch acts on the open file.
+All surfaces that use that file may change.
 
 To paint the whole texture, switch on **Paint the texture directly**.
 **Texture slots** opens below the switch. Choose **Use my own image…** next

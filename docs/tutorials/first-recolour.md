@@ -82,8 +82,10 @@ startup. Check the loader installation if you missed it.
 ## Where to go next
 
 If you’re editing a material, open the skin’s **Materials** folder and use
-the thumbnail colours to find the part. Leave **Also save to Lobby** ticked
-to copy matching changes when you save. [Check both materials before exporting](../USER_GUIDE.md#material-parameters).
+the thumbnail colours to find the part. For a verified **BaseTint** edit,
+check the Lobby filename beside **Also save to Lobby**. Leave the box ticked
+to copy the changed colour components when you save. If the file is shared,
+every part using it may change. [Check both materials before exporting](../USER_GUIDE.md#material-parameters).
 
 To keep matching colours together, open **Mod tray actions (…) → Linked
 colours** and name a swatch. Tick two saved regions, choose **Review changes**
