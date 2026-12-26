@@ -361,12 +361,23 @@ window.__showcase={
                      slot_name='MI_Hair_01', mapping_via='imports', hair_swap=True,
                      hair_stock_game_rel=hair['game_rel'], surface={}, textures={'BaseColor':path})
         requested = []
+        invalid = [
+            {'ok':False, 'error':'Fixture read failed'},
+            {'ok':True, **donor},
+            {'ok':True, **hair, 'material_error':'Fixture read failed'},
+            {'ok':True, **hair, 'surface':dict(hair['surface'], preview_omitted='Disabled game effect')},
+            {'ok':True, **hair, 'textures':{'BaseColor':path}},
+            {'ok':True, **hair, 'textures':{'OpacityMask':hair['textures']['OpacityMask']}},
+        ]
+        # A differently named opacity parameter is valid and must still supply the alpha map.
+        alias = dict(hair['textures'])
+        alias['AlphaMask'] = alias.pop('OpacityMask')
+        replies = iter([*invalid, {'ok':True, **hair, 'textures':alias}])
+
         def originals(route):
             rel = parse_qs(urlsplit(route.request.url).query)['game_rel'][0]
             requested.append(rel)
-            if rel == hair['game_rel'] and requested.count(rel) == 1:
-                return route.fulfill(json={'ok':False, 'error':'Fixture read failed'})
-            route.fulfill(json={'ok':True, **(hair if rel == hair['game_rel'] else donor)})
+            route.fulfill(json=next(replies) if rel == hair['game_rel'] else {'ok':True, **donor})
 
         tab.unroute(material_route)
         tab.route(material_route, lambda route: route.fulfill(json={'ok': True, 'materials': {'MI_Hair_01': donor}}))
@@ -378,16 +389,20 @@ window.__showcase={
         tab.locator('#viewport-showcase').click()
         if not tab.locator('#viewport-settings-menu').evaluate('el=>el.open'):
             tab.locator('#viewport-settings-menu > summary').click()
-        duo.click()
-        tab.wait_for_function("document.getElementById('viewport-status').textContent.includes('original hair')")
-        assert duo.get_attribute('aria-pressed') == 'false'
-        assert requested == [donor['game_rel'],hair['game_rel']], requested
+        for attempt in range(1, len(invalid) + 1):
+            with tab.expect_response(lambda response: '/api/material_original?' in response.url and
+                                     parse_qs(urlsplit(response.url).query)['game_rel'] == [hair['game_rel']]):
+                duo.click()
+            tab.wait_for_function("""document.getElementById('viewport-status').textContent.includes('original hair')
+                && document.getElementById('viewport-showcase-duo').textContent === 'Compare side by side'""")
+            assert duo.get_attribute('aria-pressed') == 'false'
+            assert requested == [donor['game_rel']] + [hair['game_rel']] * attempt, requested
         duo.click()
         tab.wait_for_function("document.getElementById('viewport-showcase-duo').textContent==='Single model'")
         assert tab.evaluate('__showcase.comparisonHair()') == {'masked':True, 'shadow':True}
-        assert requested == [donor['game_rel'],hair['game_rel'],hair['game_rel']], requested
+        assert requested == [donor['game_rel']] + [hair['game_rel']] * (len(invalid) + 1), requested
         assert not errors, errors
-        checks.append('Showcase with a hair swap refuses missing stock, retries the stock read and keeps the original mask and shadow')
+        checks.append('Showcase rejects missing, mismatched or incomplete stock hair, then retries with a verified mask and shadow')
 
         duplicate_model = comparison_model()
         duplicate_model['materials'] = [

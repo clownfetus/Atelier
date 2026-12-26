@@ -920,12 +920,19 @@ export function createViewportInspection(api) {
   async function readOriginalSet({data, byName}, destination, owned, stock) {
     const stamp = revision;
     const load = (url, slot) => loadTexture(url, stamp, true, slot, owned);
+    // Stock rows also include retained face slots for shadow matching. Only
+    // the replaced slots need a complete original hair surface.
+    const current = stock ? api.materials().data : null;
     const reads = new Map(Object.keys(byName).filter(name => data[name]?.game_rel).map(name => {
       const {game_rel, preview_game_rel, mesh_game_rel, slot_name} = data[name];
       const materialPath = preview_game_rel || game_rel;
       const read = api.fetch(`/api/material_original?game_rel=${encodeURIComponent(materialPath)}`).then(r => r.json())
         .then(result => {
           if (!result.ok) throw Error(result.error || 'Original material unavailable');
+          if (current?.[name]?.hair_swap && (result.game_rel !== materialPath || result.material_error ||
+              result.preview_omitted || result.surface?.preview_omitted)) {
+            throw Error('Cannot verify the original hair material.');
+          }
           return {...result, mesh_game_rel, slot_name, hair_swap:!!data[name].hair_swap};
         });
       return [name, read];
@@ -952,6 +959,14 @@ export function createViewportInspection(api) {
       if (stamp !== revision) throw new DOMException('Preview changed', 'AbortError');
       if (!stock) originalProof.set(name, {colors: result.colors || [], scalars: result.scalars || []});
       const tex = result.textures || {}, roles=api.textureRoles(result);
+      const opacity = previewOpacityMap(result, roles).path;
+      if (current?.[name]?.hair_swap) {
+        const masked = /^(?:BLEND_)?Masked$/i.test(result.surface?.blend_mode);
+        if (typeof roles.basecolor !== 'string' || !roles.basecolor.trim() ||
+            (masked && (typeof opacity !== 'string' || !opacity.trim() || opacity !== roles.opacity))) {
+          throw Error('Missing original hair colour or mask.');
+        }
+      }
       const detail = characterSurfaceDetails(result, roles);
       const effectMaps = Object.entries(previewEffects(result)?.maps || {});
       const materialPath = encodeURIComponent(info.preview_game_rel || info.game_rel);
@@ -964,7 +979,7 @@ export function createViewportInspection(api) {
         : tex.DyeingTexture && !result.inherited_textures?.DyeingTexture
         ? load(`/api/dye_texture?game_rel=${materialPath}&original=1`)
         : originalMap(roles.basecolor, 'map'),
-        emissive, originalMap(previewOpacityMap(result, roles).path, 'alphaMap'),
+        emissive, originalMap(opacity, 'alphaMap'),
         originalMap(detail.normal, 'normalMap', '&max_dim=1024'),
         originalMap(shadows.get(name)?.path, 'aoMap', '&max_dim=1024'),
         originalMap(detail.orm, 'roughnessMap', '&max_dim=1024'),
