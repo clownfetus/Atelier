@@ -331,3 +331,64 @@ class HairMaterialTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.review(token=self.remember(missing=STRANDS))
         self.read.assert_not_called()
+
+
+class HairRouteTests(unittest.TestCase):
+    """A queued fit must never escape a cancelled or failed colour review."""
+
+    def setUp(self):
+        from bottle import Bottle
+        from types import SimpleNamespace
+        from atelier.web import routes_mesh_blender
+        from atelier.handlers import hair_materials
+        self.app = Bottle()
+        self.body = {'game_rel': TARGET, 'donor': DONOR, 'parts': ['hair-1', 'strands']}
+        self.enterContext(patch.object(routes_mesh_blender, 'request', SimpleNamespace(json=self.body)))
+        self.resolve = object()
+        runtime = SimpleNamespace(_submit_job=lambda _kind, _title, job: job(None),
+                                  _viewport_material_payload=self.resolve, jobs=jobs)
+        routes_mesh_blender.register(self.app, runtime)
+        self.preview = next(route.callback for route in self.app.routes if route.rule == '/api/hair_swap/preview')
+        self.validation = {'hair_swap': True, 'lods': 4}
+        result = {'ok': True, 'validation': self.validation, 'fit_token': 'test-fit', 'state': 'fit-preview'}
+        self.find = self.enterContext(patch.object(hair_swap, 'find_fit', return_value=result.copy()))
+        self.pick = self.enterContext(patch.object(hair_swap, 'preview_selection', return_value=result.copy()))
+        self.review = self.enterContext(patch.object(hair_materials, 'review', return_value={STRANDS: {'slot_name': STRANDS}}))
+        self.discard = self.enterContext(patch.object(meshfit_preview, 'discard'))
+
+    def test_both_modes_attach_materials_separately_from_the_saved_validation(self):
+        for automatic in (False, True):
+            self.body['find_fit'] = automatic
+            result = self.preview()
+            self.assertEqual(result['hair_materials'], self.review.return_value)
+            self.assertEqual(result['validation'], {'hair_swap': True, 'lods': 4})
+            self.review.assert_called_once_with('test-fit', self.resolve)
+            self.review.reset_mock()
+        self.pick.assert_called_once_with(TARGET, DONOR, self.body['parts'])
+        self.find.assert_called_once_with(TARGET)
+        self.discard.assert_not_called()
+
+    def test_blocked_fit_retains_the_exact_recovery_parts(self):
+        blocked = {'ok': False, 'retry_parts': ['hair-1'], 'error': 'Unsuitable outline'}
+        self.pick.return_value = blocked
+        self.assertEqual(self.preview(), blocked)
+        self.review.assert_not_called()
+        self.discard.assert_not_called()
+
+    def test_failed_material_review_cannot_leak_filenames_or_leave_a_usable_fit(self):
+        self.review.side_effect = OSError('private local paths')
+        with self.assertRaisesRegex(ValueError, 'Preview') as err:
+            self.preview()
+        self.assertNotIn('private', str(err.exception))
+        self.discard.assert_called_once_with('test-fit')
+
+    def test_cancel_is_preserved_even_if_an_expired_token_was_already_discarded(self):
+        self.review.side_effect = jobs.Cancelled()
+        self.discard.side_effect = ValueError('expired')
+        with self.assertRaises(jobs.Cancelled):
+            self.preview()
+        self.discard.assert_called_once_with('test-fit')
+
+
+if __name__ == '__main__':
+    unittest.main()
