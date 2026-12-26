@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import re
 import threading
 
 from atelier import config
@@ -98,22 +99,26 @@ def _fingerprints(store, paths, stamp):
     return {path: list(value) for path, value in found.items()}
 
 
-def _relationships(targets):
-    """Bound the reader to one shell of package-store links around saved edits."""
+def _relationships(targets, lookup):
+    """Prove the directory before using absence, then read one shell of links."""
     from atelier import asset_evidence, jobs, material_owners
     wanted = {path for path, row in targets.items() if row['file_type'] in ('mesh', 'material', 'texture')}
-    if not wanted:
-        return
     for path in wanted:
         targets[path]['evidence'] = {'outcome': 'partial'}
     if len(wanted) > _LIMIT:
-        return
+        return False
     try:
         generation = asset_evidence.generation()
         stamp = material_owners.installation()
         store = material_owners.stock(stamp)
+        if store.lookup is not lookup or not store.directory_complete:
+            return False
+        if not wanted:
+            return True
+        if not config.USMAP:
+            return False
         references = asset_evidence.references_many(sorted(wanted), generation)
-        mapping = asset_evidence._file_hash(config.USMAP) if config.USMAP else None
+        mapping = asset_evidence._file_hash(config.USMAP)
         paths, edges = set(), {}
         for path in sorted(wanted):
             jobs.checkpoint()
@@ -140,7 +145,7 @@ def _relationships(targets):
                          for p, row in {**linked, **references}.items() if row.outcome == 'complete'}
         fingerprints = _fingerprints(store, paths, stamp)
         if stamp != material_owners.installation() or generation != asset_evidence.generation():
-            return
+            return False
         for path, (inputs, users) in edges.items():
             if all(p in fingerprints and p in users_by_path for p in (path, *inputs, *users)):
                 targets[path]['evidence'] = {
@@ -149,18 +154,26 @@ def _relationships(targets):
                     'users': {p: fingerprints[p] for p in users},
                     'link_users': {p: users_by_path[p] for p in (*inputs, *users)},
                 }
+        return True
     except (ValueError, OSError, RuntimeError, LookupError, OverflowError):
         # A partial graph cannot replace a known baseline or certify a removal.
-        return
+        return False
 
 
 def snapshot_targets(items: list[str], *, paks_dir: str | Path | None = None, lookup: dict | None = None,
                      quiet=False) -> dict:
     """Capture the installed relationships, or metadata for a supplied offline directory."""
+    return _snapshot(items, paks_dir, lookup, quiet)[0]
+
+
+def _snapshot(items, paks_dir, lookup, quiet):
+    """Keep the lookup used for this snapshot and its completeness together."""
     installed = lookup is None and paks_dir is None
+    incomplete = False
     if lookup is None:
-        from atelier.index import index_lookup
+        from atelier.index import index_lookup, index_warnings
         lookup = index_lookup()
+        incomplete = not lookup or bool(index_warnings())
     if paks_dir is None:
         paks_dir = config.PAKS
 
@@ -185,9 +198,9 @@ def snapshot_targets(items: list[str], *, paks_dir: str | Path | None = None, lo
             "mtime_ns": mtime_ns,
             "file_type": infer_file_type(rel),
         }
-    if installed and not quiet and targets and paks_dir:
-        _relationships(targets)
-    return targets
+    if installed and items and not quiet and not incomplete:
+        incomplete = not _relationships(targets, lookup)
+    return targets, lookup, incomplete
 
 
 def load_baseline(project_dir: str | Path) -> dict | None:
@@ -212,10 +225,8 @@ def record_baseline(
     merge: bool = False,
 ) -> dict:
     """A reviewed baseline replaces the set. An export updates only its built targets."""
-    targets = snapshot_targets(items, paks_dir=paks_dir, lookup=lookup)
-    from atelier.index import index_warnings
-    if ((lookup is None and index_warnings())
-            or any(row.get('evidence', {}).get('outcome') == 'partial' for row in targets.values())):
+    targets, _, incomplete = _snapshot(items, paks_dir, lookup, False)
+    if incomplete or any(row.get('evidence', {}).get('outcome') == 'partial' for row in targets.values()):
         raise ValueError('The game file check is incomplete. Refresh the game index and try again.')
     with project_transaction():
         previous = load_baseline(project_dir) if merge else None
@@ -229,7 +240,42 @@ def record_baseline(
         return payload
 
 
-def _impact(rel, old, now, lookup, *, quiet):
+def _valid_evidence(data):
+    """A saved 'complete' label cannot substitute for the details we compare."""
+    from atelier import asset_evidence
+
+    def digest(value, size=64):
+        return isinstance(value, str) and len(value) == size and re.fullmatch('[0-9a-f]+', value)
+
+    def fingerprint(row):
+        return (isinstance(row, list) and len(row) == 4
+                and all(isinstance(value, str) and value for value in row[:2])
+                and digest(row[2], 16) and digest(row[3]))
+
+    if (not isinstance(data, dict) or data.get('outcome') != 'complete'
+            or not digest(data.get('mapping')) or not fingerprint(data.get('target'))):
+        return False
+    for name in ('inputs', 'users', 'link_users'):
+        links = data.get(name)
+        valid = digest if name == 'link_users' else fingerprint
+        if (not isinstance(links, dict) or len(links) > _LIMIT
+                or not all(asset_evidence._valid(p) and valid(row) for p, row in links.items())):
+            return False
+    return data['link_users'].keys() == data['inputs'].keys() | data['users'].keys()
+
+
+def _valid_target(rel, row):
+    if not isinstance(row, dict) or not isinstance(row.get('file_type'), str):
+        return False
+    container = row.get('container')
+    return (isinstance(container, str) and container not in ('.', '..')
+            and re.fullmatch(r'[^\\/:\x00-\x1f]+', container)
+            and row.get('path') in (rel, rel+'.uasset', rel+'.umap')
+            and isinstance(row.get('mount'), str)
+            and all(type(row.get(k)) is int for k in ('size', 'mtime_ns')))
+
+
+def _impact(rel, old, now, lookup, *, quiet, incomplete):
     """Return the first actionable difference, without inferring a replacement."""
     if now['path'] not in (rel, rel+'.uasset', rel+'.umap'):
         return 'spelling_changed', rel, 'The exact game path now has different spelling'
@@ -237,14 +283,16 @@ def _impact(rel, old, now, lookup, *, quiet):
         return 'mount_changed', rel, 'The content mount changed'
     if old.get('container') != now['container']:
         return 'winner_changed', rel, f"Overridden by a newer patch container ({now['container']})"
+    if incomplete:
+        return 'unknown_stock', rel, 'The installed links could not be checked completely'
     before = old.get('evidence') or {}
     after = now.get('evidence') or {}
-    if not quiet and before.get('outcome') == 'complete':
-        from atelier.index import index_warnings
-        if not index_warnings():
-            for path in before['inputs']:
-                if not _resolve_entry(path, lookup):
-                    return 'input_missing', path, 'A previously imported package is missing'
+    if not quiet and ('evidence' in old or 'evidence' in now):
+        if not _valid_evidence(before):
+            return 'unknown_baseline', rel, 'The previous reading is incomplete'
+        for path in before['inputs']:
+            if not _resolve_entry(path, lookup):
+                return 'input_missing', path, 'A previously imported package is missing'
         if after.get('outcome') != 'complete':
             return 'unknown_stock', rel, 'The installed links could not be checked completely'
         if before['mapping'] != after['mapping']:
@@ -289,18 +337,14 @@ def scan_project(
             "needs_attention": False,
             "changed": [],
             "removed": [],
+            "outcome": "unverified",
             "unchanged_count": len(clean_items),
             "tracked_count": 0,
             "untracked_count": len(clean_items),
             "summary": "No baseline recorded yet. Export once or click Record baseline to start tracking game updates.",
         }
 
-    current = snapshot_targets(clean_items, paks_dir=paks_dir, lookup=lookup, quiet=quiet)
-    incomplete = False
-    if lookup is None:
-        from atelier.index import index_lookup, index_warnings
-        lookup = index_lookup()
-        incomplete = bool(index_warnings())
+    current, lookup, incomplete = _snapshot(clean_items, paks_dir, lookup, quiet)
     base_targets = baseline.get("targets") or {}
     changed = []
     removed = []
@@ -309,11 +353,19 @@ def scan_project(
     unverified = []
 
     for rel in clean_items:
-        old = base_targets.get(rel)
-        if old is None:
+        if rel not in base_targets:
             untracked.append(rel)
             continue
+        old = base_targets[rel]
         now = current.get(rel)
+        if not _valid_target(rel, old):
+            unverified.append(rel)
+            changed.append(dict(game_rel=rel, name=rel.rsplit('/', 1)[-1], path=rel,
+                                file_type=infer_file_type(rel), risk='high', code='unknown_baseline',
+                                old_container='', new_container=(now or {}).get('container', ''),
+                                reason='The previous game file reading is incomplete.',
+                                advice='Check this edit against the installed files, then record a new baseline.'))
+            continue
         ft = old.get("file_type") or infer_file_type(rel)
         risk, advice = _RISK_BY_TYPE.get(ft, ("medium", "Inspect this asset and re-export."))
         name = rel.rsplit("/", 1)[-1]
@@ -337,12 +389,13 @@ def scan_project(
                 "new_container": "",
             })
             continue
-        if not quiet and 'evidence' in now and 'evidence' not in old:
-            unverified.append(rel)
-        if impact := _impact(rel, old, now, lookup, quiet=quiet):
+        if impact := _impact(rel, old, now, lookup, quiet=quiet, incomplete=incomplete):
             code, path, reason = impact
             if code == 'unknown_stock':
                 advice = 'Refresh the game index and check the installed files again.'
+            elif code == 'unknown_baseline':
+                unverified.append(rel)
+                advice = 'Check this edit against the installed files, then record a new baseline.'
             changed.append({
                 "game_rel": rel,
                 "code": code,

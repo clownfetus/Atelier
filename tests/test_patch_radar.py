@@ -232,6 +232,56 @@ class SimulatedPatch(unittest.TestCase):
         self.assertEqual(result['outcome'], 'partial')
         self.assertIn(self.owner, result['unverified'])
 
+    def test_invalid_relationship_data_never_counts_as_an_unchanged_or_missing_package(self):
+        path = patch_radar._baseline_path(self.proj)
+        original = path.read_text()
+        for field, bad in (('target', []), ('mapping', False), ('inputs', []), ('users', None),
+                           ('inputs', {'../unrelated': []}), ('link_users', {})):
+            with self.subTest(field=field):
+                record = json.loads(original)
+                record['targets'][self.owner]['evidence'][field] = bad
+                path.write_text(json.dumps(record))
+                result = patch_radar.scan_project(self.proj, self.items)
+                self.assertEqual(result['outcome'], 'partial', result)
+                self.assertEqual(result['unchanged_count'], 1)
+                self.assertEqual(result['removed'], [])
+                self.assertIn(self.owner, result['unverified'])
+                self.assertNotIn('../unrelated', json.dumps(result))
+                self.assertEqual(patch_radar.load_baseline(self.proj), record)
+
+    def test_an_unindexed_patch_cannot_authorise_a_new_baseline(self):
+        _utoc(self.paks/'update_P.utoc', [(9, 'Other/T_Late', ())], identity=10)
+        report = patch_radar.scan_project(self.proj, self.items)
+        self.assertEqual(report['outcome'], 'partial', report)
+        self.assertFalse(report['removed'])
+        with self.assertRaises(ValueError):
+            patch_radar.record_baseline(self.proj, self.items)
+        self.assertEqual(patch_radar.load_baseline(self.proj), self.before)
+
+    def test_malformed_baseline_rows_cannot_be_presented_as_verified_changes(self):
+        path = patch_radar._baseline_path(self.proj)
+        original = path.read_text()
+        for value in (None, [], {}, {'file_type': []}, {'container': '../unrelated'}):
+            with self.subTest(row=value):
+                record = json.loads(original)
+                record['targets'][self.owner] = value
+                path.write_text(json.dumps(record))
+                report = patch_radar.scan_project(self.proj, self.items)
+                self.assertEqual(report['outcome'], 'partial', report)
+                self.assertEqual(report['unchanged_count'], 1)
+                self.assertIn(self.owner, report['unverified'])
+                self.assertNotIn('../unrelated', json.dumps(report))
+
+    def test_empty_or_unavailable_mapping_cannot_certify_relationships(self):
+        for unavailable in (None, str(self.paks/'missing.usmap')):
+            with self.subTest(mapping=unavailable), patch.object(config, 'USMAP', unavailable):
+                report = patch_radar.scan_project(self.proj, self.items)
+                self.assertEqual(report['outcome'], 'partial', report)
+                self.assertEqual(report['removed'], [])
+                with self.assertRaises(ValueError):
+                    patch_radar.record_baseline(self.proj, self.items)
+                self.assertEqual(patch_radar.load_baseline(self.proj), self.before)
+
     def test_a_baseline_link_cannot_alias_other_project_data(self):
         baseline = patch_radar._baseline_path(self.proj)
         alias = self.root/'unrelated.json'
