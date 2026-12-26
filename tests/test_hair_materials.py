@@ -116,6 +116,18 @@ class HairMaterialTests(unittest.TestCase):
         self.assertFalse(Path(config.project_base(TARGET) + '.mesh.json').exists())
         self.assertFalse(Path(config.project_base(TARGET) + '.mesh.glb').exists())
 
+    def test_undyed_donor_matches_studio_and_cannot_change_after_the_review(self):
+        from atelier.web import material_edits
+        project_meta.set_asset_opts(self.root, MAIN, {'dye_off': True})
+        reviewed = self.review()
+        self.assertTrue(reviewed[CUT]['dye_off'])
+        self.assertFalse(reviewed[STRANDS].get('dye_off'))
+        studio = material_edits.read(MAIN, material.read_material)
+        self.assertTrue(studio['dye_off'])
+        project_meta.set_asset_opts(self.root, MAIN, {'dye_off': False})
+        self.assertFalse(material_edits.read(MAIN, material.read_material).get('dye_off'))
+        self.assert_rejected()
+
     def test_exact_review_and_unchanged_publish(self):
         self.custom()
         png = self.write(PAINT)

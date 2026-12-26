@@ -113,15 +113,16 @@ function check(materials, options={}) {
   assert.match(main.customProgramCacheKey(),/hair-shadow-average/);
   summary.dispose();
 }
-{
+for (const dyeOff of [true, false]) {
   const info = binding(cut,{...paint,DyeingTexture:texture('Regions')});
-  Object.assign(info,{dyeable:true,dye_ver:'dye1'});
+  Object.assign(info,{dyeable:true,dye_ver:'dye1',dye_off:dyeOff});
   const f = check({[cut]:info});
   const summary = await f.ready;
   const map = f.hits.find(h=>h.slot==='map').parsed;
   assert.equal(map.pathname,'/api/dye_texture');
   assert.equal(map.searchParams.get('game_rel'),info.game_rel);
   assert.equal(map.searchParams.get('v'),'dye1');
+  assert.equal(map.searchParams.get('dye_off'),dyeOff?'1':null);
   assert.equal(summary.painted,1);
   summary.dispose();
 }

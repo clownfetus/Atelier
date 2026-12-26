@@ -132,8 +132,9 @@ def _resolve_materials(review, bindings, target, resolve):
         # Bracket the entire batch once, including parent-only colours and scalars.
         jobs.checkpoint()
         try:
-            review.materials[path] = material_edits.revision(path, stock=review.stock).key
-            return material.read_material(path, cache_only=True)
+            opening = material_edits.revision(path, stock=review.stock)
+            review.materials[path] = opening.key
+            return {**material.read_material(path, cache_only=True), **opening.preview_options()}
         except _READ_ERRORS:
             raise _MissingMaterial from None
 

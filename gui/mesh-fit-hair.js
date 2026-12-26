@@ -3,7 +3,7 @@
 // that still occupy the target's original slot.
 import * as THREE from 'three';
 import {applyEmissive, applyHairShadowShader, applySurface, characterSurfaceDetails, hairShadowShaderKey,
-  hairShadowSources, preparePreviewTexture, previewBaseIdx, previewOpacityMap, previewPaintTint, previewTextureUrl}
+  hairShadowSources, preparePreviewTexture, previewBaseIdx, previewOpacityMap, previewPaintTint, previewTextureUrl, dyeTextureUrl}
   from './viewport-materials.js';
 import {createGalleryShading, galleryShade, studioHighlights} from './viewport-gallery.js';
 
@@ -42,7 +42,7 @@ function inputsFor(info, slot, path) {
   if (!paint) return null;
   if (info.dyeable) {
     if (!info.textures.DyeingTexture || info.inherited_textures?.DyeingTexture) return null;
-    paint = '/api/dye_texture?game_rel=' + encodeURIComponent(info.game_rel) + '&v=' + encodeURIComponent(info.dye_ver || '0') + '&size=1024';
+    paint = dyeTextureUrl(info, info.game_rel) + '&size=1024';
   }
   const mask = previewOpacityMap(info, roles);
   const alpha = mask.path && inputUrl(info, mask.role, mask.path);

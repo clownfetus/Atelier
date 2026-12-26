@@ -21,6 +21,10 @@ class Revision:
     document_key: str
     options: dict
 
+    def preview_options(self):
+        # The option stages a neutral mask without changing the MI parameters.
+        return {'dye_off': True} if self.options.get('dye_off') else {}
+
     def verify(self, *, stock=None):
         if revision(self.path, stock=stock).key != self.key:
             raise ValueError(_CHANGED)
@@ -128,4 +132,4 @@ def read(game_rel, reader, *, stock=None):
     before = revision(game_rel, stock=stock)
     result = reader(game_rel, cache_only=True)
     before.verify(stock=stock)
-    return {**result, 'edit_revision': before.key}
+    return {**result, **before.preview_options(), 'edit_revision': before.key}

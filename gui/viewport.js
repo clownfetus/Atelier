@@ -17,7 +17,7 @@ import { createViewportAnimation } from './viewport-animation.js';
 import { staticAssetAngles } from './viewport-asset-angles.js';
 import { createViewportFloor, paintNorthScan } from './viewport-effects.js';
 import { galleryShade, studioHighlights } from './viewport-gallery.js';
-import { textureRoles, previewBaseIdx, previewTextureUrl, capeLiningSlot, characterSurfaceDetails, eyePreviewSize, applyPreviewOrm, discardParallelTangents, addLunaEyeAtlasUV, repairCollapsedPreviewNormals, addArcanaForearmWeights, applyYggrootGemColours, loadYggrootRuneAtlas, previewPaintTint, previewOpacityMap, translucentPreview, previewEffects, translucentTextureSlot, applyEyeOverlay, hairShadowSources, isHairSlot, hasShadowUV, preparePreviewTexture, applySurface, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
+import { textureRoles, previewBaseIdx, previewTextureUrl, dyeTextureUrl, capeLiningSlot, characterSurfaceDetails, eyePreviewSize, applyPreviewOrm, discardParallelTangents, addLunaEyeAtlasUV, repairCollapsedPreviewNormals, addArcanaForearmWeights, applyYggrootGemColours, loadYggrootRuneAtlas, previewPaintTint, previewOpacityMap, translucentPreview, previewEffects, translucentTextureSlot, applyEyeOverlay, hairShadowSources, isHairSlot, hasShadowUV, preparePreviewTexture, applySurface, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
 import { loadWarlockStar } from './viewport-warlock.js';
 import { loadStrangeWristRings } from './viewport-strange.js';
 import { loadTorchFlames } from './viewport-torch.js';
@@ -2286,7 +2286,7 @@ async function loadMaterialSet(skinId, load, additions=null) {
     } else if (info.dyeable) {
       const materialSource = info.preview_game_rel || info.game_rel;
       queueTexture(name, tex.BaseColor || materialSource, 'map', info.dye_ver || '0',
-        `/api/dye_texture?game_rel=${encodeURIComponent(materialSource)}&v=${encodeURIComponent(info.dye_ver || '0')}`,
+        dyeTextureUrl(info, materialSource),
         () => {
           if (selectedMaterial === name || !selectedMaterial && info.game_rel === warmNative) nativeRegions.sourceLoaded(name, info, !selectedMaterial);
         });
@@ -2894,7 +2894,8 @@ function dyeRebakeMesh(matName, {immediate=false}={}) {
     try {
       const r = await materialFetch(d.eye_preview ? '/api/eye_preview' : '/api/dye_preview', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ game_rel: d.game_rel, size: d.eye_preview ? eyePreviewSize : 1024, overrides: d.eye_preview ? edited[matName] || {} : _dyeOverridesFor(matName) }),
+        body: JSON.stringify({ game_rel: d.game_rel, size: d.eye_preview ? eyePreviewSize : 1024,
+          ...(!d.eye_preview && d.dye_off ? {dye_off:true} : {}), overrides: d.eye_preview ? edited[matName] || {} : _dyeOverridesFor(matName) }),
       }, load);
       if (!r.ok) return;
       blobUrl = URL.createObjectURL(await r.blob());
@@ -2922,12 +2923,12 @@ async function dyeDownloadMesh(matName) {
   try {
     const r = await projectFetch('/api/dye_download', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ game_rel: d.game_rel, size: 2048, overrides: _dyeOverridesFor(matName) }),
+      body: JSON.stringify({ game_rel: d.game_rel, size: 2048, dye_off:!!d.dye_off, overrides: _dyeOverridesFor(matName) }),
     });
     if (!r.ok) return;
     const u = URL.createObjectURL(await r.blob());
     const a = document.createElement('a');
-    a.href = u; a.download = materialLabel(matName).replace(/[^a-z0-9_-]/gi,'_') + '_dyed.png';
+    a.href = u; a.download = materialLabel(matName).replace(/[^a-z0-9_-]/gi,'_') + (d.dye_off ? '_undyed.png' : '_dyed.png');
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(u), 8000);
   } catch (e) { /* ignore */ }
@@ -3688,7 +3689,7 @@ async function hotReloadTexture(gameRel, ver, project, fromRecolour = false) {
       info.dye_ver = stamp;
       const materialSource = info.preview_game_rel || info.game_rel;
       jobs.push(applyMatTexture(name, tex.BaseColor || materialSource, 'map', stamp,
-        `/api/dye_texture?game_rel=${encodeURIComponent(materialSource)}&v=${encodeURIComponent(stamp)}`));
+        dyeTextureUrl(info, materialSource, stamp)));
       updatedSlot = true;
     } else if (matches(roles.basecolor)) {
       info.tex_ver = {...(info.tex_ver || {}), [roles.basecolor]: stamp};

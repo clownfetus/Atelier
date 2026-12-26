@@ -665,6 +665,11 @@ export function previewBaseIdx(info, colors = info.colors) {
   return pickBaseIdx(colors, paintedHellfire);
 }
 
+export function dyeTextureUrl(info, source, stamp = info.dye_ver || '0') {
+  return '/api/dye_texture?game_rel=' + encodeURIComponent(source) + '&v=' + encodeURIComponent(stamp)
+    + (info.dye_off ? '&dye_off=1' : '');
+}
+
 export function previewTextureUrl(info, role, path, param) {
   const url = info.texture_roles?.[role] === path && info.texture_urls?.[role];
   if (url || !info.texture_sources?.length) return url || undefined;
