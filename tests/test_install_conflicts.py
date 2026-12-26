@@ -426,6 +426,22 @@ class Install(unittest.TestCase):
                 self.assertEqual(wwise_pak.PakReader(folder/(stem+'.pak')).read_file('Marvel/Content/WwiseAudio/123.wem'),
                                  b'synthetic')
 
+    def test_export_guard_rejects_in_place_change_with_restored_size_and_time(self):
+        name = 'Reviewed.pak'
+        target = self.export / name
+        target.write_bytes(b'original')
+        stamp = target.stat()
+        with patch.object(routes, 'ASSETS_MODS', str(self.export)):
+            review = routes._replacement_stamps(str(self.export), [name])
+            guard = routes._export_guard({'export_check': routes._replacement_check(str(self.export), review)}, [name])
+            guard()
+            target.write_bytes(b'preserve')
+            os.utime(target, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+            self.assertEqual(target.stat().st_mtime_ns, stamp.st_mtime_ns)
+            with self.assertRaisesRegex(ValueError, 'changed'):
+                guard()
+            self.assertEqual(target.read_bytes(), b'preserve')
+
     def test_unreviewed_or_changed_companions_are_never_removed(self):
         from atelier.mod_inputs import publish_mod
         pak, toc, payload = self.files

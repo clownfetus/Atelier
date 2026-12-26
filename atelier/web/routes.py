@@ -2045,8 +2045,20 @@ def _install_path_key(path):
 
 
 def _file_stamp(path):
+    from hashlib import file_digest
+    from atelier.index import file_stamp
+    from atelier.mod_inputs import _regular_file
+
     info = os.lstat(path)
-    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+    identity = info.st_ctime_ns
+    if _regular_file(info):
+        # Windows st_ctime may only record creation. Use the change time from
+        # the open handle, including for a same-size edit with a restored mtime.
+        _, _, identity = file_stamp(path, info)
+        if identity is None:
+            with open(path, 'rb') as stream:
+                identity = file_digest(stream, 'sha256').hexdigest()
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, identity)
 
 
 def _replacement_stamps(destination, names):
