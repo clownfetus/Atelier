@@ -395,9 +395,12 @@ def _added_links(path, kind, reviewed):
     from atelier import added_assets
     stamp = _added_revision(path, kind)
     if reviewed is not None:
-        if reviewed.get(path) != stamp:
+        receipt = reviewed.get(path)
+        if not receipt or receipt[0] != stamp:
             raise ValueError(_STALE)
-        return stamp, ()
+        # The package still has the same imports. Recheck its relevant
+        # targets without decoding it inside the publication guard.
+        return receipt
     with tempfile.TemporaryDirectory(prefix='atelier-pair-imports-') as folder:
         document = added_assets._read_package(stamp[1], folder)
         added_assets._export(document, path.rsplit('/', 1)[-1], kind)
@@ -431,6 +434,7 @@ def _project_users(rows, *, reviewed=None, consumers=None):
             if consumers is None:
                 raise _project_use_error(match)
             consumers.add(match)
+            return match
 
     def unreadable(error):
         raise error
@@ -450,9 +454,9 @@ def _project_users(rows, *, reviewed=None, consumers=None):
                 kind = _file(marker, document=True)['file_type']
                 if kind in ('mesh', 'material'):
                     path = marker.relative_to(root).as_posix()[:-len('.asset.json')]
-                    added[path], links = _added_links(path, kind, reviewed)
-                    for link in links:
-                        check(link)
+                    stamp, links = _added_links(path, kind, reviewed)
+                    relevant = {target for link in links if (target := check(link))}
+                    added[path] = stamp, tuple(sorted(relevant))
                     if kind == 'material':
                         extra_materials.add(name.casefold().removesuffix('.asset.json') + '.json')
             for name in files:

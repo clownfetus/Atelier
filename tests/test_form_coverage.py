@@ -239,6 +239,53 @@ class PairCoverage(unittest.TestCase):
         self.assertTrue(all(r['pair_decision']['action'] == 'block' and not r['pair_decision']['target']
                             for r in rows))
 
+    def added_mesh(self):
+        from atelier import added_assets
+        owner = 'Characters/1000/1000001/Meshes/SK_Extra'
+        identity = 'd' * 32
+        base = self.root / '.atelier/added-assets' / identity / 'SK_Extra'
+        base.parent.mkdir(parents=True)
+        base.with_suffix('.uasset').write_bytes(b'imports')
+        payload = base.with_suffix('.uexp')
+        payload.write_bytes(b'original')
+        marker = self.root / (owner + '.asset.json')
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text(json.dumps(dict(id=identity, file_type='mesh', version=1)))
+        target = self.game + '_Trim'
+        cooked = {'Exports': [{'ObjectName': 'SK_Extra', 'ClassIndex': -1}],
+                  'Imports': [{'ClassName': 'Class', 'ObjectName': 'SkeletalMesh'},
+                              {'ClassName': 'Package', 'ObjectName': '/Game/Marvel/' + target},
+                              {'ClassName': 'MaterialInstanceConstant', 'ObjectName': target.rsplit('/', 1)[1],
+                               'OuterIndex': -2}]}
+        return payload, self.enterContext(patch.object(added_assets, '_read_package', return_value=cooked))
+
+    def test_unchanged_cooked_mesh_import_only_blocks_the_surface_it_references(self):
+        from atelier.handlers import material_pairing
+        stock = self.two_surfaces()
+        payload, read = self.added_mesh()
+        rows = coverage(self.skin)['rows']
+        read.assert_called_once()
+        self.assertEqual([r['pair_decision']['code'] for r in rows], ['verified', 'project_users'])
+        for row in rows:
+            pair = row['gameplay'][0], row['lobby'][0]
+            exact = material_pairing.check(pair[0]['gameRel'], stock=stock, cells=pair)
+            self.assertEqual(row['pair_decision'], exact)
+        self.assertEqual(payload.read_bytes(), b'original')
+
+    def test_replacing_the_added_mesh_during_coverage_revokes_all_earlier_targets(self):
+        self.two_surfaces()
+        payload, read = self.added_mesh()
+        def change(path, *args):
+            if path == self.lobby + '_Trim':
+                payload.write_bytes(b'modified')
+            return self.pair.original(path, *args)
+        self.pair.read.side_effect = change
+        decisions = [r['pair_decision'] for r in coverage(self.skin)['rows']]
+        self.assertEqual(payload.read_bytes(), b'modified')
+        read.assert_called_once()
+        self.assertEqual(len(decisions), 2)
+        self.assertTrue(all(d['action'] == 'block' and not d['target'] and d['recovery'] for d in decisions))
+
     def test_one_hidden_slot_does_not_reassign_or_hide_a_verified_neighbour(self):
         self.two_surfaces()
         def hidden(mesh):
