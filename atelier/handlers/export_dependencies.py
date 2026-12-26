@@ -584,10 +584,15 @@ class Selection:
                         if custom:
                             if (current, target) in bundled:
                                 note(target, 'texture', included=True)
-                        elif self.hair_edit(target, 'texture'):
-                            if (current, target) not in project_links:
-                                exact_stock(target)
-                            note(target, 'texture')
+                            continue
+                        try:
+                            if self.hair_edit(target, 'texture'):
+                                if (current, target) not in project_links:
+                                    exact_stock(target)
+                                note(target, 'texture')
+                        except _READ_ERRORS + (StructError, SubprocessError):
+                            # The slot still overrides its parent. Keep checking the other images.
+                            note(current, 'unknown')
                     if incomplete:
                         # Preserve known direct inputs. Do not infer what the unreadable slot overrides.
                         note(current, 'unknown')

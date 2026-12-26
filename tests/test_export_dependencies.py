@@ -963,6 +963,35 @@ class Export(unittest.TestCase):
             dict(owner=MESH, donor=EXTERNAL, path=EXTERNAL, kind='unknown', selected=False)])
         reader.assert_called_once()
 
+    def test_uncertain_hair_image_cannot_hide_independent_omitted_or_selected_strands(self):
+        docs = {}
+        self.hair_swap(docs)
+        self.edit('T_Original.png', b'legacy file')
+        missing = BASE+'Textures/T_Absent'
+        self.edit(missing+'.png', b'changed stock')
+        for path in (STOCK, missing):
+            for reverse in (False, True):
+                slots = [('Noise', path), ('BaseColor', OTHER)]
+                docs[EXTERNAL] = donor_document(EXTERNAL, slots[::-1] if reverse else slots)
+                for selected in ([], [OTHER]):
+                    with self.subTest(path=path, reverse=reverse, selected=selected), \
+                            patch.object(asset_cache, 'by_name', return_value=None):
+                        result = self.review(MESH, *selected)
+                        self.assertEqual(result['action'], 'allow')
+                        self.assertCountEqual(result['hair_edits'], [
+                            dict(owner=MESH, donor=EXTERNAL, path=EXTERNAL, kind='unknown', selected=False),
+                            dict(owner=MESH, donor=EXTERNAL, path=OTHER, kind='texture', selected=bool(selected))])
+
+    def test_unverified_project_image_still_shadows_its_inherited_slot(self):
+        self.lobby.unlink()
+        self.hair_swap({EXTERNAL: donor_document(EXTERNAL, [('Noise', STOCK)], parent=LOBBY),
+                        LOBBY: donor_document(LOBBY, [('Noise', OTHER), ('BaseColor', STOCK)])})
+        self.edit('T_Original.png', b'unknown legacy owner')
+        with patch.object(asset_cache, 'by_name', return_value=None):
+            self.assertCountEqual(self.review(MESH)['hair_edits'], [
+                dict(owner=MESH, donor=EXTERNAL, path=p, kind='unknown', selected=False)
+                for p in (EXTERNAL, LOBBY)])
+
     def test_hair_unreadable_neighbour_cannot_hide_a_verified_texture(self):
         docs = {EXTERNAL: donor_document(EXTERNAL, [('BaseColor', OTHER)])}
         self.hair_swap(docs)
