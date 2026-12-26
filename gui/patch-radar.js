@@ -42,7 +42,10 @@
     if (project && project === dismissedProject) return;
     const summaryEl = document.getElementById('patch-radar-banner-summary');
     if (summaryEl) {
-      summaryEl.textContent = `${count} edited asset${count === 1 ? '' : 's'} changed in the latest game files.`;
+      const incomplete = data.outcome === 'partial' || data.outcome === 'unverified';
+      summaryEl.textContent = incomplete
+        ? data.summary || `${count} edited asset${count === 1 ? '' : 's'} to check.`
+        : `${count} edited asset${count === 1 ? '' : 's'} changed in the latest game files.`;
     }
     setBannerVisible(banner, true);
     window.lucide?.createIcons({ nodes: [banner] });

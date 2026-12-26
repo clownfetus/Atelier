@@ -288,6 +288,20 @@ class ShellTransitionsTest(unittest.TestCase):
         expect(page.locator('#patch-radar-banner')).to_be_hidden(timeout=1500)
         self.assertFalse(page.evaluate('AtelierPatchRadar.lastScan().needs_attention'))
 
+    def test_patch_radar_banner_distinguishes_a_quick_check_from_a_changed_asset(self):
+        page = self.page
+        page.set_content('<div id="patch-radar-banner" hidden><span id="patch-radar-banner-summary"></span></div>')
+        self.load_script('patch-radar.js')
+        for status, summary in [('unverified', 'File details changed. Check the affected links.'),
+                                ('partial', 'A required package could not be checked.')]:
+            page.evaluate("""data => {
+                window.atelierProject = () => 'Fixture';
+                window.atelierFetch = async () => ({json: async () => data});
+                return AtelierPatchRadar.checkQuiet();
+            }""", dict(ok=True, needs_attention=True, changed=[{'name': 'Fixture'}],
+                       outcome=status, summary=summary))
+            expect(page.locator('#patch-radar-banner-summary')).to_have_text(summary, timeout=1500)
+
     def test_patch_radar_banner_uses_banner_toggle_when_available(self):
         page = self.page
         page.set_content('<div id="patch-radar-banner" hidden><span id="patch-radar-banner-summary"></span></div>')
