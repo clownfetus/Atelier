@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+from threading import Event
 import unittest
 from unittest.mock import patch
 
@@ -301,6 +302,78 @@ class PairReview(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=2) as pool:
             results = [pool.submit(submit) for _ in range(2)]
         self.assertCountEqual([future.result() for future in results], [_DST, None])
+
+    def test_reopening_or_changing_selection_retires_the_previous_proposal(self):
+        first = self.review(_SRC, self.colors, {})
+        current = self.review(_SRC, self.colors, {}, selection=self.selection)
+        with self.assertRaises(ValueError):
+            self.save(first)
+        with self.assertRaises(ValueError):
+            self.review(_SRC, self.colors, {}, previous=current['review_id'])
+        with self.assertRaises(ValueError):
+            self.save(current)
+        self.assertFalse((self.root / (_DST + '.json')).exists())
+
+    def test_expired_cancelled_or_invalidated_proposals_do_not_save(self):
+        from atelier import jobs
+        from atelier.handlers import material_pairing
+        token = self.review(_SRC, self.colors, {})
+        with patch.object(material_pairing, 'monotonic', return_value=float('inf')), self.assertRaises(ValueError):
+            self.save(token)
+        token = self.review(_SRC, self.colors, {})
+        material_pairing.invalidate()
+        with self.assertRaises(ValueError):
+            self.save(token)
+        token = self.review(_SRC, self.colors, {})
+        cancelled = Event()
+        with jobs.cancellation_scope(cancelled), self.assertRaises(jobs.Cancelled):
+            self.save(token, before_publish=lambda *_: cancelled.set())
+        with self.assertRaises(ValueError):
+            self.save(token)
+        self.assertFalse((self.root / (_SRC + '.json')).exists())
+        self.assertFalse((self.root / (_DST + '.json')).exists())
+
+    def test_late_draft_does_not_replace_a_newer_proposal(self):
+        from atelier import config
+        first = self.review(_SRC, {}, {})
+        entered, release = Event(), Event()
+
+        def generation():
+            if not entered.is_set():
+                entered.set()
+                self.assertTrue(release.wait(10))
+            return self.fixture.stock.generation
+
+        def draft():
+            with config.project_context(str(self.root)):
+                return self.review(_SRC, {'BaseTint': [.8, .9, .82, 0]}, {}, previous=first['review_id'])
+
+        self.fixture.generation.side_effect = generation
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(draft)
+            try:
+                self.assertTrue(entered.wait(10))
+                current = self.review(_SRC, self.colors, {}, previous=first['review_id'])
+            finally:
+                release.set()
+            with self.assertRaises(ValueError):
+                pending.result(timeout=10)
+        self.assertEqual(self.save(current)['lobby_saved'], _DST)
+
+    def test_a_new_review_or_legacy_alias_during_publication_revokes_the_save(self):
+        for change in (lambda *_: self.review(_SRC, {}, {}), lambda *_: self.write('MI_Cloth', document(_DST))):
+            token = self.review(_SRC, self.colors, {})
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.save(token, before_publish=change)
+            self.assertFalse((self.root / (_SRC + '.json')).exists())
+            self.assertFalse((self.root / (_DST + '.json')).exists())
+
+    def test_non_finite_or_non_numeric_drafts_never_produce_a_ticket(self):
+        for number in (True, '1', None, 1e300, float('inf'), float('nan')):
+            with self.subTest(number=number):
+                result = self.review(_SRC, {'BaseTint': [number, 1, 1, 0]}, {})
+                self.assertEqual(result['action'], 'block')
+                self.assertFalse(result['review_id'])
 
     def test_discovery_and_changes_share_one_scan_and_no_project_writes(self):
         first = self.review(_SRC, {}, {}, selection=self.selection)

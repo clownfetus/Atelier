@@ -191,7 +191,8 @@ _READ_ERRORS = (AttributeError, IndexError, KeyError, OSError, OverflowError, Ru
 _lock = threading.RLock()
 _epoch = 0
 _documents = OrderedDict()
-_reviews = OrderedDict()
+_openings = OrderedDict()
+_reviews = {}
 
 
 def invalidate():
@@ -199,6 +200,7 @@ def invalidate():
     with _lock:
         _epoch += 1
         _documents.clear()
+        _openings.clear()
         _reviews.clear()
 
 
@@ -538,23 +540,30 @@ class _Review:
     proposal: _Proposal | None = None
 
 
-def _prune():
-    while _reviews:
-        oldest = next(iter(_reviews.values()))
-        if len(_reviews) <= 8 and oldest.expires > monotonic():
-            break
-        _reviews.popitem(last=False)
+def _begin(source):
+    """Retire earlier discoveries and in-flight saves for this project and source."""
+    handle = secrets.token_urlsafe(24)
+    scope = config.get_import_root(), source
+    with _lock:
+        _reviews.pop(_openings.pop(scope, None), None)
+        _openings[scope] = handle
+        if len(_openings) > 8:
+            _, old = _openings.popitem(last=False)
+            _reviews.pop(old, None)
+        for old, session in tuple(_reviews.items()):
+            if session.expires <= monotonic():
+                del _reviews[old]
+    return handle
 
 
-def _lookup(key, source, hint=None):
-    _prune()
-    if isinstance(key, str) and key:
-        for handle, session in _reviews.items():
-            proof = session.proof
-            if (key in (handle, session.ticket) and source == proof.rows[0].material
-                    and (hint is None or hint == proof.hint) and proof.revision[0] == config.get_import_root()):
-                return handle, session
-    raise ValueError(_STALE)
+def _lookup(key, source):
+    if not isinstance(key, str) or not key or not isinstance(source, str):
+        raise ValueError(_STALE)
+    handle = _openings.get((config.get_import_root(), source))
+    session = _reviews.get(handle)
+    if not session or key not in (handle, session.ticket) or session.expires <= monotonic():
+        raise ValueError(_STALE)
+    return handle, session
 
 
 def _public(decision):
@@ -587,32 +596,35 @@ def _describe(proof, proposal):
 def review(game_rel, colors, scalars, *, selection=None, previous=None):
     """Review a draft using an opaque, short-lived handle for this exact project."""
     try:
-        hint = _selection(game_rel, selection)
         if previous is None:
+            hint = _selection(game_rel, selection)
+            handle = _begin(game_rel)
             proof = _inspect(game_rel, hint)
-            handle = secrets.token_urlsafe(24)
             session = _Review(proof, monotonic() + 600)
             version = 0
         else:
             with _lock:
-                handle, session = _lookup(previous, game_rel, hint)
+                handle, session = _lookup(previous, game_rel)
                 session.version += 1
                 version = session.version
                 session.ticket, session.proposal = '', None
                 proof = session.proof
+                if _selection(game_rel, selection) != proof.hint:
+                    del _reviews[handle]
+                    raise ValueError(_STALE)
             _fresh(proof)
         proposal = _proposal(proof, colors, scalars)
         result = _describe(proof, proposal)
         jobs.checkpoint()
         with _lock:
             if (proof.epoch != _epoch or version != session.version or monotonic() >= session.expires
+                    or _openings.get((config.get_import_root(), game_rel)) != handle
                     or previous is not None and _reviews.get(handle) is not session):
                 raise ValueError(_STALE)
             if result['action'] in ('allow', 'review'):
                 if proposal.mask:
                     session.ticket, session.proposal = secrets.token_urlsafe(24), proposal
                 _reviews[handle] = session
-                _prune()
                 result['review_id'] = session.ticket or handle
         return result
     except _Blocked as error:
@@ -680,7 +692,7 @@ def _consume(source, colors, scalars, review_id, replace_lobby):
         if (decision.action != 'allow' or decision.target != proof.rows[1].material
                 or asset_evidence.revalidate(proof.stock) is not True):
             raise ValueError(_STALE)
-        return proof, actual
+        return handle, proof, actual
     except (_Blocked, *_READ_ERRORS) as error:
         raise ValueError(_STALE) from error
 
@@ -690,7 +702,7 @@ def save(game_rel, colors, scalars, *, review_id, replace_lobby, before_publish)
     from atelier import operations, storage
     root = config.get_import_root()
     with operations.project_use(root, write=True):
-        proof, proposed = _consume(game_rel, colors, scalars, review_id, replace_lobby)
+        handle, proof, proposed = _consume(game_rel, colors, scalars, review_id, replace_lobby)
         lobby = proof.rows[1].material
         with storage.project_transaction():
             try:
@@ -717,7 +729,7 @@ def save(game_rel, colors, scalars, *, review_id, replace_lobby, before_publish)
                 raise ValueError(_STALE) from error
             with _lock:
                 jobs.checkpoint()
-                if proof.epoch != _epoch:
+                if proof.epoch != _epoch or _openings.get((root, game_rel)) != handle:
                     raise ValueError(_STALE)
                 storage.publish_project_json(root, changes)
             return result
