@@ -10,6 +10,7 @@ import './viewport-skinning.js';
 import { createPreviewGltfLoader } from './viewport-preview-gltf.js';
 import { presentationClock } from './viewport-preparation.js';
 import { createViewportInspection } from './viewport-inspection.js';
+import { createSurfaceDetail, optionalSurfaceMaps } from './viewport-detail.js';
 import { createViewportIsolation } from './viewport-isolation.js';
 import { createViewportAnimation } from './viewport-animation.js';
 import { staticAssetAngles } from './viewport-asset-angles.js';
@@ -237,8 +238,14 @@ let sceneIntent = 0;
 let materialGeneration = 0, saving = false, viewportProject = '';
 const liveDyeTextures = new Map(), baselineMaps = new Map();
 let pbrDetailOn = false, pbrRevision = 0;
-const pbrOwnedTextures = new Set();
-const pbrMaterialDefaults = new WeakMap();
+const editedDetail = createSurfaceDetail({texture: materialTexture, renderer: () => renderer});
+
+function loadEditedDetail() {
+  const gen = generation, matGen = materialGeneration, project = viewportProject;
+  const entries = Object.entries(matData).map(([name, info]) => ({info, materials: matsByName[name]}));
+  return editedDetail.load(entries, false, () => pbrDetailOn && gen === generation &&
+    matGen === materialGeneration && project === viewportProject);
+}
 
 function clearPbrDetail() {
   invalidateFrame();
@@ -249,22 +256,8 @@ function clearPbrDetail() {
     status.replaceChildren();
     status.dataset.kind = 'info';
   }
-  for (const mats of Object.values(matsByName)) {
-    for (const m of mats) {
-      if (m.normalMap && pbrOwnedTextures.has(m.normalMap)) m.normalMap = null;
-      if (m.roughnessMap && pbrOwnedTextures.has(m.roughnessMap)) m.roughnessMap = null;
-      if (m.metalnessMap && pbrOwnedTextures.has(m.metalnessMap)) m.metalnessMap = null;
-      const saved = pbrMaterialDefaults.get(m);
-      if (saved) {
-        m.roughness = saved.roughness;
-        m.metalness = saved.metalness;
-        pbrMaterialDefaults.delete(m);
-      }
-      m.needsUpdate = true;
-    }
-  }
-  for (const tex of pbrOwnedTextures) tex.dispose();
-  pbrOwnedTextures.clear();
+  editedDetail.clear();
+  inspection?.clearOriginalDetail();
 }
 
 async function applyPbrDetail(enabled) {
@@ -274,11 +267,8 @@ async function applyPbrDetail(enabled) {
   clearPbrDetail();
   if (!pbrDetailOn || !inited) return;
   const rev = ++pbrRevision;
-  const gen = generation, matGen = materialGeneration;
-  const jobs = [];
-  const pendingByUrl = new Map();
-  const missing = new Set();
-  let authored = false;
+  const authored = Object.values(matsByName).some(mats => mats.some(m =>
+    m.normalMap?.userData.surfaceDetail || m.roughnessMap?.userData.surfaceDetail));
   // A texture retry or a later edit has priority over this optional layer.
   const status = $('viewport-status');
   const message = document.createElement('span');
@@ -291,69 +281,16 @@ async function applyPbrDetail(enabled) {
     message.title = text;
     status.dataset.kind = kind;
   }
-  const getPbrTex = url => {
-    let p = pendingByUrl.get(url);
-    if (!p) {
-      p = (async () => {
-        const tex = await materialTexture(url);
-        if (rev !== pbrRevision || gen !== generation || matGen !== materialGeneration || !pbrDetailOn) {
-          tex.dispose();
-          return null;
-        }
-        tex.colorSpace = THREE.NoColorSpace;
-        tex.flipY = false;
-        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-        if (renderer) tex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
-        pbrOwnedTextures.add(tex);
-        return tex;
-      })();
-      pendingByUrl.set(url, p);
-    }
-    return p;
-  };
-  for (const [name, info] of Object.entries(matData)) {
-    if (!info?.game_rel) continue;
-    const mats = matsByName[name] || [];
-    if (!mats.length) continue;
-    const roles = textureRoles(info);
-    const detail = characterSurfaceDetails(info, roles);
-    if (mats.some(m => m.normalMap?.userData.surfaceDetail || m.roughnessMap?.userData.surfaceDetail)) authored = true;
-    const ver = info.tex_ver || {};
-    const loadMap = async (texRel, kind) => {
-      const url = `/api/texture_png?game_rel=${encodeURIComponent(texRel)}&v=${encodeURIComponent(ver[texRel] || '0')}&max_dim=1024`;
-      let tex;
-      try { tex = await getPbrTex(url); }
-      catch { missing.add(url); return; }
-      if (!tex || rev !== pbrRevision || gen !== generation || matGen !== materialGeneration || !pbrDetailOn) return;
-      for (const m of mats) {
-        if (!pbrMaterialDefaults.has(m)) pbrMaterialDefaults.set(m, { roughness: m.roughness, metalness: m.metalness });
-        if (kind === 'normal') {
-          m.normalMap = tex;
-          if (m.normalScale) m.normalScale.set(0.85, 0.85);
-        } else if (kind === 'orm') {
-          m.roughnessMap = tex;
-          m.metalnessMap = tex;
-          m.roughness = 1.0;
-          m.metalness = 1.0;
-        }
-        m.needsUpdate = true;
-      }
-      invalidateFrame();
-    };
-    if (roles.normal && !detail.normal) jobs.push(loadMap(roles.normal, 'normal'));
-    if (roles.orm && !detail.orm) jobs.push(loadMap(roles.orm, 'orm'));
-  }
-  if (!jobs.length) {
-    describe(authored ? 'Authored surface detail is already active.' : 'No Normal or ORM maps were listed on this model.', 'info');
-    return;
-  }
   describe('Loading surface detail…', 'info');
-  const outcomes = await Promise.allSettled(jobs);
-  if (rev !== pbrRevision || gen !== generation || matGen !== materialGeneration || !pbrDetailOn) return;
-  const total = pendingByUrl.size;
-  if (outcomes.some(item => item.status === 'rejected')) describe('Some surface detail could not be applied.', 'warning');
-  else if (missing.size === total) describe('Extra surface maps unavailable.', 'warning');
-  else if (missing.size) describe(`Surface detail · ${total - missing.size} of ${total} extra maps loaded`, 'warning');
+  const [live, stock] = await Promise.all([loadEditedDetail(), inspection.syncOriginalDetail()]);
+  if (rev !== pbrRevision || !pbrDetailOn || !live) return;
+  invalidateFrame();
+  const total = live.total + (stock?.total || 0);
+  const loaded = live.loaded + (stock?.loaded || 0);
+  if (!total) describe(authored ? 'Authored surface detail is already active.' :
+    'No extra maps with a recognised Normal or ORM layout.', 'info');
+  else if (!loaded) describe('Extra surface maps unavailable.', 'warning');
+  else if (loaded < total) describe('Surface detail · ' + loaded + ' of ' + total + ' extra maps loaded', 'warning');
   else describe('Surface detail active', 'success');
 }
 
@@ -462,8 +399,8 @@ async function canLeave() {
     && gen === generation && project === viewportProject && !saving && !recolour.saving();
 }
 
-function clearLiveDyes() {
-  clearPbrDetail();
+function clearLiveDyes({keepDetail = false} = {}) {
+  if (!keepDetail) clearPbrDetail();
   for (const [name, tex] of liveDyeTextures) {
     for (const mat of matsByName[name] || []) {
       if (mat.map === tex) { mat.map = baselineMaps.get(name) || null; mat.needsUpdate = true; }
@@ -615,7 +552,7 @@ function init(roomPixels) {
     buildEnvironment();
     for (const tex of texCache.values()) tex.needsUpdate = true;
     for (const tex of liveDyeTextures.values()) tex.needsUpdate = true;
-    for (const tex of pbrOwnedTextures) tex.needsUpdate = true;
+    editedDetail.restore();
     onResize();
     invalidateFrame();
     note('3D graphics context restored.', 'info');
@@ -681,6 +618,7 @@ function init(roomPixels) {
     selectedPart:() => selectedMaterial,
     savedMaterial:info => Boolean(savedProjectAsset('material', info.game_rel)),
     comparisonChanged:refreshSignalRail,
+    editedDetail, detailEnabled: () => pbrDetailOn,
     context:()=>({project:viewportProject,skin:currentSkin||meshSkin}),
     references:{
       lookRow:target => assembly?.lookRow(target),
@@ -2430,6 +2368,7 @@ async function loadMaterialSet(skinId, load, additions=null) {
         : 'no materials matched';
     } else if (gen === generation && matGen === materialGeneration) {
       showMaterialReadiness();
+      if (pbrDetailOn) applyPbrDetail(true);
     }
     return;
   }
@@ -3284,7 +3223,7 @@ function revertEdits() {
     clearTimeout(_dyeMeshTimer[name]);
     _dyeMeshRevision[name] = (_dyeMeshRevision[name] || 0) + 1;
   }
-  clearLiveDyes();
+  clearLiveDyes({keepDetail:true});
   edited = {};
   for (const name of Object.keys(matData)) {
     retint(name);
@@ -3740,6 +3679,8 @@ async function hotReloadTexture(gameRel, ver, project) {
   const target = _normRel(gameRel);
   if (!target) return false;
   const stamp = String(ver || Date.now());
+  const gen = generation, matGen = materialGeneration;
+  let refreshDetail = false;
   const jobs = [];
   const hairShadows = hairShadowSources(matData);
   for (const [name, info] of Object.entries(matData)) {
@@ -3783,12 +3724,24 @@ async function hotReloadTexture(gameRel, ver, project) {
       jobs.push(applyMatTexture(name, path, slot, stamp, url));
       updatedSlot = true;
     }
+    if (pbrDetailOn) {
+      for (const input of optionalSurfaceMaps(info)) {
+        if (!matches(input.path) || !input.url.startsWith('/api/texture_png?')) continue;
+        info.tex_ver = {...(info.tex_ver || {}), [input.path]: stamp};
+        refreshDetail = true;
+      }
+    }
     if (!updatedSlot && Object.values(tex).some(matches)) {
       info.tex_ver = {...(info.tex_ver || {}), [gameRel]: stamp};
     }
   }
+  if (refreshDetail) jobs.push(loadEditedDetail().then(result => {
+    if (result) invalidateFrame();
+    return result && result.loaded === result.total;
+  }));
   if (!jobs.length) return false;
-  await Promise.allSettled(jobs);
+  const results = await Promise.allSettled(jobs);
+  if (gen !== generation || matGen !== materialGeneration || results.some(r => r.status !== 'fulfilled' || !r.value)) return false;
   trimTextureCache();
   const shortName = String(gameRel).replace(/\\/g, '/').split('/').pop() || 'texture';
   const status = $('viewport-status');

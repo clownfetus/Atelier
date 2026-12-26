@@ -35,6 +35,34 @@ window.__inspection = {
       directions:scene.children.filter(o=>o.isDirectionalLight).map(o=>[o.visible,o.intensity,...o.position.toArray()]),
       bloom:inspection.presentationState().targets};
   },
+  clothFixture(on) {
+    if (on) {
+      this.previousBody = matData.MI_Body;
+      matData.MI_Body = {...this.previousBody, surface:{parent:'M_Cloth', blend_mode:'BLEND_Opaque'},
+        textures:{Normal:'FixtureHairNormal', ORM:'FixtureHairSpecular'},
+        scalars:[{name:'NormalIntensity',value:.46},{name:'Metallic',value:0}]};
+    } else matData.MI_Body = this.previousBody;
+  },
+  async clothDetail() {
+    const draw = renderer.render, source = matsByName.MI_Body[0];
+    let frame;
+    renderer.render = function(world,view) {
+      const body=modelRoot.children[0]?.children.find(part=>part.material?.name==='MI_Body')?.material;
+      if (world===scene && body) frame = {
+        packed:body.normalMap?.format===THREE.RGFormat,
+        rg:Array.from(body.normalMap?.image.data?.slice(0,2) || []),
+        scale:body.normalMap ? body.normalScale.toArray() : [],
+        orm:!!body.roughnessMap && body.roughnessMap===body.aoMap && body.roughnessMap===body.metalnessMap,
+        metal:body.roughnessMap ? body.metalness : null,
+      };
+      return draw.call(this,world,view);
+    };
+    try {
+      await drawInspectionFrame();
+      if (source.normalMap || source.roughnessMap || source.aoMap) throw Error('Optional map reached the editable material');
+      return frame;
+    } finally { renderer.render=draw; }
+  },
   async hairSurface() {
     const draw=renderer.render;
     let surface;
@@ -421,7 +449,9 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
         if 'MI_Body' in route.request.url:
             return route.fulfill(json={'ok':True,'colors':[{'name':'Tint','rgba':[.05,.4,.8,1]},
                 {'name':'ExtraSpecularTint','rgba':[.85,.65,0,1]}],
-                'scalars':[{'name':'ExtraSpecularRoughness','value':.75}],'textures':{}})
+                'scalars':[{'name':'ExtraSpecularRoughness','value':.75},{'name':'NormalIntensity','value':.63}],
+                'game_rel':body_material['game_rel'],'surface':{'parent':'M_Cloth','blend_mode':'BLEND_Opaque'},
+                'textures':{'Normal':'FixtureHairNormal','ORM':'FixtureHairSpecular'}})
         return route.fulfill(json={'ok':True,'colors':[{'name':'Tint','rgba':[.05,.4,.8,1]}],'scalars':[],'textures':{},
                                    **(original_hair if 'MI_Hair_01' in route.request.url else edge if 'MI_Hair_02' in route.request.url else {})})
     tab.route('**/api/material_original?*', original_material)
@@ -433,7 +463,7 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
     tab.route('**/api/dye_overlay?*', lambda route: route.fulfill(body=overlay.getvalue(),content_type='image/png'))
     tab.route('**/api/dye_texture?*', lambda route: route.fulfill(body=overlay.getvalue(),content_type='image/png'))
     hair_images = {}
-    for name, colour in [('Normal',(164,100,0)),('Shadow',(32,130,230)),('ShadowOriginal',(230,60,24)),('Base',(255,255,255)),('Mask',(255,255,255)),('Specular',(60,80,110)),('Shine',(180,180,180)),('Noise',(150,150,150)),('Shift',(125,125,125))]:
+    for name, colour in [('Normal',(164,100,0)),('OriginalNormal',(83,172,0)),('Shadow',(32,130,230)),('ShadowOriginal',(230,60,24)),('Base',(255,255,255)),('Mask',(255,255,255)),('Specular',(60,80,110)),('Shine',(180,180,180)),('Noise',(150,150,150)),('Shift',(125,125,125))]:
         data = BytesIO(); Image.new('RGB',(16,16),colour).save(data,'PNG')
         hair_images['FixtureHair'+name] = data.getvalue()
     motion_image = Image.new('RGB', (32, 16), (230, 60, 24))
@@ -442,7 +472,10 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
     motion_image.save(motion_png, 'PNG')
     hair_images['FixtureHairSceneMotion'] = motion_png.getvalue()
     def hair_texture(route):
-        path = parse_qs(urlsplit(route.request.url).query)['game_rel'][0]
+        params = parse_qs(urlsplit(route.request.url).query)
+        path = params['game_rel'][0]
+        if path == 'FixtureHairNormal' and params.get('original') == ['1']:
+            path = 'FixtureHairOriginalNormal'
         body = hair_images[path]
         route.fulfill(body=body,content_type='image/png')
     tab.route('**/api/texture_png?*FixtureHair*', hair_texture)
@@ -485,8 +518,34 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
         assert tab.evaluate('__inspection.hairOutline()') == {'transparent':False, 'visible':True}, 'The outline must follow visible strands and skip masked pixels'
         expected_hair = {'mask':True,'clip':.25,'packed':True,'normalScale':[.4,-.4],'shadowUV':1}
         assert tab.evaluate('__inspection.hairSurface()') == expected_hair, 'Studio must use the hair normal strength and its second-UV shadow texture by default'
+        def surface_detail(enabled):
+            button = tab.locator('#viewport-pbr')
+            button.evaluate('el => el.click()')
+            expect(button).to_have_attribute('aria-pressed', str(enabled).lower())
+            if enabled:
+                expect(button).to_have_attribute('aria-description', 'Surface detail active', timeout=15000)
+
+        edited_detail = dict(packed=True, rg=[164, 100], scale=[.46, -.46], orm=True, metal=0)
+        stock_detail = dict(packed=True, rg=[83, 172], scale=[.63, -.63], orm=True, metal=1)
+        no_detail = dict(packed=False, rg=[], scale=[], orm=False, metal=None)
+        tab.evaluate('__inspection.clothFixture(true)')
+        surface_detail(True)
+        assert tab.evaluate('__inspection.clothDetail()') == edited_detail
         tab.evaluate("document.getElementById('viewport-original').click()")
         expect(tab.locator('#viewport-original')).to_have_attribute('aria-pressed','true')
+        assert tab.evaluate('__inspection.clothDetail()') == stock_detail
+        surface_detail(False)
+        assert tab.evaluate('__inspection.clothDetail()') == no_detail
+        surface_detail(True)
+        assert tab.evaluate('__inspection.clothDetail()') == stock_detail
+        tab.evaluate("document.getElementById('viewport-edited').click()")
+        assert tab.evaluate('__inspection.clothDetail()') == edited_detail
+        surface_detail(False)
+        assert tab.evaluate('__inspection.clothDetail()') == no_detail
+        tab.evaluate('__inspection.clothFixture(false)')
+        tab.evaluate("document.getElementById('viewport-original').click()")
+        expect(tab.locator('#viewport-original')).to_have_attribute('aria-pressed','true')
+        checks.append('Optional surface detail keeps Original and Edited normals and ORM independent in both toggle orders')
         assert tab.evaluate('__inspection.hairSurface()') == expected_hair, 'Original hair must get the same surface treatment'
         tab.locator('#viewport-lighting').select_option('flat',force=True)
         pixels = tab.evaluate('__inspection.hairPixels()')

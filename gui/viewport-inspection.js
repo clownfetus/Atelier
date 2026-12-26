@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createViewportPreparation } from './viewport-preparation.js';
+import { createSurfaceDetail } from './viewport-detail.js';
 import { createCaptureHandoff } from './viewport-capture-handoff.js';
 import { createSurfaceAnchorProbe, createViewportPicking } from './viewport-picking.js';
 import { createViewportEffects } from './viewport-effects.js';
@@ -37,6 +38,22 @@ export function createViewportInspection(api) {
   const replacedCopy=new THREE.MeshBasicMaterial({visible:false});
   const originalTextures = new Set();
   const originalProof = new Map();
+  const originalDetail = createSurfaceDetail({texture: url => api.texture(url), renderer: () => renderer});
+  renderer.domElement.addEventListener('webglcontextrestored', originalDetail.restore);
+  let originalEntries = null, originalDetailMissing = false;
+  function clearOriginalDetail() {
+    originalDetail.clear();
+    originalDetailMissing = false;
+  }
+  async function syncOriginalDetail() {
+    if (!originalEntries || !api.detailEnabled()) return null;
+    const result = await originalDetail.load(originalEntries, true);
+    if (result) {
+      originalDetailMissing = result.loaded < result.total;
+      invalidate();
+    }
+    return result;
+  }
   const proof = document.createElement('div');
   proof.id = 'viewport-proof';
   proof.hidden = true;
@@ -864,6 +881,7 @@ export function createViewportInspection(api) {
         });
       return [name, read];
     }));
+    const entries = [];
     const originalShadows = Promise.allSettled(Array.from(reads, async ([name, read]) => [name, await read]))
       .then(results => hairShadowSources(Object.fromEntries(results.filter(read => read.status === 'fulfilled').map(read => read.value))));
     const textureReads = new Map();
@@ -930,6 +948,7 @@ export function createViewportInspection(api) {
         api.tintOriginal(original, result);
         originals.get(material)?.dispose(); originals.set(material, original);
       }
+      if (!info.preview_hidden) entries.push({info: result, materials: materials.map(m => originals.get(m))});
     });
     originalPromise = Promise.allSettled(jobs).then(results => {
       const failure = results.find(r => r.status === 'rejected');
@@ -942,6 +961,8 @@ export function createViewportInspection(api) {
         throw failure.reason;
       }
       if (stamp !== revision) throw Error('Preview changed');
+      originalEntries = entries;
+      return syncOriginalDetail();
     });
     return originalPromise;
   }
@@ -961,7 +982,9 @@ export function createViewportInspection(api) {
     try {
       await loadOriginals();
       if (request !== requestedMode || stamp !== revision) return;
-      setComparison(mode); $('viewport-status').textContent = mode === 'wipe' ? 'Original ← drag → Edited · 0 centres the split' : 'Original game textures and materials';
+      setComparison(mode);
+      if (originalDetailMissing) api.notify('Some extra surface maps are unavailable on Original.', 'warning');
+      else $('viewport-status').textContent = mode === 'wipe' ? 'Original ← drag → Edited · 0 centres the split' : 'Original game textures and materials';
     } catch (error) {
       if (stamp === revision && request === requestedMode) api.notify(`Comparison unavailable: ${error.message}`, 'warning');
     } finally {
@@ -997,7 +1020,7 @@ export function createViewportInspection(api) {
   // must be rebuilt: otherwise a late black emissive mask leaves the whole part glowing white.
   const variantSlots=['map','alphaMap','emissiveMap','normalMap','bumpMap','aoMap','lightMap','roughnessMap','metalnessMap','displacementMap','specularMap','gradientMap'];
   const shaderVariant=m=>variantSlots.map(key=>m[key]?`${m[key].channel}:${m[key].format}`:'-').join('/')+[m.side,m.transparent,m.blending,m.vertexColors,m.flatShading,m.alphaHash,m.premultipliedAlpha,m.toneMapped,m.aoMap?.userData.hairDetail,m.userData.hasShadowUV].join();
-  function displayMaterial(source, original, showcase, comic, mesh) {
+  function displayMaterial(source, original, showcase, comic, mesh, detail) {
     if (!source.visible) return source;
     const base = original ? originals.get(source) || source : source;
     const overlay = !showcase && regions && overlays.get(source.name);
@@ -1013,6 +1036,7 @@ export function createViewportInspection(api) {
       for(const key of ['map','alphaMap','emissiveMap','normalMap','bumpMap','aoMap','displacementMap'])toon[key]=base[key]||null;
       for(const key of ['side','transparent','opacity','alphaTest','depthWrite','depthTest','blending','emissiveIntensity','normalMapType','bumpScale','aoMapIntensity','displacementScale','displacementBias'])if(base[key]!==undefined)toon[key]=base[key];
       if(base.normalScale)toon.normalScale.copy(base.normalScale);toon.wireframe=false;toon.clippingPlanes=null;toon.visible=source.visible;
+      detail?.apply(base, toon);
       toon.vertexColors = base.vertexColors;
       toon.userData.hasShadowUV = base.userData.hasShadowUV;
       if(oldMap!==toon.map||oldAlpha!==toon.alphaTest||variant!==shaderVariant(toon))toon.needsUpdate=true;
@@ -1033,6 +1057,7 @@ export function createViewportInspection(api) {
       material.toneMapped = lighting === 'emissive' && !overlay;
     } else {
       material.copy(base);
+      detail?.apply(base, material);
       material.gallerySpecularMap = lighting === 'hero-gallery' ? base.gallerySpecularMap : null;
       material.galleryHairMap = lighting === 'hero-gallery' ? base.galleryHairMap : null;
       material.galleryHairShift = lighting === 'hero-gallery' ? base.galleryHairShift : null;
@@ -1050,13 +1075,16 @@ export function createViewportInspection(api) {
     const restore = [];
     const gridVisible=grid.visible,toon=comic&&lighting!=='hero-gallery'&&(canonical||!['flat','emissive'].includes(lighting));
     const {showAbilityWeapons} = api.materials();
+    // Side-by-side Showcase loads independent geometry. Avoid giving just
+    // the editable figure additional relief, and keep mod-card art unchanged.
+    const detail = canonical || showcaseDuo?.state().active ? null : original ? originalDetail : api.editedDetail;
     try {
     if(canonical)grid.visible=false;
     modelRoot.traverse(mesh => {
       if (!mesh.isMesh) return;
       restore.push([mesh, mesh.material]);
       const shown = m => m.userData?.heldDuplicate || (m.userData?.previewAbilityWeapon && !showAbilityWeapons)
-        ? replacedCopy : !m.visible ? m : displayMaterial(m, original, showcase, toon, mesh);
+        ? replacedCopy : !m.visible ? m : displayMaterial(m, original, showcase, toon, mesh, detail);
       mesh.material = Array.isArray(mesh.material) ? mesh.material.map(shown) : shown(mesh.material);
       if (interactive) preparation.observe(mesh);
     });
@@ -1988,6 +2016,7 @@ export function createViewportInspection(api) {
     showcaseDuo?.clear();
     effects.clear(); finishCamera(false); finishLighting();
     revision++; requestedMode++; preparingComparison = false;
+    clearOriginalDetail(); originalEntries = null;
     for (const pair of variants.values()) { pair.standard.dispose(); pair.flat.dispose();pair.toon.dispose(); }
     for (const material of originals.values()) material.dispose();
     for (const texture of textures) texture.dispose();
@@ -2053,7 +2082,7 @@ export function createViewportInspection(api) {
     if(!appearanceGlyph&&host)try{appearanceGlyph=window.AtelierMotion?.glyph?.mount(host,{state:'busy',asset:'texture'})||null;}catch(_){appearanceGlyph=null;host.replaceChildren();}
   }
   return {frame, refresh, render, reset, clearMaterials, show, closed, keydown, materialize, setLoading,cardPoster,setShowcase,weightedSettle,
-    refreshProof:syncComparisonChrome, worklightGeometry, sectionHandoffPoint,
+    refreshProof:syncComparisonChrome, worklightGeometry, sectionHandoffPoint, clearOriginalDetail, syncOriginalDetail,
     preserveFraming:()=>{fitOnResize=false;}, frameIfFit:()=>{if(fitOnResize)frame(true,false,null,true);}, setRelated:value=>{if(related!==value)invalidate();related=value;},
     selectSurface:surface=>{uvSurface=surface;if(uvOpen)uvInspector?.select(surface);},
     inspectSurface:surface=>{uvSurface=surface;if(!uvOpen)openUV();else uvInspector?.select(surface);},

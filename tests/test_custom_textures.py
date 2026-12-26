@@ -720,6 +720,17 @@ class CustomTextureTests(unittest.TestCase):
             self.assertEqual([row["game_rel"] for row in B.all_imported()], [MI])
             self.assertIn("BaseColor", CT.assignments(MI, str(self.project)))
 
+    def test_preview_surface_detail_bounds_custom_maps_without_changing_the_source(self):
+        status, data, _ = self.call("POST", "/api/material_custom_texture", files={"file": ("Grain.png", png((2048, 1024)))},
+                                    form={"game_rel": MI, "slot": "Normal"})
+        self.assertTrue(json.loads(data)["ok"], data)
+        for query, size in (({"max_dim": "1024"}, (1024, 512)), ({}, (2048, 1024)), ({"max_dim": "256"}, (256, 128))):
+            status, data, _ = self.call("GET", "/api/material_custom_texture/preview",
+                                        {"game_rel": MI, "slot": "Normal", **query})
+            self.assertEqual(status, 200)
+            with Image.open(io.BytesIO(data)) as image:
+                self.assertEqual(image.size, size)
+
     def test_api_assigns_previews_lists_resets_and_clears(self):
         status, data, _ = self.call("POST", "/api/material_custom_texture", files={"file": ("Hood Paint.png", png((16, 16)))},
                                     form={"game_rel": MI, "slot": "BaseColor"})

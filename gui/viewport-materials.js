@@ -973,6 +973,15 @@ export function characterSurfaceDetails(info, roles = textureRoles(info)) {
   return {};
 }
 
+export function previewMetalness(info) {
+  const metallic = surfaceScalar(info, 'metallic') ?? surfaceScalar(info, 'metailic') ?? 1;
+  return THREE.MathUtils.clamp(metallic, 0, 1);
+}
+
+export function previewNormalStrength(info) {
+  return Math.max(0, surfaceScalar(info, 'normalintensity') ?? 1);
+}
+
 export function applyPreviewOrm(material, texture, info) {
   if (!material.aoMap?.userData.hairDetail) material.aoMap = texture;
   if (rocketTailOrm.test(characterSurfaceDetails(info).orm || '')) {
@@ -984,8 +993,7 @@ export function applyPreviewOrm(material, texture, info) {
   }
   material.roughnessMap = material.metalnessMap = texture;
   material.roughness = 1;
-  const metallic = surfaceScalar(info, 'metallic') ?? surfaceScalar(info, 'metailic') ?? 1;
-  material.metalness = THREE.MathUtils.clamp(metallic, 0, 1);
+  material.metalness = previewMetalness(info);
 }
 
 export function discardParallelTangents(geometry) {
@@ -1359,8 +1367,7 @@ export function applySurface(material, info) {
   material.side=surface.two_sided ? THREE.DoubleSide : THREE.FrontSide;
   material.blending=/additive/i.test(surface.blend_mode || '') ? THREE.AdditiveBlending : THREE.NormalBlending;
   if (details.normal) {
-    const strength = surfaceScalar(info, 'normalintensity');
-    const scale = Number.isFinite(strength) ? Math.max(0, strength) : 1;
+    const scale = previewNormalStrength(info);
     material.normalScale.set(scale, -scale); // DirectX green channel convention
   }
   material.needsUpdate=true;
