@@ -364,10 +364,22 @@
         <div class="mat-tool-label">Material editor</div>
         <h2><i data-lucide="circle-star" size="18"></i> <span id="mat-title">Material</span></h2>
         <div id="mat-sub" class="mat-subpath"></div>
-        <label class="mat-lobby-link" hidden>
-          <input type="checkbox" id="mat-sync-lobby" checked>
-          <i data-lucide="link-2" size="14" aria-hidden="true"></i> Also save to Lobby
-        </label>
+        <div id="mat-pair-review" role="group" aria-label="Lobby material" hidden>
+          <label class="mat-lobby-link" hidden>
+            <input type="checkbox" id="mat-sync-lobby" aria-describedby="mat-pair-message" disabled>
+            <i data-lucide="link-2" size="14" aria-hidden="true"></i> Also save to Lobby
+          </label>
+          <span id="mat-pair-message" role="status"></span>
+          <button type="button" id="mat-pair-single" class="btn">Gameplay only</button>
+          <button type="button" id="mat-pair-replace" class="btn" hidden>Replace reviewed fields</button>
+          <button type="button" id="mat-pair-cancel" class="btn" hidden>Cancel check</button>
+          <button type="button" id="mat-pair-retry" class="btn" hidden>Check again</button>
+          <button type="button" id="mat-pair-inspect" class="btn" hidden>Open Lobby material</button>
+          <details id="mat-pair-details" hidden>
+            <summary>Check details</summary>
+            <div id="mat-pair-evidence"></div>
+          </details>
+        </div>
       </div>
       <button class="sb-clear" id="mat-close" aria-label="Close material editor"><i data-lucide="x" size="16"></i></button>
     </div>
@@ -1438,6 +1450,7 @@
 <script src="/static/reference-diagrams.js"></script>
 <script src="/static/material-ball.js"></script>
 <script src="/static/material-ball-ui.js"></script>
+<script src="/static/material-pair.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/curve-vfx-editors.js"></script>
 <script src="/static/setup-settings.js"></script>

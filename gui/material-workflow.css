@@ -27,6 +27,25 @@
 }
 .mat-lobby-link input { margin: 0; accent-color: var(--accent); }
 .mat-lobby-link input:not(:checked) + svg { color: var(--muted); }
+#mat-pair-review:not([hidden]) {
+  display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px;
+  margin-top:4px; color:var(--text); font:var(--studio-type-label);
+  max-height:min(25vh, 200px); overflow:auto; padding:3px;
+}
+#mat-pair-review [hidden] { display:none; }
+#mat-pair-review .btn {
+  min-height:28px; padding:3px 8px; font:inherit;
+}
+#mat-pair-message { flex:1 1 235px; overflow-wrap:anywhere; }
+#mat-pair-review[data-decision="review"] #mat-pair-message { color:var(--status-warning-text); }
+#mat-pair-details[open] { flex-basis:100%; }
+#mat-pair-details summary { cursor:pointer; padding-block:5px; }
+#mat-pair-evidence { font:var(--studio-type-detail); user-select:text; overflow-wrap:anywhere; }
+#mat-pair-evidence p { margin:3px 0; }
+#mat-pair-evidence p:first-child { font-family:var(--studio-mono); }
+@media (forced-colors:active) {
+  #mat-pair-review .btn { border:1px solid ButtonText; }
+}
 #material-overlay .mat-tool-label { margin-bottom: 3px; color: var(--muted); font: var(--studio-type-detail); }
 #material-overlay #mat-title { overflow-wrap: anywhere; }
 #material-overlay #mat-sub { font-family: var(--studio-mono); word-break: normal; overflow-wrap: anywhere; }

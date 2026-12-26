@@ -1765,6 +1765,16 @@ function pickMaterial(name, openEditor = true, surface = null, textureSlot = nul
   if (typeof window.openMaterialEditor !== 'function') { $('viewport-material-editor').querySelector('input')?.focus(); return; }
   const partLabel = textureSlot && textureSlot === capeLiningSlot(info) ? 'Cape lining' : materialLabel(name);
   const item = {name:info.game_rel.split('/').pop(), game_rel:info.game_rel, partLabel};
+  const skin = currentSkin || meshSkin;
+  if (lobbyShape === null && verifiedBinding(info) && info.mapping_via === 'imports' &&
+      !info.preview_game_rel && !info.preview_hidden && !info.hidden && !info.shared_slots && !info.material_warning &&
+      info.mesh_game_rel && Number.isInteger(info.slot_index) && skin) {
+    item.pairSelection = {skin_id:skin, mesh:info.mesh_game_rel, slot_index:info.slot_index};
+    const stamp = generation, sameSelection = selection.checkpoint();
+    item.pairCurrent = () => sameSelection() && stamp === generation && selectedMaterial === name &&
+      lobbyShape === null && matData[name] === info && (currentSkin || meshSkin) === skin &&
+      viewportProject === window.atelierProject();
+  } else item.pairUnverified = true;
   openConnectedEditor('material-overlay',()=>window.AtelierAssetEditors?.material(item,textureSlot)
     || window.openMaterialEditor(item));
 }
