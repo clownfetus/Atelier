@@ -431,20 +431,39 @@ def _replace_reviewed(folder, i, target, staged, entry, *, check=None, error=_ST
     after = _revision(staged) if staged is not None else None
     if staged is not None and after is None:
         raise RuntimeError(error)
+    from atelier.jobs import Cancelled
     base = os.path.join(folder, str(i))
+    backup = base + ".bak"
     atomic_json(base + ".pending", {"after": after})
-    if check is not None:
-        check()
-    if _revision(target) != entry["before"]:
-        raise RuntimeError(error)
-    if entry["before"] is not None:
-        os.rename(target, base + ".bak")
-        if _revision(base + ".bak") != entry["before"]:
+    try:
+        if check is not None:
+            check()
+        if _revision(target) != entry["before"]:
             raise RuntimeError(error)
+        if entry["before"] is not None:
+            os.rename(target, backup)
+    except (Exception, Cancelled):
+        # A precondition failure or failed claim did not publish anything.
+        # Distinguish a concurrent deletion here from an interrupted move
+        # whose backup has since disappeared.
+        if not os.path.lexists(backup):
+            os.unlink(base + ".pending")
+        raise
+    if entry["before"] is not None and _revision(backup) != entry["before"]:
+        # We claimed a competing edit. Return it only if the slot is still free.
+        _place(backup, target)
+        raise RuntimeError(error)
     if staged is not None:
         _place(staged, target)
     os.rename(base + ".pending", base + ".applied")
     return after
+
+
+def _require_recovery_revision(path, revision, label):
+    if _revision(path) != revision:
+        raise PublicationRecoveryError(
+            f"An interrupted save has a missing or changed {label}. "
+            "Keep the original folder and its recovery files intact and seek help.")
 
 
 def _recover_entry(folder, i, target, entry):
@@ -452,31 +471,48 @@ def _recover_entry(folder, i, target, entry):
     # could not have published anything, even if someone created that path.
     base = os.path.join(folder, str(i))
     backup = base + ".bak"
+    displaced = base + ".rollback"
     applied = os.path.isfile(base + ".applied")
     marker = base + (".applied" if applied else ".pending")
     if not os.path.isfile(marker):
-        if os.path.lexists(backup):
+        if os.path.lexists(backup) or os.path.lexists(displaced):
             raise PublicationRecoveryError("Missing project write receipt.")
         return
     with open(marker, encoding="utf-8") as stream:
-        expected = json.load(stream)["after"]
-    prior = entry["before"]
+        receipt = json.load(stream)
+    expected, prior = receipt["after"], entry["before"]
+    # A previous attempt may have stopped between moving a file out of the
+    # way and checking who owned it. Never clean up a competing writer's file.
+    moved = _revision(displaced)
+    if moved is not None and moved != expected:
+        raise PublicationRecoveryError(
+            "A file changed during rollback. Keep the original folder and its recovery files intact and seek help.")
     current = _revision(target)
-    # Restart may have interrupted rollback just after we put the old file back.
-    if prior is not None and not os.path.lexists(backup):
-        return
+    if current == prior:
+        return  # Already restored.
+    if receipt.get("restoring"):
+        # We did not finish verifying the restored file. The backup still
+        # needs to be present unless the target itself matched above.
+        _require_recovery_revision(backup, prior, "backup")
+    if current is not None and current != expected:
+        return  # A different writer owns this file.
+    if current is None and applied and expected is not None and moved is None:
+        return  # A later editor removed our published file.
+    if prior is not None:
+        _require_recovery_revision(backup, prior, "backup")
     if current is not None:
-        if current != expected:
-            return  # It belongs to another writer.
-        displaced = base + ".rollback"
         os.rename(target, displaced)
         if _revision(displaced) != expected:
             _place(displaced, target)
             return
-    elif applied and expected is not None and not os.path.exists(base + ".rollback"):
-        return  # A later editor removed our published file.
     if prior is not None:
+        # Persist the verification window so a retry cannot mistake a
+        # failed restore for an unrelated later edit and discard the journal.
+        atomic_json(marker, {"after": expected, "restoring": True})
+        _require_recovery_revision(backup, prior, "backup")
         _place(backup, target)
+        _require_recovery_revision(target, prior, "restored file")
+        atomic_json(marker, {"after": expected})
 
 
 def check_project_copy(root):

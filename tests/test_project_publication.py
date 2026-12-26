@@ -38,6 +38,83 @@ class ProjectPublication(unittest.TestCase):
         return [{'path': p.name, 'before': self.before if p == self.first or existing else None,
                  'data': {'version': 2}} for p in (self.first, self.second)]
 
+    def _interrupted_commit(self):
+        write = storage.atomic_json
+
+        def interrupt(path, data, *args, **kwargs):
+            if Path(path).name == 'journal.json' and data['state'] == 'committed':
+                raise KeyboardInterrupt()
+            write(path, data, *args, **kwargs)
+
+        with patch.object(storage, 'atomic_json', interrupt), self.assertRaises(KeyboardInterrupt):
+            storage.publish_project_json(self.root, self.batch())
+        return next((self.root / '.atelier/transactions').iterdir())
+
+    def _displaced_edit(self, index, target):
+        folder = self._interrupted_commit()
+        displaced = folder / f'{index}.rollback'
+        rename = storage.os.rename
+
+        def replace_during_rollback(source, dest):
+            if Path(dest) == displaced:
+                writer = self.root / 'other'
+                writer.write_bytes(b'independent')
+                writer.replace(target)
+                rename(source, dest)
+                raise PermissionError('temporary lock on displaced file')
+            rename(source, dest)
+
+        with patch.object(storage.os, 'rename', replace_during_rollback), self.assertRaises(PermissionError):
+            storage.recover_project_writes(self.root)
+        version = storage._revision(displaced)
+        self.assertEqual(displaced.read_bytes(), b'independent')
+        with self.assertRaises(storage.PublicationRecoveryError):
+            storage.recover_project_writes(self.root)
+        self.assertEqual(storage._revision(displaced), version)
+        self.assertTrue((folder / 'journal.json').exists())
+        self.assertFalse(target.exists())
+
+    def test_retry_preserves_displaced_edit_to_existing_file(self):
+        self._displaced_edit(0, self.first)
+
+    def test_retry_preserves_displaced_edit_to_new_file(self):
+        self._displaced_edit(1, self.second)
+
+    def test_recheck_backup_after_displacement_before_restoring(self):
+        folder = self._interrupted_commit()
+        backup = folder / '0.bak'
+        rename = storage.os.rename
+
+        def change_after_move(source, dest):
+            rename(source, dest)
+            if Path(dest) == folder / '0.rollback':
+                backup.write_bytes(b'changed')
+
+        with patch.object(storage.os, 'rename', change_after_move), self.assertRaises(storage.PublicationRecoveryError):
+            storage.recover_project_writes(self.root)
+        self.assertFalse(self.first.exists())
+        self.assertTrue((folder / '0.rollback').exists())
+        backup.write_bytes(b'original')
+        storage.recover_project_writes(self.root)
+        self.assertEqual(self.first.read_bytes(), b'original')
+        self.assertFalse(self.second.exists())
+
+    def test_restore_that_cannot_be_verified_stays_blocked_on_restart(self):
+        folder = self._interrupted_commit()
+        place = storage._place
+
+        def change_during_restore(source, target):
+            if Path(source) == folder / '0.bak':
+                Path(source).write_bytes(b'changed')
+            place(source, target)
+
+        with patch.object(storage, '_place', change_during_restore), self.assertRaises(storage.PublicationRecoveryError):
+            storage.recover_project_writes(self.root)
+        with self.assertRaises(storage.PublicationRecoveryError):
+            storage.recover_project_writes(self.root)
+        self.assertTrue((folder / '0.rollback').is_file())
+        self.assertTrue((folder / 'journal.json').is_file())
+
     def test_later_change_after_first_write_aborts_the_entire_batch(self):
         write = storage.atomic_json
         def edit_after_first(path, *args, **kwargs):

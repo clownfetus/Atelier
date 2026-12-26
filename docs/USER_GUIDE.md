@@ -90,11 +90,15 @@ project in Atelier first. This lets Atelier recover the original files together.
 Check both Gameplay and Lobby before trying the copy again. For a ZIP of
 several projects, reopen each project named in the message and retry the export.
 
-If the message persists, keep the original folder and its recovery files intact.
-Check access to the project and its `.atelier` folder. Ask for help before
-changing or removing any recovery files. If Atelier reports a linked file or
-folder, use ordinary local files for the copy. A link can point into another
-project's recovery data.
+If Atelier reports a missing or changed backup, recovery has stopped. Keep
+the original folder and its recovery files intact. Avoid sharing either half
+of the edit. Check access to the project and its `.atelier` folder. Ask for
+help before changing or removing any recovery files.
+
+If Atelier reports a linked file or folder, use ordinary local files for the
+copy. A link can point into another project's recovery data. Project ZIPs
+exclude saved looks, the project’s trash and custom images kept only for Undo.
+They include the current custom images and editable bases for active artwork.
 
 ## Open a cooked mod
 
