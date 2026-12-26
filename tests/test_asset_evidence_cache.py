@@ -230,6 +230,25 @@ class StockCache(unittest.TestCase):
     def published(self):
         return [p for p in self.cache.rglob("*.json") if b"Outer_fabric" in p.read_bytes()]
 
+    def test_file_stamp_keeps_a_single_identity_and_closes_on_error(self):
+        info = self.base.stat()
+        value = index.file_stamp(self.base, info)
+        self.assertEqual(value[:2], (info.st_size, info.st_mtime_ns))
+        if os.name != "nt":
+            self.assertEqual(value[2], (info.st_dev, info.st_ino, info.st_ctime_ns) if info.st_ino else None)
+            return
+        with patch.object(os, "open", wraps=os.open) as opened, patch.object(os, "close", wraps=os.close) as closed:
+            self.assertEqual(index.file_stamp(self.base, info), value)
+            self.assertEqual((opened.call_count, closed.call_count), (1, 1))
+            with patch.object(os, "fstat", side_effect=OSError("synthetic identity failure")), self.assertRaises(OSError):
+                index.file_stamp(self.base, info)
+            self.assertEqual((opened.call_count, closed.call_count), (2, 2))
+        target = self.base.with_suffix(".moved")
+        self.base.rename(target)
+        with self.assertRaises(FileNotFoundError):
+            index.file_stamp(self.base, info)
+        target.rename(self.base)
+
     def test_compact_reader_cache_key_tracks_refresh_and_same_stamp_replacement(self):
         first = self.reader.reader_revision()
         self.assertEqual(first, self.reader.reader_revision())

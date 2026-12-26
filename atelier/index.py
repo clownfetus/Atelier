@@ -171,11 +171,16 @@ def _windows_basic_info():
         # On Windows st_ctime has historically meant creation time. Ask
         # for ChangeTime on the same handle as the file ID instead.
         info = FileBasicInfo()
-        with open(path, 'rb', buffering=0) as stream:
-            stat = os.fstat(stream.fileno())
-            handle = msvcrt.get_osfhandle(stream.fileno())
+        # A raw descriptor avoids the stream's extra stat on every stock
+        # file. Still open for reading and query both identities on it.
+        fd = os.open(path, os.O_RDONLY | os.O_BINARY | os.O_NOINHERIT)
+        try:
+            stat = os.fstat(fd)
+            handle = msvcrt.get_osfhandle(fd)
             if read(handle, 0, ctypes.byref(info), ctypes.sizeof(info)) and info.changed and stat.st_ino:
                 return stat.st_dev, stat.st_ino, info.changed
+        finally:
+            os.close(fd)
         return None
 
     return identity
