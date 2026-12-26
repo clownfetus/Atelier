@@ -231,6 +231,31 @@ class StockCache(unittest.TestCase):
             self.reader.invalidate()
             self.assertIsNone(recent(_SKIN, _FORMS))
 
+    def test_preview_uses_one_current_scan_and_rejects_older_same_generation_rows(self):
+        proof = self.complete()
+        revision = self.reader.reader_revision()
+        recent = self.reader.recent_snapshot
+        with patch.object(index, "stock_signature", wraps=index.stock_signature) as stamps:
+            self.assertIs(recent(_SKIN, _FORMS, revision=revision), proof)
+            self.assertEqual(stamps.call_count, 1)
+        epoch, generation, local = revision
+        for wrong in ((epoch+1, generation, local), (epoch, "0"*64, local), (epoch, generation, "0"*64)):
+            self.assertIsNone(recent(_SKIN, _FORMS, revision=wrong))
+        stamp = self.base.stat()
+        replacement = self.base.with_suffix(".new")
+        replacement.write_bytes(self.base.read_bytes())
+        os.utime(replacement, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        replacement.replace(self.base)
+        self.assertIsNone(recent(_SKIN, _FORMS, revision=revision))
+        new = self.complete()
+        self.assertEqual(new.generation, generation)
+        self.assertIsNone(recent(_SKIN, _FORMS, revision=revision))
+        current = self.reader.reader_revision()
+        self.assertIs(recent(_SKIN, _FORMS, revision=current), new)
+        self.reader.invalidate()
+        self.complete()
+        self.assertIsNone(recent(_SKIN, _FORMS, revision=current))
+
     def test_recent_snapshot_refuses_corrupt_local_receipt_and_new_reader(self):
         recent = self.reader.recent_snapshot
         self.complete()

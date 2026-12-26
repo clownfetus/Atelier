@@ -528,7 +528,7 @@ def _cached(path, stamp, readers):
     return None
 
 
-def recent_snapshot(skin_id, forms) -> Snapshot | None:
+def recent_snapshot(skin_id, forms, *, revision=None) -> Snapshot | None:
     """Reuse a live slot table for the same scope. Never build or trust a disk-only record."""
     jobs.checkpoint()
     forms = tuple(forms)
@@ -541,7 +541,11 @@ def recent_snapshot(skin_id, forms) -> Snapshot | None:
             return None
 
     path, stamp, readers, *weak_sources = key
-    if weak_sources or item.outcome != 'complete':
+    if weak_sources or not stamp[1] or not stamp[2] or item.outcome != 'complete':
+        return None
+    # Match the preview to this exact private receipt. _current checks the
+    # same stamp and readers against live files after verifying the record.
+    if revision is not None and revision != (epoch, item.generation, _digest((stamp, readers))):
         return None
     if (_cached(path, stamp, readers) is not item
             or not _current(item.generation, epoch, stamp, readers)):

@@ -96,8 +96,10 @@ def _material_decisions(skin, rows):
             a, b = row['gameplay'][0], row['lobby'][0]
             if a['slot'] == b['slot'] and material_pairing.eligible(a['gameRel']):
                 if stock is None:
-                    stock = asset_evidence.snapshot(skin, ('gameplay', 'lobby'),
-                                                    generation=asset_evidence.generation())
+                    forms = ('gameplay', 'lobby')
+                    stock = asset_evidence.recent_snapshot(skin, forms)
+                    if stock is None:
+                        stock = asset_evidence.snapshot(skin, forms, generation=asset_evidence.generation())
                 result = material_pairing.check(a['gameRel'], stock=stock, cells=(a, b))
                 row['pair_decision'] = result
                 if not result['inspectable']:

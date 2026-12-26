@@ -370,13 +370,14 @@ def _reader_identity():
 def _checked_preview(skin_id, form, stock):
     with key_lock('costume-preview-rows'):
         preview = _PREVIEW_ROWS.get((skin_id, form))
-    if not preview or preview.revision != _reader_identity():
+    if not preview or (stock is not None and not isinstance(stock, Snapshot)):
         return None
     from atelier import asset_evidence
-    if stock is None:
-        stock = asset_evidence.recent_snapshot(skin_id, ('gameplay', 'lobby'))
-    elif not asset_evidence.review_current(stock):
+    forms = stock.forms if stock is not None else ('gameplay', 'lobby')
+    current = asset_evidence.recent_snapshot(skin_id, forms, revision=preview.revision)
+    if stock is not None and stock is not current:
         return None
+    stock = current
     if (isinstance(stock, Snapshot) and stock.outcome == 'complete' and stock.skin_id == skin_id and form in stock.forms
             and preview.revision[1] == stock.generation and any(b is preview.marker for b in stock.bindings)):
         return preview, stock

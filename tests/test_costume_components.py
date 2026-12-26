@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from atelier import config, jobs, project_meta
 from atelier.asset_records import Asset, Snapshot
@@ -877,12 +877,20 @@ class StockEvidence(unittest.TestCase):
         self.gallery_root = Path(self.enterContext(TemporaryDirectory())) / 'gallery'
         self.revision = self.enterContext(patch('atelier.asset_evidence.reader_revision',
                                                 return_value=(1, 'b' * 64, self.gallery_root.parent.name)))
-        self.receipt = self.enterContext(patch('atelier.asset_evidence.review_current', return_value=True))
+        self.receipt = Mock(return_value=True)
         self.enterContext(patch.object(costumes.gallery_scene, '_cache_root', return_value=self.gallery_root))
         self.enterContext(patch('atelier.index.prefix_entries', return_value=list(self.lookup.values())))
         self.extract = self.enterContext(patch.object(costumes.gallery_scene, '_extract_packages',
                                                       side_effect=RuntimeError('second extraction failed')))
-        return self.project_snapshot(read_components=True)
+        stock, pair = self.project_snapshot(read_components=True)
+
+        def recent(skin_id, forms, *, revision):
+            if (self.receipt() and skin_id == stock.skin_id and forms == stock.forms
+                    and revision == costumes._reader_identity()):
+                return stock
+
+        self.enterContext(patch('atelier.asset_evidence.recent_snapshot', recent))
+        return stock, pair
 
     def test_exact_actor_documents_feed_the_independent_preview_on_a_cold_review(self):
         stock, pair = self.cold_gallery()
@@ -1014,7 +1022,7 @@ class StockEvidence(unittest.TestCase):
                 side = costume_textures.find(stock.skin_id, binding.form, project_slots=True)
                 self.assertFalse(side['partial'], side)
                 self.assertEqual([slot['material'] for slot in side['slots']], [binding.material])
-                recent.assert_called_with(stock.skin_id, ('gameplay', 'lobby'))
+                recent.assert_called_with(stock.skin_id, ('gameplay', 'lobby'), revision=self.revision.return_value)
             with patch.object(meshstudio, '_preview_material_override', return_value=self.paint):
                 side = costume_textures.find(stock.skin_id, 'gameplay', project_slots=True)
                 self.assertTrue(side['partial'])
@@ -1024,6 +1032,17 @@ class StockEvidence(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 costume_textures.find(stock.skin_id, 'gameplay', project_slots=True)
             self.extract.assert_called_once()
+
+    def test_preview_requires_the_original_receipt_and_rechecks_on_exit(self):
+        stock, _ = self.cold_gallery()
+        self.revision.reset_mock()
+        with patch('atelier.asset_evidence.recent_snapshot', return_value=stock) as recent:
+            with costumes.review_components(stock.skin_id, 'lobby', stock=stock):
+                recent.assert_called_once_with(stock.skin_id, stock.forms, revision=self.revision.return_value)
+                self.revision.assert_not_called()
+            self.revision.assert_called_once_with()
+            self.assertIsNone(costumes._checked_preview(stock.skin_id, 'lobby', replace(stock)))
+            self.assertIsNotNone(costumes._checked_preview(stock.skin_id, 'lobby', stock))
 
     def test_distinct_live_binding_objects_require_an_independent_read(self):
         stock, _ = self.cold_gallery()

@@ -114,6 +114,28 @@ class PairCoverage(unittest.TestCase):
         self.assertEqual((decision['target'], decision['code']), (review['target'], review['code']))
         self.assertEqual(self.pair.read.call_count, 2)
 
+    def test_multiple_named_rows_use_one_live_receipt_but_each_checks_its_own_surface(self):
+        from atelier.handlers import material_pairing
+        for side in self.sides:
+            original, = side['slots']
+            side['slots'].append(dict(original, slot='Other', slotIndex=8, material=original['material']+'_Other'))
+        edits = [dict(game_rel=slot['material'], file_type='material') for slot in self.sides[0]['slots']]
+        with (patch('atelier.web.browse.all_imported', return_value=edits),
+              patch('atelier.asset_evidence.recent_snapshot', return_value=self.pair.stock) as recent,
+              patch.object(material_pairing, 'check', wraps=material_pairing.check) as checks):
+            result = coverage(self.skin)
+            recent.assert_called_once_with(self.skin, ('gameplay', 'lobby'))
+            self.pair.snapshot.assert_not_called()
+            self.assertEqual(checks.call_count, 2)
+            self.assertEqual({r['slot']: r['pair_decision']['action'] for r in result['rows']},
+                             {'Outer_fabric': 'allow', 'Other': 'block'})
+            self.assertEqual(self.pair.owners.call_count, 2)
+            recent.return_value = None
+            self.assertEqual(coverage(self.skin), result)
+            self.pair.snapshot.assert_called_once_with(self.skin, ('gameplay', 'lobby'),
+                                                       generation=self.pair.stock.generation)
+            self.assertEqual(self.pair.owners.call_count, 4)
+
     def test_stale_or_positional_row_never_identifies_a_write_partner(self):
         slot = self.sides[1]['slots'][0]
         slot['slotIndex'] = 8
