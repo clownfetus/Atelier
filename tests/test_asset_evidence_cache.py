@@ -665,5 +665,73 @@ class StockCache(unittest.TestCase):
         self.assertEqual((removed.outcome, set(removed.importers)), ("complete", {_SRC, _DST}))
 
 
+class IndexWarmupTests(unittest.TestCase):
+    def test_first_request_and_warmup_share_a_single_lookup(self):
+        """Force both callers to enter before the first traversal finishes."""
+        entered = threading.Event()
+        resume = threading.Event()
+        started = threading.Event()
+        traversals = []
+
+        class Rows(list):
+            def __iter__(self):
+                traversals.append(threading.current_thread().name)
+                if len(traversals) == 1:
+                    entered.set()
+                    if not resume.wait(5):
+                        raise AssertionError("Timed out releasing the first lookup")
+                return super().__iter__()
+
+        rows = Rows([("Body.uasset", "base", "mount"), ("BODY.uasset", "patch", "mount")])
+
+        def request():
+            started.set()
+            return index.index_lookup()
+
+        with patch.multiple(index, _INDEX=rows, _LOOKUP=None, _LOOKUP_FOR=None):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                first = pool.submit(index.index_lookup)
+                try:
+                    self.assertTrue(entered.wait(5))
+                    second = pool.submit(request)
+                    self.assertTrue(started.wait(5))
+                finally:
+                    resume.set()
+                a, b = first.result(5), second.result(5)
+            self.assertEqual(1, len(traversals))
+            self.assertIs(a, b)
+            self.assertEqual(a["body.uasset"], rows[-1])
+            self.assertIs(index.index_lookup(), a)
+            index._INDEX = list(rows)
+            self.assertIsNot(index.index_lookup(), a)
+
+    def test_refresh_during_lookup_does_not_publish_pre_patch_paths(self):
+        replacement = [("New.uasset", "patch", "mount")]
+
+        class Rows(list):
+            def __iter__(self):
+                yield from super().__iter__()
+                index._INDEX = replacement
+
+        with patch.multiple(index, _INDEX=Rows([("Old.uasset", "base", "mount")]),
+                            _LOOKUP=None, _LOOKUP_FOR=None):
+            view = index.index_lookup()
+            self.assertEqual(set(view), {"new.uasset"})
+            self.assertIs(view, index.index_lookup())
+            self.assertIs(index._LOOKUP_FOR, replacement)
+
+    def test_continuous_churn_stops_without_publishing(self):
+        class Rows(list):
+            def __iter__(self):
+                yield from super().__iter__()
+                index._INDEX = Rows()
+
+        with patch.multiple(index, _INDEX=Rows(), _LOOKUP=None, _LOOKUP_FOR=None):
+            with self.assertRaisesRegex(ValueError, "index changed"):
+                index.index_lookup()
+            self.assertIsNone(index._LOOKUP)
+            self.assertIsNone(index._LOOKUP_FOR)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -232,6 +232,7 @@ def _utoc_key():
 
 _LOOKUP = None          # virt_lower -> (virt, container, pfx), rebuilt when _INDEX is replaced
 _LOOKUP_FOR = None
+_LOOKUP_LOCK = threading.Lock()
 
 
 def index_lookup():
@@ -243,11 +244,20 @@ def index_lookup():
     index and handed out thereafter.
     """
     global _LOOKUP, _LOOKUP_FOR
-    idx = ensure_index()
-    if _LOOKUP is None or _LOOKUP_FOR is not idx:
-        _LOOKUP = {vp.lower(): (vp, cont, pfx) for vp, cont, pfx in idx}   # later entries win
-        _LOOKUP_FOR = idx
-    return _LOOKUP
+    # Warm-up and the first real request often arrive together. Ownership
+    # checks use the identity of this dict to detect a replaced installation.
+    with _LOOKUP_LOCK:
+        for _ in range(2):
+            idx = ensure_index()
+            if _LOOKUP is not None and _LOOKUP_FOR is idx:
+                return _LOOKUP
+            generation = _INDEX
+            lookup = {vp.lower(): (vp, cont, pfx) for vp, cont, pfx in idx}   # later entries win
+            if _INDEX is generation:
+                _LOOKUP, _LOOKUP_FOR = lookup, idx
+                return lookup
+            del lookup  # a refresh won during the scan
+    raise ValueError("The installed index changed during lookup. Try again.")
 
 
 _VIEW = None            # (sorted lower keys, sorted entries, basename map), per index
