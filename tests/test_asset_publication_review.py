@@ -1,0 +1,156 @@
+"""Independent publication regressions against synthetic projects and in-process routes."""
+import json
+import os
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+
+import test_asset_integration_safety as fixture
+import test_material_review_routes as api
+from material_pair_fixture import document
+
+from atelier import config, project_meta, storage
+from atelier.handlers import material, material_pairing
+
+
+_SRC, _DST = fixture.stock._SRC, fixture.stock._DST
+_LOBBY_MESH = next(row.mesh for row in fixture.stock._STOCK.bindings if row.material == _DST)
+
+
+class MaterialPublication(unittest.TestCase):
+    def setUp(self):
+        self.case = fixture.PairedSave()
+        self.addCleanup(self.case.doCleanups)
+        self.case.setUp()
+        for owner in (config, api.routes):
+            self.enterContext(patch.object(owner, 'PROJECTS_ROOT', str(self.case.root)))
+        self.enterContext(patch.object(material, '_original_document', side_effect=document))
+        self.source = self.case.project / (_SRC + '.json')
+        self.target = self.case.project / (_DST + '.json')
+        self.edit = dict(game_rel=_SRC, colors=self.case.colours, scalars={})
+
+    def call(self, endpoint, payload):
+        return api.call(endpoint, payload, project=self.case.project.name)
+
+    def reviewed(self):
+        result = self.call('material_pair', self.edit)
+        self.assertEqual(result['action'], 'allow', result)
+        return dict(self.edit, sync_lobby=True, review_id=result['review_id'])
+
+    def test_lobby_split_changed_between_check_and_read_survives_save_and_undo(self):
+        payload = dict(self.reviewed(), inten={'BaseTint': 1.25})
+        current = project_meta.get_asset_opts
+        independent = {'BaseTint': 77, 'Glow': 25}
+        injected = False
+
+        def edit_before_read(root, gr=None):
+            nonlocal injected
+            if gr == _DST and self.target.exists() and not injected:
+                injected = True
+                project_meta.set_asset_opts(root, gr, {'color_inten': independent})
+            return current(root, gr)
+
+        with patch.object(project_meta, 'get_asset_opts', edit_before_read):
+            result = self.call('material_save', payload)
+        self.assertTrue(injected)
+        after_save = current(self.case.project, _DST).get('color_inten')
+        if result.get('undo_id'):
+            self.call('material_pair_undo', {'undo_id': result['undo_id']})
+        self.assertEqual((after_save, current(self.case.project, _DST).get('color_inten')),
+                         (independent, independent))
+        self.assertTrue(result.get('partial') or not result.get('ok'))
+
+    def test_lobby_mesh_replaced_during_publication_invalidates_pair(self):
+        payload = self.reviewed()
+        marker = self.case.project / (_LOBBY_MESH + '.mesh.json')
+        replacement = json.dumps({'state': 'replacement', 'game_rel': _LOBBY_MESH}).encode()
+        write = storage.atomic_json
+
+        def edit_after_gameplay(path, *args, **kwargs):
+            write(path, *args, **kwargs)
+            if Path(path) == self.source:
+                marker.parent.mkdir(parents=True, exist_ok=True)
+                marker.write_bytes(replacement)
+
+        with patch.object(storage, 'atomic_json', edit_after_gameplay):
+            result = self.call('material_save', payload)
+        self.assertEqual(marker.read_bytes(), replacement)
+        self.assertEqual(material_pairing.check(_SRC)['action'], 'block')
+        self.assertFalse(result.get('ok'))
+        self.assertFalse(self.source.exists())
+        self.assertFalse(self.target.exists())
+
+    def test_single_edit_must_not_revert_an_unedited_component_changed_since_open(self):
+        self.source.parent.mkdir(parents=True)
+        self.source.write_bytes(json.dumps(document(_SRC)).encode())
+        opened = api.call('material_params', project=self.case.project.name, query={'game_rel': _SRC})
+        self.assertTrue(opened['ok'], opened)
+        tint = next(c['rgba'] for c in opened['colors'] if c['name'] == 'BaseTint')
+        self.assertEqual(tint, [1, 1, 1, 0])
+        tint[0] = .25
+        self.source.write_bytes(json.dumps(document(_SRC, (1, 1, 1, .875))).encode())
+        self.call('material_save', dict(self.edit, colors={'BaseTint': tint}, sync_lobby=False))
+        after = material.read_material(_SRC)
+        actual = next(c['rgba'] for c in after['colors'] if c['name'] == 'BaseTint')
+        self.assertEqual(actual[3], .875)
+        self.assertFalse(self.target.exists())
+
+    def test_backslash_alias_does_not_create_an_independent_intensity_owner(self):
+        self.source.parent.mkdir(parents=True)
+        original = json.dumps(document(_SRC)).encode()
+        self.source.write_bytes(original)
+        alias = _SRC.replace('/', '\\')
+        result = self.call('material_save', dict(self.edit, game_rel=alias, inten={'BaseTint': 1.25}))
+        self.assertNotIn(alias, project_meta.get_asset_opts(self.case.project))
+        self.assertFalse(result.get('ok'))
+        self.assertEqual(self.source.read_bytes(), original)
+
+
+class ExportPublication(fixture.IsolatedProject):
+    def competing_export(self, *, fail):
+        export = fixture.export
+        review = self.case.review(export.OWNER, export.TARGET)
+        self.assertEqual(review['action'], 'allow', review)
+        for owner in (config, api.routes):
+            self.enterContext(patch.object(owner, 'PROJECTS_ROOT', str(self.case.root)))
+        self.enterContext(patch.object(api.routes, 'ASSETS_MODS', str(self.case.out)))
+        stem = export.MAGIC + '_9999999_P'
+        first = self.case.out / (stem + '.pak')
+        created = self.case.out / (stem + '.ucas')
+        independent = b'independent'
+        injected = False
+
+        def observe(move):
+            def move_and_create(source, target, *args, **kwargs):
+                nonlocal injected
+                result = move(source, target, *args, **kwargs)
+                if Path(target) == first and not injected:
+                    injected = True
+                    self.assertFalse(created.exists())
+                    created.write_bytes(independent)
+                    if fail:
+                        raise OSError('Interrupted while publishing the export')
+                return result
+            return move_and_create
+
+        body = dict(items=[export.OWNER, export.TARGET], mod_name=export.MAGIC, copy_to_mods=False,
+                    export_check='new', dependency_check=review['dependency_check'])
+        with (patch.object(storage.os, 'replace', observe(os.replace)),
+              patch.object(storage.os, 'rename', observe(os.rename)),
+              patch.object(storage.os, 'link', observe(os.link))):
+            result = api.call('install_mod', body, project=self.case.project.name)
+        self.assertTrue(injected, result)
+        self.assertTrue(created.is_file(), 'Recovery deleted an independent export companion')
+        self.assertEqual(created.read_bytes(), independent)
+        self.assertFalse(result.get('ok'))
+        self.assertFalse(first.exists())
+
+    def test_export_preserves_companion_created_after_first_write(self):
+        self.competing_export(fail=False)
+
+    def test_failed_export_does_not_delete_a_companion_it_never_wrote(self):
+        self.competing_export(fail=True)
+
+
+if __name__ == '__main__':
+    unittest.main()
