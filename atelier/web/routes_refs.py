@@ -6,6 +6,26 @@ from atelier import asset_refs
 
 
 def register(app):
+    @app.post('/api/texture_impact')
+    def api_texture_impact():
+        from atelier import config, index
+        from atelier.handlers import costume_textures
+        from atelier.web.browse import stock_texture_has_library_card
+        response.set_header('Cache-Control', 'no-store')
+        body = request.json
+        if not isinstance(body, dict) or body.keys() != {'game_rel'} or not isinstance(body['game_rel'], str):
+            return {'ok': False, 'error': 'Select one installed texture.'}
+        path = body['game_rel']
+        try:
+            config.validate_game_rel(path)
+            row = index.index_lookup().get(path.lower() + '.uasset')
+            if (not row or row[0] != path + '.uasset' or row[2] != 'Marvel/Content/Marvel/'
+                    or not stock_texture_has_library_card(path)):
+                return {'ok': False, 'error': 'Choose the exact installed texture in the main game files.'}
+            return dict(ok=True, path=path, **costume_textures.impact([path], limit=32)[path])
+        except (KeyError, ValueError, OSError, RuntimeError):
+            return {'ok': False, 'error': 'Could not verify the texture users. Refresh the game index and retry.'}
+
     @app.post('/api/project/coverage')
     def api_form_coverage():
         from atelier.handlers.form_coverage import coverage

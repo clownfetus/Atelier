@@ -96,6 +96,7 @@ _GLOBAL_API_PREFIXES = (
 )
 _READONLY_POST_ROUTES = frozenset({
     "/api/thumb_status", "/api/prefetch_thumbs", "/api/skin_materials", "/api/material_pair",
+    "/api/project/export_dependencies", "/api/texture_impact",
     "/api/eye_preview", "/api/dye_preview", "/api/audio/wem/decode", "/api/audio/mix",
     "/api/open_explorer", "/api/open_with", "/api/open_blend", "/api/usmap_update_check",
 })
@@ -2329,6 +2330,23 @@ def api_first_recolour():
     return _submit_job('bulk-preview', 'First recolour checklist', lambda job: checklist(enable))
 
 
+@app.post("/api/project/export_dependencies")
+def api_export_dependencies():
+    """Review the selected saved inputs against the pinned project's actual tray."""
+    from atelier.handlers import texture
+    response.set_header('Cache-Control', 'no-store')
+    body = request.json
+    if (not isinstance(body, dict) or body.keys() != {'items'} or not isinstance(body['items'], list)
+            or not body['items'] or not all(isinstance(path, str) and path for path in body['items'])):
+        return {'ok': False, 'error': 'Choose the saved edits to review.'}
+    try:
+        return texture.review_export(body['items'], imported=all_imported())
+    except ValueError as error:
+        return {'ok': False, 'error': str(error)}
+    except (OSError, RuntimeError):
+        return {'ok': False, 'error': 'Could not check the selected files. Refresh the review before exporting.'}
+
+
 @app.post("/api/install_mod")
 def api_install_mod():
     """Build the selected edits, and check for package overlaps before an optional install."""
@@ -2368,9 +2386,11 @@ def _install_mod_payload(body):
                                curve_items=curve_items, vfx_items=vfx_items,
                                mesh_items=mesh_items, audio_items=audio_items,
                                asset_opts=_project_meta.get_asset_opts(get_import_root()),
+                               dependency_check=body.get("dependency_check"),
                                relay_assets=True)
             if not result.get("ok"):
-                return {"ok": False, "error": result.get("error", "build failed")}
+                return {"ok": False, "error": result.get("error", "build failed"),
+                        **{key: result[key] for key in ("issues", "skipped") if key in result}}
             pak = result.get("pak")
             # Keep per-item build warnings alongside the resulting files.
             from atelier.release_kit import applied_paths
@@ -2833,7 +2853,8 @@ def _batch_export_payload(body):
     export_root = os.path.abspath(ASSETS_MODS)
     os.makedirs(export_root, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=f".{base_name[:64]}_Profiles-", dir=export_root) as staged:
-        result = _build_profile_batch(body, root, base_name, items, plan, staged)
+        verified = []
+        result = _build_profile_batch(body, root, base_name, items, plan, staged, verified)
         if not result["ok"]:
             return result
         out_dir = os.path.join(export_root, os.path.basename(staged)[1:])
@@ -2855,6 +2876,15 @@ def _batch_export_payload(body):
                     variant[key] = published_path(variant[key])
             variant["artifacts"] = [published_path(path) for path in variant["artifacts"]]
 
+        # No review identities in the release kit, job history or public response.
+        # An early variant may have changed while the later ones were built.
+        from atelier.handlers.texture import verify_review
+        try:
+            for selected, receipt in verified:
+                jobs.checkpoint()
+                verify_review(selected, receipt)
+        except (ValueError, OSError) as error:
+            return {"ok": False, "error": str(error)}
         jobs.begin_publication("Publishing profile variants…")
         os.rename(staged, out_dir)
 
@@ -2862,7 +2892,7 @@ def _batch_export_payload(body):
     return result
 
 
-def _build_profile_batch(body, root, base_name, items, plan, out_dir):
+def _build_profile_batch(body, root, base_name, items, plan, out_dir, verified):
     from atelier import release_kit
 
     asset_opts = _project_meta.get_asset_opts(root)
@@ -2889,6 +2919,8 @@ def _build_profile_batch(body, root, base_name, items, plan, out_dir):
                 asset_opts=asset_opts, private_output=True,
             )
             ok = bool(res.get("ok") and res.get("pak"))
+            if ok and res.get("dependency_check"):
+                verified.append((spec["items"], res["dependency_check"]))
             pak = res.get("pak")
             if ok and not first_pak:
                 first_pak = pak.replace("\\", "/")
