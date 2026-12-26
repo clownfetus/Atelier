@@ -159,6 +159,15 @@ def editor_number(value, key):
     return number
 
 
+def editable_colour(entry, node):
+    """Omitted structs may retain display values that the cooker never writes."""
+    if not node or node.get("IsZero") or entry.get("IsZero"):
+        return None
+    colour = material._mat_color(entry)
+    if colour and not node["Value"][0].get("IsZero"):
+        return colour
+
+
 def validate_named_edits(export, colors, scalars):
     """A name can select one editable parameter, never all matching layers."""
     if not isinstance(colors, dict) or not isinstance(scalars, dict):
@@ -181,7 +190,7 @@ def validate_named_edits(export, colors, scalars):
                 raise ValueError(f"The material has no matching parameter named {name}. Reopen it and try again.")
             key, entry, node = matches[0]
             if (not node or entry.get("IsZero") or _field(entry["Value"], "ParameterInfo").get("IsZero")
-                    or (kind == "vector" and (node.get("IsZero") or not material._mat_color(entry)))):
+                    or (kind == "vector" and not editable_colour(entry, node))):
                 raise ValueError(f"The material has no editable value for {name}.")
             if kind == "vector":
                 if not isinstance(value, (list, tuple)) or len(value) != 4:
@@ -227,8 +236,8 @@ def transfer_parameters(export, edits, *, missing_message="Missing current mater
 def transfer_components(export, key, value, mask):
     """Update only reviewed vector components, retaining raw signed-zero fields."""
     entry, node, before = _matches(export, (key,), "Missing current material parameter: ")[key]
-    colour = material._mat_color(entry)
-    if key[0] != "vector" or not colour or node.get("IsZero"):
+    colour = editable_colour(entry, node)
+    if key[0] != "vector" or not colour:
         raise ValueError("This colour has no editable authored components.")
     for index in mask:
         if _float_bytes(before[index]) != _float_bytes(value[index]):

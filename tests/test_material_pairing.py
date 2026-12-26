@@ -202,8 +202,40 @@ class PairReview(unittest.TestCase):
             valid = self.review(_SRC, self.colors, {})
             self.assertEqual(valid['action'], 'allow', valid)
             self.save(valid)
+            reopened = self.review(_SRC, {}, {})
+            self.assertEqual(reopened['action'], 'allow', reopened)
             self.assertTrue(all(c.kwargs.get('original') is True for c in lookup.call_args_list))
         self.assertEqual(self.read(_SRC)['Imports'][2]['ObjectName'], 'Export_0')
+
+    def test_saved_placeholder_cannot_replace_an_exact_stock_parent(self):
+        for path in (_SRC, _DST):
+            with self.subTest(path=path):
+                candidate = document(path)
+                candidate['Imports'][2].update(ClassName='Object', ObjectName='Export_0',
+                                                ClassPackage='/Script/CoreUObject')
+                saved = self.write(path, candidate)
+                before = saved.read_bytes()
+                result = self.review(_SRC, self.colors, {})
+                self.assertEqual(result['action'], 'block')
+                self.assertFalse(result['review_id'] or result['preselect'])
+                self.assertEqual(saved.read_bytes(), before)
+                self.write(path, self.fixture.documents[path])
+
+    def test_zero_masked_linear_colour_child_is_not_an_editable_component(self):
+        from atelier.handlers import material, material_rebuild
+        candidate = document(_DST)
+        export = candidate['Exports'][0]
+        export['Data'][1]['Value'][0]['Value'][1]['Value'][0]['IsZero'] = True
+        saved = self.write(_DST, candidate)
+        before = saved.read_bytes()
+        result = self.review(_SRC, self.colors, {})
+        self.assertEqual(result['action'], 'block')
+        self.assertFalse(result['review_id'] or result['preselect'])
+        with self.assertRaises(ValueError):
+            material.save_material(_DST, self.colors, {})
+        with self.assertRaises(ValueError):
+            material_rebuild.transfer_components(export, _KEY, (.2, .3, .4, .5), (0,))
+        self.assertEqual(saved.read_bytes(), before)
 
     def test_non_edited_signed_zero_components_retain_their_cooked_json_representation(self):
         self.fixture.documents[_SRC] = document(_SRC, (1, 1, '-0', '+0'))

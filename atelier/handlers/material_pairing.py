@@ -269,6 +269,22 @@ def _authored_identity(entry):
     return True
 
 
+@dataclass(frozen=True)
+class _MaterialFacts:
+    identity: MaterialInput
+    flags: bytes
+    links: tuple
+    values: dict
+    placeholder: bool
+
+    def accepts(self, saved):
+        # An isolated original can lack an object name only when a second
+        # installed reader verified the matching object. A saved placeholder
+        # cannot introduce that exception to an explicitly typed original.
+        return (self.identity == saved.identity and self.flags == saved.flags and self.links == saved.links
+                and (self.placeholder or not saved.placeholder))
+
+
 def _inputs(path, document, *, stock=None):
     """Accept only direct, exact object links. Inherited graphs need their own rule."""
     _, export = material_rebuild._validated(document, path, config.USMAP)
@@ -295,8 +311,7 @@ def _inputs(path, document, *, stock=None):
     values = material_rebuild.parameter_values(export)
     if _TINT in values:
         entry, node, _ = material_rebuild._matches(export, (_TINT,), _INVALID)[_TINT]
-        if (not node or node.get('IsZero') or entry.get('IsZero') or not material._mat_color(entry)
-                or not _authored_identity(entry)):
+        if not material_rebuild.editable_colour(entry, node) or not _authored_identity(entry):
             raise _Blocked('parameter', 'BaseTint has no editable authored colour.')
     slots = material.unique_texture_slots(document, path)
     array = material_rebuild._field(props, 'TextureParameterValues')
@@ -319,7 +334,7 @@ def _inputs(path, document, *, stock=None):
     if stock is not None and placeholder:
         _corroborate(stock, identity, values)
     links = tuple(sorted((name, slot['game_rel']) for name, slot in slots.items()))
-    return identity, flags, links, values
+    return _MaterialFacts(identity, flags, links, values, placeholder)
 
 
 def _file(path):
@@ -474,12 +489,12 @@ def _inspect(source, hint, *, stock=None, cells=None):
     for row, raw, change in zip(rows, originals, changes):
         original = _inputs(row.material, json.loads(raw))
         current = _inputs(row.material, change['data'])
-        if original[:3] != current[:3]:
+        if not original.accepts(current):
             raise _Blocked('project_input', 'The saved material has different inputs from the installed material.')
-        inputs.append(original[0])
-        flags.append(original[1])
-        saved.append(current[-1])
-        initial.append(original[-1])
+        inputs.append(original.identity)
+        flags.append(original.flags)
+        saved.append(current.values)
+        initial.append(original.values)
     context = PairContext(tuple(inputs), context.owners, hint.mesh, hint.shape, hint.slot_index)
     proof = _Proof(epoch, stock, hint, context, rows, originals, revision, *saved, initial[1])
     _fresh(proof)
