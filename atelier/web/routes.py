@@ -95,7 +95,7 @@ _GLOBAL_API_PREFIXES = (
     "/api/validate_", "/api/catalogue/", "/api/mod_repair/",
 )
 _READONLY_POST_ROUTES = frozenset({
-    "/api/thumb_status", "/api/prefetch_thumbs", "/api/skin_materials",
+    "/api/thumb_status", "/api/prefetch_thumbs", "/api/skin_materials", "/api/material_pair",
     "/api/eye_preview", "/api/dye_preview", "/api/audio/wem/decode", "/api/audio/mix",
     "/api/open_explorer", "/api/open_with", "/api/open_blend", "/api/usmap_update_check",
 })
