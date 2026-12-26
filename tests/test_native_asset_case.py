@@ -9,6 +9,29 @@ from native_asset_case import exact_packages, scratch
 
 
 class Safety(unittest.TestCase):
+    def test_reopened_object_must_match_zen_name_hash_and_import_slot(self):
+        from native_material_pairing import zen_imports, checked_imports
+        from test_repair_import_scan import zen
+        path = '/Game/Marvel/Characters/Fixture/T_Map'
+        packet = bytearray(zen(path))
+        packet[56:64] = b'87654321'
+        proof = zen_imports(packet)
+        self.assertEqual(proof['objects'], [(path, 0, '3132333435363738')])
+        root = ('/Script/CoreUObject', 'Package', path)
+        saved = [(root,), (root, ('/Script/Engine', 'Texture2D', 'T_Map'))]
+        reopened = [(root,), (root, ('/Script/CoreUObject', 'Object', 'Export_0'))]
+        self.assertEqual(checked_imports(saved, reopened, proof), saved)
+        with self.assertRaises(AssertionError):
+            checked_imports(saved, [(root,), (root, ('/Script/CoreUObject', 'Object', 'Export_1'))], proof)
+        with self.assertRaises(AssertionError):
+            checked_imports(saved, reopened[:-1], proof)
+        packet[56] ^= 1
+        self.assertNotEqual(zen_imports(packet), proof)
+        with self.assertRaises((ValueError, AssertionError)):
+            zen_imports(zen(path, path))
+        with self.assertRaises((ValueError, AssertionError)):
+            zen_imports(zen(path, package_index=7))
+
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.repo = self.root / 'source'

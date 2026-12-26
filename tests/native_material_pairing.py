@@ -50,6 +50,65 @@ def f32(value):
     return struct.pack('<f', value).hex()
 
 
+def zen_imports(data):
+    """Pair each package with its public export hash at the original import slot.
+
+    The pilot has one imported object per package. The stock reader returns
+    names in first-use order. Refuse duplicates and unused entries rather
+    than guessing how to align a more complicated table.
+    """
+    from atelier.handlers import repair_import_scan
+    names = repair_import_scan.imports(data)
+    hashes, start, end = struct.unpack_from('<3I', data, 24)
+    names_at, = struct.unpack_from('<I', data, 48)
+    count, = struct.unpack_from('<I', data, names_at)
+    assert count and count == len(names)
+    objects, slots = [], []
+    for (value,) in struct.iter_unpack('<Q', data[start:end]):
+        if value >> 62 == 2:
+            assert len(objects) < count
+            export = value & 0xffffffff
+            key, = struct.unpack_from('<Q', data, hashes + 8 * export)
+            assert key
+            slots.append(('object', len(objects)))
+            objects.append((names[len(objects)], export, f'{key:016x}'))
+        else:
+            slots.append(('script' if value >> 62 == 1 else 'empty', f'{value:016x}'))
+    assert len(objects) == count
+    return dict(objects=objects, slots=slots)
+
+
+def zen_package(toc_path, path):
+    from atelier import index
+    import io_lib
+    toc = io_lib.parse_toc(str(toc_path))
+    [slot] = [i for raw, i in io_lib.parse_dir_index(toc)
+              if index._virtual_path(raw) == (path + '.uasset', MOUNT)]
+    assert toc.chunk_ids[slot][-1] == 1
+    assert 0 < toc.offlen[slot][1] <= 4 << 20
+    data = io_lib.read_chunk(toc, str(toc_path.with_suffix('.ucas')), slot)
+    assert len(data) == toc.offlen[slot][1]
+    return dict(package=toc.chunk_ids[slot].hex(), **zen_imports(data))
+
+
+def checked_imports(saved, reopened, proof):
+    """The isolated converter cannot name objects from packages outside the mod.
+
+    Resolve only its exact Object/Export_N markers, after independently verifying
+    every Zen import. Require the same outer, class for named objects, and count.
+    """
+    indices = {package: index for package, index, _ in proof['objects']}
+    assert len(saved) == len(reopened)
+    for original, actual in zip(saved, reopened):
+        if original == actual:
+            continue
+        assert len(original) == len(actual) == 2 and actual[0] == original[0]
+        package = original[0][2]
+        assert package in indices and original[0][1] == 'Package'
+        assert actual[1] == ('/Script/CoreUObject', 'Object', f'Export_{indices[package]}')
+    return saved
+
+
 def controls(document, path):
     """Record dependency identities, switches and all numeric fields at cooked precision."""
     from atelier.handlers import material, material_rebuild
@@ -78,7 +137,7 @@ def controls(document, path):
 
 
 def stock(pair):
-    from atelier import index
+    from atelier import config, index
     from atelier.handlers import material
     result = {}
     for path in (pair.source, pair.target):
@@ -92,7 +151,8 @@ def stock(pair):
         assert native and native['surface']['parent_path'] == BODY
         [tint] = [c['rgba'] for c in native['colors'] if c['name'] == 'BaseTint']
         assert tint == raw['tint'] and native['textures']['BaseColor'] == pair.base
-        result[path] = dict(controls=raw, sha256=digest(doc), mount=mount, container=container)
+        result[path] = dict(controls=raw, sha256=digest(doc), mount=mount, container=container,
+                            zen=zen_package(Path(config.PAKS) / container, path))
     return result
 
 
@@ -124,10 +184,16 @@ def check_reopened(case, pair, original, selected, label):
     receipt, packages = case.export(selected, label)
     assert hashes(case, pair) == before
     receipt['readback'] = {}
+    [toc] = [file for file in (case.report / label / 'containers').glob('*.utoc') if file.name != 'global.utoc']
+    # global.utoc supplies script objects, never mod content.
     for path, asset in packages.items():
+        proof = zen_package(toc, path)
+        assert proof == original[path]['zen'], 'The cooked import map or object hashes changed.'
         compiled = added_assets._read_package(str(asset.with_suffix('')), case.report / label / 'decoded')
         actual = controls(compiled, path)
+        actual['imports'] = checked_imports(original[path]['controls']['imports'], actual['imports'], proof)
         readback = compare(original[path]['controls'], actual, [*RGB, pair.fourth])
+        readback['zen'] = proof
         readback['sha256'] = digest(compiled)
         readback['project_sha256'] = sha(saved(case, path))
         readback['stock_sha256'] = original[path]['sha256']
