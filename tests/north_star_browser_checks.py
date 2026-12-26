@@ -526,6 +526,9 @@ def run_relay(page, report=None):
 
 def check_assembly_preview(page):
     page.evaluate("openPaths()")
+    # Exercise the documented tab. Asynchronous status rows above the
+    # inspector in All can still change during a compact-to-wide resize.
+    page.locator('#settings-tab-behaviour').click()
     view = page.locator('#assembly-preview')
     original_size = page.viewport_size
     page.set_viewport_size({"width": 600, "height": 550})
@@ -534,11 +537,16 @@ def check_assembly_preview(page):
     expect(view.locator('[data-time="1670"]')).to_be_in_viewport(ratio=0.99)
     expect(view.locator('[data-time="1810"]')).to_be_visible()
     page.set_viewport_size(original_size)
-    view.scroll_into_view_if_needed()
+    view.evaluate("el => el.scrollIntoView({block:'center', behavior:'instant'})")
     canvas = view.locator('canvas')
     play = view.locator('[data-play]')
     slider = view.get_by_role('slider')
     contact = view.get_by_role('button', name='Contact close-up')
+    # Leaving the visible pane returns the inspector to the finished mark.
+    # Recheck the large layout before comparing two views of the same frame.
+    expect(canvas).to_be_in_viewport(ratio=0.99)
+    expect(slider).to_be_in_viewport(ratio=0.99)
+    expect(slider).to_be_enabled()
     expect(slider).to_have_value('2200')
     rest = canvas.evaluate("node => node.toDataURL()")
     view.get_by_role('button', name='Impact').click()
@@ -546,9 +554,14 @@ def check_assembly_preview(page):
     impact = canvas.evaluate("node => node.toDataURL()")
     contact.click()
     expect(contact).to_have_attribute('aria-pressed', 'true')
+    slider.focus()
+    expect(slider).to_be_focused()
+    expect(canvas).to_be_in_viewport(ratio=0.99)
+    expect(slider).to_have_value('1670')
     assert canvas.evaluate("node => node.toDataURL()") != impact
     slider.press("ArrowRight")
     expect(slider).to_have_value('1671')
+    expect(view.locator('.assembly-time')).to_have_text('1671 ms')
     view.get_by_role('button', name='Halftone').click()
     expect(slider).to_have_value('1810')
     view.get_by_role('combobox').select_option('0.25')
