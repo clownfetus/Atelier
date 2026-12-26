@@ -579,7 +579,36 @@ function crystalEffectTint(info) {
   return costume === '1017002' && !lobby ? [.25, .03027, .00125] : [0, .98606, 1];
 }
 
+// In this masked crystal layout the high dynamic range BaseColor belongs
+// to the effect. Use the declared paint for the solid preview. Original
+// has raw parameters, while Edited may also include a custom texture URL.
+function maskedCrystalPaint(info) {
+  const surface = info.surface;
+  if (!surface || info.preview_game_rel || info.mapping_error || info.material_error || info.material_warning ||
+      (surface.shader_master || surface.parent) !== 'M_Common_Crystal' ||
+      (surface.shader_master ? surface.shader_master_path : surface.parent_path) !== 'Characters/Common/Materials/M_Common_Crystal' ||
+      surface.blend_mode !== 'BLEND_Masked' || surface.preview_omitted) return null;
+  const textures = info.textures || {}, path = textures.DiffuseTex;
+  if (!path || !textures.BaseTex || !textures.DiaColorTex || !textures.RimLine ||
+      Object.keys(textures).some(key => key !== 'DiffuseTex' && (textures[key] === path ||
+        canonical(key) === 'diffusetex' || aliases.basecolor.includes(canonical(key)))) ||
+      (info.texture_roles?.basecolor && info.texture_roles.basecolor !== path) ||
+      info.inherited_textures?.DiffuseTex) return null;
+  if (info.texture_sources) {
+    const matches = info.texture_sources.filter(row => canonical(row.slot) === 'diffusetex');
+    if (matches.length !== 1 || matches[0].slot !== 'DiffuseTex' || matches[0].inferred ||
+        matches[0].preview_role !== 'basecolor' || (matches[0].texture_class && matches[0].texture_class !== 'Texture2D')) return null;
+  }
+  if (info.texture_classes?.DiffuseTex && info.texture_classes.DiffuseTex !== 'Texture2D') return null;
+  const fields = (info.colors || []).filter(field => ['basecolor','basetint'].includes(canonical(field.name)));
+  if (fields.length !== 1 || fields[0].name !== 'BaseColor') return null;
+  const tint = fields[0].rgba;
+  return tint?.length === 4 && tint.every((v,i) => v === (i === 3 ? 0 : 200)) ? path : null;
+}
+
 export function paintedCrystalDiffuse(info) {
+  const paint = maskedCrystalPaint(info);
+  if (paint) return paint;
   const rubyRadiance = /^Characters\/1059\/1059002\/Materials\/(?:Lobby\/)?MI_1059002_Equip_(?:09|10)$/i.test(info.game_rel) &&
     /^m_common_crystal$/i.test(info.surface?.shader_master || info.surface?.parent || '');
   if (!rubyRadiance && !mantisChronalCrystal(info) && !squirrelChronalCrystal(info) && !phoenixPaintedCrystal(info) &&
@@ -597,6 +626,11 @@ const squirrelTailColours = {
 };
 
 export function previewPaintTint(info, rgba) {
+  if (maskedCrystalPaint(info)) {
+    // A live edit supplies RGB and an original read can supply RGBA. Keep
+    // every other value, including an artist's deliberate black.
+    return (rgba?.length === 3 || rgba?.length === 4) && rgba.every((v,i) => v === (i === 3 ? 0 : 200)) ? null : rgba;
+  }
   // Use the painted palettes as-is. The tint belongs to the refraction graph.
   if (namorChronalCrystal.test(info.game_rel) ||
       ((mantisChronalCrystal(info) || squirrelChronalCrystal(info) || phoenixPaintedCrystal(info) || whiteFoxCrystalPaint(info)) &&

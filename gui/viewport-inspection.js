@@ -1051,6 +1051,9 @@ export function createViewportInspection(api) {
       return toon;
     }
     const material = flat ? pair.flat : pair.standard;
+    const highlights = lighting === 'studio' ? base.userData.studioHighlights : null;
+    const shade = lighting === 'hero-gallery' ? base.userData.galleryShade :
+      highlights?.hair && !base.galleryHairMap ? null : highlights;
     const oldMap = material.map, oldWireframe = material.wireframe, variant = shaderVariant(material);
     if (flat) {
       material.map = overlay || (lighting === 'emissive' ? base.emissiveMap : base.map);
@@ -1065,14 +1068,14 @@ export function createViewportInspection(api) {
     } else {
       material.copy(base);
       detail?.apply(base, material);
-      material.gallerySpecularMap = lighting === 'hero-gallery' ? base.gallerySpecularMap : null;
-      material.galleryHairMap = lighting === 'hero-gallery' ? base.galleryHairMap : null;
-      material.galleryHairShift = lighting === 'hero-gallery' ? base.galleryHairShift : null;
-      material.galleryHairNoise = lighting === 'hero-gallery' ? base.galleryHairNoise : null;
+      material.gallerySpecularMap = shade?.specular ? base.gallerySpecularMap : null;
+      material.galleryHairMap = shade?.hair ? base.galleryHairMap : null;
+      material.galleryHairShift = shade?.hair ? base.galleryHairShift : null;
+      material.galleryHairNoise = shade?.hair ? base.galleryHairNoise : null;
     }
     material.wireframe = !showcase && wireframe;material.visible=source.visible;
     // Tween disposable display colors in linear space, preserving exact saved values.
-    if (!overlay) effects.tint(material,base,showcase,lighting==='emissive',lighting==='hero-gallery' && material.isMeshStandardMaterial, mesh);
+    if (!overlay) effects.tint(material, base, showcase, lighting === 'emissive', material.isMeshStandardMaterial ? shade : null, mesh);
     if (oldMap !== material.map || oldWireframe !== material.wireframe || variant !== shaderVariant(material)) material.needsUpdate = true;
     return material;
   }

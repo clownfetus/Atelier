@@ -15,7 +15,7 @@ import { createViewportIsolation } from './viewport-isolation.js';
 import { createViewportAnimation } from './viewport-animation.js';
 import { staticAssetAngles } from './viewport-asset-angles.js';
 import { createViewportFloor, paintNorthScan } from './viewport-effects.js';
-import { galleryShade } from './viewport-gallery.js';
+import { galleryShade, studioHighlights } from './viewport-gallery.js';
 import { textureRoles, cosmicSurface, capeLiningSlot, characterSurfaceDetails, eyePreviewSize, applyPreviewOrm, discardParallelTangents, addLunaEyeAtlasUV, repairCollapsedPreviewNormals, addArcanaForearmWeights, applyYggrootGemColours, loadYggrootRuneAtlas, paintedCrystalDiffuse, previewPaintTint, previewOpacityMap, translucentPreview, previewEffects, translucentTextureSlot, applyEyeOverlay, hairShadowSources, isHairSlot, hasShadowUV, preparePreviewTexture, applySurface, usesTorchHeat, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
 import { loadWarlockStar } from './viewport-warlock.js';
 import { loadStrangeWristRings } from './viewport-strange.js';
@@ -1583,6 +1583,7 @@ function retint(name) {
     paramRgb(name, d.baseIdx) || d.inherited_colors?.[previewBaseIdx(d, d.inherited_colors || [])]?.rgba);
   const emiRgb  = paramRgb(name, d.emiIdx);
   const shade = galleryShade(d, edited[name]);
+  const highlights = studioHighlights(d, shade);
   const warlock = ringMaster(d);
   const effect = warlock && previewEffects(d, edited[name]);
   for (const m of (matsByName[name] || [])) {
@@ -1593,6 +1594,7 @@ function retint(name) {
     applyEyeOverlay(m, d);
     m.userData ||= {};
     m.userData.galleryShade = shade;
+    m.userData.studioHighlights = highlights;
     if (warlock) m.translucency = effect;
   }
   invalidateFrame();
@@ -1661,6 +1663,7 @@ function tintOriginal(material, data) {
   applyEmissive(material, data);
   applyEyeOverlay(material, data);
   material.userData.galleryShade = galleryShade(data);
+  material.userData.studioHighlights = studioHighlights(data, material.userData.galleryShade);
 }
 
 // The texture editor owns one part at a time. Rebuilding it for a different
