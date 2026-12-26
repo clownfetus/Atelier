@@ -124,7 +124,7 @@ def coverage(skin):
     sides = []
     for i, side in enumerate(('gameplay', 'lobby')):
         jobs.checkpoint()
-        jobs.progress('Checking ' + side.title() + ' surfaces…', i, 2)
+        jobs.progress('Checking ' + side.title() + ' surfaces…', i, 2, live_only=True)
         sides.append(costume_textures.find(skin, side, project_slots=True))
     result = compare(*sides, edits)
     issues = [dict(issue, view=view) for view, side in zip(('gameplay', 'lobby'), sides)

@@ -155,6 +155,86 @@ class Cases(unittest.TestCase):
     def submit(self, work, kind="export"):
         return self.manager.submit(kind, "Test job", str(self.project), "A", work)
 
+    def test_coverage_progress_is_live_with_durable_start_and_completion(self):
+        from atelier.handlers import costume_textures, form_coverage
+        writes, seen = [], []
+        save = self.manager.save
+
+        def record(row):
+            writes.append((row["state"], row["stage"]))
+            save(row)
+
+        def review(job):
+            def find(skin, view, **kwargs):
+                current = self.manager.snapshot(job.id, "A")
+                persisted = json.loads((self.manager.directory / (job.id + ".json")).read_bytes())
+                seen.append((view, current, persisted))
+                return dict(slots=[], partial=False)
+            with (patch.object(costume_textures, 'find', side_effect=find),
+                  patch('atelier.web.browse.all_imported', return_value=[])):
+                return form_coverage.coverage("1001001")
+
+        with patch.object(self.manager, "save", side_effect=record):
+            done = self.wait(self.submit(review, "bulk-preview"))
+        self.assertEqual(done["state"], "succeeded", done.get("error"))
+        self.assertEqual([view for view, _, _ in seen], ["gameplay", "lobby"])
+        for i, (view, live, saved) in enumerate(seen):
+            self.assertEqual(live["stage"], "Checking " + view.title() + " surfaces…")
+            self.assertEqual((live["current"], live["total"]), (i, 2))
+            self.assertTrue(live["can_cancel"])
+            self.assertEqual(saved["state"], "running")
+            self.assertGreater(live["updated"], saved["updated"])
+        self.assertGreater(seen[1][1]["updated"], seen[0][1]["updated"])
+        self.assertEqual([state for state, _ in writes], ["queued", "running", "succeeded"])
+        restart = self.root / "restart"
+        restart.mkdir()
+        (restart / (done["id"] + ".json")).write_text(json.dumps(seen[-1][2]), encoding="utf8")
+        restored = J.JobManager(restart).snapshot(done["id"], "A")
+        self.assertEqual(restored["state"], "interrupted")
+        self.assertFalse(restored["can_cancel"])
+        saved = json.loads((self.manager.directory / (done["id"] + ".json")).read_bytes())
+        self.assertEqual(saved["state"], "succeeded")
+        self.assertEqual(saved["result"], done["result"])
+
+    def test_detailed_progress_and_status_after_publication_stay_durable(self):
+        def work(job):
+            path = self.manager.directory / (job.id + ".json")
+            J.progress("Details", folder_check={"checked": 3}, live_only=True)
+            self.assertEqual(json.loads(path.read_bytes())["folder_check"], {"checked": 3})
+            J.begin_publication("Publishing")
+            J.progress("Published", live_only=True)
+            current = json.loads(path.read_bytes())
+            self.assertFalse(current["can_cancel"])
+            self.assertEqual(current["stage"], "Published")
+            return {"ok": True}
+
+        done = self.wait(self.submit(work, "bulk-preview"))
+        self.assertEqual(done["state"], "succeeded", done.get("error"))
+
+    def test_live_progress_still_persists_cancellation_failure_and_other_job_types(self):
+        for outcome in ("cancelled", "failed", "export"):
+            def work(job):
+                J.progress("Checking surfaces", 1, 2, live_only=True)
+                if outcome == "cancelled":
+                    self.manager.cancel(job.id, "A")
+                    J.checkpoint()
+                if outcome == "failed":
+                    raise ValueError("Failed review")
+                persisted = json.loads((self.manager.directory / (job.id + ".json")).read_bytes())
+                self.assertEqual(persisted["stage"], "Checking surfaces")
+                return {"ok": True}
+
+            with self.subTest(outcome=outcome):
+                kind = "export" if outcome == "export" else "bulk-preview"
+                done = self.wait(self.submit(work, kind))
+                expected = "succeeded" if outcome == "export" else outcome
+                self.assertEqual(done["state"], expected, done.get("error"))
+                saved = json.loads((self.manager.directory / (done["id"] + ".json")).read_bytes())
+                self.assertEqual(saved["state"], expected)
+                self.assertEqual(saved["result"], done["result"])
+                if outcome == "failed":
+                    self.assertIn("Failed review", done["error"])
+
     def test_job_keeps_its_project_and_persists_result(self):
         record = self.submit(lambda job: {"ok": True, "root": C.get_import_root()})
         result = self.wait(record)
