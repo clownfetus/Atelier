@@ -14,8 +14,8 @@ _data = tempfile.TemporaryDirectory(prefix='atelier-dependencies-')
 atexit.register(_data.cleanup)
 os.environ['ATELIER_DATA_DIR'] = _data.name
 
-from atelier import asset_evidence, config, index, project_meta
-from atelier.handlers import material, meshtextures, texture
+from atelier import asset_cache, asset_evidence, config, index, project_meta
+from atelier.handlers import audio, curve, material, meshedit, meshtextures, texture, vfx
 from added_asset_fixtures import document
 with patch.dict(os.environ):
     from test_asset_evidence import _utoc
@@ -293,6 +293,143 @@ class Export(unittest.TestCase):
         self.assertEqual(set(result['applied_paths']), {OWNER, TARGET})
         self.assertEqual(len(result['skipped']), 1)
         self.assertEqual(self.packs, [sorted([OWNER, TARGET])])
+
+    def test_flat_curve_widget_vfx_and_collection_export_and_detect_edited_json(self):
+        cases = [('VFX/Curve_Tint', {'Exports': []}), ('VFX/NS_Tint', {'vfx_edits': []}),
+                 ('VFX/MPC_Tint', {'Exports': []}), ('UI/WBP_Tint', {'widget_edits': [{}]})]
+        for path, doc in cases:
+            base = path.rsplit('/', 1)[-1]
+            flat = self.edit(base+'.json', doc)
+            with (self.subTest(asset=base), patch.object(asset_cache, 'by_name', return_value=path),
+                  patch.object(curve, 'stage_curve', self.stage), patch.object(vfx, 'stage_vfx', self.stage)):
+                review = self.review(path)
+                self.assertEqual(review['action'], 'allow', review)
+                inputs = ({'curve_items': [{'game_rel': path}]} if base.startswith('Curve_') else
+                          {'vfx_items': [path]})
+                result = texture.build_mod(MAGIC, [], [], str(self.out), **inputs,
+                                           dependency_check=review['dependency_check'])
+                self.assertTrue(result['ok'], result)
+                self.assertEqual(result['applied_paths'], [path])
+                self.assertEqual(self.packs[-1], [path])
+                flat.write_text(json.dumps({'modified': True}))
+                with self.assertRaisesRegex(ValueError, 'changed'):
+                    texture.verify_review([path], review['dependency_check'])
+
+    def test_two_costumes_cannot_both_consume_one_flat_file(self):
+        a, b = 'A/C_Tint', 'B/C_Tint'
+        self.edit('C_Tint.json', {'Exports': []})
+        with patch.object(asset_cache, 'by_name', return_value=None):
+            self.assertEqual(self.review(a, b)['action'], 'block')
+        with patch.object(asset_cache, 'by_name', return_value=a):
+            self.edit(b+'.json', {'Exports': [{}]})
+            review = self.review(a, b)
+            self.assertEqual(review['action'], 'allow', review)
+            self.edit('C_Tint.json', {'new': True})
+            with self.assertRaises(ValueError):
+                texture.verify_review([a, b], review['dependency_check'])
+
+    def test_split_flat_and_mirrored_image_inputs_must_be_resolved_before_review(self):
+        with patch.object(asset_cache, 'by_name', return_value=OTHER):
+            self.edit('T_Other.dds', b'flat-dds')
+            self.assertEqual(self.review(OTHER)['action'], 'block')
+
+    def test_audio_metadata_and_wav_are_required_and_bound_through_publication(self):
+        path = 'Audio/Bank/104'
+        metadata = self.edit(path+'.audio.json', {'media_id': 104})
+        self.assertEqual(self.review(path)['action'], 'block')
+        sound = self.edit(path+'.wav', b'simulated wav')
+        review = self.review(path)
+        self.assertEqual(review['action'], 'allow', review)
+        def encode(items, output):
+            Path(output).write_bytes(b'simulated audio')
+            return dict(ok=True, applied=['simulated'], applied_paths=items, pak=output)
+        with patch.object(audio, 'build_audio_pak', encode):
+            result = texture.build_mod(MAGIC, [], [], str(self.out), audio_items=[path],
+                                       dependency_check=review['dependency_check'])
+            self.assertTrue(result['ok'], result)
+            self.assertEqual(result['applied_paths'], [path])
+            self.assertEqual(len(result['artifacts']), 1)
+            for file in (sound, metadata):
+                original = file.read_bytes()
+                with self.subTest(source=file.suffix):
+                    result = texture.build_mod(MAGIC, [], [], str(self.out), audio_items=[path],
+                                               dependency_check=review['dependency_check'],
+                                               before_replace=lambda: file.write_bytes(original+b' '))
+                    self.assertFalse(result['ok'])
+                file.write_bytes(original)
+
+    def test_late_audio_record_cannot_reclassify_an_ordinary_edit_at_publication(self):
+        review = self.review(OWNER, TARGET)
+        result = self.build((TARGET,), dependency_check=review['dependency_check'],
+                            before_replace=lambda: self.edit(OWNER+'.audio.json', {'media_id': 104}))
+        self.assertFalse(result['ok'])
+        self.assertFalse(list(self.out.glob('*.pak')))
+
+    def test_mesh_build_checks_blend_recipe_and_graft_before_publication(self):
+        for suffix, value in (('.blend', b'simulated model'), ('.mesh.json', {'state': 'edited'}),
+                              ('.graft.json', {'slots': {'coat': {'repoint': EXTERNAL}}})):
+            self.edit(MESH+suffix, value)
+        def encode(path, stage):
+            self.stage(stage, path)
+            return {'applied': [0]}
+        with patch.object(meshedit, 'stage_mesh', encode):
+            review = self.review(MESH)
+            self.assertEqual(review['action'], 'allow', review)
+            for suffix in ('.blend', '.mesh.json', '.graft.json'):
+                file = self.project/(MESH+suffix)
+                original = file.read_bytes()
+                with self.subTest(suffix=suffix):
+                    result = texture.build_mod(MAGIC, [], [], str(self.out), mesh_items=[MESH],
+                                               dependency_check=review['dependency_check'],
+                                               before_replace=lambda: file.write_bytes(original+b' '))
+                    self.assertFalse(result['ok'])
+                    self.assertIn('changed', result['error'])
+                    self.assertFalse(list(self.out.glob('*.pak')))
+                file.write_bytes(original)
+
+    def test_hair_swap_rejects_a_modified_preview_or_added_graft(self):
+        from hashlib import sha256
+        self.edit(MESH+'.mesh.json', {'state': 'hair-swap', 'bindings': {'coat': EXTERNAL},
+                                     'preview_sha256': sha256(b'glb').hexdigest()})
+        preview = self.edit(MESH+'.mesh.glb', b'glb')
+        review = self.review(MESH)
+        self.assertEqual(review['action'], 'allow', review)
+        preview.write_bytes(b'new')
+        with self.assertRaises(ValueError):
+            texture.verify_review([MESH], review['dependency_check'])
+        preview.write_bytes(b'glb')
+        self.edit(MESH+'.blend.graft.json', {})
+        self.assertEqual(self.review(MESH)['action'], 'block')
+
+    def test_saved_replacement_needs_its_model_file(self):
+        self.edit(MESH+'.mesh.json', {'state': 'replacement', 'game_rel': MESH})
+        self.assertEqual(self.review(MESH)['action'], 'block')
+        self.edit(MESH+'.blend', b'valid fixture')
+        self.assertEqual(self.review(MESH)['action'], 'allow')
+
+    def test_a_new_material_parent_must_ship_but_an_installed_parent_may_stay_external(self):
+        self.edit(OWNER+'.json', {material._PARENT_KEY: EXTERNAL})
+        self.assertEqual(self.review(OWNER)['action'], 'allow')
+        self.edit(EXTERNAL+'.json', document('MI_External', 'material'))
+        self.edit(EXTERNAL+'.asset.json', dict(RECORD, file_type='material'))
+        self.edit('.atelier/added-assets/' + RECORD['id'] + '/MI_External.uasset', b'added')
+        with patch.dict(index.index_lookup()):
+            index.index_lookup().pop(EXTERNAL.lower()+'.uasset')
+            self.assertEqual(self.review(OWNER)['action'], 'block')
+            self.assertEqual(self.review(OWNER, EXTERNAL)['action'], 'allow')
+
+    def test_added_source_companions_and_new_files_revoke_saved_review(self):
+        for ext in ['.uexp', '.ubulk', '.uptnl']:
+            with self.subTest(suffix=ext):
+                check = self.review(TARGET)['dependency_check']
+                file = self.source.with_suffix(ext)
+                file.write_bytes(b'simulated split source')
+                with self.assertRaisesRegex(ValueError, 'changed'):
+                    texture.verify_review([TARGET], check)
+                check = self.review(TARGET)['dependency_check']
+                file.write_bytes(b'modified split source')
+                with self.assertRaisesRegex(ValueError, 'changed'):
+                    texture.verify_review([TARGET], check)
 
 
 if __name__ == '__main__':

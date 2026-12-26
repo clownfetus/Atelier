@@ -52,6 +52,7 @@ class Selection:
         self.root = os.path.realpath(config.get_import_root())
         self.options = project_meta.get_asset_opts(self.root)
         self.files = {}
+        self.file_owners = {}
         self.stock = {}
         self.private = {}
         self.issues = []
@@ -100,10 +101,12 @@ class Selection:
         key = path.relative_to(self.root).as_posix()
         if str(path.resolve()) != str(path):
             raise ValueError('Linked project file')
-        if not os.path.lexists(path):
+        try:
+            stat = path.lstat()
+        except FileNotFoundError:
             self.files[key] = None
             return None
-        if not path.is_file() or path.stat().st_nlink != 1:
+        if not path.is_file() or stat.st_nlink != 1:
             raise ValueError('Invalid project file')
         digest = sha256()
         with path.open('rb') as stream:
@@ -142,24 +145,39 @@ class Selection:
                 raise ValueError('Missing or ambiguous selection')
             base = config.project_base(path)
             bases = [base]
-            if kind in ('material', 'texture'):
+            if kind in ('material', 'texture', 'curve', 'vfx', 'widget'):
                 legacy = config.project_base_legacy(path)
                 if legacy != base:
                     bases.append(legacy)
             saved = {}
+            location = None
             for stem in bases:
                 for ext in _SUFFIXES.get(kind, ('.json',)):
                     data = self.file(stem + ext, document=ext.endswith('.json'))
                     if data is not None:
-                        if ext in saved:
-                            raise ValueError('Conflicting project edits')
+                        if ((location and location != stem)
+                                or self.file_owners.setdefault(stem + ext, path) != path):
+                            self.problem('ambiguous_edit', path, path, 'Two edits use conflicting project files.',
+                                         'Move each saved edit and its companion files into its own project folder.')
+                            return
+                        location = stem
                         saved[ext] = data
             if mandatory and (not saved or (kind == 'mesh' and not (saved.keys() & {'.mesh.json', '.blend'}))):
                 raise ValueError('Missing project file')
+            if mandatory and kind == 'audio' and (not saved.get('.audio.json') or '.wav' not in saved):
+                self.problem('audio_source', path, path, 'The saved audio needs both a WAV file and its edit details.',
+                             'Save the replacement in Audio & Voice Studio, then review the mod again.')
             self.added_source(path, kind)
             if kind == 'mesh':
-                bundled, external = meshtextures.export_links(saved.get('.mesh.json', {}),
-                                                              saved.get('.graft.json', {}))
+                record = saved.get('.mesh.json', {})
+                if record.get('state') == 'replacement' and '.blend' not in saved:
+                    self.problem('missing_model', path, path, 'The saved replacement model is missing.',
+                                 'Restore its Blender file or choose the replacement again in Model Studio.')
+                if record.get('state') == 'hair-swap':
+                    from atelier.handlers import hair_swap
+                    self.file(base + '.mesh.glb')
+                    hair_swap._check_project(path)
+                bundled, external = meshtextures.export_links(record, saved.get('.graft.json', {}))
                 for target in bundled:
                     self.bundled.add(_path(target))
                     self.link(path, target, 'bundle', Path(config.project_base(target)+'.json').is_file())
@@ -269,4 +287,5 @@ class Selection:
             raise ValueError(_STALE)
 
     def recheck(self):
-        Selection(self.selected, kinds={p: self.kinds[p] for p in self.selected}, publish=True).require(self.check)
+        kinds = None if self.reviewed else {p: self.kinds[p] for p in self.selected}
+        Selection(self.selected, kinds=kinds, publish=True).require(self.check)
