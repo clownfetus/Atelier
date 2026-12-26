@@ -201,13 +201,14 @@ def register(app, R):
                 if after.key != before.key:
                     p = R.read_material(gr, cache_only=True)
                     before = after
-            before.verify()
             response.content_type = "application/json"
             opts = R._project_meta.get_asset_opts(R.get_import_root(), gr) if (p.get("textures") or {}).get(MASK_SLOT) else {}
+            custom = R._custom_tex.public(gr)
+            before.verify()
             return json.dumps({"ok": True, "game_rel": gr, "token": R.token(gr), "dye_off": bool(opts.get("dye_off")),
                                "preview_dye": preview, "inspect": inspect, "pair_available": material_pairing.eligible(gr),
                                "inten": before.intensity or {}, "edit_revision": before.key,
-                               "custom_textures": R._custom_tex.public(gr), **p})
+                               "custom_textures": custom, **p})
         except Exception as e:
             response.content_type = "application/json"
             return json.dumps({"ok": False, "error": str(e)})
@@ -362,7 +363,7 @@ def register(app, R):
         try:
             current = material_edits.revision(gr)
             published.check_documents()
-            if not saved or (current.intensity or {}) != inten:
+            if not saved or (current.intensity or {}) != inten or current.options != opening.options:
                 raise ValueError("The saved intensity changed.")
             revision = current.key
         except (OSError, ValueError, RuntimeError):
@@ -534,13 +535,14 @@ def register(app, R):
             opening = material_edits.checked(gr, request.forms) if "edit_revision" in request.forms else None
             document = R._material_mod.first_edit_document(gr) if R.is_material(gr) else None
             template, texture_class = _custom_tex_slot(gr, slot, with_class=True, document=document)
+            change = material_edits.OptionChange(opening, document)
             custom = R._custom_tex.assign(gr, slot, upload.raw_filename or upload.filename,
                                         upload.file.read(), template, name=request.forms.getunicode('name'),
                                         folder=request.forms.getunicode('folder'), texture_class=texture_class,
-                                        new_material=document, verify=material_edits.option_guard(opening, document),
+                                        new_material=document, verify=change.verify,
                                         before_store=opening.verify if opening else None)
             return json.dumps({"ok": True, "game_rel": gr, "custom_textures": custom,
-                               **material_edits.after_import(opening, document)})
+                               **change.result()})
         except Exception as e:
             return json.dumps({"ok": False, "error": str(e)})
 
@@ -552,9 +554,10 @@ def register(app, R):
         try:
             if not isinstance(gr, str) or not gr or not isinstance(slot, str) or not slot:
                 raise ValueError('missing game_rel or slot')
+            change = material_edits.OptionChange(material_edits.checked(gr, body) if 'edit_revision' in body else None)
             _custom_tex_slot(gr, slot)
-            custom = R._custom_tex.set_location(gr, slot, body.get('name'), body.get('folder'))
-            return json.dumps({'ok': True, 'game_rel': gr, 'custom_textures': custom})
+            custom = R._custom_tex.set_location(gr, slot, body.get('name'), body.get('folder'), verify=change.verify)
+            return json.dumps({'ok': True, 'game_rel': gr, 'custom_textures': custom, **change.result()})
         except Exception as exc:
             return json.dumps({'ok': False, 'error': str(exc)})
 
@@ -567,7 +570,9 @@ def register(app, R):
         if not gr or not isinstance(slot, str) or not slot:
             return json.dumps({"ok": False, "error": "missing game_rel or slot"})
         try:
-            return json.dumps({"ok": True, "game_rel": gr, "custom_textures": R._custom_tex.clear(gr, slot)})
+            change = material_edits.OptionChange(material_edits.checked(gr, body) if "edit_revision" in body else None)
+            custom = R._custom_tex.clear(gr, slot, verify=change.verify)
+            return json.dumps({"ok": True, "game_rel": gr, "custom_textures": custom, **change.result()})
         except Exception as e:
             return json.dumps({"ok": False, "error": str(e)})
 

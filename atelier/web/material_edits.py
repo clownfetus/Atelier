@@ -1,4 +1,4 @@
-"""Bind a colour draft to the project document and intensity split the editor read."""
+"""Bind a colour draft to the project document and resettable options the editor read."""
 from dataclasses import dataclass
 from hashlib import sha256
 import json
@@ -18,6 +18,8 @@ class Revision:
     intensity: dict | None
     document_digest: str | None
     project: tuple
+    document_key: str
+    options: dict
 
     def verify(self, *, stock=None):
         if revision(self.path, stock=stock).key != self.key:
@@ -36,48 +38,55 @@ def revision(game_rel, *, stock=None):
         document = storage._revision(path) if path else None
         if path and not document:
             raise ValueError(_CHANGED)
-        split = project_meta.get_asset_opts(root, game_rel).get('color_inten')
+        settings = project_meta.get_asset_opts(root, game_rel)
+        split = settings.get('color_inten')
+        options = {k: settings[k] for k in ('dye_off', 'custom_textures') if k in settings}
         if split is not None and not isinstance(split, dict):
             raise ValueError("Check this material's saved colour intensity settings.")
     source = (stock or asset_evidence.draft_revision()) if document is None else None
     record = [str(root), identity, game_rel, str(path) if path else None, document, split, source]
-    digest = sha256(json.dumps(record, sort_keys=True, allow_nan=False).encode()).hexdigest()
-    return Revision(game_rel, digest, document is not None, split, document[-1] if document else None,
-                    (root, identity))
+    document_key = sha256(json.dumps(record, sort_keys=True, allow_nan=False).encode()).hexdigest()
+    key = sha256(json.dumps([document_key, options], sort_keys=True, allow_nan=False).encode()).hexdigest()
+    return Revision(game_rel, key, document is not None, split, document[-1] if document else None,
+                    (root, identity), document_key, options)
 
 
-def after_import(opening, document):
-    """Advance the open draft only across its own first Colour ID or texture import."""
-    if opening is None or document is None:
-        return {}
-    try:
-        current = revision(opening.path)
-        expected = sha256(json.dumps(document, allow_nan=False).encode()).hexdigest()
-        if (not opening.saved and current.project == opening.project
-                and current.document_digest == expected and current.intensity == opening.intensity):
-            return {"edit_revision": current.key}
-    except (OSError, ValueError, RuntimeError):
-        pass
-    return {"partial": True, "warning": "The option was saved. " + _CHANGED}
+class OptionChange:
+    """Advance only over the editor's own option change and possible first import."""
 
+    def __init__(self, opening, document=None):
+        self.opening = opening
+        self.imported = (sha256(json.dumps(document, allow_nan=False).encode()).hexdigest()
+                         if document is not None else None)
+        self.verify = self._check if opening is not None else None
+        self.started = False
+        self.committed = None
 
-def option_guard(opening, document):
-    """Check both sides of a settings transaction that may itself add the material."""
-    if opening is None:
-        return None
-    if document is None:
-        return opening.verify
-    checked_once = False
-
-    def check():
-        nonlocal checked_once
-        if not checked_once:
-            opening.verify()
-            checked_once = True
-        elif not after_import(opening, document).get('edit_revision'):
+    def _check(self):
+        # The transaction also checks the exact old and new metadata bytes.
+        if not self.started:
+            self.opening.verify()
+            self.started = True
+            return
+        current = revision(self.opening.path)
+        if self.imported is None:
+            if current.document_key != self.opening.document_key:
+                raise ValueError(_CHANGED)
+        elif (self.opening.saved or current.project != self.opening.project
+              or current.document_digest != self.imported or current.intensity != self.opening.intensity):
             raise ValueError(_CHANGED)
+        self.committed = current
 
-    return check
+    def result(self):
+        if self.opening is None:
+            return {}
+        if self.committed is not None:
+            try:
+                self.committed.verify()
+                return {"edit_revision": self.committed.key}
+            except (OSError, ValueError, RuntimeError):
+                pass
+        return {"partial": True, "warning": "The option was saved. " + _CHANGED}
 
 
 class SingleSave:

@@ -3130,9 +3130,10 @@ def api_asset_opts_save():
         with storage.project_transaction():
             if opening is not None:
                 opening.verify()
+            change = material_edits.OptionChange(opening, new_material)
             cur = _project_meta.set_asset_opts(get_import_root(), gr, clean, new_material=new_material,
-                                               verify=material_edits.option_guard(opening, new_material))
-            advance = material_edits.after_import(opening, new_material)
+                                               verify=change.verify)
+            advance = change.result()
         return json.dumps({"ok": True, "opts": _project_meta.effective_asset_opts(cur, gr), **advance})
     except Exception as e:
         return json.dumps({"ok": False, "error": str(e)})

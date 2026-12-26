@@ -318,6 +318,34 @@ class CustomTextureTests(unittest.TestCase):
         project_meta.set_asset_opts(str(self.project), MI, {'custom_textures': {'BaseColor': {**rec, 'folder': '../../escape'}}})
         self.assertEqual(CT.assignments(MI, str(self.project)), {})
 
+    def test_edit_revision_follows_only_the_editors_own_texture_changes(self):
+        def draft():
+            reply = json.loads(self.call('GET', '/api/material_params', {'game_rel': MI, 'inspect': '1'})[1])
+            self.assertTrue(reply['ok'], reply)
+            return reply['edit_revision']
+
+        old = draft()
+        initial = {'game_rel': MI, 'slot': 'BaseColor', 'edit_revision': old}
+        with patch('atelier.index.ensure_index', return_value=[]):
+            upload = json.loads(self.call('POST', '/api/material_custom_texture', form=initial,
+                                          files={'file': ('first.png', png())})[1])
+            self.assertTrue(upload['ok'], upload)
+            self.assertNotEqual(old, draft())
+            self.assertEqual(upload.get('edit_revision'), draft())
+            move = dict(initial, name='Coat', folder='MyMod/Textures')
+            for endpoint, body in [('location', move), ('clear', initial)]:
+                path = '/api/material_custom_texture/' + endpoint
+                before = draft()
+                stale = json.loads(self.call('POST', path, body=body)[1])
+                self.assertFalse(stale['ok'], stale)
+                self.assertEqual(draft(), before)
+                self.assertTrue(self.stored())
+                reply = json.loads(self.call('POST', path, body=dict(body, edit_revision=before))[1])
+                self.assertTrue(reply['ok'], reply)
+                self.assertEqual(reply.get('edit_revision'), draft())
+                self.assertNotEqual(before, draft())
+            self.assertFalse(self.stored())
+
     def test_location_api_uses_the_originating_project_and_validates_the_slot(self):
         self.assign()
         body = {'game_rel': MI, 'slot': 'BaseColor', 'name': 'Chosen', 'folder': 'MyMod/Textures'}

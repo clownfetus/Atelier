@@ -2444,12 +2444,16 @@ async function matCustomTextureLocation(i, button) {
   const status=document.getElementById('mat-status');button.disabled=true;
   let result;
   try{result=await api('/api/material_custom_texture/location',{project,method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({game_rel:editor.game_rel,slot,name,folder})});}
+    body:JSON.stringify({game_rel:editor.game_rel,slot,name,folder,edit_revision:editor.editRevision})});}
   catch(error){result={ok:false,error:error.message};}
   if(editor!==matEditor||project!==_activeProjectName)return;
   button.disabled=false;
   if(!result.ok){status.textContent='Error: '+(result.error||'Could not save the package location.');return;}
-  editor.custom=result.custom_textures||{};renderMatEditor();dyeRefresh(0);
+  if (result.edit_revision) editor.editRevision = result.edit_revision;
+  editor.custom=result.custom_textures||{};
+  window.AtelierMaterialPair.changed(editor, 'The texture location changed. Check the material again.');
+  renderMatEditor();dyeRefresh(0);
+  if (result.partial) { status.textContent = result.warning; return; }
   status.textContent='Texture will ship as /Game/Marvel/'+editor.custom[slot].game_rel;loadSidebar();
 }
 
@@ -2509,15 +2513,17 @@ async function matCustomTextureClear(i) {
   let res;
   try {
     res = await api("/api/material_custom_texture/clear", { project, method: "POST",
-      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ game_rel: editor.game_rel, slot }) });
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ game_rel: editor.game_rel, slot, edit_revision: editor.editRevision }) });
   } catch (e) { res = { ok: false, error: e.message }; }
   if (matEditor !== editor || project !== _activeProjectName) return;
   if (!res.ok) { st.textContent = "Error: " + (res.error || "could not remove the image"); return; }
   window.AtelierMaterialBall?.invalidate(project);
+  if (res.edit_revision) editor.editRevision = res.edit_revision;
   editor.custom = res.custom_textures || {};
   window.AtelierMaterialPair.changed(editor, 'The texture assignment changed. Check the material again.');
   renderMatEditor();
   dyeRefresh(0);
+  if (res.partial) { st.textContent = res.warning; return; }
   st.textContent = `${slot} uses the game texture again.`;
   loadSidebar();
 }

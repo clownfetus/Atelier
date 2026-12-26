@@ -319,7 +319,7 @@ def assign(material_game_rel, slot, filename, data, template_game_rel, project_d
     return public(material_game_rel, project_dir)
 
 
-def set_location(material_game_rel, slot, name, folder, project_dir=None):
+def set_location(material_game_rel, slot, name, folder, project_dir=None, *, verify=None):
     """Change only the package identity, preserving the source image and game texture."""
     project_dir = project_dir or get_import_root()
     name = _name(name)
@@ -331,11 +331,11 @@ def set_location(material_game_rel, slot, name, folder, project_dir=None):
             raise ValueError('Assign an image to this slot before choosing its package location.')
         target = _available(material_game_rel, slot, name, folder, project_dir)
         slots[slot].update(name=name, folder=target.rsplit('/', 1)[0] if '/' in target else '')
-        _write(project_dir, material_game_rel, slots)
+        _write(project_dir, material_game_rel, slots, verify=verify)
     return public(material_game_rel, project_dir)
 
 
-def clear(material_game_rel, slot=None, project_dir=None):
+def clear(material_game_rel, slot=None, project_dir=None, *, verify=None):
     """Put one slot (or, with slot=None, every slot) back on its game texture. Returns public()."""
     project_dir = project_dir or get_import_root()
     with _lock:
@@ -344,7 +344,7 @@ def clear(material_game_rel, slot=None, project_dir=None):
             slots = {}
         else:
             slots.pop(slot, None)
-        _write(project_dir, material_game_rel, slots)
+        _write(project_dir, material_game_rel, slots, verify=verify)
         prune(project_dir)
     return public(material_game_rel, project_dir)
 
