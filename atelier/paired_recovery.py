@@ -1,0 +1,170 @@
+"""Short-lived Undo for a reviewed material pair, including its intensity settings.
+
+Only the server sees the original documents. Publication and restoration use
+the existing project transaction. Intensity settings are saved separately,
+so a receipt records what actually persisted, including a partial update.
+"""
+from collections import OrderedDict
+from hashlib import sha256
+import json
+from pathlib import Path
+import secrets
+import tempfile
+from time import monotonic
+
+from atelier import config, project_meta, storage
+
+
+_MAX_BYTES = 8 << 20
+_RECEIPTS = OrderedDict()
+_CHANGED = "The pair has changed. Review both materials before making another edit."
+_EXPIRED = "This save can no longer be undone here. Review the materials in the original project."
+
+
+def _read(root, relative, limit=None):
+    path = Path(config.project_base(relative, root))
+    if path.resolve() != path or path.is_symlink() or path.is_junction():
+        raise ValueError(_CHANGED)
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        return None
+    if not path.is_file() or info.st_nlink != 1:
+        raise ValueError(_CHANGED)
+    with path.open("rb") as stream:
+        raw = stream.read() if limit is None else stream.read(limit + 1)
+    if limit is not None and len(raw) > limit:
+        raise ValueError("This material is too large for paired Undo. Save one form at a time.")
+    return raw
+
+
+def _hash(raw):
+    return None if raw is None else sha256(raw).hexdigest()
+
+
+def _identity(root):
+    info = Path(root).stat()
+    return info.st_dev, info.st_ino
+
+
+def _splits(doc, paths):
+    opts = (doc or {}).get("asset_opts") or {}
+    return {gr: opts.get(gr, {}).get("color_inten") for gr in paths}
+
+
+def _trim():
+    now = monotonic()
+    while _RECEIPTS:
+        oldest = next(iter(_RECEIPTS.values()))
+        if len(_RECEIPTS) <= 8 and oldest.expires > now:
+            break
+        _RECEIPTS.popitem(last=False)
+
+
+class Receipt:
+    """Capture only the publisher's validated files, including absent aliases."""
+
+    def __init__(self):
+        self.root = config.get_import_root()
+        self.identity = _identity(self.root)
+        self.expected = {}
+        self.originals = {}
+        self.expires = None
+
+    def capture(self, game_rel, lobby, changes):
+        self.paths = (game_rel, lobby)
+        allowed = {gr + ".json" for gr in self.paths}
+        allowed.update(gr.rsplit("/", 1)[-1] + ".json" for gr in self.paths)
+        edited = {change["path"]: change for change in changes}
+        if (not edited or len(edited) != len(changes) or not edited.keys() <= allowed
+                or self.expected or game_rel.casefold() == lobby.casefold()):
+            raise ValueError(_CHANGED)
+        with storage.project_transaction():
+            budget = _MAX_BYTES
+            for name in sorted(allowed):
+                raw = _read(self.root, name, budget)
+                budget -= len(raw or b"")
+                current = _hash(raw)
+                if name in edited:
+                    change = edited[name]
+                    if current != change["before"]:
+                        raise ValueError(_CHANGED)
+                    self.originals[name] = raw
+                    # publish_project_json uses these same JSON settings.
+                    current = _hash(json.dumps(change["data"], allow_nan=False).encode())
+                self.expected[name] = current
+            self.before = _splits(project_meta.load(self.root), self.paths)
+
+    def _check(self):
+        if not self.originals or _identity(self.root) != self.identity:
+            raise ValueError(_CHANGED)
+        if any(_hash(_read(self.root, name, _MAX_BYTES)) != expected
+               for name, expected in self.expected.items()):
+            raise ValueError(_CHANGED)
+
+    def finish(self):
+        """Issue an opaque key only after both material and metadata attempts."""
+        with storage.project_transaction():
+            if self.expires is not None:
+                return None
+            try:
+                self._check()
+                self.after = _splits(project_meta.load(self.root), self.paths)
+            except (ValueError, OSError):
+                return None
+            key = secrets.token_urlsafe(24)
+            self.expires = monotonic() + 600
+            _RECEIPTS[key] = self
+            _trim()
+            return key
+
+    def _metadata(self):
+        relative = ".atelier/project.json"
+        raw = _read(self.root, relative)
+        doc = project_meta._read_document(self.root)
+        if _splits(doc, self.paths) != self.after:
+            raise ValueError(_CHANGED)
+        if self.after == self.before:
+            return None
+        # Merge into the latest options so a changed tray selection, palette
+        # or unrelated setting survives Undo.
+        doc = doc or {}
+        options = doc.setdefault("asset_opts", {})
+        for gr, split in self.before.items():
+            opts = options.setdefault(gr, {})
+            if split is not None:
+                opts["color_inten"] = split
+            else:
+                opts.pop("color_inten", None)
+            if not opts:
+                options.pop(gr)
+        return relative, _hash(raw), json.dumps(doc, indent=1, allow_nan=False).encode()
+
+
+def restore(key):
+    """Never accept client paths, document content or replacement values."""
+    root = config.get_import_root()
+    with storage.project_transaction():
+        _trim()
+        receipt = _RECEIPTS.get(key) if isinstance(key, str) else None
+        if receipt is None or receipt.root != root:
+            raise ValueError(_EXPIRED)
+        del _RECEIPTS[key]
+        receipt._check()
+        files = [(name, receipt.expected[name], raw) for name, raw in receipt.originals.items()]
+        metadata = receipt._metadata()
+        if metadata is not None:
+            files.append(metadata)
+        with tempfile.TemporaryDirectory(prefix="atelier-pair-undo-") as folder:
+            changes = []
+            for i, (name, expected, raw) in enumerate(files):
+                change = {"path": name, "before": expected}
+                if raw is None:
+                    change["remove"] = True
+                else:
+                    staged = Path(folder) / str(i)
+                    staged.write_bytes(raw)
+                    change["source"] = staged
+                changes.append(change)
+            storage.publish_project_files(root, changes)
+        return {"game_rel": receipt.paths[0], "lobby": receipt.paths[1]}
