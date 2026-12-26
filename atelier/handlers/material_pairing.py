@@ -335,8 +335,14 @@ def _file(path):
             raise _Blocked('size', 'A project document is too large for paired review.')
         with path.open('rb') as stream:
             return sha256(stream.read(_REVISION_LIMIT + 1)).digest()
-    # The component reader independently validates the full Blender digest.
-    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+    # The component reader validates the Blender digest. Detect subsequent
+    # changes even when the editor restores the visible modification time.
+    from atelier import index
+    stamp = index.file_stamp(path, info)
+    if stamp[2] is not None:
+        return stamp
+    from atelier.handlers.meshreplace import digest
+    return stamp, digest(path)
 
 
 def _revision(rows):

@@ -1,6 +1,7 @@
 """Synthetic material, component and project controls. No installed game required."""
 from dataclasses import replace
 from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -395,6 +396,31 @@ class PairReview(unittest.TestCase):
         self.assertFalse(list(self.root.rglob('*.json')))
         with self.assertRaises(ValueError):
             self.save(token)
+
+    def test_a_same_size_blend_change_with_restored_mtime_revokes_the_pair(self):
+        from atelier import index
+        mesh = self.fixture.stock.bindings[1].mesh
+        path = self.root / (mesh + '.blend')
+        self.write(mesh + '.mesh', dict(state='original', game_rel=mesh,
+                   original_blend_sha256=sha256(b'draft').hexdigest()))
+
+        def edit(*args):
+            before = path.stat()
+            path.write_bytes(b'split')
+            os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+
+        def no_identity(path, info):
+            return info.st_size, info.st_mtime_ns, None
+
+        for stamp in (index.file_stamp, no_identity):
+            with self.subTest(stamp=stamp.__name__), patch.object(index, 'file_stamp', stamp):
+                path.write_bytes(b'draft')
+                token = self.review(_SRC, self.colors, {})
+                self.assertEqual(token['action'], 'allow')
+                with self.assertRaises(ValueError):
+                    self.save(token, before_publish=edit)
+                self.assertFalse((self.root / (_SRC + '.json')).exists())
+                self.assertFalse((self.root / (_DST + '.json')).exists())
 
     def test_non_finite_or_non_numeric_drafts_never_produce_a_ticket(self):
         for number in (True, '1', None, 1e300, float('inf'), float('nan')):
