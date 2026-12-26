@@ -1,5 +1,6 @@
 """Package-store references, exact material checks and two-file publication."""
 import atexit
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
@@ -15,7 +16,8 @@ os.environ['ATELIER_DATA_DIR'] = _data.name
 atexit.register(_data.cleanup)
 
 from atelier import added_assets, asset_evidence, config, index, material_owners as owners, private_texture as private, storage
-from atelier.handlers import custom_texture, material, meshstudio, texture
+from atelier.asset_records import Binding, Components, Issue
+from atelier.handlers import costume_components, custom_texture, material, meshstudio, texture
 from atelier.web import browse
 from added_asset_fixtures import AssetTool, decode_png, image_bytes, package
 with patch.dict(os.environ):
@@ -70,6 +72,8 @@ class PackageStore(unittest.TestCase):
 
 
 class Private(unittest.TestCase):
+    synthetic_actor = True
+
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -91,6 +95,14 @@ class Private(unittest.TestCase):
         self.toc = self.paks / 'base.utoc'
         self.stock = [(1, MESH, (2,)), (2, MI, (3,)), (3, TEX, ()),
                       (4, 'Characters/1234/1234002/Meshes/SK_New', (3,))]
+        if self.synthetic_actor:
+            table = costume_components._TABLES['gameplay']
+            actor = 'Characters/1234/1234001/Child'
+            self.stock[-1:-1] = [(5, table, ()), (6, actor, (1,))]
+            self.worn = Binding('gameplay', '0', actor, 'Mesh', 'body', MESH, 'MI_Coat', 3, MI, MI,
+                                'imports', ((0, 3, 3, 3),), (table, actor), 'verified')
+            self.components = self.enterContext(patch.object(costume_components, 'stock_evidence',
+                return_value=Components((self.worn,), (), (table, actor, MESH))))
         _utoc(self.toc, self.stock)
         for module, key, value in ((index, 'PAKS', str(self.paks)), (index, '_INDEX', None),
                                    (index, '_CACHE_FILE', str(self.root / 'index.json')),
@@ -365,6 +377,48 @@ class Private(unittest.TestCase):
             private.create(review)
         self.assertEqual(added_assets.added_items(), [])
 
+    def test_unverified_actor_or_contradictory_slot_cannot_make_a_link_private(self):
+        for rows, issues in (
+                ((self.worn,), (Issue('actor_unverified', self.worn.actor, 'Unknown user', 'Refresh'),)),
+                ((replace(self.worn, confidence='unknown'),), ()),
+                ((replace(self.worn, slot_index=1),), ()),
+                ((self.worn, replace(self.worn, shape='1')), ()),
+                ((), ())):
+            with self.subTest(rows=rows, issues=issues):
+                asset_evidence.invalidate()
+                self.components.return_value = Components(rows, issues, (self.worn.actor,))
+                with self.assertRaises(ValueError):
+                    self.plan()
+        self.assertFalse(self.owner.exists())
+
+    def test_missing_actor_tables_cannot_grant_direct_only_approval(self):
+        _utoc(self.toc, [row for row in self.stock if row[0] not in (5, 6)])
+        with self.assertRaises(ValueError):
+            self.plan()
+        self.assertFalse(self.owner.exists())
+
+    def test_actor_table_replaced_at_commit_is_checked_without_another_extraction(self):
+        review = self.plan()
+        table = self.toc.with_suffix('.ucas')
+        stamp = owners.installation()
+        old = table.stat()
+        replace_file = storage._replace_reviewed
+
+        def rewrite(*args, **options):
+            result = replace_file(*args, **options)
+            if args[1] == 0:
+                table.write_bytes(table.read_bytes().replace(b'base:5', b'edit:5'))
+                os.utime(table, ns=(old.st_atime_ns, old.st_mtime_ns))
+            return result
+
+        with patch.object(owners, 'installation', return_value=stamp), \
+                patch.object(storage, '_replace_reviewed', side_effect=rewrite), self.assertRaises(ValueError):
+            private.create(review)
+        self.assertIn(b'edit:5', table.read_bytes())
+        self.assertEqual(self.components.call_count, 1)
+        self.assertFalse(self.owner.exists())
+        self.assertEqual(added_assets.added_items(), [])
+
     def test_private_export_names_the_failed_owner_and_preserves_the_saved_link(self):
         target = private.create(self.plan())['asset']['game_rel']
         before = self.owner.read_bytes()
@@ -392,7 +446,7 @@ class Private(unittest.TestCase):
         original = os.walk
 
         def unreadable(root, *args, **kwargs):
-            if kwargs.get('onerror'):
+            if Path(root) == self.project and kwargs.get('onerror'):
                 kwargs['onerror'](PermissionError('denied'))
             return original(root, *args, **kwargs)
 

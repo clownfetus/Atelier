@@ -118,6 +118,7 @@ class PrivateActor(unittest.TestCase):
         reader.setUp()
         self.case = case = fixture.Private()
         self.addCleanup(case.doCleanups)
+        case.synthetic_actor = False  # This fixture supplies its own table and component reader.
         case.setUp()
         self.specs = [reader.gameplay_spec('ps1234001', self.actor)]
         reader.docs[reader.gameplay]['Exports'][0]['Table']['Data'] = [

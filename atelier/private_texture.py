@@ -10,7 +10,7 @@ import shutil
 import tempfile
 
 from atelier import added_assets, asset_evidence, asset_refs, config, jobs, material_owners, project_meta
-from atelier.handlers import custom_texture, material, meshstudio
+from atelier.handlers import costume_components, custom_texture, material, meshstudio
 from atelier.storage import atomic_json, project_identity
 
 _CHANGED = 'This slot or its source changed after review. Check the private copy again.'
@@ -96,6 +96,32 @@ def _check_project_owners(owner, target, *, reviewed=None):
     return added
 
 
+def _installed_binding(stamp, skin, mesh, owner, index, name):
+    """Direct imports cannot see a second costume's soft reference to the actor."""
+    store = material_owners.stock(stamp)
+    forms = tuple(form for form, table in costume_components._TABLES.items()
+                  if table.lower() + '.uasset' in store.lookup)
+    unknown = 'The installed costume and slot could not be verified. Refresh the game files and try again.'
+    if not store.directory_complete or not forms:
+        raise ValueError(unknown)
+    stock = asset_evidence.snapshot(skin, forms, generation=asset_evidence.generation())
+    for issue in stock.issues:
+        if issue.code in ('actor_shared', 'actor_unverified'):
+            raise ValueError(f'{issue.reason} {issue.recovery}')
+    matches = [row for row in stock.bindings
+               if owner.casefold() in (row.material.casefold(), row.default.casefold())
+               or row.mesh.casefold() == mesh.casefold() and row.slot_index == index]
+    if (stock.outcome != 'complete' or stock.skin_id != skin or stock.forms != forms
+            or len(matches) != 1 or material_owners.installation() != stamp):
+        raise ValueError(unknown)
+    row = matches[0]
+    if (row.confidence != 'verified' or not row.proof or row.via != 'imports'
+            or row.mesh != mesh or row.material != owner or row.default != owner
+            or type(row.slot_index) is not int or row.slot_index != index or row.slot != name):
+        raise ValueError(unknown)
+    return stock
+
+
 def _binding(mesh, owner, index, name):
     config.validate_game_rel(mesh)
     config.validate_game_rel(owner)
@@ -121,20 +147,22 @@ def _binding(mesh, owner, index, name):
             or any(slot.get(key) for key in ('mapping_error', 'shared_slots', 'material_set_override',
                                             'preview_game_rel', 'preview_hidden', 'hidden'))):
         raise ValueError('Select a visible, directly imported material on the original costume.')
-    return material_owners.verify(owner, mesh)
+    stamp = material_owners.verify(owner, mesh)
+    return stamp, _installed_binding(stamp, match[2], mesh, owner, index, name)
 
 
-def _sources(stamp, mesh, owner, source, *, publish):
+def _sources(stamp, stock, mesh, owner, source, *, publish):
     """Check the actual mesh, material and texture even if the visible stamps match."""
     try:
         store = material_owners.stock(stamp)
-        if not store.directory_complete:
+        if not store.directory_complete or stock.generation != asset_evidence.generation():
             raise ValueError('Refresh the game index before choosing a private texture path.')
-        if publish and not store.unchanged():
-            asset_evidence.invalidate()
+        # Revalidate includes the package-store headers, tables, actor chain
+        # and consumed packages. It never re-extracts to replace a stale proof.
+        if publish and not asset_evidence.revalidate(stock):
             raise ValueError(_CHANGED)
         assets, issues = asset_evidence._read_assets(store, [mesh, owner, source])
-        users = asset_evidence.references_many((mesh, owner, source), asset_evidence.generation())
+        users = asset_evidence.references_many((mesh, owner, source), stock.generation)
         if (issues or len(assets) != 3 or material_owners.installation() != stamp
                 or any(asset.mount != 'Marvel/Content/Marvel/' or users[asset.path].outcome != 'complete'
                        for asset in assets)):
@@ -206,10 +234,10 @@ def _plan(data):
     if any(_source_file(path, '.asset.json').exists() for path in (source, owner)):
         raise ValueError('This slot already uses a project package.')
     jobs.progress('Checking the selected surface…')
-    stamp = _binding(mesh, owner, index, name)
+    stamp, stock = _binding(mesh, owner, index, name)
     if slot in custom_texture.assignments(owner):
         raise ValueError('This slot already has a custom texture.')
-    sources = _sources(stamp, mesh, owner, source, publish=False)
+    sources = _sources(stamp, stock, mesh, owner, source, publish=False)
     target = _destination(source, mesh, stamp)
     added = _check_project_owners(owner, target)
     file = _source_file(owner, '.json')
@@ -229,10 +257,10 @@ def _plan(data):
     review = dict(mesh=mesh, material=owner, slot=name, slotIndex=index, textureSlot=slot, fileType='texture',
                   gameRel=source, target=target, copy_source='Saved PNG' if png else 'Game original')
     material_before = hashlib.sha256(existing).hexdigest() if existing is not None else None
-    generation = asset_evidence.generation()
-    if _project() != project or material_owners.installation() != stamp:
+    if (_project() != project or material_owners.installation() != stamp
+            or asset_evidence.generation() != stock.generation):
         raise ValueError(_CHANGED)
-    state = (review, generation, sources, project, material_before, inputs, added)
+    state = (review, asdict(stock), sources, project, material_before, inputs, added)
     review['version'] = asset_evidence._digest(state)
 
     def before_publish():
@@ -244,8 +272,7 @@ def _plan(data):
         # Re-read the original inputs without converting assets or re-electing the
         # destination, which now contains our own private package.
         if (_project() != project or material_owners.installation() != stamp
-                or asset_evidence.generation() != generation
-                or _sources(stamp, mesh, owner, source, publish=True) != sources):
+                or _sources(stamp, stock, mesh, owner, source, publish=True) != sources):
             raise ValueError(_CHANGED)
         _check_project_owners(owner, target, reviewed=added)
         if _project_inputs(mesh, owner, source, target) != inputs or _project() != project:
@@ -325,9 +352,10 @@ def saved_proof(owner, document, custom, *, publish=False):
         if (target != links.get(slot) or not source or source['file_type'] != 'texture'
                 or source.get('source') != record['original']):
             raise ValueError(_CHANGED)
-        stamp = _binding(mesh, owner, record['index'], record['name'])
+        stamp, stock = _binding(mesh, owner, record['index'], record['name'])
         _check_project_owners(owner, target)
-        proof[slot] = _sources(stamp, mesh, owner, record['original'], publish=publish)
+        proof[slot] = dict(actor=asset_evidence._digest(asdict(stock)),
+                           sources=_sources(stamp, stock, mesh, owner, record['original'], publish=publish))
     return proof
 
 
