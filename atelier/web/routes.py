@@ -1648,17 +1648,28 @@ def _build_project_zip_reserved(names):
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
         for name, d in dirs:
             prefix = "" if len(dirs) == 1 else name + "/"
-            image_store = _custom_tex.store_dir(d)
+            # Windows can return different casing for the same local folders.
+            # Compare the reserved directories, preserving the actual archive paths.
+            metadata = os.path.normcase(os.path.join(d, '.atelier'))
+            artwork_store = os.path.join(metadata, 'artwork')
+            image_store = os.path.normcase(_custom_tex.store_dir(d))
             for root, _subdirs, files in os.walk(d):
+                directory = os.path.normcase(root)
                 excluded = project_copy_exclusions(d, root, _subdirs + files)
-                _subdirs[:] = [part for part in _subdirs if part != project_trash.DIRECTORY and part not in excluded]
-                if root == os.path.join(d, '.atelier'):
-                    _subdirs[:] = [part for part in _subdirs if part != view_references.FOLDER]
-                if os.path.dirname(root) == os.path.join(d, '.atelier', 'artwork'):
+                _subdirs[:] = [part for part in _subdirs if part not in excluded
+                               and os.path.normcase(part) != project_trash.DIRECTORY]
+                if directory == metadata:
+                    _subdirs[:] = [part for part in _subdirs if os.path.normcase(part) != view_references.FOLDER]
+                elif directory == artwork_store:
+                    files = []  # Only an active layer folder can own shareable artwork.
+                elif os.path.dirname(directory) == artwork_store:
                     _subdirs.clear()
                     files = artwork.archive_files(d, root)
-                if root == image_store:
+                    if not files:
+                        continue  # No active layer, including no folder identifying its target.
+                elif directory == image_store:
                     # The private store also holds images kept solely for local Undo.
+                    _subdirs.clear()
                     live = _custom_tex.stored_images(_project_meta.get_asset_opts(d).values())
                     files = [name for name in files if name in live]
                 files = [part for part in files if part not in excluded]
