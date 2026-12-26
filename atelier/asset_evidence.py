@@ -121,6 +121,26 @@ def generation() -> str:
         return _digest((_SCHEMA, _REVISION, 'unavailable'))
 
 
+def reader_revision() -> tuple[int, str, str]:
+    """In-memory cache identity for compact, read-only slot and parameter projections.
+
+    A refresh supersedes the result even when the public generation is unchanged.
+    Keep the local file identity digest out of portable records.
+    """
+    jobs.checkpoint()
+    epoch = _epoch
+    try:
+        stamp = material_owners.installation()
+        if not stamp[1] or not stamp[2] or any(row[-1] is None for row in stamp[2]):
+            raise ValueError("Missing installed package identities.")
+        identity = (epoch, _digest(_manifest(stamp)), _digest(stamp))
+    except _READ_ERRORS as error:
+        raise ValueError("The installed packages could not be checked.") from error
+    if epoch != _epoch:
+        raise ValueError("The installed packages changed. Refresh this review.")
+    return identity
+
+
 def invalidate() -> None:
     """Invalidate pending builders as well as completed records."""
     global _epoch

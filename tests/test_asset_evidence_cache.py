@@ -200,6 +200,22 @@ class StockCache(unittest.TestCase):
     def published(self):
         return [p for p in self.cache.rglob("*.json") if b"Outer_fabric" in p.read_bytes()]
 
+    def test_compact_reader_cache_key_tracks_refresh_and_same_stamp_replacement(self):
+        first = self.reader.reader_revision()
+        self.assertEqual(first, self.reader.reader_revision())
+        self.reader.invalidate()
+        second = self.reader.reader_revision()
+        self.assertNotEqual(second, first)
+        stamp = self.base.stat()
+        updated = self.base.with_suffix(".replacement")
+        updated.write_bytes(self.base.read_bytes())
+        os.utime(updated, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        updated.replace(self.base)
+        self.assertNotEqual(second, self.reader.reader_revision())
+        with patch.object(self.reader.material_owners, "installation", side_effect=OSError("missing")):
+            with self.assertRaises(ValueError):
+                self.reader.reader_revision()
+
     def test_parallel_then_warm_reads_only_build_once(self):
         with read_counts() as cold:
             replies = simultaneous(self.current)
