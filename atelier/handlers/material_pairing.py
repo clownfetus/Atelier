@@ -568,6 +568,10 @@ def _selection(source, selection):
     return PairContext((), (), selection['mesh'], selection.get('shape', ''), selection['slot_index'])
 
 
+def _ownership_error():
+    return _Blocked('ownership', 'The material or its mesh has unverified users.', _REFRESH)
+
+
 def _verified_owners(rows):
     owners = []
     for row in rows:
@@ -576,7 +580,7 @@ def _verified_owners(rows):
             if not material_owners.verify(row.material, row.mesh):
                 raise ValueError(_INVALID)
         except ValueError as error:
-            raise _Blocked('ownership', 'The material or its mesh has unverified users.', _REFRESH) from error
+            raise _ownership_error() from error
         owners.append((row.material, row.mesh))
     return tuple(owners)
 
@@ -930,11 +934,15 @@ def check_coverage(stock, pairs):
         revision = _revision(rows)
         consumers = set()
         added = _project_users(rows, consumers=consumers)
+        checks = material_owners.review_group(tuple((row.material, row.mesh) for row in rows))
+        refused = {row for row, passed in zip(rows, checks, strict=True) if not passed}
         for i, group in groups.items():
             jobs.checkpoint()
             try:
-                proof, flags = _read_pair(epoch, stock, group, hint, _verified_owners(group),
-                                          revision, added_packages=added)
+                if any(row in refused for row in group):
+                    raise _ownership_error()
+                owners = tuple((row.material, row.mesh) for row in group)
+                proof, flags = _read_pair(epoch, stock, group, hint, owners, revision, added_packages=added)
                 for row in group:
                     if row.material in consumers:
                         raise _project_use_error(row.material)

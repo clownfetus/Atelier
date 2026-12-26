@@ -457,7 +457,48 @@ def _owners(stamp, material, mesh):
     return True
 
 
-def verify(material, mesh):
+class _Review:
+    """Short-lived source identity for one read-only list. No caller supplies a stamp."""
+
+    def __init__(self):
+        self.epoch = _epoch
+        self.lookup = index.index_lookup()
+        self.stamp = installation()
+
+    def current(self):
+        if self.stamp is None or index.index_lookup() is not self.lookup or self.epoch != _epoch:
+            raise ValueError(_UNKNOWN)
+        return self.stamp
+
+
+def review_group(pairs):
+    """Check each direct owner, then discard every answer if the installation changed."""
+    jobs.checkpoint()
+    review = _Review()
+    try:
+        # Weak file identities still need the ordinary exact checks for each use.
+        files = review.stamp[2]
+        strong = review.stamp[1] and files and all(row[3] is not None for row in files)
+        results = []
+        for material, mesh in pairs:
+            jobs.checkpoint()
+            try:
+                if strong:
+                    verified = verify(material, mesh, _review=review)
+                else:
+                    verified = verify(material, mesh)
+                results.append(bool(verified))
+            except ValueError:
+                results.append(False)
+        if installation() != review.current():
+            raise ValueError(_UNKNOWN)
+        jobs.checkpoint()
+        return tuple(results)
+    finally:
+        review.stamp = review.lookup = None
+
+
+def verify(material, mesh, *, _review=None):
     config.validate_game_rel(material)
     config.validate_game_rel(mesh)
     scope = _costume(mesh)
@@ -465,8 +506,10 @@ def verify(material, mesh):
         raise ValueError('Choose a material from the same costume as this mesh.')
     try:
         with key_lock('material-owners', mesh, material):
-            stamp = installation()
+            stamp = installation() if _review is None else _review.current()
             _owners(stamp, material, mesh)
+            if _review is not None:
+                return True  # Provisional. Never give a publication receipt to a group.
             if installation() != stamp:
                 raise ValueError(_UNKNOWN)
             return stamp

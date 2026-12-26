@@ -84,6 +84,9 @@ class PairCoverage(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.enterContext(config.project_context(str(self.root)))
         self.pair = self.enterContext(StockPair())
+        self.enterContext(patch('atelier.material_owners.installation', return_value=(
+            'synthetic', ('Test.utoc',), (('Test.utoc', 1, 2, (3, 4)),))))
+        self.enterContext(patch('atelier.index.index_lookup', return_value={}))
         a, b = self.pair.stock.bindings
 
         def side(row):
@@ -190,6 +193,21 @@ class PairCoverage(unittest.TestCase):
             self.assertEqual(row['pair_decision'], expected)
         self.assertFalse(material_pairing._reviews)
         self.assertEqual(before, (self.file.read_bytes(), self.trim.read_bytes()))
+
+    def test_replacing_the_store_during_the_last_check_withholds_both_pairs(self):
+        from atelier import material_owners
+        self.two_surfaces()
+        seen = []
+        def reset(material, mesh, **kwargs):
+            seen.append((material, mesh))
+            if len(seen) == 4:
+                material_owners.invalidate()
+            return True
+        self.pair.owners.side_effect = reset
+        decisions = [r['pair_decision'] for r in coverage(self.skin)['rows']]
+        self.assertEqual(len(seen), 4)
+        self.assertEqual(len(decisions), 2)
+        self.assertTrue(all(d['action'] == 'block' and not d['target'] and d['recovery'] for d in decisions))
 
     def test_a_failed_surface_check_is_not_retried_inside_the_same_review(self):
         from atelier.handlers import material_pairing

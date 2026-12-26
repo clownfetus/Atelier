@@ -195,6 +195,69 @@ class Stock(unittest.TestCase):
             self.assertTrue(owners.verify(_MAT, _MESH))
             self.assertEqual(headers.call_count, 2)
 
+    def test_read_only_group_checks_every_owner_between_two_source_reads(self):
+        pairs = ((_MAT, _MESH), (_BASE, _MESH), (_OTHER, _MESH), (_MAT, _MESH))
+        self.assertTrue(owners.verify(_MAT, _MESH))  # Prime the immutable package store.
+        with (patch.object(owners, 'installation', wraps=owners.installation) as signatures,
+              patch.object(owners, 'verify', wraps=owners.verify) as checked,
+              patch.object(owners, '_owners', wraps=owners._owners) as scanned):
+            self.assertEqual(owners.review_group(pairs), (True, False, False, True))
+            self.assertEqual([call.args for call in checked.call_args_list], list(pairs))
+            self.assertEqual([call.args[1:] for call in scanned.call_args_list],
+                             [pairs[0], pairs[1], pairs[3]])
+            self.assertEqual(signatures.call_count, 2)
+        saved = checked.call_args.kwargs['_review']
+        self.assertIsNone(saved.lookup)
+        with self.assertRaises(ValueError):
+            owners.verify(_MAT, _MESH, _review=saved)
+        stamp = owners.installation()
+        with patch.object(owners, 'installation', wraps=owners.installation) as signatures:
+            self.assertEqual(owners.verify(_MAT, _MESH), stamp)
+            self.assertEqual(signatures.call_count, 2)
+
+    def test_weak_group_keeps_per_material_installation_checks(self):
+        strong = owners.installation()
+        weak = (*strong[:2], tuple((*row[:3], None) for row in strong[2]))
+        self.assertTrue(weak[2])
+        with (patch.object(owners, 'installation', return_value=weak) as signatures,
+              patch.object(owners, '_owners', return_value=True) as scanned):
+            self.assertEqual(owners.review_group(((_MAT, _MESH), (_BASE, _MESH))), (True, True))
+            self.assertGreaterEqual(signatures.call_count, 5)
+            self.assertEqual(scanned.call_count, 2)
+
+    def test_read_only_group_discards_every_result_after_late_source_drift(self):
+        self.assertTrue(owners.verify(_MAT, _MESH))
+        pairs = ((_MAT, _MESH), (_MAT, _MESH))
+        def assert_changed(action):
+            calls = []
+            def read(*args):
+                calls.append(args)
+                if len(calls) == len(pairs):
+                    action()
+                return True
+            with patch.object(owners, '_owners', side_effect=read), self.assertRaises(ValueError):
+                owners.review_group(pairs)
+            self.assertEqual(len(calls), len(pairs))
+
+        assert_changed(owners.invalidate)
+        with patch.object(index, 'index_lookup', return_value=index.index_lookup()) as lookup:
+            assert_changed(lambda: setattr(lookup, 'return_value', dict(lookup.return_value)))
+        assert_changed(lambda: (self.root / 'new.pak').write_bytes(b'new'))
+
+    def test_read_only_group_honours_cancellation_after_the_final_owner_check(self):
+        stop = threading.Event()
+        calls = []
+        def cancel(*args):
+            calls.append(args)
+            if len(calls) == 2:
+                stop.set()
+            return True
+        with (jobs.cancellation_scope(stop), patch.object(owners, '_owners', side_effect=cancel),
+              self.assertRaises(jobs.Cancelled)):
+            owners.review_group(((_MAT, _MESH), (_MAT, _MESH)))
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(owners.verify(_MAT, _MESH))
+
     def test_shadowed_foreign_mesh_user_still_fails_the_ownership_gate(self):
         _utoc(self.path, _ROWS + [(8, _OTHER+'2', (1,))])
         _utoc(self.root/'patch_P.utoc', [(8, _OTHER+'2', ())], identity=9)
