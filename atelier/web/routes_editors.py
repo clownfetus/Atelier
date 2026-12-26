@@ -275,6 +275,10 @@ def register(app, R):
                 if receipt is not None:
                     receipt.check_splits()
                 previous = R._project_meta.get_asset_opts(root, gr).get("color_inten")
+                # A late edit can land between the two-material check and this
+                # read. Only the value recorded by the receipt is ours to update.
+                if receipt is not None and previous != receipt.after[gr]:
+                    return _get_inten(gr), False
                 if previous is not None and not isinstance(previous, dict):
                     return {}, False
                 updated = dict(previous or {})
