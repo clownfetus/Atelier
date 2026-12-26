@@ -841,6 +841,11 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False, isola
         last_effect.wait_for()
         assert effect_panel.evaluate('el=>el.scrollHeight>el.clientHeight && el.scrollWidth<=el.clientWidth')
         last_effect.focus()
+        tab.keyboard.press('Shift+Tab')
+        expect(last_effect).not_to_be_focused()
+        tab.keyboard.press('Tab')
+        expect(last_effect).to_be_focused()
+        assert last_effect.evaluate("el => el.matches(':focus-visible')")
         assert last_effect.evaluate('''el=>{
           const button=el.getBoundingClientRect(),panel=el.closest('[role="tabpanel"]').getBoundingClientRect();
           return button.top>=panel.top && button.bottom<=panel.bottom && panel.bottom<=innerHeight;
@@ -875,6 +880,9 @@ def check_target_discovery(tab, report, checks):
     def defer(route):
         pending.append(route)
 
+    # A visible Library card can still be under the launch overlay. Capture
+    # the actual target and footer while discovery is pending and after it resolves.
+    tab.locator('#atelier-boot-stage').wait_for(state='detached')
     tab.route(pattern, defer)
     try:
         for width, height in [(900, 600), (1024, 768), (1600, 1000)]:
