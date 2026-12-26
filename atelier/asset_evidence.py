@@ -145,11 +145,14 @@ _REASONS = {
     'unavailable': 'Some installed package references could not be checked.',
     'components': 'The installed costume components could not be read.',
     'bytes': 'The exact installed package could not be read.',
+    'cache': 'The stock check could not be retained for verification on save.',
 }
 
 
 def _issue(code, path):
-    return Issue(code, path, _REASONS[code], 'Refresh the game index and check again.')
+    recovery = {'limit': 'Check a smaller selection.',
+                'cache': 'Check cache access and free space, then refresh this check.'}
+    return Issue(code, path, _REASONS[code], recovery.get(code, 'Refresh the game index and check again.'))
 
 
 def _valid(path):
@@ -392,10 +395,20 @@ def _contained(path):
     return path.resolve() == path and not path.is_symlink() and not path.is_junction()
 
 
-def _valid_manifest(folder):
+def _valid_manifest(folder, generation=None):
     marker = folder/'manifest.json'
-    return (_contained(marker) and marker.is_file() and marker.stat().st_size <= 1 << 20
-            and _file_hash(marker) == folder.name)
+    if not _contained(marker) or not marker.is_file() or marker.stat().st_size > 1 << 20:
+        return False
+    with marker.open('rb') as stream:
+        raw = stream.read((1 << 20)+1)
+    if sha256(raw).hexdigest() != (generation or folder.name):
+        return False
+    try:
+        manifest = json.loads(raw)
+        return (manifest['schema'] == _SCHEMA and isinstance(manifest['inputs'], dict)
+                and isinstance(manifest['priority'], list))
+    except (KeyError, TypeError, ValueError, RecursionError):
+        return False
 
 
 def _decode(data):
@@ -471,73 +484,105 @@ def _owned(path):
         return False
 
 
-def _expire(root, keep, reserved):
-    """Bound only records in our digest-named, manifest-identified cache."""
+def _drop_empty(folder):
+    """Never remove a sibling, a foreign marker or a recently cached scope."""
+    marker = folder/'manifest.json'
+    if any(key[0].parent == folder for key in _recent):
+        return
+    if list(folder.iterdir()) == [marker] and _valid_manifest(folder):
+        marker.unlink()
+        folder.rmdir()
+
+
+def _expire(root):
+    """Bound owned records, including markers for evicted memory-only scopes."""
     files = []
+    active = {key[0] for key in _recent}
     for folder in root.iterdir():
         if not re.fullmatch('[0-9a-f]{64}', folder.name) or not _contained(folder):
             continue
         if not _valid_manifest(folder):
             continue
-        for f in folder.iterdir():
-            if f != keep and re.fullmatch(r'[0-9a-f]{64}\.json', f.name) and _contained(f) and f.is_file():
+        entries = list(folder.iterdir())
+        if len(entries) == 1:
+            _drop_empty(folder)
+            continue
+        for f in entries:
+            if re.fullmatch(r'[0-9a-f]{64}\.json', f.name) and _contained(f) and f.is_file():
                 st = f.stat()
-                files.append((st.st_mtime_ns, f, st.st_size))
-    total = reserved
-    for i, (_, path, size) in enumerate(sorted(files, reverse=True), 1):
+                files.append((f in active, st.st_mtime_ns, f, st.st_size))
+    total = 0
+    for i, (_, _, path, size) in enumerate(sorted(files, reverse=True)):
         total += size
         if (i >= 64 or total > 32 << 20) and _owned(path):
             path.unlink(missing_ok=True)
-            if list(path.parent.iterdir()) == [path.parent/'manifest.json']:
-                (path.parent/'manifest.json').unlink()
-                path.parent.rmdir()
+            _drop_empty(path.parent)
 
 
 def _publish(path, stamp, manifest, result, epoch, store):
+    """Return a reason if the result cannot receive a verifiable receipt."""
     record = dict(schema=_SCHEMA, snapshot=asdict(result))
     raw = json.dumps(record, **_JSON).encode()
     if len(raw) > _MEMORY_BUDGET:
-        return
+        return 'limit'
     marker = path.parent/'manifest.json'
-    staged = None
+    root = path.parent.parent
+    on_disk = len(raw) <= _MAX_RECORD
     try:
         if not _contained(path) or not _contained(marker):
-            return
-        if not _valid_manifest(path.parent):
-            storage.atomic_json(marker, manifest, **_JSON)
-        jobs.checkpoint()
-        if len(raw) <= _MAX_RECORD:
-            with tempfile.NamedTemporaryFile(dir=path.parent, prefix='.stock-', delete=False) as f:
-                staged = Path(f.name)
-            storage.atomic_json(staged, record, **_JSON)
+            return 'cache'
+        root.mkdir(parents=True, exist_ok=True)
+        # Builders stage outside all generation folders. An interrupted build
+        # never strands a marker and expiry cannot remove a pending writer.
+        with tempfile.TemporaryDirectory(prefix='.stock-', dir=root) as temporary:
+            stage = Path(temporary)
+            storage.atomic_json(stage/marker.name, manifest, **_JSON)
             jobs.checkpoint()
-        # No reader can see a new complete record before both the source and
-        # cancellation checks after staging. Old valid entries stay intact.
-        with _lock:
-            if staged:
-                _expire(path.parent.parent, path, len(raw))
-            if not _current(result.generation, epoch, stamp):
-                return
-            jobs.checkpoint()
-            key = _cache_key(path, stamp, store)
-            if staged:
-                os.replace(staged, path)
-                _trusted[key] = sha256(raw).digest()
-                while len(_trusted) > 64:
-                    _trusted.popitem(last=False)
-            else:
-                _trusted.pop(key, None)
-            # Immutable records which exceed the disk cap still get a bounded
-            # in-process hit. Never force a fresh extraction on every request.
-            _recent[key] = result, len(raw)
-            _recent.move_to_end(key)
-            while len(_recent) > 4 or sum(size for _, size in _recent.values()) > _MEMORY_BUDGET:
-                _recent.popitem(last=False)
+            if not _valid_manifest(stage, result.generation):
+                return 'cache'
+            if on_disk:
+                storage.atomic_json(stage/path.name, record, **_JSON)
+                jobs.checkpoint()
+                digest = sha256(raw).digest()
+                if _file_hash(stage/path.name) != digest.hex():
+                    return 'cache'
+            with _lock:
+                if not _current(result.generation, epoch, stamp):
+                    return 'stale'
+                if not _contained(path) or not _contained(marker):
+                    return 'cache'
+                jobs.checkpoint()
+                key = _cache_key(path, stamp, store)
+                created = not path.parent.exists()
+                path.parent.mkdir(exist_ok=True)
+                try:
+                    if not _valid_manifest(path.parent):
+                        os.replace(stage/marker.name, marker)
+                        if not _current(result.generation, epoch, stamp):
+                            _drop_empty(path.parent)
+                            return 'stale'
+                    jobs.checkpoint()
+                    if on_disk:
+                        os.replace(stage/path.name, path)
+                        _trusted[key] = digest
+                        while len(_trusted) > 64:
+                            _trusted.popitem(last=False)
+                    else:
+                        _trusted.pop(key, None)
+                except (OSError, jobs.Cancelled, jobs.ModSkipped):
+                    if created and not any(path.parent.iterdir()):
+                        path.parent.rmdir()
+                    else:
+                        _drop_empty(path.parent)
+                    raise
+                _recent[key] = result, len(raw)
+                _recent.move_to_end(key)
+                while len(_recent) > 4 or sum(size for _, size in _recent.values()) > _MEMORY_BUDGET:
+                    _recent.popitem(last=False)
+                _expire(root)
     except (OSError, RuntimeError):
-        pass  # The read stays usable, but no receipt can authorise publication.
-    finally:
-        if staged:
-            staged.unlink(missing_ok=True)
+        return 'cache'
+    return None
 
 
 def snapshot(skin_id, forms, *, generation) -> Snapshot:
@@ -570,8 +615,14 @@ def snapshot(skin_id, forms, *, generation) -> Snapshot:
             jobs.checkpoint()
             if not _current(generation, epoch, stamp):
                 return failure('stale')
-            if result.outcome == 'complete' and not any(i.code == 'bytes' for i in result.issues):
-                _publish(path, stamp, manifest, result, epoch, store)
+            if result.outcome == 'complete':
+                if any(i.code == 'bytes' for i in result.issues):
+                    return replace(result, outcome='partial')
+                error = _publish(path, stamp, manifest, result, epoch, store)
+                if error == 'stale':
+                    return failure('stale')
+                if error:
+                    result = replace(result, outcome='partial', issues=(*result.issues, _issue(error, skin_id)))
             return result if _current(generation, epoch, stamp) else failure('stale')
         except _READ_ERRORS as error:
             if not _current(generation, epoch) or str(error) == 'stale':

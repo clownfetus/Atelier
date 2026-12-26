@@ -420,7 +420,7 @@ class Stock(unittest.TestCase):
                 result = self.reader.snapshot('1001001', ('gameplay',), generation=gen)
                 self.assertEqual(result.outcome, 'stale')
         folder = Path(config._CACHE)/'asset-evidence'/'v1'/gen
-        self.assertFalse(any(f.name != 'manifest.json' for f in folder.rglob('*.json')))
+        self.assertFalse(folder.exists())
 
     def test_cancelled_after_manifest_before_snapshot(self):
         self._interrupted_publish('cancelled', True)
@@ -502,6 +502,89 @@ class Stock(unittest.TestCase):
             self.reader.invalidate()
             self.assertEqual(self.reader.snapshot('1001001', ('gameplay',), generation=gen), first)
             self.assertEqual(reader.call_count, 2)
+
+    def test_memory_only_expiry_preserves_recent_receipts_and_foreign_files(self):
+        root = Path(config._CACHE)/'asset-evidence'/'v1'
+        foreign = b'{"schema":"other-app"}'
+        marker = root/sha256(foreign).hexdigest()/'manifest.json'
+        marker.parent.mkdir(parents=True)
+        marker.write_bytes(foreign)
+        values = []
+        with patch.object(self.reader, '_MAX_RECORD', 1024), patch(
+                'atelier.handlers.costume_components.stock_evidence', return_value=_components(), create=True):
+            for n in range(9):
+                Path(config.USMAP).write_bytes(b'm'*(n+1))
+                gen = self.reader.generation()
+                values.append(self.reader.snapshot('1001001', ('gameplay',), generation=gen))
+                if n == 0:
+                    sibling = root/gen/'unrelated.txt'
+                    sibling.write_bytes(b'keep')
+            self.assertTrue(self.reader.revalidate(values[-1]))
+            self.assertEqual(marker.read_bytes(), foreign)
+            self.assertEqual(sibling.read_bytes(), b'keep')
+            self.assertEqual({p.name for p in root.iterdir()},
+                             {marker.parent.name, sibling.parent.name, *(v.generation for v in values[-4:])})
+
+    def test_over_budget_scope_keeps_observations_but_cannot_authorise(self):
+        with patch.object(self.reader, '_MEMORY_BUDGET', 1024), patch(
+                'atelier.handlers.costume_components.stock_evidence', return_value=_components(), create=True):
+            result = self.reader.snapshot('1001001', ('gameplay',), generation=self.reader.generation())
+        self.assertEqual(result.outcome, 'partial')
+        self.assertTrue(result.bindings)
+        self.assertIn('limit', [issue.code for issue in result.issues])
+        self.assertFalse(self.reader.revalidate(result))
+
+    def test_cache_write_failure_is_retryable_and_non_authorising(self):
+        gen = self.reader.generation()
+        index.ensure_index()
+        with patch('atelier.handlers.costume_components.stock_evidence', return_value=_components(), create=True):
+            with patch.object(storage, 'atomic_json', side_effect=PermissionError('read-only')):
+                result = self.reader.snapshot('1001001', ('gameplay',), generation=gen)
+            self.assertEqual(result.outcome, 'partial')
+            self.assertIn('cache', [issue.code for issue in result.issues])
+            self.assertFalse(self.reader.revalidate(result))
+            self.assertTrue(self.reader.revalidate(self.reader.snapshot('1001001', ('gameplay',), generation=gen)))
+
+    def _interrupted_rename(self, stage):
+        gen = self.reader.generation()
+        target = Path(config._CACHE)/'asset-evidence'/'v1'/gen
+        original = os.replace
+
+        def fail(source, dest):
+            path = Path(dest)
+            if path.parent == target and (path.name == 'manifest.json') == (stage == 'manifest'):
+                raise PermissionError('cache blocked')
+            original(source, dest)
+
+        with patch.object(os, 'replace', fail), patch(
+                'atelier.handlers.costume_components.stock_evidence', return_value=_components(), create=True):
+            result = self.reader.snapshot('1001001', ('gameplay',), generation=gen)
+        self.assertEqual(result.outcome, 'partial')
+        self.assertFalse(self.reader.revalidate(result))
+        self.assertFalse(target.exists())
+
+    def test_failed_marker_rename_leaves_no_empty_generation(self):
+        self._interrupted_rename('manifest')
+
+    def test_failed_final_rename_leaves_no_marker_or_receipt(self):
+        self._interrupted_rename('snapshot')
+
+    def test_cancelled_marker_rename_cannot_commit_a_snapshot(self):
+        gen = self.reader.generation()
+        target = Path(config._CACHE)/'asset-evidence'/'v1'/gen
+        cancelled = threading.Event()
+        original = os.replace
+
+        def stop(source, dest):
+            original(source, dest)
+            if Path(dest) == target/'manifest.json':
+                cancelled.set()
+
+        with patch.object(os, 'replace', stop), jobs.cancellation_scope(cancelled), patch(
+                'atelier.handlers.costume_components.stock_evidence', return_value=_components(), create=True):
+            with self.assertRaises(jobs.Cancelled):
+                self.reader.snapshot('1001001', ('gameplay',), generation=gen)
+        self.assertFalse(target.exists())
 
 
 if __name__ == '__main__':
