@@ -611,22 +611,23 @@ def _check_fit(base, other, selected, hidden):
 
 
 def _suggest_parts(base, other, hidden, selected=None):
-    """Prefer the whole style. Offer a main cut only after checking it independently."""
+    """Prefer the whole style and recheck the remaining parts after each failed detail."""
     if other.cut_only and selected is None:
         selected = ['hair-1']
     if selected is not None:
         # The matching form may request just the strands from a cut that does not fit.
         _check_fit(base, other, selected, hidden)
         return selected
-    try:
-        _check_fit(base, other, None, hidden)
-        return None
-    except PartMismatch as error:
-        if error.key not in ('strands', 'outline'):
-            raise
-    cut = [f'hair-{role}' for role in sorted(other.roles)]
-    _check_fit(base, other, cut, hidden)
-    return cut
+    removable = {'strands', 'outline'}
+    while True:
+        try:
+            _check_fit(base, other, selected, hidden)
+            return selected
+        except PartMismatch as error:
+            if error.key not in removable:
+                raise
+            removable.remove(error.key)
+            selected = [row['id'] for row in error.options if row['selected'] and row['id'] != error.key]
 
 
 def choices(target, *, limit=None, preferred=None, selected=None):

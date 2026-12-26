@@ -71,6 +71,20 @@ def shared_body():
     return shared
 
 
+def layered_donor(*, strand_offset=0, outline_offset=0):
+    """A separate strand layer and an outline shared with protected face geometry."""
+    donor = body(strands=True, offset=strand_offset)
+    rim, bones = islands()
+    donor.rim = (2, 'outline')
+    donor.rim_masks = (hair_strands.strand_mask(rim, bones),)*2
+    donor.levels = [[0, 1, 2], [0, 1, 2]]
+    for level, parts in enumerate(donor.model.parts):
+        # An outline can fail before the picker gets to check the distant strands.
+        offset = outline_offset if level == 0 else 0
+        parts.append(dict(rim, mat=2, positions=rim['positions'] + offset))
+    return donor
+
+
 class Hair(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -124,6 +138,35 @@ class Hair(unittest.TestCase):
             self.assertEqual(candidate['parts'], ['hair-1'])
             models[DONOR].model.parts[1][0] = models[DONOR].model.parts[1][1]
             self.assertFalse(hair.choices(TARGET)['candidates'])
+
+    def test_picker_keeps_the_other_detail_when_only_one_layer_fails(self):
+        base = body(strands=True)
+        for strands, outline, expected in (
+                (0, 0, None),
+                (0, 100, ['hair-1', 'strands']),
+                (100, 0, ['hair-1', 'outline']),
+                (100, 100, ['hair-1'])):
+            donor = layered_donor(strand_offset=strands, outline_offset=outline)
+            installed = {'candidates': [{'game_rel': DONOR, 'label': 'Layered style'}]}
+            with (self.subTest(strands=strands, outline=outline),
+                  patch.object(hair, '_installed_choices', return_value=installed),
+                  patch('atelier.handlers.texture.prefetch_exact'),
+                  patch.object(hair, '_load', side_effect=[base, donor]),
+                  patch.object(hair, '_sections', lambda model, level: list(model.parts[level]))):
+                candidate, = hair.choices(TARGET)['candidates']
+                self.assertEqual(candidate['parts'], expected)
+
+    def test_picker_preserves_explicit_parts_and_rechecks_the_cut_after_a_detail_fails(self):
+        base, donor = body(strands=True), layered_donor(outline_offset=100)
+        with patch.object(hair, '_sections', lambda model, level: list(model.parts[level])):
+            selected = ['hair-1', 'strands', 'outline']
+            with self.assertRaisesRegex(hair.PartMismatch, 'Hair outline.*LOD 0'):
+                hair._suggest_parts(base, donor, [], selected)
+            self.assertEqual(selected, ['hair-1', 'strands', 'outline'])
+            cut = donor.model.parts[1][0]
+            donor.model.parts[1][0] = dict(cut, positions=cut['positions'] + 100)
+            with self.assertRaisesRegex(hair.PartMismatch, 'Main hair.*LOD 1'):
+                hair._suggest_parts(base, donor, [])
 
     def test_picker_and_preview_preserve_the_failed_donor_layer_and_first_bad_lod(self):
         blocked, good = DONOR.replace('1015800', '1015001'), DONOR.replace('1015800', '1015002')
