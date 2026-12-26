@@ -221,8 +221,17 @@ def _mat_texture_classes(d):
     custom texture, and the editor says so instead of offering a button that would fail."""
     return {slot: s["class"] for slot, s in texture_slots(d).items()}
 
-def _apply_mat_edits(d, colors, scalars):
+def _apply_mat_edits(d, colors, scalars, *, from_editor=False):
     from atelier.properties import mark_changed
+
+    def changed(previous, submitted):
+        # Both the native inspector and _mat_params show five decimal places.
+        # Keep the raw cooked component (including signed zero) on a round-trip.
+        if not from_editor:
+            return True
+        original = _f(previous)
+        return submitted not in (original, round(original, 5))
+
     ex = d["Exports"][0]
     vp = _gn(_ex_props(ex), "VectorParameterValues")
     sp = _gn(_ex_props(ex), "ScalarParameterValues")
@@ -231,14 +240,16 @@ def _apply_mat_edits(d, colors, scalars):
         if nm in colors:
             lc = _mat_color(e)
             if lc:
-                mark_changed(e, _gn(e["Value"], "ParameterValue"))
-                r, g, b, a = colors[nm]
-                lc["R"], lc["G"], lc["B"], lc["A"] = float(r), float(g), float(b), float(a)
+                edits = {k: value for k, value in zip("RGBA", map(float, colors[nm]), strict=True)
+                         if k not in lc or changed(lc[k], value)}
+                if edits:
+                    mark_changed(e, _gn(e["Value"], "ParameterValue"))
+                    lc.update(edits)
     for e in (sp or {}).get("Value") or ():
         nm = _mat_pname(e)
         if nm in scalars:
             pv = _gn(e["Value"], "ParameterValue")
-            if pv is not None:
+            if pv is not None and changed(pv.get("Value"), float(scalars[nm])):
                 mark_changed(e, pv)
                 pv["Value"] = float(scalars[nm])
 
@@ -259,17 +270,22 @@ def _mat_json(game_rel, out_dir=None, prefer_exact=False):
     import_root = get_import_root()
     # Project copy wins. Unique subfolder path (no basename collisions); fall back to the legacy flat
     # layout so pre-existing projects still load. A copy written while the mapping was out of date
-    # holds no edits, so it is read again from the game in place.
-    for jp in (project_base(game_rel, import_root) + ".json",
-               project_base_legacy(game_rel, import_root) + ".json"):
-        if os.path.exists(jp):
-            if not _stale_copy(jp): return jp
+    # holds no edits. Only an explicit import or edit should repair it in place.
+    stale = None
+    for path in (project_base(game_rel, import_root) + ".json",
+                 project_base_legacy(game_rel, import_root) + ".json"):
+        if os.path.exists(path):
+            if not _stale_copy(path): return path
+            stale = path
             break
+    cache_only = out_dir is not None and Path(out_dir) == Path(CACHE_3DVIEW)
+    if stale and not cache_only:
+        jp = stale
     else:
         out_dir = out_dir or import_root
         jp = project_base(game_rel, out_dir) + ".json"
         if os.path.exists(jp) and not _stale_copy(jp): return jp
-        if out_dir != CACHE_3DVIEW:
+        if not cache_only:
             # reuse the vanilla copy the viewport already cached instead of re-extracting from paks
             cached_jp = project_base(game_rel, CACHE_3DVIEW) + ".json"
             if os.path.exists(cached_jp) and not _stale_copy(cached_jp):
@@ -951,7 +967,7 @@ def save_material(game_rel, colors, scalars, *, sync_lobby=False, review_id=None
             d = _require_decoded(json.load(stream), game_rel)
     else:
         jp = None
-    _apply_mat_edits(d, colors or {}, scalars or {})
+    _apply_mat_edits(d, colors or {}, scalars or {}, from_editor=True)
     cols, scals = _mat_params(d)
     if jp is None:
         publish_project_json(get_import_root(), [{"path": game_rel + ".json", "before": None, "data": d}])

@@ -168,6 +168,63 @@ class MaterialOriginal(unittest.TestCase):
         self.extract.assert_not_called()
         self.decode.assert_not_called()
 
+    def test_cache_only_inspection_never_repairs_a_stale_project_in_place(self):
+        stale = {"Exports": [{"$type": "RawExport"}]}
+        for layout, rel in (("nested", self.game_rel + ".json"), ("legacy", "MI_Body.json")):
+            project = self.root / layout
+            path = project / rel
+            self.write_json(path, stale)
+            before = path.read_bytes()
+            with self.subTest(rel=rel), C.project_context(project):
+                inspected = M.read_material(self.game_rel, cache_only=True)
+                self.assertEqual(inspected["colors"][0]["rgba"][0], .1)
+                self.assertEqual(path.read_bytes(), before)
+                self.assertEqual(list(project.rglob("*.json")), [path])
+                self.assertEqual(Path(M.mat_json(self.game_rel, out_dir=self.cache)),
+                                 self.cache / (self.game_rel + ".json"))
+        self.decode.assert_called_once()
+
+    def test_explicit_import_still_repairs_a_stale_project_in_place(self):
+        project = self.root / "isolated"
+        path = project / "MI_Body.json"
+        self.write_json(path, {"Exports": [{"$type": "RawExport"}]})
+
+        def decode(args):
+            self.write_json(Path(args[3]) / "MI_Body.json", material(.6))
+            return SimpleNamespace(returncode=0)
+
+        self.decode.side_effect = decode
+        with C.project_context(project):
+            self.assertEqual(Path(M.mat_json(self.game_rel)), path)
+            self.assertEqual(json.loads(path.read_bytes()), material(.6))
+
+    def test_first_individual_edit_keeps_undisplayed_precision_from_pristine_document(self):
+        project = self.root / "isolated"
+        project.mkdir()
+        stock = material(.31234567)
+        vector, scalar, _ = stock["Exports"][0]["Data"]
+        M._mat_color(vector["Value"][0]).update(G=.215987654, A="+0")
+        scalar["Value"][0]["Value"][1]["Value"] = .123456789
+
+        def decode(args):
+            self.write_json(Path(args[3]) / "MI_Body.json", stock)
+            return SimpleNamespace(returncode=0)
+
+        self.decode.side_effect = decode
+        colors, scalars = M._mat_params(stock)
+        with C.project_context(project), patch.object(M, "_import_parameters",
+                return_value={"colors": colors, "scalars": scalars}):
+            inspected = M.read_material(self.game_rel, cache_only=True)
+            self.assertFalse(list(project.iterdir()))
+            self.decode.assert_not_called()
+            rgba = inspected["colors"][0]["rgba"]
+            rgba[2] = .7
+            M.save_material(self.game_rel, {"Tint": rgba}, {"Roughness": scalars[0]["value"]})
+        self.decode.assert_called_once()
+        M._mat_color(vector["Value"][0]).update(B=.7)
+        vector["Value"][0]["Value"][1]["IsZero"] = False
+        self.assertEqual(json.loads((project / (self.game_rel + ".json")).read_bytes()), stock)
+
     def test_missing_cache_decodes_once_and_publishes_complete_json(self):
         result = M.read_material_original(self.game_rel)
         self.assertEqual(result["colors"][0]["rgba"][0], .1)
