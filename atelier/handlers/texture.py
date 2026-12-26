@@ -1327,6 +1327,33 @@ def build_mod(mod_name, tex_items, mat_items, out_dir, force=True, curve_items=N
         _build_lock.release()
 
 
+def _staged_packages(private, stage):
+    """Only promote ordinary package files, with an exact header for each sidecar."""
+    root = Path(private)
+    files, packages, stems = [], set(), set()
+    for path in root.rglob('*'):
+        if path.is_symlink() or path.is_junction():
+            raise ValueError('The built package contains a linked file or folder.')
+        if not path.is_file() or path.suffix.lower() not in _WORK_EXTS:
+            continue
+        stat = path.stat()
+        if path.suffix not in _WORK_EXTS or stat.st_nlink != 1:
+            raise ValueError('The built package contains an invalid or linked file.')
+        relative = path.relative_to(root)
+        stem = relative.with_suffix('').as_posix()
+        stems.add(stem)
+        if path.suffix == '.uasset':
+            if not stat.st_size:
+                raise ValueError('A built package is empty.')
+            packages.add(stem)
+        files.append((path, Path(stage)/relative))
+    if not packages:
+        raise ValueError('No package was produced.')
+    if stems != packages or len({p.casefold() for p in packages}) != len(packages):
+        raise ValueError('The built package contains an unmatched companion or a duplicate name.')
+    return packages, files
+
+
 def _build_mod_staged(mod_name, tex_items, mat_items, out_dir, force=True, curve_items=None, vfx_items=None,
                       mesh_items=None, asset_opts=None,
                       stage_dir=None, audio_items=None, relay_assets=False, *, selection):
@@ -1357,6 +1384,7 @@ def _build_mod_staged(mod_name, tex_items, mat_items, out_dir, force=True, curve
     # PNGs the artist saved separately in Blender or their image editor.
     applied_paths = []
     failed = set()
+    promoted = set()
 
     def stage_one(gr, kind, encode, *args, failure='', **kwargs):
         # A converter can write a package, sidecars and LQ copies before failing
@@ -1364,20 +1392,21 @@ def _build_mod_staged(mod_name, tex_items, mat_items, out_dir, force=True, curve
         with tempfile.TemporaryDirectory(prefix='item-', dir=os.path.dirname(stage)) as private:
             try:
                 label = encode(private, gr, *args, **kwargs)
-                files = [(path, Path(stage)/path.relative_to(private)) for path in Path(private).rglob('*')
-                         if path.is_file() and path.suffix.lower() in _WORK_EXTS]
-                if not any(path.suffix.lower() == '.uasset' and path.stat().st_size for path, _ in files):
-                    raise RuntimeError('No package was produced.')
-                if kind in ('mesh', 'mat') or kind == 'tex' and (selection.reviewed or gr in selection.critical):
-                    expected = {pak_game_path(p) for p in {gr} | selection.custom.get(gr, set())}
-                    actual = {path.relative_to(private).as_posix()[:-7] for path, _ in files
-                              if path.suffix == '.uasset' and path.stat().st_size}
+                actual, files = _staged_packages(private, stage)
+                if selection.reviewed or kind in ('mesh', 'mat') or gr in selection.critical:
+                    if kind == 'dye-off':
+                        from atelier.handlers.dye import dye_off_target
+                        expected = {pak_game_path(dye_off_target(gr))}
+                    else:
+                        expected = {pak_game_path(p) for p in {gr} | selection.custom.get(gr, set())}
                     if kind == 'tex' and (asset_opts.get(gr) or {}).get('lq_twin'):
-                        from atelier.index import lq_counterpart
-                        actual.discard(pak_game_path(lq_counterpart(gr)))
+                        from atelier.index import has_lq_mount, is_lq, lq_counterpart
+                        if not is_lq(gr) and has_lq_mount():
+                            expected.add(pak_game_path(lq_counterpart(gr)))
                     if actual != expected:
                         raise RuntimeError('The built packages differ from the reviewed selection.')
-                if any(target.exists() for _, target in files):
+                names = {p.casefold() for p in actual}
+                if promoted & names or any(target.exists() for _, target in files):
                     raise RuntimeError('Another selected edit already writes this package.')
             except Exception as error:
                 skipped.append(f"{os.path.basename(gr)}: {failure}{error}")
@@ -1390,6 +1419,7 @@ def _build_mod_staged(mod_name, tex_items, mat_items, out_dir, force=True, curve
             for path, target in files:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 os.replace(path, target)
+            promoted.update(names)
             applied.append(kind + ' ' + label)
             if gr not in applied_paths:
                 applied_paths.append(gr)

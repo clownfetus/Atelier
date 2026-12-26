@@ -121,6 +121,40 @@ class Export(unittest.TestCase):
         self.assertFalse(result['ok'])
         self.assertFalse(self.packs)
 
+    def test_valid_split_payloads_are_allowed_but_aliases_and_unknown_stems_never_ship(self):
+        check = self.review(OWNER, TARGET)['dependency_check']
+        def encode(stage, owner, *args, **kwargs):
+            self.stage(stage, owner)
+            base = Path(stage)/(MOUNT + owner)
+            for suffix in ('.uexp', '.ubulk', '.uptnl'):
+                base.with_suffix(suffix).write_bytes(b'valid')
+            if extra == 'alias':
+                base.with_suffix('.uexp').unlink()
+                os.link(self.owner, base.with_suffix('.uexp'))
+            elif extra:
+                path = Path(stage)/(MOUNT + extra)
+                path.parent.mkdir(exist_ok=True, parents=True)
+                path.write_bytes(b'unselected')
+            return owner
+        with patch.object(material, 'stage_material', encode):
+            for extra in ('alias', LOBBY+'.UPTNL', LOBBY+'.uexp', OWNER.lower()+'.unexpected.ubulk', None):
+                with self.subTest(extra=extra):
+                    self.packs.clear()
+                    result = self.build((TARGET,), dependency_check=check)
+                    self.assertEqual(result['ok'], extra is None, result)
+                    self.assertEqual(len(self.packs), int(extra is None))
+
+    def test_unselected_curve_output_never_reaches_the_packer(self):
+        path = 'VFX/C_Tint'
+        self.edit(path+'.json', {'Exports': []})
+        review = self.review(path)
+        self.assertEqual(review['action'], 'allow', review)
+        with patch.object(curve, 'stage_curve', lambda stage, *args: self.stage(stage, LOBBY)):
+            result = texture.build_mod(MAGIC, [], [], str(self.out), curve_items=[{'game_rel': path}],
+                                       dependency_check=review['dependency_check'])
+        self.assertFalse(result['ok'], result)
+        self.assertEqual(self.packs, [])
+
     def test_resolved_link_reaches_the_packer_once_and_unticked_lobby_is_not_added(self):
         review = self.review(OWNER, TARGET)
         self.assertEqual(review['action'], 'allow', review)
