@@ -455,6 +455,31 @@ class PairReview(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.save(token)
 
+    def test_a_new_local_reader_cannot_revive_an_identical_old_pair_review(self):
+        # A different request may have rebuilt the same portable evidence after
+        # a reader was replaced. The first open editor still needs a new review.
+        with patch('atelier.asset_evidence.draft_revision', return_value=(1, 'first')) as identity:
+            proposal = self.review(_SRC, self.colors, {})
+            self.assertEqual(proposal['action'], 'allow')
+            identity.return_value = (1, 'reinstalled')
+            with self.assertRaises(ValueError):
+                self.save(proposal)
+            self.assertFalse(list(self.root.rglob('*.json')))
+            fresh = self.review(_SRC, self.colors, {})
+            self.assertEqual(fresh['action'], 'allow')
+            self.assertEqual(self.save(fresh)['lobby_saved'], _DST)
+
+    def test_mid_publish_reader_change_keeps_neither_material(self):
+        with patch('atelier.asset_evidence.draft_revision', return_value=(1, 'first')) as identity:
+            proposal = self.review(_SRC, self.colors, {})
+
+            def replaced(*_):
+                identity.return_value = (1, 'reinstalled')
+
+            with self.assertRaises(ValueError):
+                self.save(proposal, before_publish=replaced)
+            self.assertFalse(list(self.root.rglob('*.json')))
+
     def test_a_same_size_blend_change_with_restored_mtime_revokes_the_pair(self):
         from atelier import index
         mesh = self.fixture.stock.bindings[1].mesh

@@ -520,7 +520,9 @@ def _revision(rows, *, published=None):
                        'Check the project settings and reopen the original costume.')
     if any(not isinstance(options.get(p, {}), dict) for p in names):
         raise _Blocked('metadata', 'A material or mesh setting could not be verified.')
-    return (str(root), info.st_dev, info.st_ino, files, fallbacks,
+    # Another request may rebuild identical stock after a reader replacement.
+    # The old editor's one-use permission still belongs to its opening inputs.
+    return (str(root), info.st_dev, info.st_ino, files, fallbacks, asset_evidence.draft_revision(),
             _encode({p: options.get(p) for p in sorted(names)}))
 
 
