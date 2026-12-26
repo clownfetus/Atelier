@@ -186,6 +186,8 @@ class Job:
                export_asset=None, continuing_asset=None, live_only=False):
         self.checkpoint()
         with self.manager.lock:
+            # Cancellation may have won the lock while this label was waiting.
+            self.checkpoint()
             if not (self.record.get("skip_mod") or {}).get("pending"):
                 self.record["stage"] = stage
             # A detail level can replace the start label before the first poll.

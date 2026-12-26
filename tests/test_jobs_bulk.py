@@ -211,6 +211,41 @@ class Cases(unittest.TestCase):
         done = self.wait(self.submit(work, "bulk-preview"))
         self.assertEqual(done["state"], "succeeded", done.get("error"))
 
+    def test_late_progress_cannot_replace_stopping_while_waiting_for_the_manager(self):
+        for live_only in (True, False):
+            ready, start, checked = (threading.Event() for _ in range(3))
+            stopping = []
+            persist = self.manager.save
+
+            def save(record):
+                if record["state"] == "cancelling":
+                    stopping.append(record["stage"])
+                persist(record)
+
+            def work(job):
+                original = job.checkpoint
+
+                def checkpoint():
+                    original()
+                    checked.set()
+
+                ready.set()
+                self.assertTrue(start.wait(5))
+                with patch.object(job, "checkpoint", side_effect=checkpoint):
+                    J.progress("Checking Lobby surfaces…", 1, 2, live_only=live_only)
+                return {"ok": True}
+
+            with self.subTest(live_only=live_only), patch.object(self.manager, "save", side_effect=save):
+                record = self.submit(work, "bulk-preview")
+                self.assertTrue(ready.wait(5))
+                with self.manager.lock:
+                    start.set()
+                    self.assertTrue(checked.wait(5))
+                    self.assertTrue(self.manager.cancel(record["id"], "A"))
+                done = self.wait(record)
+                self.assertEqual(done["state"], "cancelled")
+                self.assertEqual(stopping, ["Stopping…"])
+
     def test_live_progress_still_persists_cancellation_failure_and_other_job_types(self):
         for outcome in ("cancelled", "failed", "export"):
             def work(job):
