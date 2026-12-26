@@ -633,13 +633,9 @@ def _indexed_meshes(skin_id, entries):
                   not r['game_rel'].casefold().startswith(canonical), r["game_rel"].casefold()))
 
 
-def cooked_slots(game_rel):
-    from atelier.handlers.texture import ensure_work_base
-    from atelier.handlers.mesh import skeletal_name_table, resolve_materials, material_fnames
+def _cooked_materials(base):
+    from atelier.handlers.mesh import skeletal_name_table, resolve_materials
     from atelier.handlers.meshsurvey import find_extras
-    from atelier.handlers.meshmat import resolve_mesh_materials
-    config.validate_game_rel(game_rel)
-    base = ensure_work_base(game_rel, prefer_exact=True)
     if not base or not os.path.isfile(base + '.uasset'):
         raise ValueError('The original mesh is unavailable; section export cannot be mapped.')
     jobs.checkpoint()
@@ -647,12 +643,71 @@ def cooked_slots(game_rel):
     # an editable Mesh scans every geometry buffer and streamed LOD for no gain.
     _, names = skeletal_name_table(Path(base + '.uasset').read_bytes(), os.path.basename(base))
     extras = find_extras(Path(base + '.uexp').read_bytes())
-    mesh = SimpleNamespace(materials=resolve_materials(extras['materials'], names))
+    return resolve_materials(extras['materials'], names)
+
+
+def cooked_slots(game_rel):
+    from atelier.handlers.texture import ensure_work_base
+    from atelier.handlers.mesh import material_fnames
+    from atelier.handlers.meshmat import resolve_mesh_materials
+    config.validate_game_rel(game_rel)
+    base = ensure_work_base(game_rel, prefer_exact=True)
+    mesh = SimpleNamespace(materials=_cooked_materials(base))
     slots = resolve_mesh_materials(game_rel, mesh, base)
     # Spell each slot as the game and the native slot table do (MI_X_1, not MI_X), so a
     # section the viewport names can be hidden.
     names = material_fnames(mesh.materials)
     return [{**s, 'slot': names[i] if s['slot'] else s['slot'], "index": i} for i, s in enumerate(slots)]
+
+
+def stock_slot_layout(game_rel, base, document):
+    """Read fresh indexed bytes. Never substitute a same-named material or a GLB array index."""
+    from atelier.handlers import mesh, mesh_lods, meshsurvey
+    from atelier.unreal_refs import imported_package
+
+    imports = document.get('Imports', [])
+    asset_name = os.path.basename(game_rel)
+    exports = [(i, row) for i, row in enumerate(document.get('Exports', []))
+               if row.get('ObjectName') == asset_name and not row.get('OuterIndex')]
+    if len(exports) != 1:
+        raise ValueError('The mesh export could not be identified.')
+    export_index, export = exports[0]
+    cls = export.get('ClassIndex')
+    if (type(cls) is not int or not -len(imports) <= cls < 0
+            or imports[-cls-1].get('ObjectName') != 'SkeletalMesh' or 'RawExport' in export.get('$type', '')):
+        raise ValueError('The package has no decoded skeletal mesh.')
+    materials = _cooked_materials(base)
+    names = mesh.material_fnames(materials)
+    counts = Counter(name.casefold() for name in names)
+    maps = mesh_lods.material_maps(document, asset_name)
+    sections, hidden = mesh_lods.slot_sections(meshsurvey.probe(base, read_tails=False), maps, len(names))
+    slots = []
+    for i, (name, material) in enumerate(zip(names, materials)):
+        ref = material['pkg_idx']
+        package = imported_package(document, ref)
+        entry = imports[-ref-1] if package else {}
+        path = package[1] if package else ''
+        proof = [f"{game_rel}.uexp@{material['pkg_off']}:Materials[{i}].MaterialInterface={ref}",
+                 f'{game_rel}:Exports[{export_index}].LODInfo.LODMaterialMap']
+        if package:
+            proof.append(f"{game_rel}:Imports[{-ref-1}]={entry.get('ObjectName')}")
+        problems = []
+        if (not package or package[0].get('ClassName') != 'Package'
+                or entry.get('ClassName') != 'MaterialInstanceConstant'
+                or entry.get('ObjectName') != os.path.basename(path)):
+            problems.append(('slot_import', 'The material import does not identify one material instance.'))
+        if (not material.get('slot_name') or name.casefold() == 'none'
+                or material.get('slot_name_number', 0) < 0 or counts[name.casefold()] != 1):
+            problems.append(('slot_name', 'The named material slot is missing or repeated.'))
+        levels = [row[0] for row in sections[i]]
+        if i in hidden or 0 not in levels:
+            problems.append(('slot_hidden', 'The slot has hidden or missing geometry.'))
+        if len(levels) != len(set(levels)):
+            problems.append(('slot_shared', 'Several sections use this slot at the same detail level.'))
+        slots.append(dict(index=i, slot=name if material.get('slot_name') else '', mi=path,
+                          via='imports' if package else 'empty' if ref == 0 else 'unknown',
+                          proof=tuple(proof), sections=sections[i], problems=problems))
+    return slots
 
 
 def embedded_weapon_slots(body, weapons):

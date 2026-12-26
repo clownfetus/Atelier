@@ -16,6 +16,18 @@ import numpy as np
 from atelier import config, jobs
 
 
+def _lod_array(properties, name):
+    entries = [p for p in properties if p.get('Name') == name]
+    if len(entries) > 1:
+        raise ValueError(f'The mesh has more than one {name} property')
+    values = entries[0].get('Value') if entries else []
+    if values is None and entries[0].get('IsZero') is True:
+        return []
+    if not isinstance(values, list):
+        raise ValueError(f'The mesh has an invalid {name} property')
+    return values
+
+
 def material_maps(document, asset_name):
     exports = [e for e in (document or {}).get('Exports', []) if e.get('ObjectName') == asset_name]
     if len(exports) != 1:
@@ -23,10 +35,9 @@ def material_maps(document, asset_name):
     properties = exports[0].get('Data') or []
     if not isinstance(properties, list):
         raise ValueError('Could not read the mesh LOD material properties')
-    info = next((p.get('Value') or [] for p in properties if p.get('Name') == 'LODInfo'), [])
     maps = []
-    for lod in info:
-        array = next((p.get('Value') or [] for p in lod.get('Value', []) if p.get('Name') == 'LODMaterialMap'), [])
+    for lod in _lod_array(properties, 'LODInfo'):
+        array = _lod_array(lod.get('Value', []), 'LODMaterialMap')
         values = [p.get('Value') for p in array]
         if any(type(value) is not int or value < -1 for value in values):
             raise ValueError('The mesh has an invalid LOD material map')
@@ -58,7 +69,36 @@ def load_material_maps(base):
 
 def material_index(section, mapping):
     index = section['mat']
-    return mapping[index] if index < len(mapping) and mapping[index] >= 0 else index
+    if type(index) is not int or index < 0:
+        raise ValueError('A mesh section has an invalid material index')
+    mapped = mapping[index] if index < len(mapping) else -1
+    if type(mapped) is not int or mapped < -1:
+        raise ValueError('The mesh has an invalid LOD material map')
+    return mapped if mapped >= 0 else index
+
+
+def slot_sections(report, maps, slot_count):
+    """Keep raw and effective indices for every cooked section, including disabled ones."""
+    lods = report.get('lods', ())
+    if (report.get('status') not in ('ok', 'unsupported') or not lods
+            or len(lods) != report.get('lod_count') or len(maps) != len(lods)
+            or report.get('n_materials') != slot_count):
+        raise ValueError('The mesh header, material table and LOD counts disagree.')
+    result = [[] for _ in range(slot_count)]
+    hidden = set()
+    for level, (lod, mapping) in enumerate(zip(lods, maps)):
+        sections = lod['sections']
+        if (level != lod['index'] or lod['cooked_out'] or lod['blob'] not in ('ubulk', 'uexp')
+                or not sections or len(sections) != lod['n_sections']):
+            raise ValueError(f'LOD {level} is missing or incomplete.')
+        for number, section in enumerate(sections):
+            slot = material_index(section, mapping)
+            if slot >= slot_count:
+                raise ValueError(f'LOD {level}, section {number} names a missing material.')
+            result[slot].append((level, number, section['mat'], slot))
+            if section['disabled'] or section['num_tris'] <= 0 or section['num_verts'] <= 0:
+                hidden.add(slot)
+    return tuple(tuple(rows) for rows in result), hidden
 
 
 def replacement_slots(mesh, lod_index, mapping):

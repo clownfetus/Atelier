@@ -1,9 +1,11 @@
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from atelier import jobs
+from atelier import config, jobs, project_meta
 from atelier.handlers import costume_components as costumes, meshstudio
 
 
@@ -355,6 +357,434 @@ class CostumeComponentTests(unittest.TestCase):
             cached.touch()
             self.assertEqual(costumes._costume_document(root, '1046100', path), {'Exports': []})
             read.assert_called_once_with([path])
+
+
+class StockEvidence(unittest.TestCase):
+    """Exercise the installed reader with synthetic extraction and decoded packages."""
+    gameplay = 'Data/DataTable/MarvelHeroSkinTable'
+    lobby = 'Data/DataTable/HeroGallery/UISkinTable'
+    parent = BASE + '/Parent'
+    child = JADE + '/Child'
+    show = JADE + '/Show'
+    first = BASE + '/Materials/MI_Silk'
+    second = BASE + '/Materials/Lobby/MI_Satin'
+    paint = JADE + '/Materials/MI_Blue'
+    name_only = BASE + '/Materials/MI_Fabric'
+
+    def setUp(self):
+        self.sculpts = [{'Value': [field('ChildActor', soft(self.child))]}]
+        self.gallery = [self.gallery_row(self.show)]
+        self.docs = {
+            self.gameplay: {'Exports': [{'Table': {'Data': [{'Value': [field('SkinSpecs', [
+                {'Value': [field('SkinItemID', 'ps1046100'), field('BaseSkinId', 1),
+                           field('SculptSpecs', self.sculpts)]}])]}]}}]},
+            self.lobby: {'Exports': [{'Table': {'Data': self.gallery}}]},
+            self.parent: actor_document(self.parent, mesh=BODY),
+            self.child: actor_document(self.child, parent=self.parent),
+            self.show: actor_document(self.show, mesh=BODY+'_Lobby', lobby=True),
+        }
+        self.slots, self.lods = {}, {}
+        self.add_mesh(BODY, self.first)
+        self.add_mesh(BODY+'_Lobby', self.second)
+        self.lookup = {}
+        self.mount(*self.docs, self.first, self.second, self.paint, self.name_only)
+        self.reads = []
+        self.enterContext(patch('atelier.index.index_lookup', return_value=self.lookup))
+        self.enterContext(patch('atelier.handlers.texture.prefers_retoc', return_value=True))
+        self.enterContext(patch('atelier.config.PAKS', self.enterContext(TemporaryDirectory())))
+        self.enterContext(patch('atelier.config.get_aes_key', return_value=''))
+        self.enterContext(patch('atelier.hostos.run_exe', side_effect=self.unpack))
+        self.enterContext(patch.object(costumes.gallery_scene, '_decode_package',
+                                       side_effect=lambda file, _: self.docs[file.read_text()]))
+        self.enterContext(patch('atelier.handlers.mesh.skeletal_name_table',
+                                return_value=(0, ['MI_Fabric', 'MI_Trim'])))
+        self.enterContext(patch('atelier.handlers.meshsurvey.find_extras',
+                                side_effect=lambda blob: {'materials': self.slots[blob.decode()]}))
+        self.enterContext(patch('atelier.handlers.meshsurvey.probe',
+                                side_effect=lambda base, **kw: self.lods[Path(base + '.uasset').read_text()]))
+        self.enterContext(patch('atelier.import_server.mesh_material_layout', return_value=None))
+
+    def mount(self, *paths):
+        for path in paths:
+            self.lookup[path.lower()+'.uasset'] = (path+'.uasset', 'hero.utoc', 'Marvel/Content/Marvel/')
+
+    def unpack(self, command, **_):
+        root = Path(command[command.index('-o')+1])
+        for n, arg in enumerate(command):
+            if arg != '--filter':
+                continue
+            path = command[n+1].removeprefix('../../../Marvel/Content/Marvel/').removesuffix('.uasset')
+            self.reads.append(path)
+            if path in self.docs:
+                for ext in ('.uasset', '.uexp'):
+                    file = root / 'Marvel/Content/Marvel' / (path + ext)
+                    file.parent.mkdir(exist_ok=True, parents=True)
+                    file.write_text(path)
+        return SimpleNamespace(returncode=0, stdout='', stderr='')
+
+    @staticmethod
+    def gallery_row(actor, shape='0'):
+        identity = [field('HeroID', '1046'), field('SkinID', '100'), field('ShapeID', shape)]
+        return {'Value': [field('Identifier', identity), field('ShowActorClass', soft(actor)),
+                          field('SkinLevel', soft('Maps/Lobby/Synthetic'))]}
+
+    def add_mesh(self, path, material):
+        self.slots[path] = [dict(slot_name_idx=i, imported_slot_name_idx=i, slot_name_number=0,
+                                 pkg_idx=ref, pkg_off=100+44*i) for i, ref in enumerate((-1, -99))]
+        self.lods[path] = {
+            'status': 'ok', 'n_materials': 2, 'lod_count': 2,
+            'lods': [dict(index=level, cooked_out=False, blob='uexp', n_sections=len(indices),
+                          sections=[dict(mat=raw, disabled=0, num_tris=2, num_verts=4) for raw in indices])
+                     for level, indices in enumerate(((1, 0), (1,)))]
+        }
+        info = [{'Value': []}, {'Value': [field('LODMaterialMap', [{'Value': -1}, {'Value': 0}])]}]
+        self.docs[path] = {
+            'Imports': [{'ObjectName': material.split('/')[-1], 'ClassName': 'MaterialInstanceConstant',
+                         'OuterIndex': -2}, {'ObjectName': '/Game/Marvel/'+material, 'ClassName': 'Package'},
+                        {'ObjectName': 'SkeletalMesh', 'ClassName': 'Class'}],
+            'Exports': [{'ObjectName': path.split('/')[-1], 'ClassIndex': -3, 'Data': [field('LODInfo', info)]}]}
+
+    def read(self, forms=('gameplay', 'lobby')):
+        return costumes.stock_evidence('1046100', forms)
+
+    def test_actor_chain_and_binary_import_outweigh_names_and_retain_lod_remaps(self):
+        result = self.read()
+        self.assertEqual(set(result.dependencies), {self.first, self.second, *self.docs})
+        self.assertEqual(len(result.bindings), 4)
+        left, right = [row for row in result.bindings if row.confidence == 'verified']
+        self.assertEqual((left.form, left.shape, left.actor, left.component, left.kind, left.mesh),
+                         ('gameplay', '0', self.child, 'Mesh', 'body', BODY))
+        self.assertEqual((right.form, right.actor, right.component, right.material),
+                         ('lobby', self.show, 'Mesh1', self.second))
+        self.assertEqual((left.slot, left.slot_index, left.default, left.material, left.via),
+                         ('MI_Fabric', 0, self.first, self.first, 'imports'))
+        self.assertEqual(left.sections, ((0, 1, 0, 0), (1, 0, 1, 0)))
+        for evidence in ('SculptSpecs', self.parent, 'SkeletalMeshAsset_SoftPtr', 'Imports', 'LOD'):
+            self.assertIn(evidence, ' '.join(left.proof))
+        self.assertTrue(result.issues)
+        self.assertTrue(all(issue.code.startswith('slot_') for issue in result.issues))
+        self.assertTrue(all(issue.reason and issue.recovery for issue in result.issues))
+
+    def test_windows_batches_only_the_named_winner_with_metadata_and_no_game_sweep(self):
+        for ext in ('utoc', 'ucas'):
+            Path(config.PAKS, 'global.' + ext).touch()
+        def unpack(command, **_):
+            self.assertEqual(command[0], 'extract_iostore_legacy')
+            self.assertEqual(list(Path(command[1]).iterdir()), [])
+            self.assertEqual(Path(command[command.index('--mod')+1]), Path(config.PAKS, 'hero.utoc'))
+            self.assertEqual(Path(command[command.index('--global')+1]), Path(config.PAKS, 'global.utoc'))
+            filters = [arg if arg == '--filter' else '../../../'+arg
+                       for arg in command[command.index('--filter'):]]
+            return self.unpack(['-o', command[2], *filters])
+        with (patch('atelier.handlers.texture.prefers_retoc', return_value=False),
+              patch('io_lib.parse_toc', return_value=SimpleNamespace(chunk_ids=[])) as toc,
+              patch('atelier.tools.uat', side_effect=unpack) as legacy):
+            result = self.read()
+            self.assertEqual(legacy.call_count, 4)
+            self.assertEqual([r.material for r in result.bindings if r.confidence == 'verified'],
+                             [self.first, self.second])
+            toc.return_value.chunk_ids = [bytes(11)+b'\x01']
+            self.assertFalse(self.read().bindings)
+
+    def test_retoc_also_sees_only_the_indexed_container_and_checked_script_metadata(self):
+        for ext in ('utoc', 'ucas'):
+            Path(config.PAKS, 'global.' + ext).touch()
+
+        def unpack(command, **_):
+            self.assertEqual(Path(command[command.index('unpack')+1]), Path(config.PAKS, 'hero.utoc'))
+            metadata = Path(command[command.index('--game-paks-dir')+1])
+            self.assertNotEqual(metadata, Path(config.PAKS))
+            self.assertCountEqual([f.name for f in metadata.iterdir()], ['global.utoc', 'global.ucas'])
+            return self.unpack(command)
+
+        with (patch('io_lib.parse_toc', return_value=SimpleNamespace(chunk_ids=[])) as toc,
+              patch('atelier.hostos.run_exe', side_effect=unpack)):
+            self.assertTrue(self.read().bindings)
+            toc.return_value.chunk_ids = [bytes(11)+b'\x01']
+            self.assertFalse(self.read().bindings)
+
+    def test_untrusted_mount_entries_cannot_become_extractor_arguments(self):
+        key = self.gameplay.lower()+'.uasset'
+        for name in ('../fake.utoc', 'D:fake.utoc', '', None):
+            with self.subTest(name=name):
+                self.lookup[key] = (self.gameplay+'.uasset', name, 'Marvel/Content/Marvel/')
+                self.assertFalse(self.read(('gameplay',)).bindings)
+                self.assertFalse(self.reads)
+
+    def test_each_shape_and_equipment_occurrence_survives_and_shared_mesh_is_read_once(self):
+        self.gallery.append(self.gallery_row(self.show, '1'))
+        doc = self.docs[self.show]
+        doc['Exports'][0]['Data'].append(field('Weapon1', 4))
+        doc['Exports'].append({'ObjectName': 'Weapon1', 'ClassIndex': -1, 'OuterIndex': 1,
+                               'Data': [field('SkeletalMeshAsset_SoftPtr', soft(STAFF)),
+                                        field('AttachParent', 3), field('AttachSocketName', 'weapon_l')]})
+        self.add_mesh(STAFF, self.paint)
+        self.mount(STAFF)
+        result = self.read(('lobby',))
+        self.assertCountEqual(self.reads, [self.lobby, self.show, BODY+'_Lobby', STAFF])
+        self.assertEqual(len(result.bindings), 8)
+        weapons = [row for row in result.bindings if row.kind == 'weapon' and row.material == self.paint]
+        self.assertEqual([(row.shape, row.component) for row in weapons], [('0', 'Weapon1'), ('1', 'Weapon1')])
+        self.assertIn('weapon_l', ' '.join(weapons[0].proof))
+
+    def test_overrides_preserve_the_default_but_cannot_prove_a_pair(self):
+        self.docs[self.child] = actor_document(self.child, self.parent, materials=[self.paint, None])
+        result = self.read(('gameplay',))
+        row, other = result.bindings
+        self.assertEqual((row.default, row.material, row.via), (self.first, self.paint, 'component'))
+        self.assertNotEqual(row.confidence, 'verified')
+        self.assertIn('Materials_SoftPtr[0]', ' '.join(row.proof))
+        self.assertIn(self.paint, result.dependencies)
+        self.assertFalse(other.material)
+        self.assertIn(self.first, result.dependencies)
+
+    def test_only_an_explicit_null_clears_an_inherited_override(self):
+        self.docs[self.parent] = actor_document(self.parent, mesh=BODY, materials=[self.paint])
+        self.docs[self.child] = actor_document(self.child, self.parent, materials=[None])
+        self.assertEqual(self.read(('gameplay',)).bindings[0].confidence, 'verified')
+        self.docs[self.child]['Exports'][2]['Data'][0]['Value'][0]['Value'] = -999
+        row = self.read(('gameplay',)).bindings[0]
+        self.assertNotEqual(row.confidence, 'verified')
+        self.assertFalse(row.material)
+
+    def test_missing_override_array_and_duplicate_actor_fields_cannot_discard_evidence(self):
+        self.docs[self.parent] = actor_document(self.parent, mesh=BODY, materials=[self.paint])
+        self.docs[self.child]['Exports'][2]['Data'].append({'Name': 'Materials_SoftPtr'})
+        self.assertFalse(any(r.confidence == 'verified' for r in self.read(('gameplay',)).bindings))
+        self.docs[self.parent] = actor_document(self.parent, mesh=BODY)
+        self.docs[self.child] = actor_document(self.child, self.parent)
+        self.sculpts[0]['Value'].insert(0, field('ChildActor', soft(self.show)))
+        self.gallery[0]['Value'].insert(0, field('ShowActorClass', soft(self.child)))
+        self.assertFalse(any(r.confidence == 'verified' for r in self.read().bindings))
+
+    def test_unproved_slot_cannot_use_a_matching_name_or_preview_material(self):
+        for reason in ('hidden', 'disabled', 'shared', 'duplicate', 'empty', 'object', 'class', 'spelling', 'mount'):
+            with self.subTest(reason=reason):
+                self.add_mesh(BODY, self.first)
+                self.mount(self.first)
+                self.docs[self.child] = actor_document(self.child, self.parent)
+                sections = self.lods[BODY]['lods'][0]['sections']
+                if reason == 'hidden':
+                    self.docs[self.child]['Exports'][2]['Data'].append(field('bHiddenInGame', True))
+                elif reason == 'disabled':
+                    sections[1]['disabled'] = 1
+                elif reason == 'shared':
+                    sections[0]['mat'] = 0
+                elif reason == 'duplicate':
+                    self.slots[BODY][1]['slot_name_idx'] = 0
+                elif reason == 'empty':
+                    self.slots[BODY][0]['pkg_idx'] = 0
+                elif reason == 'object':
+                    self.docs[BODY]['Imports'][0]['ObjectName'] = 'AnotherObject'
+                elif reason == 'class':
+                    self.docs[BODY]['Imports'][0]['ClassName'] = 'Texture2D'
+                else:
+                    key = self.first.lower()+'.uasset'
+                    self.lookup[key] = ((key if reason == 'spelling' else self.first+'.uasset'), 'hero.utoc',
+                                        'Marvel/Content/Marvel_LQ/' if reason == 'mount' else 'Marvel/Content/Marvel/')
+                result = self.read(('gameplay',))
+                self.assertFalse(any(row.confidence == 'verified' for row in result.bindings))
+                self.assertNotIn(self.name_only, result.dependencies)
+                self.assertTrue(result.issues)
+
+    def test_disagreeing_actor_rows_are_not_resolved_by_table_order(self):
+        other = JADE + '/Other'
+        self.docs[other] = actor_document(other, mesh=BODY, lobby=True)
+        self.mount(other)
+        self.gallery.append(self.gallery_row(other))
+        result = self.read(('lobby',))
+        self.assertEqual({b.actor for b in result.bindings}, {other, self.show})
+        self.assertFalse(any(b.confidence == 'verified' for b in result.bindings))
+        self.assertTrue(any('ambiguous' in issue.code for issue in result.issues))
+
+    def test_shared_instance_in_distinct_slots_preserves_both_occurrences_without_approval(self):
+        self.slots[BODY][1]['pkg_idx'] = -1
+        result = self.read(('gameplay',))
+        self.assertEqual([row.material for row in result.bindings], [self.first, self.first])
+        self.assertFalse(any(row.confidence == 'verified' for row in result.bindings))
+        self.assertTrue(any(issue.code == 'slot_shared' and issue.path == self.first for issue in result.issues))
+
+    def test_conflicting_shapes_cannot_verify_one_occurrence_from_a_shared_mesh(self):
+        other = JADE + '/Second'
+        self.sculpts.append({'Value': [field('ChildActor', soft(other))]})
+        self.docs[other] = actor_document(other, self.parent, materials=[self.paint])
+        self.mount(other)
+        result = self.read(('gameplay',))
+        cloth = [row for row in result.bindings if row.slot_index == 0]
+        self.assertEqual([(row.shape, row.material) for row in cloth], [('0', self.first), ('1', self.paint)])
+        self.assertFalse(any(row.confidence == 'verified' for row in cloth))
+
+    def test_unrelated_object_in_the_right_actor_package_does_not_select_a_body(self):
+        gameplay = self.sculpts[0]['Value'][0]['Value']['AssetPath']
+        lobby = self.gallery[0]['Value'][1]['Value']['AssetPath']
+        gameplay['AssetName'], lobby['AssetName'] = 'Child_C', 'Show_C'
+        self.assertEqual(len([r for r in self.read().bindings if r.confidence == 'verified']), 2)
+        gameplay['AssetName'], lobby['AssetName'] = 'Other_C', 'Other_C'
+        result = self.read()
+        self.assertFalse(result.bindings)
+        self.assertTrue(result.issues)
+
+    def test_unrelated_inherited_template_cannot_discard_parent_overrides(self):
+        self.docs[self.child] = actor_document(self.child, self.parent, mesh=BODY)
+        self.docs[self.parent] = actor_document(self.parent, mesh=BODY, materials=[self.paint])
+        self.docs[self.child]['Imports'].append({'ObjectName': '/Game/Marvel/' + self.show})
+        self.docs[self.child]['Imports'][3]['OuterIndex'] = -5
+        result = self.read(('gameplay',))
+        self.assertFalse(any(row.confidence == 'verified' for row in result.bindings))
+        self.assertTrue(result.issues)
+
+    def test_malformed_or_conflicting_decoded_fields_never_prove_the_body(self):
+        for reason in ('wrong_asset', 'subpath', 'duplicate', 'raw', 'zero_visible', 'bad_visibility',
+                       'wrong_class', 'duplicate_mapping', 'bad_template', 'unknown_component'):
+            with self.subTest(reason=reason):
+                self.add_mesh(BODY, self.first)
+                self.docs[self.child] = actor_document(self.child, self.parent, mesh=BODY)
+                component = self.docs[self.child]['Exports'][2]
+                props = component['Data']
+                if reason == 'wrong_asset':
+                    props[0]['Value']['AssetPath']['AssetName'] = 'WrongObject'
+                elif reason == 'subpath':
+                    props[0]['Value']['SubPathString'] = 'ChildObject'
+                elif reason == 'duplicate':
+                    props.extend([field('bVisible', False), field('bVisible', True)])
+                elif reason == 'raw':
+                    component['$type'] = 'RawExport'
+                elif reason == 'zero_visible':
+                    props.append({'Name': 'bVisible', 'IsZero': True})
+                elif reason == 'bad_visibility':
+                    props.append(field('bVisible', 'false'))
+                elif reason == 'wrong_class':
+                    self.docs[BODY]['Imports'][2]['ObjectName'] = 'Material'
+                elif reason == 'duplicate_mapping':
+                    self.docs[BODY]['Exports'][0]['Data'].append(field('LODInfo', []))
+                elif reason == 'bad_template':
+                    self.docs[self.child]['Imports'][3]['OuterIndex'] = -99
+                elif reason == 'unknown_component':
+                    component['ClassIndex'] = -99
+                result = self.read(('gameplay',))
+                self.assertTrue(result.issues)
+                self.assertFalse(any(row.confidence == 'verified' for row in result.bindings))
+
+    def test_sockets_are_recorded_but_an_unsupported_attachment_never_proves_a_body_pair(self):
+        doc = self.docs[self.show]
+        doc['Exports'][0]['Data'].append(field('Weapon1', 4))
+        doc['Exports'].append({'ObjectName': 'Weapon1', 'ClassIndex': -1, 'OuterIndex': 1,
+                               'Data': [field('SkeletalMeshAsset_SoftPtr', soft(STAFF)),
+                                        field('AttachParent', 2), field('AttachSocketName', 'weapon_l')]})
+        self.add_mesh(STAFF, self.paint)
+        self.mount(STAFF)
+        result = self.read(('lobby',))
+        self.assertEqual([row.material for row in result.bindings if row.confidence == 'verified'], [self.second])
+        self.assertTrue(any(i.code == 'slot_attachment' and i.path == self.paint for i in result.issues))
+        doc['Exports'][-1]['Data'][1]['Value'] = 3
+        doc['Exports'][-1]['Data'][2]['Value'] = 'MissingWeaponPoint'
+        result = self.read(('lobby',))
+        self.assertEqual([row.material for row in result.bindings if row.confidence == 'verified'], [self.second])
+        self.assertTrue(any(i.code == 'slot_socket' and 'MissingWeaponPoint' in i.reason for i in result.issues))
+
+    def test_missing_form_and_cycle_are_global_and_cancellation_propagates(self):
+        self.gallery.clear()
+        self.docs[self.parent] = actor_document(self.parent, self.child, mesh=BODY)
+        result = self.read()
+        self.assertFalse(result.bindings)
+        self.assertGreaterEqual(len([i for i in result.issues if not i.code.startswith(('slot_', 'mesh_'))]), 2)
+        self.assertEqual(self.reads.count(self.child), 1)
+        with patch.object(jobs, 'checkpoint', side_effect=jobs.Cancelled), self.assertRaises(jobs.Cancelled):
+            self.read()
+
+    def test_missing_or_invalid_lod_map_blocks_just_that_mesh(self):
+        for problem in ('missing', 'wrong count', 'negative', 'range', 'truncated'):
+            with self.subTest(problem=problem):
+                self.add_mesh(BODY, self.first)
+                lod = self.lods[BODY]['lods'][1]
+                if problem == 'missing':
+                    lod['blob'] = 'missing'
+                elif problem == 'wrong count':
+                    self.lods[BODY]['lod_count'] = 3
+                elif problem == 'truncated':
+                    self.docs[BODY]['Exports'][0]['Data'][0]['Value'].pop()
+                else:
+                    lod['sections'][0]['mat'] = -1 if problem == 'negative' else 3
+                result = self.read()
+                self.assertEqual([b.material for b in result.bindings if b.confidence == 'verified'], [self.second])
+                self.assertTrue(any(i.code.startswith('mesh_') and i.path == BODY for i in result.issues))
+
+    def selection(self):
+        folder = self.enterContext(TemporaryDirectory())
+        self.enterContext(config.project_context(folder))
+        self.enterContext(patch('atelier.paths.skin_entries', return_value=[]))
+        self.enterContext(patch('atelier.import_server.available', return_value=True))
+        self.enterContext(patch.object(costumes, 'installed_components', return_value=[]))
+        self.enterContext(patch('atelier.asset_cache.by_name', return_value=None))
+        selected = tuple(row for row in self.read().bindings if row.confidence == 'verified')
+        self.preview = {row.mesh: [{'slot_index': row.slot_index, 'slot_name': row.slot,
+                                   'mapping_via': 'imports', 'game_rel': row.material, 'mesh_game_rel': row.mesh}]
+                        for row in selected}
+        self.enterContext(patch.object(meshstudio, '_stock_bindings', side_effect=self.preview.__getitem__))
+        return selected
+
+    def test_project_hidden_and_stale_sections_are_scoped_to_the_selected_form_and_slot(self):
+        left, right = self.selection()
+        root = config.get_import_root()
+        project_meta.set_asset_opts(root, BODY, {'hidden_sections': [{'slot_index': 1, 'slot_name': 'MI_Trim'}]})
+        self.assertEqual(costumes.project_issues('1046100', (left, right)), ())
+        for name in ('MI_Fabric', 'MI_Previous'):
+            project_meta.set_asset_opts(root, BODY, {'hidden_sections': [{'slot_index': 0, 'slot_name': name}]})
+            self.assertEqual(costumes.project_issues('1046100', (right,)), ())
+            self.assertTrue(costumes.project_issues('1046100', (left,)))
+        self.assertEqual(left.confidence, 'verified')
+
+    def test_selected_project_mesh_cannot_be_replaced_grafted_or_added(self):
+        left, right = self.selection()
+        base = config.project_base(BODY)
+        Path(base).parent.mkdir(parents=True)
+        marker = Path(base + '.mesh.json')
+        for state in ('hair-swap', 'replacement', 'unknown'):
+            marker.write_text(json.dumps(dict(version=1, game_rel=BODY, state=state)))
+            self.assertTrue(costumes.project_issues('1046100', (left,)))
+            self.assertFalse(costumes.project_issues('1046100', (right,)))
+        marker.write_text(json.dumps(dict(version=1, game_rel=BODY, state='original')))
+        self.assertFalse(costumes.project_issues('1046100', (left,)))
+        for ext in ('.asset.json', '.graft.json', '.blend.graft.json', '.blend'):
+            file = Path(base + ext)
+            file.touch()
+            self.assertTrue(costumes.project_issues('1046100', (left,)))
+            file.unlink()
+
+    def test_visible_preview_must_match_the_single_indexed_import(self):
+        left, _ = self.selection()
+        rows = self.preview[BODY]
+        for change in (dict(slot_index=False), dict(slot_name='MI_fabric'), dict(mapping_via='name'),
+                       dict(preview_hidden=True), dict(preview_ability_weapon=True), dict(mapping_error='missing'),
+                       dict(game_rel=self.name_only), dict(material_warning='ambiguous'), dict(hair_swap=True),
+                       dict(preview_game_rel=self.paint), dict(material_set_override=True), dict(shared_slots=[{}])):
+            with self.subTest(change=change), patch.dict(rows[0], change):
+                self.assertTrue(costumes.project_issues('1046100', (left,)))
+        rows.append({**rows[0], 'slot_index': 3})
+        self.assertTrue(costumes.project_issues('1046100', (left,)))
+        rows.clear()
+        self.assertTrue(costumes.project_issues('1046100', (left,)))
+
+    def test_saved_material_links_and_metadata_are_separate_from_ordinary_parameter_edits(self):
+        left, right = self.selection()
+        root = config.get_import_root()
+        for base in (config.project_base(self.first), config.project_base_legacy(self.first)):
+            file = Path(base+'.json')
+            file.parent.mkdir(parents=True, exist_ok=True)
+            for key in ('_atelier_material_source', '_atelier_material_parent', '_atelier_private_texture_owners',
+                        '_atelier_mod_textures', '_atelier_mod_layout'):
+                file.write_text(json.dumps({key: self.paint}))
+                self.assertTrue(costumes.project_issues('1046100', (left,)))
+            file.write_text(json.dumps({'Exports': [{'ObjectName': 'MI_Silk'}]}))
+            self.assertFalse(costumes.project_issues('1046100', (left,)))
+            file.unlink()
+        project_meta.set_asset_opts(root, self.first, {'custom_textures': {'BaseColor': {'file': 'invalid'}}})
+        self.assertTrue(costumes.project_issues('1046100', (left,)))
+        self.assertFalse(costumes.project_issues('1046100', (right,)))
+        Path(root, '.atelier', 'project.json').write_text('{')
+        self.assertTrue(costumes.project_issues('1046100', (right,)))
+        with patch.object(jobs, 'checkpoint', side_effect=jobs.Cancelled), self.assertRaises(jobs.Cancelled):
+            costumes.project_issues('1046100', (left,))
 
 
 if __name__ == '__main__':

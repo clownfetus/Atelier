@@ -125,6 +125,39 @@ class Hair(unittest.TestCase):
             models[DONOR].model.parts[1][0] = models[DONOR].model.parts[1][1]
             self.assertFalse(hair.choices(TARGET)['candidates'])
 
+    def test_picker_and_preview_preserve_the_failed_donor_layer_and_first_bad_lod(self):
+        blocked, good = DONOR.replace('1015800', '1015001'), DONOR.replace('1015800', '1015002')
+        models = {TARGET: body(), DONOR: body(offset=100), good: body()}
+        models[TARGET].model.lods[0]['hi_prec_tangent'] = False
+        models[TARGET].model.rebuild_lod = lambda *args, **kwargs: {}
+
+        def load(path, *, donor=False):
+            if path == blocked:
+                raise ValueError('This body uses cloth simulation.')
+            return models[path]
+
+        lookup = {p.lower()+'.uasset': (p+'.uasset',) for p in [*models, blocked]}
+        with (patch('atelier.web.browse.char_skin_ids', return_value=['1015001', '1015800', '1015002']),
+              patch('atelier.index.index_lookup', return_value=lookup),
+              patch('atelier.handlers.texture.prefetch_exact'), patch.object(hair, '_load', side_effect=load),
+              patch.object(hair, '_sections', lambda model, level: list(model.parts[level]))):
+            result = hair.choices(TARGET, preferred=DONOR)
+            self.assertEqual([row['game_rel'] for row in result['candidates']], [good])
+            self.assertRegex(result.get('reason', ''), 'Main hair.*LOD 1.*too far')
+            self.assertIn('cloth', result['blocked'][0]['reason'])
+            self.assertEqual(result['blocked'][1]['game_rel'], DONOR)
+            with self.assertRaisesRegex(ValueError, 'Main hair.*LOD 1.*too far'):
+                hair.preview_selection(TARGET, DONOR)
+            self.assertFalse(hair.saved(TARGET))
+
+    def test_find_fit_reports_the_first_failed_preview_and_no_token(self):
+        rows = [dict(game_rel=DONOR, label='First', parts=None),
+                dict(game_rel=DONOR+'_Lobby', label='Next', parts=None)]
+        with (patch.object(hair, 'choices', return_value=dict(candidates=rows)),
+              patch.object(hair, 'prepare', side_effect=[ValueError('Invalid weights.'), ValueError('Second.')]),
+              self.assertRaisesRegex(ValueError, 'First.*Invalid weights')):
+            hair.find_fit(TARGET)
+
     def test_follow_up_can_check_just_the_requested_details_without_offering_an_unfit_cut(self):
         target, donor = TARGET+'_Lobby', DONOR+'_Lobby'
         models = {target:body(strands=True), donor:body(strands=True)}
@@ -171,6 +204,40 @@ class Hair(unittest.TestCase):
                 hair._check_layout({**report, **changes}, TARGET)
         with self.assertRaisesRegex(ValueError, 'Lobby.*cloth'):
             hair._check_layout(dict(report, unsupported=['cloth']), TARGET+'_Lobby')
+
+    def test_invalid_detail_or_form_identifies_the_failed_check(self):
+        with self.assertRaisesRegex(ValueError, 'Gameplay.*Lobby'):
+            hair._pair(TARGET, DONOR+'_Lobby')
+        with self.assertRaisesRegex(ValueError, 'LOD 1'):
+            hair._check_layout(dict(status='ok', lods=[dict(blob='uexp'), dict(blob='missing')]), DONOR)
+        with self.assertRaisesRegex(ValueError, '16-bit'):
+            hair._check_layout(dict(status='unsupported', unsupported=['bone_weight_16']), DONOR)
+        with self.assertRaisesRegex(ValueError, 'LOD 1'):
+            hair._check_layout(dict(status='ok', lod_count=2, lods=[dict(blob='uexp')]), DONOR)
+
+    def test_load_rejects_missing_remaps_and_unindexed_hair_before_fitting(self):
+        layer = 'Characters/1015/1015800/Materials/MI_1015800_Hair_01'
+        lookup = {DONOR.lower()+'.uasset': (DONOR+'.uasset', 'hero.utoc', 'Marvel/Content/Marvel/')}
+        fixture = body()
+        for lod in fixture.model.lods:
+            lod['sections'][0]['mat'] = 0
+        report = dict(status='ok', lod_count=2, lods=[dict(blob='uexp'), dict(blob='uexp')])
+        with (patch('atelier.index.index_lookup', return_value=lookup),
+              patch.object(hair.meshedit, '_resolve_base', return_value=self.base),
+              patch.object(hair.meshsurvey, 'probe', return_value=report),
+              patch.object(hair.mesh, 'Mesh', return_value=fixture.model),
+              patch.object(hair.mesh_lods, 'load_material_maps', return_value=[[], [4]]) as maps,
+              patch.object(hair, '_roles', return_value=({1: (0, layer)}, None, False, [], None, False))):
+            with self.assertRaisesRegex(ValueError, 'LOD 1.*material'):
+                hair._load(DONOR, donor=True)
+            maps.return_value = [[]]
+            with self.assertRaisesRegex(ValueError, 'material map'):
+                hair._load(DONOR, donor=True)
+            maps.return_value = [[], []]
+            with self.assertRaisesRegex(ValueError, 'MI_1015800_Hair_01'):
+                hair._load(DONOR, donor=True)
+            lookup[layer.lower()+'.uasset'] = (layer+'.uasset', 'hero.utoc', 'Marvel/Content/Marvel/')
+            self.assertEqual(hair._load(DONOR, donor=True).levels, [[0], [0]])
 
     def test_part_selection_cannot_target_other_slots_or_save_a_failed_fit(self):
         model = SimpleNamespace(materials=[dict(slot_name=name, slot_name_number=0)
@@ -709,6 +776,22 @@ class Hair(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'preview has changed'):
             meshreplace.revert(TARGET)
         self.assertEqual(preview.read_bytes(), b'unrelated')
+
+    def test_restoring_gameplay_does_not_touch_a_separate_lobby_swap(self):
+        for suffix in ('', '_Lobby'):
+            base = config.project_base(TARGET + suffix)
+            preview = Path(base+'.mesh.glb')
+            preview.write_bytes(('fixture'+suffix).encode())
+            Path(base+'.mesh.json').write_text(json.dumps(dict(
+                game_rel=TARGET+suffix, donor=DONOR+suffix, state='hair-swap',
+                preview_sha256=meshreplace.digest(preview))))
+        lobby = [Path(self.base+'_Lobby'+ext) for ext in ('.mesh.json', '.mesh.glb')]
+        before = [file.read_bytes() for file in lobby]
+        meshreplace.revert(TARGET)
+        self.assertFalse(hair.saved(TARGET))
+        self.assertFalse(Path(self.base+'.mesh.glb').exists())
+        self.assertEqual([file.read_bytes() for file in lobby], before)
+        self.assertEqual(hair.saved(TARGET+'_Lobby')['donor'], DONOR+'_Lobby')
 
     def test_hair_proof_is_private_and_expires_on_edit(self):
         with tempfile.TemporaryDirectory() as scratch:

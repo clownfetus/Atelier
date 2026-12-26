@@ -42,8 +42,12 @@ def _identity(path):
 def _pair(target, donor):
     hero, skin, rig, lobby = _identity(target)
     other_hero, other_skin, other_rig, other_lobby = _identity(donor)
-    if skin == other_skin or (hero, rig, lobby) != (other_hero, other_rig, other_lobby):
-        raise ValueError('Choose another costume for the same hero, body and form.')
+    if lobby != other_lobby:
+        raise ValueError('Gameplay and Lobby bodies need separate previews. Choose the same form.')
+    if (hero, rig) != (other_hero, other_rig):
+        raise ValueError('The body rigs do not match. Choose the same hero and body.')
+    if skin == other_skin:
+        raise ValueError('Choose a different costume for this body.')
 
 
 def _other_form(target, donor):
@@ -267,15 +271,27 @@ def _check_layout(report, path):
                          'Swapping hair could break the cloth mapping. Choose another costume.')
     tangents_only = (report.get('status') == 'unsupported'
                      and report.get('unsupported') == ['high_precision_tangent'])
-    if ((report.get('status') != 'ok' and not tangents_only)
-            or any(lod.get('blob') == 'missing' for lod in report.get('lods', []))):
+    if 'bone_weight_16' in report.get('unsupported', ()):
+        raise ValueError(f'{os.path.basename(path)} uses unsupported 16-bit bone weights. Choose another costume.')
+    lods = report.get('lods', [])
+    for level, lod in enumerate(lods):
+        if lod.get('blob') == 'missing' or lod.get('cooked_out') or lod.get('index', level) != level:
+            raise ValueError(f'{os.path.basename(path)} is missing LOD {level}. Choose another costume.')
+    if report.get('lod_count', len(lods)) > len(lods):
+        raise ValueError(f'{os.path.basename(path)} could not be read at LOD {len(lods)}. Choose another costume.')
+    if report.get('status') != 'ok' and not tangents_only:
         raise ValueError(f'{os.path.basename(path)} cannot be rebuilt at every detail level. Choose another costume.')
 
 
 def _load(path, *, donor=False):
     from atelier.index import index_lookup
-    hit = index_lookup().get(path.lower() + '.uasset')
-    if not hit or hit[0] != path + '.uasset':
+    installed = index_lookup()
+
+    def exact(asset):
+        hit = installed.get(asset.lower() + '.uasset')
+        return hit and hit[0] == asset + '.uasset' and hit[2] == 'Marvel/Content/Marvel/'
+
+    if not exact(path):
         raise ValueError('This exact body is unavailable in the installed game files.')
     base = meshedit._resolve_base(path)
     _check_layout(meshsurvey.probe(base), path)
@@ -284,15 +300,23 @@ def _load(path, *, donor=False):
     except NotImplementedError as error:
         raise ValueError(f'{os.path.basename(path)} has an unsupported weight layout. Use another costume.') from error
     maps = mesh_lods.load_material_maps(base)
+    if maps and len(maps) != len(model.lods):
+        raise ValueError(f'{os.path.basename(path)} has an incomplete LOD material map. Choose another costume.')
     levels = []
     for index, lod in enumerate(model.lods):
         rank = lod.get('layout', {}).get('source_index', index)
         if rank != index or lod.get('bone_weight_16'):
             raise ValueError('This costume has an unsupported detail or weight layout.')
         mapping = maps[rank] if rank < len(maps) else []
-        levels.append([mesh_lods.material_index(section, mapping) for section in lod['sections']])
+        slots = [mesh_lods.material_index(section, mapping) for section in lod['sections']]
+        if any(slot >= len(model.materials) for slot in slots):
+            raise ValueError(f'{os.path.basename(path)} LOD {index} refers to a missing material slot.')
+        levels.append(slots)
     stamp = [meshreplace.digest(base + ext) for ext in ('.uasset', '.uexp', '.ubulk')]
     roles, strands, standalone, attachments, rim, shared = _roles(model, path, levels)
+    for layer in (*roles.values(), strands, rim):
+        if layer and not exact(layer[1]):
+            raise ValueError(f'{os.path.basename(layer[1])} is missing or differs from the installed hair material.')
     body = Body(model, levels, roles, stamp, strands, standalone, tuple(attachments), rim=rim)
     body.slot_reserved = any(len(mapping) > len(model.materials) for mapping in maps)
     if shared:
@@ -506,8 +530,11 @@ def _fit_plan(base, other, selected, hidden):
     # invent a missing LOD, or change the receiver's detail table.
     same_levels = len(model.lods) == len(other.model.lods)
     full_only = len(model.lods) == 1 and len(other.model.lods) > 1
-    if not (same_levels or full_only) or base.roles.keys() != other.roles.keys():
-        raise ValueError('The hairstyles have different scalp sections or detail levels. Choose another costume.')
+    if not (same_levels or full_only):
+        raise ValueError(f'The detail levels do not match. The target has {len(model.lods)} '
+                         f'and the donor has {len(other.model.lods)}. Choose another costume.')
+    if base.roles.keys() != other.roles.keys():
+        raise ValueError('The scalp sections do not match. Choose another costume.')
     if not np.allclose(_head(model), _head(other.model), rtol=0, atol=.002):
         raise ValueError('The head joints do not line up. Fit this model in Blender.')
     plan = _layer_plan(base, other, selected)
@@ -528,8 +555,8 @@ def _fit_level(base, other, level, options, roles, layers):
             return _swap_part(original, part, strands=strands)
         except ValueError as error:
             if len(options) < 2:
-                raise
-            raise PartMismatch(error, options, key) from error
+                raise ValueError(f"{options[0]['label']} could not be fitted at LOD {level}. {error}") from error
+            raise PartMismatch(f'LOD {level}. {error}', options, key) from error
 
     parts = _sections(model, level)
     source = _sections(other.model, level)
@@ -609,6 +636,7 @@ def choices(target, *, limit=None, preferred=None, selected=None):
     result = _installed_choices(target)
     installed = result['candidates']
     result['candidates'] = []
+    result['blocked'] = []
     result['checked'] = 0
     result['unreadable'] = 0
     if not installed:
@@ -631,14 +659,22 @@ def choices(target, *, limit=None, preferred=None, selected=None):
         try:
             requested = selected if row['game_rel'] == preferred else None
             parts = _suggest_parts(base, _load(row['game_rel'], donor=True), hidden, requested)
-        except ValueError:
-            continue
-        except (RuntimeError, OSError):
-            result['unreadable'] += 1
+        except (ValueError, RuntimeError, OSError) as error:
+            if isinstance(error, ValueError):
+                reason = str(error)
+            else:
+                result['unreadable'] += 1
+                reason = 'The donor mesh could not be read. Refresh the installed files and try again.'
+            result['blocked'].append({'game_rel': row['game_rel'], 'reason': reason})
+            if row['game_rel'] == preferred:
+                result['reason'] = reason
             continue
         result['candidates'].append(dict(row, parts=parts))
         if limit and len(result['candidates']) >= limit:
             break
+    if not result['candidates'] and result['blocked'] and 'reason' not in result:
+        first = result['blocked'][0]
+        result['reason'] = f"No compatible styles. {os.path.basename(first['game_rel'])} · {first['reason']}"
     return result
 
 
@@ -800,15 +836,17 @@ def preview_selection(target, donor, selected=None):
 
 def find_fit(target):
     """Try up to three compatible previews, including checked main cuts."""
-    candidates = choices(target, limit=3)['candidates']
+    screened = choices(target, limit=3)
+    candidates = screened['candidates']
+    first_failure = screened.get('reason')
     for index, row in enumerate(candidates, 1):
         jobs.checkpoint()
         jobs.progress(f"Checking {row['label']}…", index, len(candidates))
         try:
             return prepare(target, row['game_rel'], row['parts'])
-        except ValueError:
-            continue
-    raise ValueError('None of the suggested styles passed the fit checks. Pick another costume to preview.')
+        except ValueError as error:
+            first_failure = first_failure or f"{row['label']} · {error}"
+    raise ValueError(first_failure or 'None of the suggested styles passed the fit checks. Pick another costume to preview.')
 
 
 def stage_saved(target, stage, record):
