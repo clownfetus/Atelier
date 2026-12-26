@@ -261,7 +261,7 @@ def normalize_aes_key(key):
 
 def invalidate_asset_evidence():
     """Retire stock facts and pending material reviews without warming the readers."""
-    for name in ("atelier.asset_evidence", "atelier.handlers.material_pairing"):
+    for name in ("atelier.asset_evidence", "atelier.handlers.material_pairing", "atelier.handlers.hair_layers"):
         invalidate = getattr(sys.modules.get(name), "invalidate", None)
         if invalidate is not None:
             invalidate()
