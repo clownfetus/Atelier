@@ -1,6 +1,7 @@
 """Adversarial checks for the real paired-save and Undo routes on a synthetic stock pair."""
 import io
 import json
+import os
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -8,8 +9,10 @@ from unittest.mock import patch
 from PIL import Image
 
 import test_asset_publication_review as publication
+with patch.dict(os.environ):
+    import test_material_replacement as replacement
 from atelier import asset_evidence, config, project_meta, storage
-from atelier.handlers import custom_texture, material
+from atelier.handlers import custom_texture, material, texture
 from atelier.web.browse import all_imported
 
 
@@ -126,6 +129,44 @@ class StockDraft(unittest.TestCase):
         self.assertFalse(self.case.target.exists(), 'An untouched Lobby channel was overwritten')
         self.assertFalse(self.case.source.exists())
         self.assertNotEqual(review.get('action'), 'allow')
+
+
+class ExportOwner(unittest.TestCase):
+    """The editor, Review mod and staging must agree on a saved material's owner."""
+
+    def setUp(self):
+        self.case = replacement.ReplacementTests()
+        self.case.setUp()
+        self.addCleanup(self.case.tearDown)
+        self.enterContext(patch.object(config, 'PAKS', ''))
+        self.path = replacement.TARGET
+        self.wrong = self.path.replace('/Materials/', '/Materials/Lobby/')
+
+    def wrong_document(self):
+        self.case.write_project(self.path, replacement.document(self.wrong, .9))
+        with self.assertRaisesRegex(ValueError, 'package'):
+            material.read_material(self.path, cache_only=True)
+
+    def assert_staging_blocked(self):
+        # ReplacementTests supplies the existing synthetic decoder and compiler.
+        with self.assertRaises((ValueError, RuntimeError)):
+            material.stage_material(str(self.case.stage), self.path, {}, {})
+        self.assertIsNone(self.case.compiled)
+        self.assertFalse(list(self.case.stage.rglob('*.uasset')))
+
+    def test_review_blocks_mirrored_file_with_foreign_folder(self):
+        self.wrong_document()
+        report = texture.review_export([self.path])
+        self.assertEqual(report['action'], 'block')
+        self.assertTrue(any(issue['owner'] == self.path for issue in report['issues']))
+
+    def test_staging_rejects_foreign_mirrored_document_even_with_matching_basename(self):
+        self.wrong_document()
+        self.assert_staging_blocked()
+
+    def test_fresh_conversion_cannot_supply_a_different_form(self):
+        self.case.docs[self.path] = replacement.document(self.wrong, .9)
+        self.assert_staging_blocked()
 
 
 if __name__ == '__main__':
