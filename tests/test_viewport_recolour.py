@@ -190,6 +190,7 @@ class ColourRegionsBrowserTest(unittest.TestCase):
                 used:{'0':10,'1':0,'3':12,'7':17}})};
             },
           });
+          state.dyeOff = off => { info.dye_off = off; state.render(); };
           state.render = () => {
             const render = editor.section('Body', info, (colour, label) => {
               const field = document.createElement('input'); field.type='color';
@@ -214,6 +215,15 @@ class ColourRegionsBrowserTest(unittest.TestCase):
         page.get_by_label('Region 3 colour').fill('#8844ff')
         self.assertEqual(page.evaluate('fixture.id.changes'), [['Region 3 - ColorA','#8844ff']])
         self.assertEqual(page.evaluate('fixture.id.writes'), [])
+        page.evaluate("fixture.id.dyeOff(true)")
+        expect(page.get_by_text('Dyeing is off.', exact=False)).to_be_visible()
+        expect(page.get_by_label('Region 3 colour')).to_have_count(0)
+        expect(page.locator('[data-colour-regions-target]')).to_have_count(0)
+        page.evaluate("fixture.id.version++;fixture.id.render()")
+        page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
+        self.assertEqual(len(page.evaluate('fixture.id.reads')), 1)
+        page.evaluate("fixture.id.dyeOff(false)")
+        expect(page.get_by_label('Region 3 colour')).to_be_visible()
         page.evaluate("fixture.id.version++;fixture.id.mask='Fixtures/Other_ColorID';fixture.id.render()")
         expect(page.get_by_text('The Colour ID map could not be verified.')).to_be_visible()
         expect(page.get_by_label('Region 3 colour')).to_have_count(0)

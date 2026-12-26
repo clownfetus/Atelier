@@ -2747,7 +2747,7 @@ function buildMaterialInspector(names = Object.keys(matData)) {
       && boundTextures(textureTarget).some(t => !t.custom && t.game_rel === textureTarget.texture_roles.basecolor)) {
     editor.append(artwork.section(name, textureTarget.texture_roles.basecolor, idRegions?.node || recolourSection, recolourFooter));
   }
-  const primary = info.baseIdx >= 0 ? info.baseIdx : colors.findIndex(color=>/^Region\s+\d+\s*-\s*ColorA$/i.test(color.name));
+  const primary = info.baseIdx >= 0 ? info.baseIdx : info.dye_off ? -1 : colors.findIndex(color=>/^Region\s+\d+\s*-\s*ColorA$/i.test(color.name));
   const common = new Set([primary,info.emiIdx].filter(index=>index >= 0 && !idRegions?.indices.has(index)));
   const extra = colors.filter((_, index) => !common.has(index) && !idRegions?.indices.has(index));
   if (!common.size && (!contextual || extra.length)) {
@@ -2786,7 +2786,8 @@ function buildMaterialInspector(names = Object.keys(matData)) {
   if (!contextual || canOpenFull) (contextual ? advancedHost : advanced).append(full);
   if (info.dyeable) {
     const download = document.createElement('button'); download.type = 'button'; download.className = 'vp-mat-dl';
-    download.textContent = 'Download dyed texture'; download.addEventListener('click',()=>dyeDownloadMesh(name));
+    download.textContent = info.dye_off ? 'Download undyed texture' : 'Download dyed texture';
+    download.addEventListener('click',()=>dyeDownloadMesh(name));
     (contextual ? advancedHost : advanced).append(download);
   }
   advancedHost.append(advanced);
@@ -2920,15 +2921,16 @@ function dyeRebakeMesh(matName, {immediate=false}={}) {
 async function dyeDownloadMesh(matName) {
   const d = matData[matName];
   if (!d || !d.dyeable || !d.game_rel) return;
+  const dyeOff = !!d.dye_off;
   try {
     const r = await projectFetch('/api/dye_download', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ game_rel: d.game_rel, size: 2048, dye_off:!!d.dye_off, overrides: _dyeOverridesFor(matName) }),
+      body: JSON.stringify({ game_rel: d.game_rel, size: 2048, dye_off:dyeOff, overrides: _dyeOverridesFor(matName) }),
     });
     if (!r.ok) return;
     const u = URL.createObjectURL(await r.blob());
     const a = document.createElement('a');
-    a.href = u; a.download = materialLabel(matName).replace(/[^a-z0-9_-]/gi,'_') + (d.dye_off ? '_undyed.png' : '_dyed.png');
+    a.href = u; a.download = materialLabel(matName).replace(/[^a-z0-9_-]/gi,'_') + (dyeOff ? '_undyed.png' : '_dyed.png');
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(u), 8000);
   } catch (e) { /* ignore */ }

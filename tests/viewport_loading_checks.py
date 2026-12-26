@@ -198,6 +198,10 @@ window.continuityFixture = {
       hair_added:true, slot_index:null, slot_name:'MI_Hair_02_0'});
     buildPanel();
   },
+  dye: off => {
+    Object.assign(matData.MI_Body, {dyeable:off !== null, dye_off:off});
+    buildPanel();
+  },
   editor:()=>pickMaterial('MI_Body',true),
   dirty:()=>!!edited.MI_Body,
   supersede:()=>{ materialGeneration++; },
@@ -302,6 +306,10 @@ window.continuityFixture = {
         tab.locator('#atelier-confirm-ok').click()
         tab.wait_for_function('!continuityFixture.pendingSave() && !continuityFixture.dirty()')
         assert len(saves) == 2 and saves[-1]['game_rel'] == donor and not saves[-1].get('sync_lobby'), saves
+        for off, label in ((True, 'Download undyed texture'), (False, 'Download dyed texture')):
+            tab.evaluate('off => continuityFixture.dye(off)', off)
+            assert tab.locator('.vp-mat-dl').text_content() == label
+        tab.evaluate('continuityFixture.dye(null)')
         tab.route('**/api/material_params?*', lambda r: r.fulfill(json={
             'ok': True, 'edit_revision': 'fixture-strand', 'pair_available': True,
             'colors': [{'name': 'Tint', 'rgba': [.25, .5, .75, 1]}], 'scalars': [], 'textures': {}}))
