@@ -106,7 +106,7 @@ class Receipt:
         if _splits(project_meta.load(self.root), self.paths) != self.after:
             raise ValueError(_CHANGED)
 
-    def _check(self):
+    def check_documents(self):
         if not self.originals or _identity(self.root) != self.identity:
             raise ValueError(_CHANGED)
         if any(_hash(_read(self.root, name, _MAX_BYTES)) != expected
@@ -119,7 +119,7 @@ class Receipt:
             if self.expires is not None:
                 return None
             try:
-                self._check()
+                self.check_documents()
                 self.check_splits()
             except (ValueError, OSError):
                 return None
@@ -161,7 +161,7 @@ def restore(key):
         if receipt is None or receipt.root != root:
             raise ValueError(_EXPIRED)
         del _RECEIPTS[key]
-        receipt._check()
+        receipt.check_documents()
         files = [(name, receipt.expected[name], raw) for name, raw in receipt.originals.items()]
         metadata = receipt._metadata()
         if metadata is not None:

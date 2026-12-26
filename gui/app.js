@@ -3138,6 +3138,7 @@ async function saveMaterial() {
       if (res.lobby_inten_saved === false) message += "\nLobby colours saved, but their intensity settings could not be stored.";
       if (intenLost) message += "\nThe colour values were saved. Their intensity settings could not be updated.";
       if (res.partial && submitted.sync_lobby && !res.undo_id) message += "\nUndo is unavailable. Review both files.";
+      if (res.warning) message += "\n" + res.warning;
       const warning = res.partial || intenLost || newerEdits || res.lobby_skipped || res.lobby_inten_saved === false;
       const closeRevision = _materialOpenRevision + 1;
       let receipt, trayUpdate;

@@ -1138,6 +1138,8 @@ def save_material(game_rel, colors, scalars, *, sync_lobby=False, review_id=None
                     if verify is not None:
                         verify()
                     return {"colors": cols, "scalars": scals, "unchanged": True}
+            if before_publish is not None:
+                before_publish(game_rel, None, [change])
             _publish_document(root, game_rel, change, verify=verify)
     return {"colors": cols, "scalars": scals}
 

@@ -57,6 +57,29 @@ def after_import(opening, document):
     return {"partial": True, "warning": "The option was saved. " + _CHANGED}
 
 
+class SingleSave:
+    """Check the bytes this operation published before assigning separate metadata."""
+
+    def __init__(self, opening):
+        self.path = opening.path
+        self.expected = opening.document_digest
+        self.root = config.get_import_root()
+
+    def capture(self, game_rel, lobby, changes):
+        change, = changes
+        if game_rel != self.path or lobby is not None or change["before"] != self.expected:
+            raise ValueError(_CHANGED)
+        self.expected = sha256(json.dumps(change["data"], allow_nan=False).encode()).hexdigest()
+
+    def check_documents(self):
+        if self.root != config.get_import_root():
+            raise ValueError(_CHANGED)
+        path = material._saved_material_path(self.path)
+        current = storage._revision(path) if path else None
+        if not current or current[-1] != self.expected:
+            raise ValueError(_CHANGED)
+
+
 def checked(game_rel, body):
     """A first direct edit of pristine stock can start without a recorded project value."""
     current = revision(game_rel)

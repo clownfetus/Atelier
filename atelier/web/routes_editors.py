@@ -278,7 +278,7 @@ def register(app, R):
         except (ValueError, RuntimeError, OSError) as error:
             return json.dumps({"ok": False, "error": str(error), "refresh_pair": True})
 
-    def _material_intensity(gr, requested, names, receipt=None, opening=None):
+    def _material_intensity(gr, requested, names, published, receipt=None, opening=None):
         from atelier.storage import project_transaction
         # Intensity splits live outside the material transaction. An empty
         # split after a failed removal is different from a successful removal.
@@ -295,6 +295,7 @@ def register(app, R):
                     return _get_inten(gr), False
                 if previous is not None and not isinstance(previous, dict):
                     return {}, False
+                published.check_documents()
                 updated = dict(previous or {})
                 for name in names:
                     if name in requested:
@@ -344,23 +345,29 @@ def register(app, R):
             # A paired approval already binds the opening and both documents.
             opening = (material_edits.revision(gr) if sync and "edit_revision" not in body
                        else material_edits.checked(gr, body))
+            published = undo or material_edits.SingleSave(opening)
             if not sync:
-                options["verify"] = opening.verify
+                options.update(verify=opening.verify, before_publish=published.capture)
             p = R.save_material(gr, colours, numbers, **options)
         except Exception as e:
             return json.dumps({"ok": False, "error": str(e), "refresh_pair": sync is True})
 
-        inten, saved = _material_intensity(gr, requested, colours, undo, opening)
+        inten, saved = _material_intensity(gr, requested, colours, published, undo, opening)
         copied = p.pop("lobby_colours", ())
         if copied:
-            _, p["lobby_inten_saved"] = _material_intensity(p["lobby_saved"], requested, copied, undo)
+            _, p["lobby_inten_saved"] = _material_intensity(p["lobby_saved"], requested, copied, published, undo)
         if sync:
             p["undo_id"] = undo.finish()
         partial = not saved or not p.get("lobby_inten_saved", True) or (sync and not p["undo_id"])
         try:
-            revision = material_edits.revision(gr).key
+            current = material_edits.revision(gr)
+            published.check_documents()
+            if not saved or (current.intensity or {}) != inten:
+                raise ValueError("The saved intensity changed.")
+            revision = current.key
         except (OSError, ValueError, RuntimeError):
             revision, partial = None, True
+            p["warning"] = "The latest saved values could not be confirmed. Reopen the material before editing again."
         return json.dumps({"ok": True, "game_rel": gr, "token": R.token(gr), "partial": partial,
                            "edit_revision": revision, "inten": inten, "inten_saved": saved, **p})
 

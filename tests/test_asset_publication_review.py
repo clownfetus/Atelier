@@ -103,6 +103,32 @@ class MaterialPublication(unittest.TestCase):
         self.assertTrue(opened.get('edit_revision'), opened)
         return dict(self.edit, edit_revision=opened['edit_revision'])
 
+    def assert_late_edit_preserved(self, payload):
+        intended = dict(payload, inten={'BaseTint': 1.5})
+        other = document(_SRC)
+        other['independent'] = True
+        publish = api.routes.save_material
+
+        def replace(*args, **kwargs):
+            result = publish(*args, **kwargs)
+            self.source.write_text(json.dumps(other))
+            return result
+
+        with patch.object(api.routes, 'save_material', side_effect=replace):
+            reply = self.call('material_save', intended)
+        self.assertTrue(reply['partial'], reply)
+        self.assertFalse(reply.get('edit_revision'), reply)
+        self.assertFalse(reply['inten_saved'])
+        self.assertEqual(json.loads(self.source.read_bytes()), other)
+        for path in (_SRC, _DST):
+            self.assertFalse(project_meta.get_asset_opts(self.case.project, path).get('color_inten'))
+
+    def test_single_late_edit_cannot_inherit_split_or_authorise_the_open_draft(self):
+        self.assert_late_edit_preserved(self.open_saved())
+
+    def test_paired_late_edit_cannot_inherit_split_or_authorise_the_open_draft(self):
+        self.assert_late_edit_preserved(self.reviewed())
+
     def test_exact_saved_revision_allows_both_discovery_and_an_explicit_single_edit(self):
         payload = self.open_saved()
         review = self.call('material_pair', payload)
