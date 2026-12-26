@@ -221,6 +221,20 @@ class Hair(unittest.TestCase):
                 hair._check_fit(target, donor, None, [])
         verify.assert_not_called()
 
+    def test_layer_mismatch_cannot_use_an_undrawn_lock_to_qualify_head_geometry(self):
+        target, donor, verify = self._numbered_pair()
+        for model, slots in ((target, (1, 2)), (donor, (0, 1))):
+            for slot in slots:
+                part = model.model.parts[1][slot]
+                # Only the unreferenced fourth vertex follows a hair joint.
+                extra = {key: np.concatenate((value, value[:1])) for key, value in part.items()
+                         if isinstance(value, np.ndarray) and key != 'triangles'}
+                extra.update(global_idx=np.array([[1], [1], [1], [0]]), seams=bytes(8))
+                with self.subTest(donor=model is donor, slot=slot), patch.dict(part, extra):
+                    with self.assertRaisesRegex(ValueError, 'LOD 1'):
+                        hair._fit_receiver(target, donor)
+        verify.assert_not_called()
+
     def test_layer_mismatch_mixed_donor_needs_unbroken_seams_no_protected_weights_and_a_real_cut(self):
         target, donor, verify = self._numbered_pair()
         mixed, bones = islands()
@@ -527,6 +541,21 @@ class Hair(unittest.TestCase):
                 self.assertEqual(candidate['parts'], expected)
                 self.assertEqual(candidate['layers'], expected or ['hair-1', 'strands', 'outline'])
                 self.assertEqual(candidate['removes_strands'], 'strands' not in candidate['layers'])
+
+    def test_picker_does_not_recommend_distant_strands_after_outline_failure(self):
+        base = body(strands=True)
+        with patch.object(hair, '_sections', lambda model, level: list(model.parts[level])):
+            for offset in (6, 20):
+                donor = layered_donor(outline_offset=100)
+                detail = donor.model.parts[1][1]
+                detail['positions'] = detail['positions'].copy()
+                if offset == 20:
+                    detail['positions'][2, 0] += offset
+                else:
+                    detail['positions'] += offset
+                with self.subTest(offset=offset):
+                    self.assertEqual(hair._fitted_choice(base, donor, [], None),
+                                     (['hair-1'], ['hair-1'], True))
 
     def test_picker_describes_cut_only_styles_and_strand_only_recovery(self):
         base = body(strands=True)

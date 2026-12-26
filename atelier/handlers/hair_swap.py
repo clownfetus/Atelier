@@ -580,7 +580,11 @@ def _layer_weights(body, part, label, level, *, whole=True):
         _, flags = hair_strands._islands(part, bones, shared_cut=True)
     except ValueError as error:
         raise ValueError(f'The {label} failed at LOD {level}. {error}') from error
-    if ((flags & 4).any() or not (flags & 1).any()
+    # Unreferenced vertices can supply a spurious hair joint and can also
+    # win the nearest-vertex search when fitting a different cut.
+    drawn = np.zeros(len(part['positions']), dtype=bool)
+    drawn[part['triangles']] = True
+    if (not drawn.all() or (flags & 4).any() or not (flags & 1).any()
             or (whole and not _scalp_bones([bones[i]['name'] for i in part['bonemap']]))
             or not all(np.isfinite(part[key]).all() for key in ('positions', 'uv', 'weight'))):
         raise ValueError(f'The {label} needs independent scalp weights at LOD {level}.')
@@ -712,7 +716,7 @@ def _fit_plan(base, other, selected, hidden):
     return plan
 
 
-def _fit_level(base, other, level, options, roles, layers):
+def _fit_level(base, other, level, options, roles, layers, *, fallback=False):
     """Run the same geometry and weight checks for the picker and the actual rebuild."""
     model = base.model
     lod = model.lods[level]
@@ -764,10 +768,12 @@ def _fit_level(base, other, level, options, roles, layers):
             palettes.append(template)
         else:
             where = base.detail_index(level)
-            if base.hair_layers:
-                # The donor must follow its fitted cut and the original strand palette.
+            # Only recommend keeping strands after an outline fails if they
+            # follow both the fitted cut and the original strand palette.
+            fine = bool(base.hair_layers) or (fallback and key == 'strands')
+            if fine:
                 fit_part(key, anchor, detail, strands=True)
-            piece, distance = fit_part(key, parts[where], detail, strands=bool(base.hair_layers))
+            piece, distance = fit_part(key, parts[where], detail, strands=fine)
             parts[where] = piece
         transferred += len(piece['positions'])
         max_distance = max(max_distance, distance)
@@ -776,12 +782,12 @@ def _fit_level(base, other, level, options, roles, layers):
     return parts, palettes, weights, transferred, max_distance, counts
 
 
-def _check_fit(base, other, selected, hidden):
+def _check_fit(base, other, selected, hidden, *, fallback=False):
     base = _fit_receiver(base, other)
     options, roles, _, _, layers, _ = _fit_plan(base, other, selected, hidden)
     for level in range(len(base.model.lods)):
         jobs.checkpoint()
-        _fit_level(base, other, level, options, roles, layers)
+        _fit_level(base, other, level, options, roles, layers, fallback=fallback)
 
 
 def _suggest_parts(base, other, hidden, selected=None):
@@ -795,7 +801,7 @@ def _suggest_parts(base, other, hidden, selected=None):
     removable = {'strands', 'outline'}
     while True:
         try:
-            _check_fit(base, other, selected, hidden)
+            _check_fit(base, other, selected, hidden, fallback=selected is not None)
             return selected
         except PartMismatch as error:
             if error.key not in removable:
