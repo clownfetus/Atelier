@@ -329,6 +329,12 @@ def find(skin_id, view, *, project_slots=False, body_only=False):
         raise ValueError("Choose a costume first.")
     if view not in ("gameplay", "lobby"):
         raise ValueError("Choose Gameplay or Lobby.")
+    from atelier.handlers.costume_components import review_components
+    with review_components(skin_id, view) if project_slots else nullcontext():
+        return _find(skin_id, view, project_slots=project_slots, body_only=body_only)
+
+
+def _find(skin_id, view, *, project_slots, body_only):
     from atelier.handlers.material import read_material_original, read_material
     from atelier.handlers.material_preview import preview_inputs
     from atelier.handlers.meshstudio import material_bindings

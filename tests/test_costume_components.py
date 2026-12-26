@@ -839,11 +839,12 @@ class StockEvidence(unittest.TestCase):
         self.enterContext(patch.object(meshstudio, '_stock_bindings', side_effect=self.preview.__getitem__))
         return selected
 
-    def project_snapshot(self):
+    def project_snapshot(self, *, read_components=False):
         self.enterContext(config.project_context(self.enterContext(TemporaryDirectory())))
         self.entries = self.enterContext(patch('atelier.paths.skin_entries', return_value=[]))
         self.enterContext(patch('atelier.import_server.available', return_value=True))
-        self.components = self.enterContext(patch.object(costumes, 'installed_components', return_value=[]))
+        if not read_components:
+            self.components = self.enterContext(patch.object(costumes, 'installed_components', return_value=[]))
         self.enterContext(patch('atelier.asset_cache.by_name', return_value=None))
         self.native = self.enterContext(patch('atelier.import_server.mesh_slots', return_value=None))
         self.cached = self.enterContext(patch('atelier.handlers.texture.cached_work_base', return_value=None))
@@ -871,6 +872,174 @@ class StockEvidence(unittest.TestCase):
         self.cooked.assert_not_called()
         self.assertFalse(issues)
         self.assertEqual(self.components.call_count, 2)
+
+    def cold_gallery(self):
+        self.gallery_root = Path(self.enterContext(TemporaryDirectory())) / 'gallery'
+        self.revision = self.enterContext(patch('atelier.asset_evidence.reader_revision',
+                                                return_value=(1, 'b' * 64, self.gallery_root.parent.name)))
+        self.receipt = self.enterContext(patch('atelier.asset_evidence.review_current', return_value=True))
+        self.enterContext(patch.object(costumes.gallery_scene, '_cache_root', return_value=self.gallery_root))
+        self.enterContext(patch('atelier.index.prefix_entries', return_value=list(self.lookup.values())))
+        self.extract = self.enterContext(patch.object(costumes.gallery_scene, '_extract_packages',
+                                                      side_effect=RuntimeError('second extraction failed')))
+        return self.project_snapshot(read_components=True)
+
+    def test_exact_actor_documents_feed_the_independent_preview_on_a_cold_review(self):
+        stock, pair = self.cold_gallery()
+        self.assertFalse(costumes.project_issues(stock.skin_id, pair, stock=stock))
+        self.extract.assert_not_called()
+        self.assertEqual(self.reads.count(self.gameplay), 1)
+        self.assertEqual(self.reads.count(self.lobby), 1)
+        self.assertEqual(self.reads.count(self.parent), 1)
+        self.assertFalse(self.gallery_root.exists())
+        with self.assertRaises(RuntimeError):
+            costumes.installed_components(stock.skin_id)
+        self.extract.assert_called_once()
+
+    def test_project_check_keeps_independently_parsed_preview_disagreements(self):
+        read = costumes.actor_record
+
+        def differing(doc, path, lobby=False, *, evidence=False):
+            result = read(doc, path, lobby, evidence=evidence)
+            if path == self.parent and not evidence:
+                result['components']['Mesh']['materials'] = [self.paint]
+            return result
+
+        with patch.object(costumes, 'actor_record', differing):
+            stock, pair = self.cold_gallery()
+        issues = costumes.project_issues(stock.skin_id, pair, stock=stock)
+        self.assertEqual([(i.code, i.path) for i in issues], [('project_slot', self.first)])
+        self.extract.assert_not_called()
+
+    def test_missing_receipt_or_new_tool_cannot_reuse_a_previous_actor_read(self):
+        stock, (left, _) = self.cold_gallery()
+        self.receipt.return_value = False
+        self.assertTrue(costumes.project_issues(stock.skin_id, (left,), stock=stock))
+        self.assertTrue(self.extract.called)
+        self.enterContext(patch.object(costumes.gallery_scene, '_cache_root',
+                                       return_value=self.gallery_root.with_name('other-gallery')))
+        self.extract.reset_mock()
+        self.receipt.return_value = True
+        self.revision.return_value = (1, stock.generation, 'e' * 64)
+        self.assertTrue(costumes.project_issues(stock.skin_id, (left,), stock=stock))
+        self.assertTrue(self.extract.called)
+
+    def test_missing_local_reader_id_forces_a_fresh_independent_read(self):
+        stock, (left, _) = self.cold_gallery()
+        self.revision.side_effect = ValueError('no local identity')
+        self.assertTrue(costumes.project_issues(stock.skin_id, (left,), stock=stock))
+        self.assertTrue(self.extract.called)
+
+    def test_cancellation_does_not_expose_a_previous_preview_to_other_callers(self):
+        stock, pair = self.cold_gallery()
+        self.receipt.side_effect = jobs.Cancelled
+        with self.assertRaises(jobs.Cancelled):
+            costumes.project_issues(stock.skin_id, pair, stock=stock)
+        self.receipt.side_effect = None
+        with self.assertRaises(RuntimeError):
+            costumes.installed_components(stock.skin_id)
+        self.extract.assert_called_once()
+
+    def test_existing_gallery_assignments_can_veto_a_cold_snapshot(self):
+        stock, (left, _) = self.cold_gallery()
+        costumes.gallery_scene._cached(self.gallery_root, 'costume-components-v3:gameplay:' + stock.skin_id,
+                                       lambda: [dict(game_rel=BODY, materials=[self.paint])])
+        self.assertTrue(costumes.project_issues(stock.skin_id, (left,), stock=stock))
+        self.extract.assert_not_called()
+
+    def test_empty_existing_gallery_result_cannot_confirm_stock_defaults(self):
+        stock, (left, _) = self.cold_gallery()
+        costumes.gallery_scene._cached(self.gallery_root, 'costume-components-v3:gameplay:' + stock.skin_id,
+                                       lambda: [])
+        self.assertTrue(costumes.project_issues(stock.skin_id, (left,), stock=stock))
+        self.extract.assert_not_called()
+
+    def test_only_clearly_unrelated_gallery_data_can_be_ignored(self):
+        stock, (left, _) = self.cold_gallery()
+        self.gallery_root.mkdir()
+        self.assertFalse(costumes.project_issues(stock.skin_id, (left,), stock=stock))
+        (self.gallery_root / 'actor-packages-1029').mkdir()
+        self.assertFalse(costumes.project_issues(stock.skin_id, (left,), stock=stock))
+        self.extract.assert_not_called()
+        (self.gallery_root / 'actor-packages-1046').mkdir()
+        self.assertTrue(costumes.project_issues(stock.skin_id, (left,), stock=stock))
+        self.extract.assert_called_once()
+
+    def test_reader_change_during_overlay_blocks_the_result(self):
+        stock, (left, _) = self.cold_gallery()
+
+        def replace_reader(_):
+            self.revision.return_value = (1, stock.generation, 'other-tool')
+
+        self.native.side_effect = replace_reader
+        self.assertTrue(costumes.project_issues(stock.skin_id, (left,), stock=stock))
+        self.extract.assert_not_called()
+
+    def test_new_gallery_data_while_matching_requires_a_new_review(self):
+        stock, (left, _) = self.cold_gallery()
+
+        def new_result(*_):
+            costumes.gallery_scene._cached(self.gallery_root, 'costume-components-v3:gameplay:' + stock.skin_id,
+                                           lambda: [])
+
+        with patch.object(meshstudio, '_preview_material_override', side_effect=new_result):
+            self.assertTrue(costumes.project_issues(stock.skin_id, (left,), stock=stock))
+        self.extract.assert_not_called()
+
+    def test_even_a_matching_component_override_keeps_the_full_reader_in_coverage(self):
+        from atelier.handlers import costume_textures
+        self.docs[self.child] = actor_document(self.child, parent=self.parent, materials=[None, self.paint])
+        stock, _ = self.cold_gallery()
+        self.assertEqual(stock.bindings[1].via, 'component')
+        self.assertEqual(stock.bindings[1].default, stock.bindings[1].material)
+        with (patch('atelier.asset_evidence.recent_snapshot', create=True, return_value=stock),
+              patch.object(meshstudio, 'skin_meshes', return_value=[]),
+              patch.object(costume_textures, '_costume_layouts', return_value={})):
+            with self.assertRaises(RuntimeError):
+                costume_textures.find(stock.skin_id, 'gameplay', project_slots=True)
+            self.extract.assert_called_once()
+
+    def test_review_mod_uses_only_the_live_costume_receipt_and_keeps_project_guards(self):
+        from atelier.handlers import costume_textures
+        stock, pair = self.cold_gallery()
+        layouts = {b.mesh: [dict(index=b.slot_index, slot=b.slot, via='imports', mi=b.material)] for b in pair}
+        with (patch('atelier.asset_evidence.recent_snapshot', create=True, return_value=stock) as recent,
+              patch.object(meshstudio, 'skin_meshes', return_value=[]),
+              patch.object(costume_textures, '_costume_layouts', return_value=layouts),
+              patch('atelier.handlers.hair_swap.preview_bindings'),
+              patch('atelier.handlers.material.read_material', return_value={'textures': {}}),
+              patch('atelier.handlers.custom_texture.assignments', return_value={}),
+              patch('atelier.handlers.material_preview.preview_inputs', side_effect=lambda params, *_: params)):
+            for binding in pair:
+                side = costume_textures.find(stock.skin_id, binding.form, project_slots=True)
+                self.assertFalse(side['partial'], side)
+                self.assertEqual([slot['material'] for slot in side['slots']], [binding.material])
+                recent.assert_called_with(stock.skin_id, ('gameplay', 'lobby'))
+            with patch.object(meshstudio, '_preview_material_override', return_value=self.paint):
+                side = costume_textures.find(stock.skin_id, 'gameplay', project_slots=True)
+                self.assertTrue(side['partial'])
+                self.assertFalse(side['slots'])
+            self.extract.assert_not_called()
+            recent.return_value = None
+            with self.assertRaises(RuntimeError):
+                costume_textures.find(stock.skin_id, 'gameplay', project_slots=True)
+            self.extract.assert_called_once()
+
+    def test_distinct_live_binding_objects_require_an_independent_read(self):
+        stock, _ = self.cold_gallery()
+        copy = replace(stock, bindings=tuple(replace(b) for b in stock.bindings))
+        self.assertTrue(costumes.project_issues(copy.skin_id, (copy.bindings[0],), stock=copy))
+        self.extract.assert_called_once()
+
+    def test_changed_or_missing_table_and_actor_winners_cannot_reuse_a_preview(self):
+        stock, (left, _) = self.cold_gallery()
+        for path in (self.gameplay, self.parent, self.child):
+            key = path.lower() + '.uasset'
+            with self.subTest(path=path), patch.dict(self.lookup):
+                self.lookup.pop(key)
+                self.assertTrue(costumes.project_issues(stock.skin_id, (left,), stock=stock))
+                self.lookup[key] = (path + '.uasset', 'patch.utoc', 'Marvel/Content/Marvel/')
+                self.assertTrue(costumes.project_issues(stock.skin_id, (left,), stock=stock))
 
     def test_saved_or_native_layout_conflicts_take_precedence_over_the_snapshot(self):
         stock, (left, _) = self.project_snapshot()

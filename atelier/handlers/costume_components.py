@@ -1,6 +1,8 @@
 """Resolve costume geometry and ordered material overrides from installed actor classes."""
 
-from collections import Counter, defaultdict
+from collections import Counter, OrderedDict, defaultdict
+from contextlib import contextmanager, nullcontext
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 import json
 import re
@@ -13,6 +15,7 @@ from tempfile import TemporaryDirectory
 from atelier import config, jobs
 from atelier.asset_records import Binding, Components, Issue, Snapshot
 from atelier.handlers import gallery_scene
+from atelier.inflight import key_lock
 from atelier.unreal_refs import imported_package
 
 
@@ -272,7 +275,6 @@ def _inherit(chain):
 def _costume_document(root, skin, path):
     """Mount once for a bounded character batch. Decode only requested, game-referenced packages."""
     from atelier.index import prefix_entries
-    from atelier.inflight import key_lock
 
     hero = skin[:4]
     paths = {p for p, _, mount in prefix_entries('Characters/' + hero + '/')
@@ -324,6 +326,97 @@ def _installed_gameplay_actors(root, skin_id):
     return gallery_scene._cached(root, 'gameplay-costume-actors-v2', read_table)
 
 
+def _installed_package(path, packages):
+    entry = packages.get(path.casefold() + '.uasset') if path else None
+    return entry[0][:-7] if entry and entry[2].casefold() == 'marvel/content/marvel/' else None
+
+
+def _preview_rows(skin_id, actors, read, packages):
+    def installed(path):
+        return _installed_package(path, packages)
+
+    result = []
+    for form in actors:
+        actor = installed(form['actor'])
+        if actor:
+            for row in _effective_components(actor, read, installed, skin_id[:4]):
+                result.append({**row, 'shape': form['shape'], 'actor': actor})
+    return result
+
+
+# A compact independent reading of the same installed documents. Keep just
+# one binding as an identity marker. A copied or cancelled snapshot cannot
+# attach its rows to a different, otherwise equal receipt.
+@dataclass(frozen=True, slots=True)
+class _Preview:
+    revision: tuple[int, str, str]
+    marker: Binding
+    sources: tuple[str, ...]
+    rows: bytes
+
+
+_PROJECT_PREVIEW = ContextVar('project_component_preview', default=None)
+_PREVIEW_ROWS = OrderedDict()
+
+
+def _reader_identity():
+    from atelier import asset_evidence
+    try:
+        return asset_evidence.reader_revision()
+    except ValueError:
+        return None
+
+
+def _checked_preview(skin_id, form, stock):
+    with key_lock('costume-preview-rows'):
+        preview = _PREVIEW_ROWS.get((skin_id, form))
+    if not preview or preview.revision != _reader_identity():
+        return None
+    from atelier import asset_evidence
+    if stock is None:
+        stock = asset_evidence.recent_snapshot(skin_id, ('gameplay', 'lobby'))
+    elif not asset_evidence.review_current(stock):
+        return None
+    if (isinstance(stock, Snapshot) and stock.outcome == 'complete' and stock.skin_id == skin_id and form in stock.forms
+            and preview.revision[1] == stock.generation and any(b is preview.marker for b in stock.bindings)):
+        return preview, stock
+    return None
+
+
+def _cold_gallery(root, skin_id):
+    """Only loose actor folders for other heroes are known to be irrelevant."""
+    try:
+        for path in root.iterdir():
+            actor = re.fullmatch(r'actor-packages-([0-9]{4})(?:[0-9]{3})?', path.name)
+            if (not actor or actor[1] == skin_id[:4] or path.is_symlink()
+                    or path.is_junction() or not path.is_dir()):
+                return False
+    except FileNotFoundError:
+        pass
+    return True
+
+
+@contextmanager
+def review_components(skin_id, form, *, stock=None):
+    """Share one read-only preview with a project check for this exact form."""
+    active = _checked_preview(skin_id, form, stock)
+    scope = None
+    if active:
+        preview, receipt = active
+        if not _current_winners(receipt, preview.sources):
+            raise ValueError('The installed actor or table is missing. Review this costume again.')
+        cold = _cold_gallery(gallery_scene._cache_root(), skin_id)
+        scope = skin_id, form, preview.rows
+    token = _PROJECT_PREVIEW.set(scope)
+    try:
+        yield
+        if active and (preview.revision != _reader_identity() or not _current_winners(receipt, preview.sources)
+                       or cold and not _cold_gallery(gallery_scene._cache_root(), skin_id)):
+            raise ValueError('The installed costume changed during the check. Review this costume again.')
+    finally:
+        _PROJECT_PREVIEW.reset(token)
+
+
 def installed_components(skin_id, lobby=False):
     """Return per-shape canonical meshes and positional MI overrides for a costume on this build."""
     if not isinstance(skin_id, str) or not re.fullmatch(r'[0-9]{7}', skin_id):
@@ -337,12 +430,14 @@ def installed_components(skin_id, lobby=False):
         return []
     root = gallery_scene._cache_root()
     mode = 'lobby' if lobby else 'gameplay'
+    # Existing gallery data can contradict the new stock result. Preserve the
+    # separate read in that case, including normal actor and table recovery.
+    scope = _PROJECT_PREVIEW.get()
+    preview = json.loads(scope[2]) if scope and scope[:2] == (skin_id, mode) else None
+    if preview is not None and _cold_gallery(root, skin_id):
+        return preview
 
     def build():
-        def installed(path):
-            entry = packages.get(path.casefold() + '.uasset') if path else None
-            return entry[0][:-7] if entry and entry[2].casefold() == 'marvel/content/marvel/' else None
-
         if lobby:
             skin_index = gallery_scene.installed_skin_index(root)
             source = skin_id
@@ -352,7 +447,7 @@ def installed_components(skin_id, lobby=False):
                 # The Hero Gallery table lists its show actor under the Colour ID.
                 gameplay = _installed_gameplay_actors(root, skin_id)
                 if ((forms := gameplay.get(skin_id)) and forms == gameplay.get('1068005')
-                        and all(installed(form['actor']) for form in forms)):
+                        and all(_installed_package(form['actor'], packages) for form in forms)):
                     source = '1068005'
             actors = [{'actor': row.get('actor'), 'shape': key.split(':')[1]} for key, row in
                       skin_index.items() if key.split(':')[0] == source]
@@ -369,17 +464,14 @@ def installed_components(skin_id, lobby=False):
             version = 2 if lobby else {'1037': 3, '1022': 4}.get(skin_id[:4], 2)
             return gallery_scene._cached(root, f'costume-component-v{version}:{mode}:{actor}', read_record)
 
-        result = []
-        for form in actors:
-            actor = installed(form['actor'])
-            if actor:
-                for row in _effective_components(actor, read, installed, skin_id[:4]):
-                    result.append({**row, 'shape': form['shape'], 'actor': actor})
-        return result
+        return _preview_rows(skin_id, actors, read, packages)
 
     # Older lobby records may have cached no components for a colour row.
     version = 6 if lobby else (5 if skin_id.startswith(('1037', '1022')) else 3)
-    return gallery_scene._cached(root, f'costume-components-v{version}:{mode}:{skin_id}', build)
+    rows = gallery_scene._cached(root, f'costume-components-v{version}:{mode}:{skin_id}', build)
+    if preview is not None and rows != preview:
+        raise ValueError('The preview and the installed costume have different component assignments.')
+    return rows
 
 
 _TABLES = {'gameplay': _GAMEPLAY_TABLE[:-7], 'lobby': gallery_scene._SKIN_TABLE[:-7]}
@@ -554,10 +646,24 @@ class _Stock:
                         self.issue(code, path, 'The installed package or its references are incomplete.')
         return result
 
-    def occurrences(self, skin_id, forms):
+    def occurrences(self, skin_id, forms, *, previews=None):
         foreign = defaultdict(list)
-        tables = self.batch((_TABLES[f] for f in forms), 'table_unreadable',
-                            lambda path, doc, _: list(_table_shapes(path, doc, skin_id, foreign=foreign)))
+        actors, records, preview_records = {}, {}, {}
+
+        def table_rows(path, doc, _base):
+            rows = list(_table_shapes(path, doc, skin_id, foreign=foreign))
+            if previews is not None:
+                # Use the ordinary preview parser separately on the same bytes.
+                if path == _TABLES['gameplay']:
+                    view = gameplay_actors(doc).get(skin_id, [])
+                else:
+                    view = [{'actor': row.get('actor'), 'shape': shape}
+                            for (item, shape), row in gallery_scene.skin_scenes(doc).items() if item == skin_id]
+                if [(item['shape'], item['actor']) for item in view] == [(s, a) for s, a, _ in rows]:
+                    actors[path] = view
+            return rows
+
+        tables = self.batch((_TABLES[f] for f in forms), 'table_unreadable', table_rows)
         selected = []
         for form in forms:
             table = _TABLES[form]
@@ -586,14 +692,17 @@ class _Stock:
                                    f'{user} may also use {actor}. Check the reference in {location}.')
                 selected.append((form, shape, actor, proof, counts[shape] != 1 or bool(users)))
 
-        records = {}
         pending = {(actor, form) for form, _, actor, _, _ in selected}
         for _ in range(20):
             if not pending:
                 break
             def parse(path, doc, _base):
-                return {form: actor_record(doc, path, form == 'lobby', evidence=True)
+                rows = {form: actor_record(doc, path, form == 'lobby', evidence=True)
                         for actor, form in pending if actor == path}
+                for form in rows:
+                    if _TABLES[form] in actors:
+                        preview_records[path, form] = actor_record(doc, path, form == 'lobby')
+                return rows
 
             batch = self.batch((actor for actor, _ in pending), 'actor_unreadable', parse)
             for actor, form in pending:
@@ -627,6 +736,19 @@ class _Stock:
                         self.issue('component_mesh', actor, f'The installed {key} mesh could not be resolved.')
                 if not any(row['components'].get('Mesh1' if form == 'lobby' else 'Mesh') for _, row in chain):
                     self.issue('component_missing', actor, 'The actor has no declared body component.')
+
+        if previews is not None and not self.issues:
+            for form in forms:
+                view = actors.get(_TABLES[form])
+                if view:
+                    def read(path):
+                        return preview_records.get((path, form))
+
+                    rows = _preview_rows(skin_id, view, read, self.lookup)
+                    bodies = [(r['shape'], r['actor']) for r in rows if r['kind'] == 'body']
+                    if bodies == [(item['shape'], item['actor']) for item in view]:
+                        sources = {_TABLES[form], *(p for p, role in preview_records if role == form)}
+                        previews[form] = rows, sources
 
     def binding(self, occurrence, slot):
         form, shape, key = occurrence.form, occurrence.shape, occurrence.component
@@ -680,6 +802,30 @@ class _Stock:
             yield row
 
 
+def _remember_previews(skin_id, revision, previews, bindings):
+    for form, (rows, sources) in previews.items():
+        jobs.checkpoint()
+        bodies = [b for b in bindings if b.form == form and b.kind == 'body']
+        marker = next((b for b in bodies if b.confidence == 'verified'), None)
+        if not marker or any(row['kind'] != 'body' for row in rows):
+            continue
+        # The ordinary reader may omit OverrideMaterials. Keep its independent
+        # path for any override, even one equal to the mesh default.
+        if any(b.via != 'imports' or not b.default or b.material != b.default for b in bodies):
+            continue
+        if {(r['shape'], r['actor'], r['game_rel']) for r in rows} != {
+                (b.shape, b.actor, b.mesh) for b in bodies}:
+            continue
+        raw = json.dumps(rows, ensure_ascii=False, allow_nan=False).encode()
+        packages = tuple(sorted(sources | {path for b in bodies for path in (b.mesh, b.default)}))
+        if len(raw) + sum(len(p.encode()) for p in packages) <= 64 * 1024:
+            with key_lock('costume-preview-rows'):
+                _PREVIEW_ROWS[skin_id, form] = _Preview(revision, marker, packages, raw)
+                _PREVIEW_ROWS.move_to_end((skin_id, form))
+                while len(_PREVIEW_ROWS) > 8:
+                    _PREVIEW_ROWS.popitem(last=False)
+
+
 def stock_evidence(skin_id, forms) -> Components:
     """Trace requested installed components without consulting project files or preview substitutions."""
     from atelier.handlers.meshstudio import stock_slot_layout
@@ -689,7 +835,9 @@ def stock_evidence(skin_id, forms) -> Components:
         raise ValueError('Choose a costume and an installed form.')
     jobs.checkpoint()
     stock = _Stock()
-    occurrences = list(stock.occurrences(skin_id, tuple(dict.fromkeys(forms))))
+    revision = _reader_identity()
+    previews = {} if revision else None
+    occurrences = list(stock.occurrences(skin_id, tuple(dict.fromkeys(forms)), previews=previews))
     meshes = sorted({row.data['mesh'] for row in occurrences})
     if len(meshes) > 32:
         stock.issue('component_limit', skin_id, 'More than 32 meshes were found. This review is incomplete.')
@@ -697,6 +845,8 @@ def stock_evidence(skin_id, forms) -> Components:
                           lambda path, doc, base: stock_slot_layout(path, base, doc))
     bindings = tuple(stock.bindings(occurrences, layouts))
     jobs.checkpoint()
+    if previews and _reader_identity() == revision:
+        _remember_previews(skin_id, revision, previews, bindings)
     return Components(bindings, tuple(dict.fromkeys(stock.issues)), tuple(sorted(stock.dependencies)))
 
 
@@ -761,6 +911,18 @@ def _same_slot(binding, slots):
                                              'preview_ability_weapon', 'hair_swap')))
 
 
+def _current_winners(stock, paths):
+    paths = set(paths)
+    assets = [asset for asset in stock.assets if asset.path in paths]
+    if len(assets) != len(paths) or {asset.path for asset in assets} != paths:
+        return False
+    current = _Stock()
+    for asset in assets:
+        if asset.mount != _MOUNT or asset.ext != '.uasset' or current.indexed(asset.path) != asset.container:
+            raise ValueError('The installed package winner changed. Review this costume again.')
+    return True
+
+
 def _cooked_defaults(stock, selected):
     """Reuse only a complete table of indexed defaults for one installed occurrence.
 
@@ -782,14 +944,7 @@ def _cooked_defaults(stock, selected):
             return ()
         defaults.append(dict(index=i, slot=row.slot, mi=row.default, via='imports'))
     paths = {selected.actor, selected.mesh, *(row.default for row in rows)}
-    assets = [asset for asset in stock.assets if asset.path in paths]
-    if len(assets) != len(paths) or {asset.path for asset in assets} != paths:
-        return ()
-    current = _Stock()
-    for asset in assets:
-        if asset.mount != _MOUNT or asset.ext != '.uasset' or current.indexed(asset.path) != asset.container:
-            raise ValueError('The installed mesh or material package changed.')
-    return tuple(defaults)
+    return tuple(defaults) if _current_winners(stock, paths) else ()
 
 
 def project_issues(skin_id, bindings, *, stock: Snapshot | None = None) -> tuple[Issue, ...]:
@@ -837,8 +992,9 @@ def project_issues(skin_id, bindings, *, stock: Snapshot | None = None) -> tuple
                 kwargs = {'stock_slots': True}
                 if defaults := _cooked_defaults(stock, binding):
                     kwargs['cooked_defaults'] = defaults
-                layouts[key] = (meshvisibility.hidden_sections(mesh),
-                                tuple(meshstudio.material_bindings(skin_id, [record], **kwargs)))
+                with review_components(skin_id, binding.form, stock=stock) if defaults else nullcontext():
+                    layouts[key] = (meshvisibility.hidden_sections(mesh),
+                                    tuple(meshstudio.material_bindings(skin_id, [record], **kwargs)))
             hidden, slots = layouts[key]
             if any(type(row.get('slot_index')) is not int or row['slot_index'] < 0
                    or not isinstance(row.get('slot_name'), str) or not row['slot_name'].strip() for row in hidden):
