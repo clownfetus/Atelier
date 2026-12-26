@@ -138,12 +138,12 @@ class PairedRecovery(unittest.TestCase):
         publish = storage._atomic_bytes
         failed = False
 
-        def deny_first_metadata_write(path, data):
+        def deny_first_metadata_write(path, data, **options):
             nonlocal failed
             if Path(path).name == "project.json" and not failed:
                 failed = True
                 raise OSError("metadata busy")
-            publish(path, data)
+            publish(path, data, **options)
 
         with patch.object(storage, "_atomic_bytes", deny_first_metadata_write), self.assertRaises(OSError):
             paired_recovery.restore(key)

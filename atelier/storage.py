@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import tempfile
 import threading
 
@@ -38,7 +39,7 @@ def _filesystem_path(path, *, force=False):
     return '\\\\?\\UNC\\' + absolute[2:] if absolute.startswith('\\\\') else '\\\\?\\' + absolute
 
 
-def atomic_json(path, data, **kwargs):
+def atomic_json(path, data, *, _publish=None, **kwargs):
     path = _filesystem_path(path, force=True)
     parent = os.path.dirname(os.path.abspath(path))
     os.makedirs(parent, exist_ok=True)
@@ -48,7 +49,10 @@ def atomic_json(path, data, **kwargs):
             json.dump(data, f, **kwargs)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, path)
+        if _publish is None:
+            os.replace(tmp, path)
+        else:
+            _publish(tmp)
     finally:
         if os.path.exists(tmp):
             os.remove(tmp)
@@ -343,7 +347,72 @@ def publication_scope(destination, *, mod_targets=None):
 
 def _project_target(root, relative):
     from atelier.config import project_base
-    return os.path.realpath(project_base(relative, root))
+    path = project_base(relative, root)
+    if os.path.normcase(os.path.realpath(path)) != os.path.normcase(path):
+        raise ValueError("A project write cannot follow a link or junction.")
+    return path
+
+
+_STALE = "An asset changed after preview. Review the batch again before saving."
+
+
+def _revision(path):
+    """Distinguish our staged file from a later writer, even with identical bytes."""
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise ValueError("A project write requires an ordinary, unlinked file.")
+    with open(path, "rb") as stream:
+        if not os.path.samestat(info, os.fstat(stream.fileno())):
+            raise RuntimeError(_STALE)
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    return [info.st_dev, info.st_ino, digest]
+
+
+def _place(source, target):
+    """Publish only into an empty slot. A competing creator always wins."""
+    try:
+        if os.name == "nt":
+            os.rename(source, target)
+        else:
+            os.link(source, target)
+            os.unlink(source)
+    except FileExistsError:
+        raise RuntimeError(_STALE) from None
+
+
+def _recover_entry(folder, i, target, entry):
+    # A receipt is written *before* moving the old file. With no receipt we
+    # could not have published anything, even if someone created that path.
+    base = os.path.join(folder, str(i))
+    backup = base + ".bak"
+    applied = os.path.isfile(base + ".applied")
+    marker = base + (".applied" if applied else ".pending")
+    if not os.path.isfile(marker):
+        if os.path.lexists(backup):
+            raise PublicationRecoveryError("Missing project write receipt.")
+        return
+    with open(marker, encoding="utf-8") as stream:
+        expected = json.load(stream)["after"]
+    prior = entry["before"]
+    current = _revision(target)
+    # Restart may have interrupted rollback just after we put the old file back.
+    if prior is not None and not os.path.lexists(backup):
+        return
+    if current is not None:
+        if current != expected:
+            return  # It belongs to another writer.
+        displaced = base + ".rollback"
+        os.rename(target, displaced)
+        if _revision(displaced) != expected:
+            _place(displaced, target)
+            return
+    elif applied and expected is not None and not os.path.exists(base + ".rollback"):
+        return  # A later editor removed our published file.
+    if prior is not None:
+        _place(backup, target)
 
 
 def recover_project_writes(root):
@@ -362,14 +431,17 @@ def recover_project_writes(root):
                 continue
             folder = os.path.join(base, name)
             journal = os.path.join(folder, "journal.json")
-            if not os.path.isfile(journal) or os.path.islink(folder):
+            if (not os.path.isfile(journal) or os.path.islink(folder)
+                    or getattr(os.path, "isjunction", lambda _: False)(folder)):
                 continue
             with open(journal, encoding="utf-8") as stream:
                 data = json.load(stream)
             if data["state"] != "committed":
                 for i, entry in enumerate(data["entries"]):
                     target = _project_target(root, entry["path"])
-                    if entry["had_old"]:
+                    if data.get("version") == 2:
+                        _recover_entry(folder, i, target, entry)
+                    elif entry["had_old"]:
                         backup = os.path.join(folder, str(i) + ".bak")
                         with open(backup, "rb") as stream:
                             payload = stream.read()
@@ -379,7 +451,7 @@ def recover_project_writes(root):
             shutil.rmtree(folder)
 
 
-def _atomic_bytes(path, payload):
+def _atomic_bytes(path, payload, *, _publish=None):
     parent = os.path.dirname(path)
     os.makedirs(parent, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix=".atelier-write-", dir=parent)
@@ -388,7 +460,10 @@ def _atomic_bytes(path, payload):
             stream.write(payload)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temporary, path)
+        if _publish is None:
+            os.replace(temporary, path)
+        else:
+            _publish(temporary)
     finally:
         if os.path.exists(temporary):
             os.remove(temporary)
@@ -398,52 +473,77 @@ def publish_project_json(root, changes):
     """Compare all previews first, then persist JSON as one recoverable batch.
 
     changes: [{path: project-relative path, before: SHA256 or None, data: JSON}].
-    A failure restores every previous byte, including files absent before the batch.
+    A failure restores our writes without reverting an independent later edit.
     """
-    return _publish_project_changes(root, changes,
-                                    lambda target, change: atomic_json(target, change["data"], allow_nan=False))
+    return _publish_project_changes(root, changes, lambda target, change, publish:
+                                    atomic_json(target, change["data"], allow_nan=False, _publish=publish))
 
 
-def publish_project_files(root, changes):
-    """Publish staged files or explicit removals after checking every previous hash."""
-    def write(target, change):
+def publish_project_files(root, changes, *, verify=None):
+    """Check target hashes and optionally verify independent inputs before and after writing."""
+    def write(target, change, publish):
         if change.get('remove') is True:
-            if change['before'] is not None:
-                os.remove(target)
+            publish(None)
             return
         with open(change["source"], "rb") as stream:
-            _atomic_bytes(target, stream.read())
-    return _publish_project_changes(root, changes, write)
+            payload = stream.read()
+        _atomic_bytes(target, payload, _publish=publish)
+    return _publish_project_changes(root, changes, write, verify)
 
 
-def _publish_project_changes(root, changes, write):
+def _publish_project_changes(root, changes, write, verify=None):
     import uuid
+    from atelier.jobs import Cancelled
     with project_transaction():
         recover_project_writes(root)
         targets = [_project_target(root, c["path"]) for c in changes]
         if len(set(os.path.normcase(p) for p in targets)) != len(targets):
             raise ValueError("Duplicate bulk save target")
-        for target, change in zip(targets, changes):
-            actual = _digest(target) if os.path.isfile(target) else None
-            if actual != change["before"]:
-                raise RuntimeError("An asset changed after preview. Review the batch again before saving.")
-        folder = os.path.join(root, ".atelier", "transactions", str(uuid.uuid4()))
-        os.makedirs(folder)
         entries = []
+        for target, change in zip(targets, changes):
+            before = _revision(target)
+            if (before and before[-1]) != change["before"]:
+                raise RuntimeError(_STALE)
+            entries.append({"path": change["path"], "before": before})
+        folder = _project_target(root, ".atelier/transactions/" + str(uuid.uuid4()))
+        os.makedirs(folder)
+        journal = os.path.join(folder, "journal.json")
+        completed = []
         try:
-            for i, (target, change) in enumerate(zip(targets, changes)):
-                had_old = os.path.isfile(target)
-                if had_old:
-                    shutil.copy2(target, os.path.join(folder, str(i) + ".bak"))
-                entries.append({"path": change["path"], "had_old": had_old})
-            journal = os.path.join(folder, "journal.json")
-            atomic_json(journal, {"state": "publishing", "entries": entries})
-            for target, change in zip(targets, changes):
-                write(target, change)
-            atomic_json(journal, {"state": "committed", "entries": entries})
-        except Exception as error:
+            atomic_json(journal, {"version": 2, "state": "publishing", "entries": entries})
+            for i, (target, change, entry) in enumerate(zip(targets, changes, entries)):
+                def publish(staged):
+                    # Validate at the point of replacement, after serialisation.
+                    # Move the actual old file to the journal and verify it again
+                    # there. Never replace an intervening writer at the target.
+                    after = _revision(staged) if staged is not None else None
+                    base = os.path.join(folder, str(i))
+                    atomic_json(base + ".pending", {"after": after})
+                    if verify is not None and not completed:
+                        verify()
+                    if (_project_target(root, entry["path"]) != target or
+                            _revision(target) != entry["before"]):
+                        raise RuntimeError(_STALE)
+                    if entry["before"] is not None:
+                        os.rename(target, base + ".bak")
+                        if _revision(base + ".bak") != entry["before"]:
+                            raise RuntimeError(_STALE)
+                    if staged is not None:
+                        _place(staged, target)
+                    os.rename(base + ".pending", base + ".applied")
+                    completed.append(after)
+                write(target, change, publish)
+            if verify is not None:
+                verify()
+            if len(completed) != len(entries) or any(
+                    _revision(_project_target(root, e["path"])) != rev for e, rev in zip(entries, completed)):
+                raise RuntimeError(_STALE)
+            atomic_json(journal, {"version": 2, "state": "committed", "entries": entries})
+        except (Exception, Cancelled) as error:
             try:
                 recover_project_writes(root)
+                if not os.path.exists(journal) and os.path.isdir(folder) and not os.listdir(folder):
+                    os.rmdir(folder)
             except Exception as rollback_error:
                 raise PublicationRecoveryError(
                     f"Bulk save failed ({error}); recovery pending at {folder}: {rollback_error}") from error

@@ -302,9 +302,9 @@ class AddedAssets(unittest.TestCase):
         self.assertEqual(B.all_imported(), [])
         self.tool.fail = None
         original_write = storage._atomic_bytes
-        def fail_marker(path, payload):
+        def fail_marker(path, payload, **options):
             if str(path).endswith('.asset.json'): raise OSError('fixture locked marker')
-            return original_write(path, payload)
+            return original_write(path, payload, **options)
         with patch.object(storage, '_atomic_bytes', side_effect=fail_marker), self.assertRaises(OSError): self.add()
         self.assertEqual(B.all_imported(), [])
         self.assertFalse(list(self.project.rglob('*.uasset')))

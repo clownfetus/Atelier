@@ -155,10 +155,10 @@ class Cases(unittest.TestCase):
         before = [Path(path).read_bytes() for path in targets]
         original = storage._atomic_bytes
         failed = []
-        def write(path, payload):
+        def write(path, payload, **options):
             if str(path) == targets[1] and not failed:
                 failed.append(True); raise OSError('Fixture disk failure')
-            return original(path, payload)
+            return original(path, payload, **options)
         with patch.object(storage, '_atomic_bytes', side_effect=write):
             with self.assertRaisesRegex(OSError, 'Fixture disk failure'):
                 S.process(S.plan()['plan_id'])

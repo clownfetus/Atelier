@@ -170,10 +170,10 @@ class Private(unittest.TestCase):
         before = self.owner.read_bytes()
         review = self.plan()
         write = storage._atomic_bytes
-        def fail_once(path, payload):
+        def fail_once(path, payload, **options):
             if Path(path) == self.owner and payload != before:
                 raise OSError('link failed')
-            write(path, payload)
+            write(path, payload, **options)
         with patch.object(storage, '_atomic_bytes', side_effect=fail_once), self.assertRaisesRegex(OSError, 'link failed'):
             private.create(review)
         self.assertEqual(self.owner.read_bytes(), before)
