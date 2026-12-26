@@ -859,7 +859,7 @@ def _replacement_document(target, original, source, donor):
     return d
 
 
-def replace_material(game_rel, source_game_rel):
+def replace_material(game_rel, source_game_rel, *, verify=None, before_publish=None):
     """Save an independent donor snapshot at the target; the donor's project edits are untouched.
 
     Provenance travels inside the project JSON so it and the snapshot publish atomically.
@@ -878,8 +878,7 @@ def replace_material(game_rel, source_game_rel):
     _require_material_owner(donor, source)
     _check_replacement_parents(donor, source, target)
     d = _replacement_document(target, original, source, donor)
-    _publish_replacement(target, d, before)
-    return read_material(target)
+    return _publish_replacement(target, d, before, verify, before_publish)
 
 
 def _replacement_snapshot(game_rel):
@@ -893,7 +892,7 @@ def _replacement_snapshot(game_rel):
     return root, change, meta
 
 
-def _publish_replacement(game_rel, d, before):
+def _publish_replacement(game_rel, d, before, verify, before_publish):
     """Replace the document and clear incompatible options in one recoverable transaction."""
     from atelier import project_meta
     root, change, meta = before
@@ -908,7 +907,10 @@ def _publish_replacement(game_rel, d, before):
             metadata["asset_opts"].pop(game_rel, None)
         metadata["last_version"] = project_meta.current_version() or metadata["last_version"]
         meta["data"] = metadata
-    _publish_document(root, game_rel, change, metadata=meta)
+    if before_publish is not None:
+        before_publish(game_rel, None, [change])
+    _publish_document(root, game_rel, change, metadata=meta, verify=verify)
+    return _parameters(change["data"])
 
 def export_texture_links(game_rel):
     """Return exact saved texture dependencies, without extracting or editing a material."""
@@ -1144,12 +1146,11 @@ def save_material(game_rel, colors, scalars, *, sync_lobby=False, review_id=None
             _publish_document(root, game_rel, change, verify=verify)
     return {"colors": cols, "scalars": scals}
 
-def reset_material(game_rel):
+def reset_material(game_rel, *, verify=None, before_publish=None):
     """Read pristine data before replacing saved edits; extraction failure preserves the project."""
     before = _replacement_snapshot(game_rel)
     d = _original_document(game_rel)
-    _publish_replacement(game_rel, d, before)
-    return read_material(game_rel)
+    return _publish_replacement(game_rel, d, before, verify, before_publish)
 
 def _compile_material(document, json_path, compiled, mapping):
     with open(json_path, "w", encoding="utf-8") as stream:

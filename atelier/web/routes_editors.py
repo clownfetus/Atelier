@@ -385,6 +385,27 @@ def register(app, R):
         except (ValueError, RuntimeError, OSError) as error:
             return json.dumps({"ok": False, "error": str(error)})
 
+    def _replace_material(body, operation, *args):
+        """Reset and donor replacement both discard the editor's saved options."""
+        gr = body.get("game_rel", "")
+        opening = (material_edits.checked(gr, body) if "edit_revision" in body
+                   else material_edits.revision(gr))
+        published = material_edits.SingleSave(opening)
+        params = operation(gr, *args, verify=opening.verify, before_publish=published.capture)
+        current = material_edits.revision(gr)
+        published.check_documents()
+        if current.options or current.intensity is not None:
+            raise ValueError("The material settings changed. Reopen the material to review them.")
+        try:
+            R._custom_tex.prune()
+        except OSError:
+            pass  # Unreferenced images can be collected at the next assignment.
+        custom = R._custom_tex.public(gr)
+        current.verify()
+        return {"ok": True, "game_rel": gr, "token": R.token(gr), "inten": {},
+                "edit_revision": current.key, "custom_textures": custom, **params}
+
+
     @app.post("/api/material_reset")
     def api_material_reset():
         body = request.json or {}
@@ -393,18 +414,8 @@ def register(app, R):
             response.content_type = "application/json"
             return json.dumps({"ok": False, "error": "missing game_rel"})
         try:
-            if "edit_revision" in body:
-                material_edits.checked(gr, body)
-            p = R.reset_material(gr)
-            try:
-                R._custom_tex.prune()
-            except OSError:
-                pass  # Unreferenced images can be collected at the next assignment.
-            custom = R._custom_tex.public(gr)
             response.content_type = "application/json"
-            return json.dumps({"ok": True, "game_rel": gr, "token": R.token(gr), "inten": {},
-                               "edit_revision": material_edits.revision(gr).key,
-                               "custom_textures": custom, **p})
+            return json.dumps(_replace_material(body, R.reset_material))
         except Exception as e:
             response.content_type = "application/json"
             return json.dumps({"ok": False, "error": str(e)})
@@ -490,17 +501,7 @@ def register(app, R):
         response.content_type = "application/json"
         body = request.json or {}
         try:
-            gr = body.get("game_rel", "")
-            if "edit_revision" in body:
-                material_edits.checked(gr, body)
-            p = R._material_mod.replace_material(gr, body.get("source_game_rel", ""))
-            try:
-                R._custom_tex.prune()
-            except OSError:
-                pass
-            custom = R._custom_tex.public(gr)
-            return {"ok": True, "game_rel": gr, "token": R.token(gr), "inten": {},
-                    "custom_textures": custom, "edit_revision": material_edits.revision(gr).key, **p}
+            return _replace_material(body, R._material_mod.replace_material, body.get("source_game_rel", ""))
         except Exception as e:
             return {"ok": False, "error": str(e)}
 
