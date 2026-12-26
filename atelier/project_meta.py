@@ -329,7 +329,7 @@ def set_asset_opts(project_dir, game_rel, opts, *, new_material=None, expected_i
         return {}
     with _edit(project_dir):
         revision = _UNREVIEWED
-        if expected_intensity is not _UNREVIEWED or verify is not None:
+        if expected_intensity is not _UNREVIEWED or verify is not None or new_material is not None:
             from atelier.storage import _digest
             _, path = _paths(project_dir)
             revision = _digest(path) if os.path.isfile(path) else None

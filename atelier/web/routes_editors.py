@@ -537,7 +537,8 @@ def register(app, R):
             custom = R._custom_tex.assign(gr, slot, upload.raw_filename or upload.filename,
                                         upload.file.read(), template, name=request.forms.getunicode('name'),
                                         folder=request.forms.getunicode('folder'), texture_class=texture_class,
-                                        new_material=document, verify=opening.verify if opening else None)
+                                        new_material=document, verify=material_edits.option_guard(opening, document),
+                                        before_store=opening.verify if opening else None)
             return json.dumps({"ok": True, "game_rel": gr, "custom_textures": custom,
                                **material_edits.after_import(opening, document)})
         except Exception as e:

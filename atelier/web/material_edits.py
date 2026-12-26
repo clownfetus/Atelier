@@ -61,6 +61,25 @@ def after_import(opening, document):
     return {"partial": True, "warning": "The option was saved. " + _CHANGED}
 
 
+def option_guard(opening, document):
+    """Check both sides of a settings transaction that may itself add the material."""
+    if opening is None:
+        return None
+    if document is None:
+        return opening.verify
+    checked_once = False
+
+    def check():
+        nonlocal checked_once
+        if not checked_once:
+            opening.verify()
+            checked_once = True
+        elif not after_import(opening, document).get('edit_revision'):
+            raise ValueError(_CHANGED)
+
+    return check
+
+
 class SingleSave:
     """Check the bytes this operation published before assigning separate metadata."""
 
