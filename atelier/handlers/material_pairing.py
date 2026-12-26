@@ -101,7 +101,8 @@ def _visible(stock, row):
 
 def _surface(stock, source, context):
     if (stock.outcome != 'complete' or sorted(stock.forms) != list(_FORMS)
-            or not re.fullmatch('[0-9a-f]{64}', stock.generation)):
+            or not re.fullmatch('[0-9a-f]{64}', stock.generation)
+            or any(i.code.startswith(('actor_', 'component_', 'form_', 'table_')) for i in stock.issues)):
         raise _Blocked('incomplete', 'Both installed forms could not be checked.', _REFRESH)
     if not eligible(source) or _costume(source) != stock.skin_id:
         raise _Blocked('source', 'Choose a Gameplay material from this costume.')
@@ -127,7 +128,7 @@ def _surface(stock, source, context):
     if a.material == b.material:
         raise _Blocked('shared', 'Both forms use one material. Editing it can affect both forms.',
                        'Check the shared material before saving once.')
-    if a.mesh == b.mesh or a.actor == b.actor or a.material.casefold() == b.material.casefold():
+    if len({p.casefold() for r in (a, b) for p in (r.mesh, r.actor, r.material)}) != 6:
         raise _Blocked('alias', 'The two forms do not identify distinct packages.')
     for row in (a, b):
         _visible(stock, row)
@@ -145,12 +146,13 @@ def resolve_pair(snapshot: Snapshot, source: str, context: PairContext, changed_
     try:
         a, b = _surface(snapshot, source, context)
         for row in (a, b):
-            if (row.material, row.mesh) not in context.owners:
+            owners = [p for p in context.owners if p[0].casefold() == row.material.casefold()]
+            if owners != [(row.material, row.mesh)]:
                 raise _Blocked('ownership', 'The material or mesh has unverified users.', _REFRESH)
         inputs = []
         for row in (a, b):
-            records = [i for i in context.inputs if i.path == row.material]
-            if len(records) != 1 or not records[0].proof:
+            records = [i for i in context.inputs if i.path.casefold() == row.material.casefold()]
+            if len(records) != 1 or records[0].path != row.material or not records[0].proof:
                 raise _Blocked('input', 'An original material could not be verified.', _REFRESH)
             inputs.append(records[0])
         left, right = inputs
@@ -253,13 +255,15 @@ def _corroborate(stock, identity, values):
 def _inputs(path, document, *, stock=None):
     """Accept only direct, exact object links. Inherited graphs need their own rule."""
     _, export = material_rebuild._validated(document, path, config.USMAP)
-    if export is not document['Exports'][0]:
+    folder = document.get('FolderName')
+    if (export is not document['Exports'][0]
+            or folder and folder.startswith('/') and folder != '/Game/Marvel/' + path):
         raise ValueError(_INVALID)
     props = export['Data']
     parent = material_rebuild._field(props, 'Parent')
     index = (parent or {}).get('Value')
     link = imported_package(document, index)
-    if not link:
+    if not link or parent.get('IsZero'):
         raise ValueError(_INVALID)
     package, master = link
     imports = document['Imports']
@@ -272,12 +276,17 @@ def _inputs(path, document, *, stock=None):
             or imports[-entry['OuterIndex']-1] is not package):
         raise _Blocked('parent', 'The installed material has no verified direct shader parent.')
     values = material_rebuild.parameter_values(export)
+    if _TINT in values:
+        entry, node, _ = material_rebuild._matches(export, (_TINT,), _INVALID)[_TINT]
+        if not node or node.get('IsZero') or entry.get('IsZero') or not material._mat_color(entry):
+            raise _Blocked('parameter', 'BaseTint has no editable authored colour.')
     slots = material.unique_texture_slots(document, path)
-    material_rebuild._field(props, 'TextureParameterValues')
+    array = material_rebuild._field(props, 'TextureParameterValues')
     base = slots.get('BaseColor')
     texture = ''
     if base:
-        if (material_rebuild._parameter_key('texture', base['entry']['Value'])
+        if (array.get('IsZero') or base['entry'].get('IsZero') or base['value'].get('IsZero')
+                or material_rebuild._parameter_key('texture', base['entry']['Value'])
                 != ('texture', 'BaseColor', 'GlobalParameter', -1)
                 or material_rebuild._field(base['entry']['Value'], 'ParameterValue') is not base['value']
                 or not (texture := material.texture_slot_path(base))
@@ -385,7 +394,8 @@ def _authority(stock, rows, hint, inputs=()):
         for row in rows:
             jobs.checkpoint()
             try:
-                material_owners.verify(row.material, row.mesh)
+                if not material_owners.verify(row.material, row.mesh):
+                    raise ValueError(_INVALID)
             except ValueError as error:
                 raise _Blocked('ownership', 'The material or its mesh has unverified users.', _REFRESH) from error
             owners.append((row.material, row.mesh))
@@ -442,13 +452,13 @@ def _inspect(source, hint, *, stock=None, cells=None):
         saved.append(current[-1])
         initial.append(original[-1])
     context = PairContext(tuple(inputs), context.owners, hint.mesh, hint.shape, hint.slot_index)
+    proof = _Proof(epoch, stock, hint, context, rows, originals, revision, *saved, initial[1])
+    _fresh(proof)
     decision = resolve_pair(stock, source, context, ())
     if decision.action != 'allow':
         raise _Blocked(decision.code, decision.reason, decision.recovery, decision.target)
     if flags[0] != flags[1]:
         raise _Blocked('switches', 'The materials use different shader settings.', target=rows[1].material)
-    proof = _Proof(epoch, stock, hint, context, rows, originals, revision, *saved, initial[1])
-    _fresh(proof)
     return proof
 
 
@@ -668,7 +678,7 @@ def _consume(source, colors, scalars, review_id, replace_lobby):
         current = _authority(proof.stock, proof.rows, proof.hint, proof.context.inputs)
         decision = resolve_pair(proof.stock, source, current, (_TINT,))
         if (decision.action != 'allow' or decision.target != proof.rows[1].material
-                or not asset_evidence.revalidate(proof.stock)):
+                or asset_evidence.revalidate(proof.stock) is not True):
             raise ValueError(_STALE)
         return proof, actual
     except (_Blocked, *_READ_ERRORS) as error:

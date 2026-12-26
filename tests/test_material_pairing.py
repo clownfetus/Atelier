@@ -110,6 +110,15 @@ class PairResolution(unittest.TestCase):
         result = self.decide(bindings=(self.a, replace(self.b, default=_SRC, material=_SRC)))
         self.assertEqual((result.action, result.code), ('block', 'shared'))
 
+    def test_contradictory_owners_or_duplicate_package_roles_are_blocked(self):
+        for changes in (dict(owners=(*self.context.owners, (_SRC, self.b.mesh))),
+                        dict(inputs=(*self.context.inputs, replace(self.context.inputs[0], path=_SRC.lower())))):
+            with self.subTest(changes=changes):
+                self.assertEqual(self.decide(context=replace(self.context, **changes)).action, 'block')
+        self.assertEqual(self.decide(bindings=(self.a, replace(self.b, actor=self.b.mesh))).action, 'block')
+        issue = Issue('form_ambiguous', 'Table', 'Unresolved actor.', 'Refresh.')
+        self.assertEqual(self.decide(issues=(issue,)).action, 'block')
+
 
 class PairReview(unittest.TestCase):
     def setUp(self):
@@ -316,6 +325,56 @@ class PairReview(unittest.TestCase):
         self.fixture.owners.side_effect = ValueError('Uncertain use')
         rejected = self.review(_SRC, {}, {})
         self.assertFalse(rejected.get('inspectable') or rejected['review_id'])
+
+    def test_an_unreadable_tint_or_aliased_document_cannot_be_offered_for_pairing(self):
+        empty = document(_SRC)
+        empty['Exports'][0]['Data'][1]['Value'][0]['Value'][1].update(IsZero=True, Value=None)
+        wrong = dict(document(_SRC), FolderName='/Game/Marvel/' + _DST)
+        raw = document(_SRC)
+        raw['Exports'][0]['$type'] = 'RawExport'
+        for invalid in (empty, wrong, raw):
+            with self.subTest(document=invalid):
+                self.write(_SRC, invalid)
+                result = self.review(_SRC, {}, {})
+                self.assertFalse(result['review_id'] or result['preselect'])
+                self.assertEqual(result['action'], 'block')
+        self.write(_SRC, document(_SRC))
+        self.fixture.owners.return_value = None
+        self.assertEqual(self.review(_SRC, {}, {})['action'], 'block')
+
+    def test_unconfirmed_slot_link_or_cyclic_parent_does_not_reuse_a_good_surface(self):
+        from atelier.handlers import material_pairing
+        for mutation in ('layer', 'zero', 'object', 'parent', 'switch'):
+            with self.subTest(mutation=mutation):
+                material_pairing.invalidate()
+                candidate = document(_DST)
+                self.fixture.documents[_DST] = candidate
+                fields = candidate['Exports'][0]['Data']
+                base = fields[3]['Value'][0]['Value']
+                if mutation == 'layer':
+                    base[0]['Value'][1]['Value'] = 'LayerParameter'
+                elif mutation == 'zero':
+                    base[1]['IsZero'] = True
+                elif mutation == 'object':
+                    candidate['Imports'][-1]['ObjectName'] = 'Other'
+                elif mutation == 'parent':
+                    candidate['Imports'][2]['OuterIndex'] = -3
+                else:
+                    fields[-1]['Value'][0]['Value'] = False
+                result = self.review(_SRC, {}, {})
+                self.assertEqual(result['action'], 'block')
+                self.assertFalse(result['review_id'])
+
+    def test_change_during_surface_inspection_is_not_offered_as_an_inspectable_target(self):
+        self.fixture.documents[_DST] = document(_DST, master='Other/Master')
+        def changed(path, *args):
+            result = self.fixture.original(path, *args)
+            if path == _DST:
+                self.write(_SRC, document(_SRC))
+            return result
+        self.fixture.read.side_effect = changed
+        result = self.review(_SRC, {}, {})
+        self.assertFalse(result['review_id'] or result.get('inspectable'))
 
     def test_lobby_conflicts_show_only_modified_components_and_exact_values(self):
         self.write(_DST, document(_DST, (.8, .5, .9, 0)))

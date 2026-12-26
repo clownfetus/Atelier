@@ -929,7 +929,7 @@ def _material_change(game_rel, *, original=None):
         return {"path": game_rel + ".json", "before": None, "data": pristine()}
     raw = path.read_bytes()
     document = json.loads(raw)
-    if _holds_nothing(document):
+    if original is None and _holds_nothing(document):
         document = pristine()
     return {"path": os.path.relpath(path, root).replace("\\", "/"),
             "before": hashlib.sha256(raw).hexdigest(), "data": _require_decoded(document, game_rel)}
