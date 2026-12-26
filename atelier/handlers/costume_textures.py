@@ -158,7 +158,48 @@ def moved_textures(folder, visible=None):
 
 
 def _shared(path):
+    # Discovery caution only. Never infer exclusive use from a local folder.
     return bool(re.search(r'(?:^|/)(?:common|commondedup|shared|\d{4}commonmaterial)(?:/|$)', path, re.I))
+
+
+def texture_impact(path, reference, generation, *, limit=None):
+    """Summarise one pinned reverse record. Direct imports cannot prove active use."""
+    outcome, users = 'unverified', []
+    if reference and reference.path == path:
+        outcome = reference.outcome if reference.generation == generation else 'stale'
+        if outcome in ('complete', 'partial'):
+            users = sorted(set(reference.importers))
+            if reference.issues or len(users) != len(reference.importers):
+                outcome = 'partial'
+    if len(users) > 1:
+        ownership = 'shared'
+        count = str(len(users)) if outcome == 'complete' else f'at least {len(users)}'
+        reason = f'This texture is shared by {count} installed packages.'
+        recovery = 'Review the affected packages or check Make private in Assembly.'
+    elif len(users) == 1 and outcome == 'complete':
+        ownership = 'exclusive_within_scope'
+        reason = 'One installed package imports this texture. It may serve several surfaces.'
+        recovery = 'Check the material and its surfaces before editing the texture.'
+    else:
+        ownership = 'unknown'
+        reason = ('No direct package import was found.' if outcome == 'complete'
+                  else 'The installed users of this texture could not be verified.')
+        recovery = 'Check the material links and refresh the game index before editing.'
+    shown = users[:limit]
+    return dict(ownership=ownership, importers=shown, importer_count=len(users),
+                importers_truncated=len(shown) < len(users), scope='Direct imports in the installed package store',
+                outcome=outcome, reason=reason, recovery=recovery)
+
+
+def impact(paths, *, limit=None):
+    """Batch a requested inspection, never a catalogue or editor startup scan."""
+    from atelier import asset_evidence
+    paths = tuple(dict.fromkeys(paths))
+    if not paths:
+        return {}
+    generation = asset_evidence.generation()
+    references = asset_evidence.references_many(paths, generation)
+    return {path: texture_impact(path, references.get(path), generation, limit=limit) for path in paths}
 
 
 def collect(materials, index):
@@ -319,4 +360,10 @@ def find(skin_id, view, *, project_slots=False, body_only=False):
                         partial = True
             return {"slots":slots, "partial":partial or not selected or not slots}
         materials = [(part, path, resolved[path]) for part, path in sorted(targets) if resolved.get(path)]
-        return {"ok": True, "view": view, "textures": collect(materials, index), "partial": partial}
+        rows = collect(materials, index)
+        impacts = impact((row['path'] for row in rows), limit=32)
+        for row in rows:
+            row.update(impacts[row['path']])
+            if row['ownership'] != 'unknown':
+                row['shared'] = row['ownership'] == 'shared'
+        return {"ok": True, "view": view, "textures": rows, "partial": partial}

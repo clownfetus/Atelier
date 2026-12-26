@@ -1,6 +1,61 @@
 import unittest
 from unittest.mock import patch
+from atelier.asset_records import References
 from atelier.handlers import costume_textures as guide
+
+
+class TextureImpactTests(unittest.TestCase):
+    def test_installed_users_outweigh_folder_names_in_one_generation(self):
+        local = 'Characters/1001/1001002/Textures/T_Fabric'
+        common = 'Characters/Common/Textures/T_Shirt'
+        user = 'Characters/1001/1001002/Materials/MI_Body'
+        remote = 'Characters/1001/1001003/Material/MI_Outer'
+        observed = {local: References(local, 'g', (user, remote), 'complete'),
+                    common: References(common, 'g', (user,), 'complete')}
+        with (patch('atelier.asset_evidence.generation', return_value='g'),
+              patch('atelier.asset_evidence.references_many', return_value=observed) as read):
+            impacts = guide.impact([local, common, local])
+        read.assert_called_once_with((local, common), 'g')
+        self.assertEqual(impacts[local]['ownership'], 'shared')
+        self.assertEqual(impacts[local]['importers'], [user, remote])
+        self.assertEqual(impacts[common]['ownership'], 'exclusive_within_scope')
+        for result in impacts.values():
+            self.assertTrue(result['reason'] and result['scope'] and result['recovery'])
+
+    def test_incomplete_proof_can_only_report_observed_sharing(self):
+        path = 'Characters/Common/T_Example'
+        for generation, outcome, users, expected in (
+                ('g', 'complete', (), 'unknown'), ('g', 'partial', ('A',), 'unknown'),
+                ('g', 'partial', ('A', 'B'), 'shared'), ('g', 'partial', ('A', 'A'), 'unknown'),
+                ('old', 'complete', ('A', 'B'), 'unknown'), ('g', 'stale', ('A', 'B'), 'unknown')):
+            with (self.subTest(generation=generation, outcome=outcome, users=users),
+                  patch('atelier.asset_evidence.generation', return_value='g'),
+                  patch('atelier.asset_evidence.references_many',
+                        return_value={path: References(path, generation, users, outcome)})):
+                row = guide.impact([path])[path]
+                self.assertEqual(row['ownership'], expected)
+                self.assertTrue(row['reason'] and row['recovery'])
+
+    def test_find_shows_measured_importers_for_local_texture_and_preserves_scan_limits(self):
+        prefix = 'Characters/1001/1001002/'
+        path = prefix + 'Textures/T_Test'
+        owner = prefix + 'Materials/MI_Test'
+        meshes = [prefix + 'Meshes/SK_Test' + str(i) for i in range(33)]
+        installed = {p.lower() + '.uasset': (p + '.uasset', 'game.utoc', guide.MOUNT)
+                     for p in (path, owner, *meshes)}
+        with (patch('atelier.index.index_lookup', return_value=installed),
+              patch.object(guide, '_meshes', return_value=[dict(kind='body', game_rel=p) for p in meshes]),
+              patch('atelier.handlers.meshstudio.material_bindings',
+                    return_value=[dict(mapping_via='imports', game_rel=owner)]),
+              patch('atelier.handlers.material.read_material_original', return_value={'textures': {'BaseColor': path}}),
+              patch('atelier.asset_evidence.generation', return_value='g'),
+              patch('atelier.asset_evidence.references_many', return_value={
+                  path: References(path, 'g', ('Other/Consumer', owner), 'complete')})):
+            result = guide.find('1001002', 'gameplay')
+        self.assertTrue(result['partial'])
+        [row] = result['textures']
+        self.assertTrue(row['shared'])
+        self.assertEqual((row['ownership'], row['importer_count']), ('shared', 2))
 
 
 class CostumeTextureTests(unittest.TestCase):
