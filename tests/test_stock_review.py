@@ -1,6 +1,7 @@
 """Synthetic stock directory and publication checks at the paired-save boundary."""
-import os
+from dataclasses import replace
 from hashlib import sha256
+import os
 from pathlib import Path
 import threading
 import unittest
@@ -136,6 +137,36 @@ class Publication(unittest.TestCase):
                 [asset] = [a for a in current.assets if a.path == stock._DST]
                 self.assertEqual(asset.digest, sha256(changed).hexdigest())
             self.assertFalse(asset_evidence.revalidate(before))
+
+    def test_missing_change_counter_cannot_join_old_lobby_facts_to_new_actor_bytes(self):
+        payload = self.root / 'Paks' / 'pakchunkBase.ucas'
+        lobby = next(b for b in stock._STOCK.bindings if b.form == 'lobby')
+        name = lobby.actor.encode()
+        self.assertEqual(payload.read_bytes().count(name), 1)
+        read, stamp = costume_components.stock_evidence, index.file_stamp
+
+        def coarse_stamp(path, info):
+            if Path(path) == payload:
+                return info.st_size, info.st_mtime_ns, None
+            return stamp(path, info)
+
+        def change_actor_after_decode(*args):
+            # Simulate an actor in build A but absent in build B. The first
+            # decode finishes just as that export changes in the same UCAS.
+            data = payload.read_bytes()
+            facts = read(*args)
+            if name not in data:
+                return replace(facts, bindings=tuple(row for row in facts.bindings if row.form != 'lobby'))
+            prior = payload.stat()
+            payload.write_bytes(data.replace(name, b'?' * len(name)))
+            os.utime(payload, ns=(prior.st_atime_ns, prior.st_mtime_ns))
+            return facts
+
+        with (patch.object(index, 'file_stamp', coarse_stamp),
+              patch.object(costume_components, 'stock_evidence', change_actor_after_decode)):
+            mixed = self.snapshot()
+            self.assertNotEqual(mixed.outcome, 'complete')
+            self.assertFalse(asset_evidence.revalidate(mixed))
 
 
 if __name__ == '__main__':
