@@ -427,6 +427,7 @@ def _check_colour_id_links(context, url, report, checks):
         assert query.get('colour_id') == [mask] or query.get('preview_dye') == ['1']
         route.fulfill(json={'ok': True, 'preview_dye': True, 'dye_off': saved.get(target, False),
             'pair_available': paired and target == game,
+            'edit_revision': 'after-option' if target in saved else 'before-option',
             'textures': {'DyeingTexture': mask, 'BaseColor': 'Textures/T_Shared_D'},
             'colors': [colour, {'name': 'BaseTint', 'rgba': [.2, .2, .2, 1]}],
             'scalars': [{'name': 'UseDyeingGBChannel', 'value': 1}, {'name': 'Roughness', 'value': .5}]})
@@ -445,7 +446,7 @@ def _check_colour_id_links(context, url, report, checks):
         if len(writes) == 1:
             return route.fulfill(json={'ok': False, 'error': 'Fixture failed'})
         saved[data['game_rel']] = data['opts']['dye_off']
-        route.fulfill(json={'ok': True})
+        route.fulfill(json={'ok': True, 'edit_revision': 'after-option'})
 
     def picture(route):
         route.fulfill(content_type='image/svg+xml', body='<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"/>')
@@ -530,8 +531,23 @@ def _check_colour_id_links(context, url, report, checks):
         assert tab.locator('#matrow1, #matscalar1').count() == 2
         assert tab.evaluate('materialSaveSnapshot(matEditor)') == before
         assert saved == {game: True} and not imports
+        assert [row.get('edit_revision') for row in writes] == ['before-option', 'before-option']
+        assert tab.evaluate('matEditor.editRevision') == 'after-option'
         assert tab.locator('#material-overlay .mat-head').evaluate("el=>el.scrollHeight<=el.clientHeight+1")
         tab.screenshot(path=str(report / 'colour-id-direct.png'))
+        uploads = []
+
+        def upload(route):
+            uploads.append(route.request.post_data_buffer)
+            route.fulfill(json={'ok': True, 'custom_textures': {}, 'edit_revision': 'after-upload'})
+
+        tab.route('**/api/material_custom_texture', upload)
+        tab.evaluate("""matCustomTextureUpload({editor:matEditor,slot:'BaseColor',project:_activeProjectName},
+                         new File(['x'],'fixture.png',{type:'image/png'}))""")
+        assert len(uploads) == 1 and b'name="edit_revision"' in uploads[0] and b'after-option' in uploads[0]
+        assert tab.evaluate('matEditor.editRevision') == 'after-upload'
+        assert tab.evaluate('materialSaveSnapshot(matEditor)') == before
+        checks.append('Dye and custom texture first edits preserve the open draft and advance its saved revision')
         tab.evaluate('closeMaterialEditor(true)')
         tab.locator('#material-overlay').wait_for(state='hidden')
         card.click()

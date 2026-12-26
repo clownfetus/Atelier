@@ -260,7 +260,7 @@ def _hdr_slot_template(base, scratch):
 
 
 def assign(material_game_rel, slot, filename, data, template_game_rel, project_dir=None, *, name=None, folder=None,
-           texture_class=None, new_material=None):
+           texture_class=None, new_material=None, verify=None):
     """Store the user's image and assign it to one slot of one material. Returns public()."""
     project_dir = project_dir or get_import_root()
     hdr_data = None
@@ -290,6 +290,8 @@ def assign(material_game_rel, slot, filename, data, template_game_rel, project_d
     # record that uses it exists.
     with _lock, project_transaction():
         slots = assignments(material_game_rel, project_dir)
+        if verify is not None:
+            verify()
         previous = slots.get(slot, {})
         name = _name(name) if name is not None else previous.get('name', texture_name(filename))
         folder = folder if folder is not None else previous.get('folder')

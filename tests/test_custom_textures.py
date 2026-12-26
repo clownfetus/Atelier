@@ -649,14 +649,31 @@ class CustomTextureTests(unittest.TestCase):
                             form={"game_rel": MI, "slot": "BaseColor"})
             self.assertFalse(json.loads(bad[1])["ok"])
             self.assertFalse(target.exists())
-            toggle = {"game_rel": MI, "opts": {"dye_off": True}}
+            def check_open_draft(result):
+                self.assertTrue(result["ok"], result)
+                fresh = json.loads(self.call("GET", "/api/material_params", {"game_rel": MI, "inspect": "1"})[1])
+                self.assertNotEqual(preview["edit_revision"], fresh["edit_revision"])
+                self.assertEqual(result.get("edit_revision"), fresh["edit_revision"])
+                resubmitted = {"game_rel": MI, "colors": {"Tint": [.7, 0, 0, 1]},
+                               "edit_revision": result["edit_revision"]}
+                saved = json.loads(self.call("POST", "/api/material_save", body=resubmitted)[1])
+                self.assertTrue(saved["ok"], saved)
+                self.assertEqual(M.read_material(MI)["colors"][0]["rgba"][0], .7)
+
+            toggle = {"game_rel": MI, "opts": {"dye_off": True}, "edit_revision": preview["edit_revision"]}
             with patch("atelier.storage.publish_project_json", side_effect=OSError("read-only")):
                 self.assertFalse(json.loads(self.call("POST", "/api/asset_opts", body=toggle)[1])["ok"])
             self.assertFalse(target.exists())
-            self.assertTrue(json.loads(self.call("POST", "/api/asset_opts", body=toggle)[1])["ok"])
+            toggled = json.loads(self.call("POST", "/api/asset_opts", body=toggle)[1])
+            self.assertTrue(toggled["ok"], toggled)
             self.assertEqual([row["game_rel"] for row in B.all_imported()], [MI])
             self.assertTrue(project_meta.get_asset_opts(str(self.project), MI)["dye_off"])
             self.assertEqual(json.loads(target.read_text()), doc)
+            check_open_draft(toggled)
+            self.assertTrue(project_meta.get_asset_opts(str(self.project), MI)["dye_off"])
+            stale_toggle = {**toggle, "opts": {"dye_off": False}}
+            self.assertFalse(json.loads(self.call("POST", "/api/asset_opts", body=stale_toggle)[1])["ok"])
+            self.assertTrue(project_meta.get_asset_opts(str(self.project), MI)["dye_off"])
             target.unlink()
             project_meta.forget_asset(str(self.project), MI)
             edit = self.call("POST", "/api/material_save", body={"game_rel": MI, "colors": {"Tint": [.7, 0, 0, 1]}})
@@ -666,8 +683,12 @@ class CustomTextureTests(unittest.TestCase):
             target.unlink()
             project_meta.forget_asset(str(self.project), MI)
             upload = self.call("POST", "/api/material_custom_texture", files={"file": ("paint.png", png())},
-                               form={"game_rel": MI, "slot": "BaseColor"})
-            self.assertTrue(json.loads(upload[1])["ok"], upload[1])
+                               form={"game_rel": MI, "slot": "BaseColor", "edit_revision": preview["edit_revision"]})
+            check_open_draft(json.loads(upload[1]))
+            stale = self.call("POST", "/api/material_custom_texture", files={"file": ("second.png", png())},
+                              form={"game_rel": MI, "slot": "BaseColor", "edit_revision": preview["edit_revision"]})
+            self.assertFalse(json.loads(stale[1])["ok"])
+            self.assertEqual(CT.assignments(MI, str(self.project))["BaseColor"]["name"], "T_paint")
             self.assertEqual([row["game_rel"] for row in B.all_imported()], [MI])
             self.assertIn("BaseColor", CT.assignments(MI, str(self.project)))
 

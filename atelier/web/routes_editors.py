@@ -524,13 +524,15 @@ def register(app, R):
         if not gr or not slot or not upload:
             return json.dumps({"ok": False, "error": "missing game_rel, slot or file"})
         try:
+            opening = material_edits.checked(gr, request.forms) if "edit_revision" in request.forms else None
             document = R._material_mod.first_edit_document(gr) if R.is_material(gr) else None
             template, texture_class = _custom_tex_slot(gr, slot, with_class=True, document=document)
             custom = R._custom_tex.assign(gr, slot, upload.raw_filename or upload.filename,
                                         upload.file.read(), template, name=request.forms.getunicode('name'),
                                         folder=request.forms.getunicode('folder'), texture_class=texture_class,
-                                        new_material=document)
-            return json.dumps({"ok": True, "game_rel": gr, "custom_textures": custom})
+                                        new_material=document, verify=opening.verify if opening else None)
+            return json.dumps({"ok": True, "game_rel": gr, "custom_textures": custom,
+                               **material_edits.after_import(opening, document)})
         except Exception as e:
             return json.dumps({"ok": False, "error": str(e)})
 

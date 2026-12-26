@@ -2355,7 +2355,7 @@ async function matDyeOff(on) {
     // material parameter edits the Save button writes into the material JSON.
     const res = await api("/api/asset_opts", {
       project, method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ game_rel: editor.game_rel, opts: { dye_off: !!on } }),
+      body: JSON.stringify({ game_rel: editor.game_rel, opts: { dye_off: !!on }, edit_revision: editor.editRevision }),
     });
     if (res.ok && project === _activeProjectName) refreshSavedMaterial(editor);
     if (seq !== _matDyeOffSeq || matEditor !== editor || project !== _activeProjectName) return;
@@ -2366,7 +2366,9 @@ async function matDyeOff(on) {
       st.textContent = "Error: " + (res.error || "could not save");
       return;
     }
+    if (res.edit_revision) editor.editRevision = res.edit_revision;
     window.AtelierMaterialPair.changed(editor, 'The dye settings changed. Check the material again.');
+    if (res.partial) { st.textContent = res.warning; return; }
     st.textContent = on ? "Dyeing off — your painted BaseColor will ship as painted."
                         : "Dyeing on — your region colours apply again.";
   } catch (e) {
@@ -2474,6 +2476,7 @@ async function matCustomTextureUpload({ editor, slot, project }, file) {
   st.textContent = `Adding ${file.name} to ${slot}…`;
   const fd = new FormData();
   fd.append("game_rel", editor.game_rel);
+  if (editor.editRevision) fd.append("edit_revision", editor.editRevision);
   fd.append("slot", slot);
   fd.append("file", file);
   const stopWorking = editorWorking('material-overlay', current, 'saving', 'texture');
@@ -2485,10 +2488,12 @@ async function matCustomTextureUpload({ editor, slot, project }, file) {
   if (res.ok && project === _activeProjectName) refreshSavedMaterial(editor);
   if (!current()) return;
   if (!res.ok) { st.textContent = "Error: " + (res.error || "could not add the image"); return; }
+  if (res.edit_revision) editor.editRevision = res.edit_revision;
   editor.custom = res.custom_textures || {};
   window.AtelierMaterialPair.changed(editor, 'The texture assignment changed. Check the material again.');
   renderMatEditor();
   dyeRefresh(0);
+  if (res.partial) { st.textContent = res.warning; return; }
   const name = (editor.custom[slot] || {}).name || file.name;
   st.textContent = `${slot} now uses ${name}. It ships as a new texture when this material is exported.`;
   toast(`${slot}: using ${name}`, "success");

@@ -16,6 +16,7 @@ class Revision:
     key: str
     saved: bool
     intensity: dict | None
+    document_digest: str | None
 
     def verify(self):
         if revision(self.path).key != self.key:
@@ -39,7 +40,21 @@ def revision(game_rel):
             raise ValueError("Check this material's saved colour intensity settings.")
     record = [str(root), identity, game_rel, str(path) if path else None, document, split]
     digest = sha256(json.dumps(record, sort_keys=True, allow_nan=False).encode()).hexdigest()
-    return Revision(game_rel, digest, document is not None, split)
+    return Revision(game_rel, digest, document is not None, split, document[-1] if document else None)
+
+
+def after_import(opening, document):
+    """Advance the open draft only across its own first Colour ID or texture import."""
+    if opening is None or document is None:
+        return {}
+    try:
+        current = revision(opening.path)
+        expected = sha256(json.dumps(document, allow_nan=False).encode()).hexdigest()
+        if not opening.saved and current.document_digest == expected and current.intensity == opening.intensity:
+            return {"edit_revision": current.key}
+    except (OSError, ValueError, RuntimeError):
+        pass
+    return {"partial": True, "warning": "The option was saved. " + _CHANGED}
 
 
 def checked(game_rel, body):
