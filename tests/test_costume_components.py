@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -6,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from atelier import config, jobs, project_meta
+from atelier.asset_records import Asset, Snapshot
 from atelier.handlers import costume_components as costumes, meshstudio
 
 
@@ -722,6 +724,102 @@ class StockEvidence(unittest.TestCase):
                         for row in selected}
         self.enterContext(patch.object(meshstudio, '_stock_bindings', side_effect=self.preview.__getitem__))
         return selected
+
+    def project_snapshot(self):
+        self.enterContext(config.project_context(self.enterContext(TemporaryDirectory())))
+        self.entries = self.enterContext(patch('atelier.paths.skin_entries', return_value=[]))
+        self.enterContext(patch('atelier.import_server.available', return_value=True))
+        self.components = self.enterContext(patch.object(costumes, 'installed_components', return_value=[]))
+        self.enterContext(patch('atelier.asset_cache.by_name', return_value=None))
+        self.native = self.enterContext(patch('atelier.import_server.mesh_slots', return_value=None))
+        self.cached = self.enterContext(patch('atelier.handlers.texture.cached_work_base', return_value=None))
+        self.cooked = self.enterContext(patch.object(meshstudio, 'cooked_slots', return_value=[]))
+        for mesh in (BODY, BODY + '_Lobby'):
+            self.docs[mesh]['Imports'] += [
+                {'ObjectName': 'MI_Blue', 'ClassName': 'MaterialInstanceConstant', 'OuterIndex': -5},
+                {'ObjectName': '/Game/Marvel/' + self.paint, 'ClassName': 'Package'}]
+            self.slots[mesh][1]['pkg_idx'] = -4
+        result = self.read()
+        assets = tuple(Asset(path, 'Marvel/Content/Marvel/', 'hero.utoc', f'{i:016x}', 'a' * 64)
+                       for i, path in enumerate(result.dependencies, 1))
+        stock = Snapshot('b' * 64, '1046100', ('gameplay', 'lobby'), result.bindings, assets, (),
+                         'complete', result.issues)
+        self.fresh = self.enterContext(patch('atelier.asset_evidence.generation', return_value=stock.generation))
+        pair = tuple(row for row in result.bindings if row.slot_index == 0)
+        self.assertEqual(len(pair), 2)
+        self.assertTrue(all(row.confidence == 'verified' for row in pair))
+        return stock, pair
+
+    def test_complete_slots_are_not_extracted_twice_on_a_cold_project_check(self):
+        stock, pair = self.project_snapshot()
+        issues = costumes.project_issues(stock.skin_id, pair, stock=stock)
+        self.assertEqual([arg.args[0] for arg in self.native.call_args_list], [BODY, BODY + '_Lobby'])
+        self.cooked.assert_not_called()
+        self.assertFalse(issues)
+        self.assertEqual(self.components.call_count, 2)
+
+    def test_saved_or_native_layout_conflicts_take_precedence_over_the_snapshot(self):
+        stock, (left, _) = self.project_snapshot()
+        self.native.return_value = [dict(index=0, slot=left.slot, mi=self.paint, via='imports')]
+        self.assertTrue(costumes.project_issues(stock.skin_id, (left,), stock=stock))
+        self.cooked.assert_not_called()
+        self.native.return_value = None
+        self.cached.return_value = 'existing-work'
+        self.cooked.return_value = [dict(index=0, slot='MI_Other', mi=left.default, via='imports')]
+        self.assertTrue(costumes.project_issues(stock.skin_id, (left,), stock=stock))
+        self.cooked.assert_called_once_with(BODY)
+
+    def test_snapshot_cannot_bypass_actor_preview_visibility_or_project_checks(self):
+        stock, (left, _) = self.project_snapshot()
+        def check():
+            return costumes.project_issues(stock.skin_id, (left,), stock=stock)
+
+        self.assertFalse(check())
+        self.components.return_value = [dict(game_rel=BODY, materials=[self.paint])]
+        self.assertTrue(check())
+        self.components.return_value = []
+        self.entries.return_value = [(JADE + '/Materials/MI_Silk.uasset', 'hero.utoc')]
+        self.assertTrue(check())
+        self.entries.return_value = []
+        with patch.object(meshstudio, '_preview_material_override', return_value=self.paint):
+            self.assertTrue(check())
+        project_meta.set_asset_opts(config.get_import_root(), BODY,
+                                    {'hidden_sections': [dict(slot_index=0, slot_name='MI_Previous')]})
+        self.assertTrue(check())
+        project_meta.set_asset_opts(config.get_import_root(), BODY, {'hidden_sections': None})
+        self.assertFalse(check())
+        project_meta.set_asset_opts(config.get_import_root(), left.default, {'custom_textures': {'B': 'test'}})
+        self.assertTrue(check())
+        self.cooked.assert_not_called()
+
+    def test_unconfirmed_or_incomplete_defaults_keep_the_independent_reader(self):
+        stock, (left, _) = self.project_snapshot()
+        trim = stock.bindings[1]
+        for rows in ((left,), (left, replace(trim, via='name')), (left, replace(trim, proof=())),
+                     (left, replace(trim, slot_index=2)), (left, replace(trim, default='')),
+                     (left, replace(trim, actor=self.parent)), (left, replace(trim, component='Weapon1'))):
+            with self.subTest(rows=rows):
+                self.cooked.reset_mock()
+                result = costumes.project_issues(stock.skin_id, (left,), stock=replace(stock, bindings=rows))
+                self.assertTrue(result)
+                self.cooked.assert_called_once_with(BODY)
+
+    def test_live_lookup_drift_and_stale_or_mixed_snapshots_do_not_prove_project_slots(self):
+        stock, pair = self.project_snapshot()
+        for stale in (replace(stock, skin_id='1046001'), replace(stock, outcome='partial'),
+                      replace(stock, generation='c' * 64), replace(stock, forms=('gameplay',)),
+                      replace(stock, bindings=stock.bindings[1:])):
+            with self.subTest(stale=stale):
+                self.assertTrue(costumes.project_issues(stock.skin_id, pair, stock=stale))
+        key = self.first.lower() + '.uasset'
+        for wrong in ((self.first.upper() + '.uasset', 'hero.utoc', 'Marvel/Content/Marvel/'),
+                      (self.first + '.uasset', 'other.utoc', 'Marvel/Content/Marvel/'),
+                      (self.first + '.uasset', 'hero.utoc', 'Marvel/Plugins/')):
+            with self.subTest(wrong=wrong), patch.dict(self.lookup, {key: wrong}):
+                self.assertTrue(costumes.project_issues(stock.skin_id, pair, stock=stock))
+        with patch('atelier.import_server.mesh_slots', side_effect=jobs.Cancelled), self.assertRaises(jobs.Cancelled):
+            costumes.project_issues(stock.skin_id, pair, stock=stock)
+        self.cooked.assert_not_called()
 
     def test_project_hidden_and_stale_sections_are_scoped_to_the_selected_form_and_slot(self):
         left, right = self.selection()

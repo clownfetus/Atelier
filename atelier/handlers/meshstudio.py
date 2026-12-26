@@ -688,6 +688,7 @@ def stock_slot_layout(game_rel, base, document):
         entry = imports[-ref-1] if package else {}
         path = package[1] if package else ''
         proof = [f"{game_rel}.uexp@{material['pkg_off']}:Materials[{i}].MaterialInterface={ref}",
+                 f'{game_rel}.uexp:Materials.Num={len(materials)}',
                  f'{game_rel}:Exports[{export_index}].LODInfo.LODMaterialMap']
         if package:
             proof.append(f"{game_rel}:Imports[{-ref-1}]={entry.get('ObjectName')}")
@@ -1078,24 +1079,34 @@ def _afterglow_wrap(mesh, binding, arrays):
                         and not any(row[16:19]) for row in arrays))
 
 
-def _stock_bindings(game_rel):
+def _stock_bindings(game_rel, *, cooked_defaults=()):
     """Use installed slot identities without opening or exporting a preview mesh."""
     from atelier import import_server
 
-    slots = import_server.mesh_slots(game_rel) or cooked_slots(game_rel)
+    slots = import_server.mesh_slots(game_rel)
+    if not slots and cooked_defaults:
+        from atelier.handlers.texture import cached_work_base
+
+        # An existing work copy may disagree. Keep its normal freshness checks.
+        if not cached_work_base(game_rel):
+            slots = cooked_defaults
+    if not slots:
+        slots = cooked_slots(game_rel)
     return [{'key': str(slot['index']), 'slot_index': slot['index'], 'slot_name': slot['slot'],
              'game_rel': slot.get('mi'), 'mesh_game_rel': game_rel, 'mapping_via': slot.get('via'),
              'gameplay_tags': list(slot.get('gameplay_tags') or ())}
             for slot in slots]
 
 
-def material_bindings(skin_id, meshes, *, stock_slots=False):
+def material_bindings(skin_id, meshes, *, stock_slots=False, cooked_defaults=()):
     """Bind component overrides, mesh defaults and manually selected recolour materials."""
     from atelier.paths import skin_entries
     from atelier.handlers.meshvisibility import hidden_sections, is_saved
     from atelier.handlers.costume_components import future_foundation_source
     if not isinstance(meshes, list) or len(meshes) > 32:
         raise ValueError('Invalid model list')
+    if cooked_defaults and (not stock_slots or len(meshes) != 1):
+        raise ValueError('A checked slot table belongs to one installed mesh.')
     for record in meshes:
         if not isinstance(record, dict):
             raise ValueError('Invalid model identity')
@@ -1109,7 +1120,7 @@ def material_bindings(skin_id, meshes, *, stock_slots=False):
     from atelier.handlers.texture import prefetch_exact
     try:
         from atelier import import_server
-        if not import_server.available():
+        if not cooked_defaults and not import_server.available():
             prefetch_exact([record['game_rel'] for record in meshes])
     except jobs.Cancelled:
         raise
@@ -1128,7 +1139,10 @@ def material_bindings(skin_id, meshes, *, stock_slots=False):
         config.validate_game_rel(gr)
         requested = record.get('slots', [])
         try:
-            bindings = _stock_bindings(gr) if stock_slots else preview_bindings(gr, requested)
+            if cooked_defaults:
+                bindings = _stock_bindings(gr, cooked_defaults=cooked_defaults)
+            else:
+                bindings = _stock_bindings(gr) if stock_slots else preview_bindings(gr, requested)
         except jobs.Cancelled:
             raise
         except Exception as exc:

@@ -11,7 +11,7 @@ from subprocess import TimeoutExpired
 from tempfile import TemporaryDirectory
 
 from atelier import config, jobs
-from atelier.asset_records import Binding, Components, Issue
+from atelier.asset_records import Binding, Components, Issue, Snapshot
 from atelier.handlers import gallery_scene
 from atelier.unreal_refs import imported_package
 
@@ -710,12 +710,52 @@ def _same_slot(binding, slots):
                                              'preview_ability_weapon', 'hair_swap')))
 
 
-def project_issues(skin_id, bindings) -> tuple[Issue, ...]:
+def _cooked_defaults(stock, selected):
+    """Reuse only a complete table of indexed defaults for one installed occurrence.
+
+    Keep every slot, including hidden geometry and repeated materials. A selected
+    subset, a missing import or an override must use the regular reader instead.
+    """
+    if not stock or selected.kind != 'body':
+        return ()
+    rows = [row for row in stock.bindings if row.mesh == selected.mesh]
+    if not 0 < len(rows) <= 256:
+        return ()
+    count = f'{selected.mesh}.uexp:Materials.Num={len(rows)}'
+    defaults = []
+    for i, row in enumerate(rows):
+        if (row.form != selected.form or row.shape != selected.shape or row.actor != selected.actor
+                or row.component != selected.component or row.kind != selected.kind
+                or type(row.slot_index) is not int or row.slot_index != i or not row.slot
+                or not row.default or row.via != 'imports' or row.material != row.default or count not in row.proof):
+            return ()
+        defaults.append(dict(index=i, slot=row.slot, mi=row.default, via='imports'))
+    paths = {selected.actor, selected.mesh, *(row.default for row in rows)}
+    assets = [asset for asset in stock.assets if asset.path in paths]
+    if len(assets) != len(paths) or {asset.path for asset in assets} != paths:
+        return ()
+    current = _Stock()
+    for asset in assets:
+        if asset.mount != _MOUNT or asset.ext != '.uasset' or current.indexed(asset.path) != asset.container:
+            raise ValueError('The installed mesh or material package changed.')
+    return tuple(defaults)
+
+
+def project_issues(skin_id, bindings, *, stock: Snapshot | None = None) -> tuple[Issue, ...]:
     """Recheck only the selected occurrences in the caller's pinned project. Never cache the result."""
     from atelier.handlers import meshstudio, meshvisibility
     issues = []
     meshes, materials, layouts = {}, {}, {}
     recovery = 'Review the project changes or choose a single form.'
+    if stock is not None:
+        from atelier import asset_evidence
+        jobs.checkpoint()
+        bindings = tuple(bindings)
+        if (not isinstance(stock, Snapshot) or stock.skin_id != skin_id or stock.outcome != 'complete'
+                or stock.generation != asset_evidence.generation()
+                or any(row.form not in stock.forms or not any(row is item for item in stock.bindings)
+                       for row in bindings)):
+            return (Issue('project_stale', skin_id, 'The installed slots have changed.', _RETRY),)
     for binding in bindings:
         jobs.checkpoint()
         path, mesh = binding.material, binding.mesh
@@ -739,8 +779,13 @@ def project_issues(skin_id, bindings) -> tuple[Issue, ...]:
                 record = {'game_rel': mesh}
                 if binding.form == 'lobby':
                     record['lobby_shape'] = binding.shape
+                # Only this server-side check can pass defaults. Never read
+                # them from a preview record supplied by a client.
+                kwargs = {'stock_slots': True}
+                if defaults := _cooked_defaults(stock, binding):
+                    kwargs['cooked_defaults'] = defaults
                 layouts[key] = (meshvisibility.hidden_sections(mesh),
-                                tuple(meshstudio.material_bindings(skin_id, [record], stock_slots=True)))
+                                tuple(meshstudio.material_bindings(skin_id, [record], **kwargs)))
             hidden, slots = layouts[key]
             if any(row.get('slot_index') == binding.slot_index for row in hidden):
                 issues.append(Issue('project_hidden', mesh, f'{binding.slot} is hidden or its visibility is stale.',
