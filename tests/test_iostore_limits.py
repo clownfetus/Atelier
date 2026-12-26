@@ -1,9 +1,11 @@
 """Small, synthetic IoStore records exercise the reader's allocation boundaries."""
+import gc
 from pathlib import Path
 import struct
 import sys
 import tempfile
 import unittest
+import weakref
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -33,6 +35,30 @@ class Limits(unittest.TestCase):
         self.assertEqual(io.parse_dir_index(toc), [("../../../Mesh/A", 0)])
         self.assertEqual(io.read_chunk(toc, self.data, 0), b"abcde")
         self.assertEqual(io.read_chunk_tail(toc, self.data, 0, 2), b"de")
+
+    def test_directory_walk_releases_the_container_without_waiting_for_cyclic_gc(self):
+        # A material or export review may read the same large directory many times.
+        broken = _wstr("") + struct.pack("<7I", 1, INV, 0, INV, INV, 0, 0)
+
+        def observe(directory):
+            toc = self.container(directory)
+            if directory is None:
+                self.assertEqual(io.parse_dir_index(toc), [("../../../Mesh/A", 0)])
+            else:
+                with self.assertRaisesRegex(ValueError, 'repeated IoStore directory link'):
+                    io.parse_dir_index(toc)
+            return weakref.ref(toc)
+
+        running = gc.isenabled()
+        gc.disable()
+        try:
+            for directory in (None, broken):
+                with self.subTest(valid=directory is None):
+                    refs = [observe(directory) for _ in range(8)]
+                    self.assertEqual(sum(ref() is not None for ref in refs), 0)
+        finally:
+            if running:
+                gc.enable()
 
     def test_bounds_before_materialising_tables(self):
         with patch.object(io, "MAX_TOC_BYTES", 145, create=True), self.assertRaises(ValueError):
