@@ -877,7 +877,9 @@ def replace_material(game_rel, source_game_rel, *, verify=None, before_publish=N
     _require_material_owner(donor, source)
     _check_replacement_parents(donor, source, target)
     d = _replacement_document(target, original, source, donor)
-    return _publish_replacement(target, d, before, verify, before_publish)
+    params = _parameters(d)
+    _publish_replacement(target, d, before, verify=verify, before_publish=before_publish)
+    return params
 
 
 def _replacement_snapshot(game_rel):
@@ -891,7 +893,7 @@ def _replacement_snapshot(game_rel):
     return root, change, meta
 
 
-def _publish_replacement(game_rel, d, before, verify, before_publish):
+def _publish_replacement(game_rel, d, before, *, verify=None, before_publish=None):
     """Replace the document and clear incompatible options in one recoverable transaction."""
     from atelier import project_meta
     root, change, meta = before
@@ -909,7 +911,7 @@ def _publish_replacement(game_rel, d, before, verify, before_publish):
     if before_publish is not None:
         before_publish(game_rel, None, [change])
     _publish_document(root, game_rel, change, metadata=meta, verify=verify)
-    return _parameters(change["data"])
+
 
 def export_texture_links(game_rel):
     """Return exact saved texture dependencies, without extracting or editing a material."""
@@ -1160,7 +1162,9 @@ def reset_material(game_rel, *, verify=None, before_publish=None):
     """Read pristine data before replacing saved edits; extraction failure preserves the project."""
     before = _replacement_snapshot(game_rel)
     d = _original_document(game_rel)
-    return _publish_replacement(game_rel, d, before, verify, before_publish)
+    params = _parameters(d)
+    _publish_replacement(game_rel, d, before, verify=verify, before_publish=before_publish)
+    return params
 
 def _compile_material(document, json_path, compiled, mapping):
     with open(json_path, "w", encoding="utf-8") as stream:
