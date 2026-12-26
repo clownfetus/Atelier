@@ -11,6 +11,7 @@ def check_hair_forms(tab, report, checks):
     cut = donor.replace('1015800','1015001')
     joined = donor.replace('1015800','1015300')
     previews, accepted = [], []
+    reason = 'The donor is missing hair geometry at LOD 2.'
 
     def choices(route):
         body = route.request.post_data_json
@@ -20,6 +21,9 @@ def check_hair_forms(tab, report, checks):
             return route.fulfill(json={'ok':True, 'form':'Gameplay', 'target_label':'1015001', 'checked':3, 'candidates':[]})
         if suffix and len(accepted) == 4 and body['preferred'] == donor+suffix:
             return route.fulfill(json={'ok':False, 'error':'This Lobby body already has a model edit.'})
+        if suffix and len(accepted) == 5 and body['preferred'] == donor+suffix:
+            return route.fulfill(json={'ok':True, 'form':'Lobby', 'target_label':'1015502',
+                'checked':2, 'reason':reason, 'candidates':[{'label':'1015001', 'game_rel':cut+suffix}]})
         if suffix:
             assert body['preferred'] == previews[-1][1]+suffix
             assert body['parts'] == previews[-1][2]
@@ -57,7 +61,7 @@ def check_hair_forms(tab, report, checks):
     dialog = tab.locator('#mesh-edit-overlay.active')
     confirm = dialog.get_by_role('checkbox', name='I checked the fit against the face and shoulders.')
     use = dialog.get_by_role('button', name='Use hair swap')
-    for action in ('cancel', 'save', 'blocked'):
+    for action in ('cancel', 'save', 'blocked', 'other-donors'):
         tab.evaluate("""path => {
             window.hairChanges = [];
             AtelierMeshEdit.open({game_rel:path},{preserveViewport:true,hairSwap:true,
@@ -79,11 +83,12 @@ def check_hair_forms(tab, report, checks):
         if action == 'cancel':
             tab.screenshot(path=str(report/'hair-gameplay-review.png'))
         use.click()
-        if action == 'blocked':
-            dialog.get_by_text('This Lobby body already has a model edit.', exact=True).wait_for()
+        if action in ('blocked', 'other-donors'):
+            text = 'This Lobby body already has a model edit.' if action == 'blocked' else reason
+            dialog.get_by_text(text, exact=True).wait_for(timeout=5000)
             assert 'Gameplay' in dialog.locator('#mesh-edit-status').inner_text()
             assert 'saved' in dialog.locator('#mesh-edit-status').inner_text()
-            assert previews[-1] == (target,donor,None) and accepted[-1] == 'trial-6'
+            assert previews[-1] == (target,donor,None) and accepted[-1] == ('trial-6' if action == 'blocked' else 'trial-7')
             assert tab.evaluate('window.hairChanges') == [target]
             assert use.is_hidden()
             tab.keyboard.press('Escape')
@@ -149,6 +154,7 @@ def check_hair_forms(tab, report, checks):
     tab.set_viewport_size(original)
     checks.append('The picker labels main cuts, submits their checked parts and clears old options on an empty form.')
     checks.append('Lobby uses the same donor and a separate review. Cancelling or blocking Lobby keeps the Gameplay save.')
+    checks.append('When a preferred style fails and alternatives exist, the chooser retains the exact LOD constraint.')
 
 
 def has_border_of_at_least(locator, px):

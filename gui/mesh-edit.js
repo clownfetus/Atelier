@@ -356,7 +356,7 @@
       refreshHairButton();
       if(returnContext.hairSwap && document.activeElement===panel)donorList.focus();
       if(preferred){
-        if(!donorList.value)throw Error('This style no longer fits this form. Choose another style.');
+        if(!donorList.value)throw Error(result.reason || 'This style no longer fits this form. Choose another style.');
         await replace([],null,null,preferred,parts);
       }
     }catch(error){
