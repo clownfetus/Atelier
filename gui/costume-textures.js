@@ -128,6 +128,7 @@
     const rows = state.rows.filter(row => (!shared || isShared(row)) && (!query ||
       [row.path, ...row.roles, ...row.materials].some(text => text.toLocaleLowerCase().includes(query))));
     at('list').replaceChildren();
+    window.AtelierReviewTables.appendIssues(at('list'), state.issues);
     if (!rows.length) {
       at('status').textContent = (query || shared) && state.rows.length ? 'No textures match those filters.'
         : 'No texture links could be verified for this view. Try the other view, or check the game mapping in Settings.';
@@ -204,6 +205,7 @@
     current.rows = null;
     if (current.views.has(view)) {
       const data = current.views.get(view);
+      current.issues = data.issues;
       current.rows = data.textures;
       current.partial = data.partial;
       render();
@@ -217,7 +219,8 @@
       const data = await response.json();
       if (current !== state || controller.signal.aborted || !dialog.open) return;
       if (!response.ok || !data.ok || !Array.isArray(data.textures)) throw Error(data.error || 'Could not read costume textures.');
-      current.views.set(view, data);
+      if (!data.partial) current.views.set(view, data);
+      current.issues = data.issues;
       current.rows = data.textures;
       current.partial = data.partial;
       render();

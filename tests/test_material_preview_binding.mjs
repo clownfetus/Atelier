@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {isolatedMaterialSection, reviewedBinding} from '../gui/assembly-data.js';
+import {isolatedMaterialSection, reviewedBinding, reviewedSections} from '../gui/assembly-data.js';
 const mesh = 'Characters/Fixture/SK_Model';
 const game_rel = 'Characters/Fixture/MI_Exact';
 const info = {game_rel, mapping_via:'imports', mesh_game_rel:mesh, slot_index:1, slot_name:'Body',
@@ -15,6 +15,8 @@ test('an unpicked review cannot choose the first of two visible groups', () => {
   const resolve = (sections, edit={}) => reviewedBinding(sections, {Exact:info}, {...target, ...edit});
   assert.equal(resolve([section]).section, section);
   assert.equal(resolve([section, extra]), null);
+  assert.deepEqual(reviewedSections([section, extra], {Exact:info}, target).map(x => x.section.id), ['one','two']);
+  assert.equal(reviewedSections([section, extra], {Exact:info}, {...target,slotIndex:3}).length, 0);
   assert.equal(resolve([extra, section]), null);
   assert.equal(resolve([section, {...extra, material:{visible:false}}]).section, section);
   assert.equal(resolve([section], {slotIndex:2}), null);

@@ -887,7 +887,9 @@ def run_library_workflow_checks(page, context, url, report, checks):
 
         def used_textures(route):
             assert parse_qs(urlsplit(route.request.url).query)['skin_id'] == ['1028500']
-            route.fulfill(json={'ok': True, 'partial': False, 'textures': [
+            issue = dict(path='Meshes/SK_Unreadable', code='mesh_layout', reason='Slots could not be read.',
+                         recovery='Review this mesh in Model Studio.')
+            route.fulfill(json={'ok': True, 'partial': True, 'issues': [issue], 'textures': [
                 {'path': shared, 'group': 'Body', 'roles': ['Base colour'], 'materials': ['MI_1028500_Body'], 'shared': True},
                 {'path': local, 'group': 'Head', 'roles': ['Base colour'], 'materials': ['MI_1028500_Head'], 'shared': False},
                 {'path': cube, 'group': 'Equipment', 'roles': ['CubeMap'], 'materials': ['MI_Reflections'], 'shared': True, 'library_link': False},
@@ -902,6 +904,11 @@ def run_library_workflow_checks(page, context, url, report, checks):
         dialog = target.get_by_role('dialog', name='Textures used by this costume', exact=True)
         head = dialog.get_by_role('heading', name='Head', exact=True)
         head.wait_for()
+        problems = dialog.locator('.coverage-issues')
+        problems.locator('summary').click()
+        assert 'Review this mesh in Model Studio.' in problems.inner_text()
+        assert 'Meshes/SK_Unreadable' in problems.inner_text()
+        problems.locator('summary').click()
         dialog.get_by_role('heading', name='Ability equipment', exact=True).wait_for()
         dialog.get_by_text('Not editable in Atelier', exact=True).wait_for()
         assert not dialog.get_by_role('button', name='Open Circus_Maximus in Library, shared texture').count()

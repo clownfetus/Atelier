@@ -124,6 +124,17 @@ class PairCoverage(unittest.TestCase):
         self.assertEqual((row['status'], row['pair_decision']['action']), ('unknown', 'block'))
         self.assertFalse(row['pair_decision']['target'])
 
+    def test_partial_issues_retain_the_form_path_and_recovery(self):
+        issues = []
+        for view, side in zip(('gameplay', 'lobby'), self.sides):
+            issue = dict(code='mesh_layout', path=side['slots'][0]['mesh'],
+                         reason='The material slots could not be read.', recovery='Check the installed files.')
+            side.update(partial=True, issues=[issue])
+            issues.append(dict(issue, view=view))
+        result = coverage(self.skin)
+        self.assertEqual(result['partial'], ['gameplay', 'lobby'])
+        self.assertEqual(result.get('issues'), issues)
+
     def test_partial_and_missing_are_separate_and_do_not_start_stock_inspection(self):
         self.sides[1]['slots'] = []
         for partial, status in ((True, 'unknown'), (False, 'missing')):

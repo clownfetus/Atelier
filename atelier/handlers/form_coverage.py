@@ -122,5 +122,9 @@ def coverage(skin):
         jobs.progress('Checking ' + side.title() + ' surfaces…', i, 2)
         sides.append(costume_textures.find(skin, side, project_slots=True))
     result = compare(*sides, edits)
+    issues = [dict(issue, view=view) for view, side in zip(('gameplay', 'lobby'), sides)
+              for issue in side.get('issues', ())]
+    if issues:
+        result['issues'] = issues
     _material_decisions(skin, result['rows'])
     return dict(ok=True, skin_id=skin, **result)

@@ -37,9 +37,9 @@ export function libraryBinding(section, info, texture = null) {
     gameRel:texture?.game_rel || info.game_rel, fileType:texture ? 'texture' : 'material'};
 }
 
-// Review links specify a slot without a mesh hit. Resolve only one visible group.
-export function reviewedBinding(sections, data, target) {
-  let result = null;
+// A reviewed slot may be drawn by several independent groups.
+export function reviewedSections(sections, data, target) {
+  const matches = [];
   for (const section of sections) {
     if (section.mesh_game_rel !== target.mesh) continue;
     const info = data[section.name];
@@ -50,10 +50,14 @@ export function reviewedBinding(sections, data, target) {
     const actual = libraryBinding(section, info, source || null);
     if (!actual || actual.material !== target.material || actual.gameRel !== target.gameRel ||
         actual.fileType !== target.fileType || actual.textureSlot !== (target.textureSlot ?? null)) continue;
-    if (result) return null;
-    result = {section, source};
+    matches.push({section, source});
   }
-  return result;
+  return matches;
+}
+
+export function reviewedBinding(sections, data, target) {
+  const matches = reviewedSections(sections, data, target);
+  return matches.length === 1 ? matches[0] : null;
 }
 
 export function relatedMaterials(data, path) {

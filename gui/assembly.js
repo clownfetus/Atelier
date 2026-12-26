@@ -1,4 +1,4 @@
-import {assetKey, verifiedBinding, bindingNotice, boundTextures, libraryBinding, reviewedBinding, relatedMaterials, textureUsers, modelSections, hitSection, isolatedMaterialSection} from './assembly-data.js';
+import {assetKey, verifiedBinding, bindingNotice, boundTextures, libraryBinding, reviewedBinding, reviewedSections, relatedMaterials, textureUsers, modelSections, hitSection, isolatedMaterialSection} from './assembly-data.js';
 import {drawWorklight, worklightTarget} from './assembly-worklight.js';
 import {createCostumeEffects} from './assembly-effects.js';
 
@@ -22,6 +22,7 @@ export function createAssemblyView(api) {
   const box = $('viewport-box'), body = $('viewport-body'), stage = $('viewport-stage');
   const panels = $('viewport-panels'), materialBrowse = $('assembly-material-browse');
   let active = false, sections = [], surface = null, texture = null, lastMaterial = null;
+  let pendingReview = null;
   let candidateMaterial = null;
   let query = '', effectsKey = '', effectsRequest = null, effectResults = new Map(), materialFocus = false;
   let thumbnails = new Map(), thumbPending = new Map(), thumbQueue = [], thumbReaders = 0, thumbGeneration = 0;
@@ -177,7 +178,18 @@ export function createAssemblyView(api) {
     list.replaceChildren();
     const groups = new Map();
     let matches = 0;
+    if (pendingReview) {
+      const prompt = make('p', 'Choose a section for ' + pendingReview.target.slot + '.', 'assembly-empty');
+      prompt.setAttribute('role', 'status');
+      prompt.id = 'assembly-review-choice';
+      list.append(prompt, button('Show all sections', () => {
+        pendingReview = null;
+        renderGeometry();
+        $('assembly-search').focus();
+      }, 'btn'));
+    }
     for (const section of sections) {
+      if (pendingReview && !pendingReview.ids.has(section.id)) continue;
       if (query && ![api.label(section.name), api.group(section.name), section.object.name,
         section.owner.name, section.mesh_game_rel, data[section.name]?.slot_name, data[section.name]?.game_rel]
         .some(value => surfaceKey(value).includes(query))) continue;
@@ -185,13 +197,14 @@ export function createAssemblyView(api) {
       if (!groups.has(section.owner)) groups.set(section.owner, []);
       groups.get(section.owner).push(section);
     }
-    $('assembly-section-count').textContent = query ? `${matches} of ${sections.length}` : String(sections.length);
+    $('assembly-section-count').textContent = query || pendingReview ? `${matches} of ${sections.length}` : String(sections.length);
     for (const [owner, entries] of groups) {
       const heading = make('div', null, 'assembly-mesh-heading');
       heading.append(make('span', owner.kind === 'weapon' ? 'Held weapon' : 'Mesh'), make('strong', owner.name));
       heading.title = entries[0].mesh_game_rel; list.append(heading);
       for (const section of entries) {
-        const row = button('', event => choose(section, event.isTrusted), 'assembly-section');
+        const review = pendingReview;
+        const row = button('', event => review ? chooseReviewed(section, review) : choose(section, event.isTrusted), 'assembly-section');
         row.dataset.section = section.id; row.dataset.material = section.name;
         const isPicked = picked?.id === section.id && selected === section.name;
         row.setAttribute('aria-pressed', String(isPicked));
@@ -202,6 +215,12 @@ export function createAssemblyView(api) {
         const number = String(sections.indexOf(section)+1).padStart(2,'0');
         row.append(dot, name, pieceLabel('small', number, isPicked ? 'mesh' : ''));
         row.title = `${section.owner.name} · Preview section ${section.groupIndex + 1} · ${info?.slot_name || section.name}`;
+        if (review) {
+          name.textContent = section.object.name || api.label(section.name);
+          if (section.object.name) row.title = section.object.name + ' · ' + row.title;
+          row.setAttribute('aria-describedby', 'assembly-review-choice');
+          row.setAttribute('aria-label', row.title + ' · ' + number);
+        }
         row.classList.toggle('is-hidden', !section.material.visible);
         list.append(row);
         if (focused === section.id) row.focus({preventScroll:true});
@@ -577,8 +596,39 @@ export function createAssemblyView(api) {
   }
 
   function resolveReviewedSlot(target) {
-    const {objects, metadata, data} = api.state();
-    return reviewedBinding(modelSections(objects, metadata), data, target);
+    pendingReview = null;
+    const {objects, metadata, data, project} = api.state();
+    const matches = reviewedSections(modelSections(objects, metadata), data, target);
+    if (matches.length <= 1) return matches[0] || null;
+    return {target, project, ids:new Set(matches.map(item => item.section.id))};
+  }
+
+  function offerReviewedSections(review) {
+    pendingReview = review;
+    surface = texture = cueSurface = null;
+    query = $('assembly-search').value = '';
+    selectSidebarTab(geometryTab);
+    if (compactSidebar.matches) compactSidebarOpen = true;
+    else geometryCollapsed = false;
+    setPanelsVisible(true);
+    layout(); sync();
+    $('assembly-sections').querySelector('.assembly-section')?.focus();
+  }
+
+  function chooseReviewed(section, review) {
+    const {objects, metadata, data, project, loading} = api.state();
+    if (loading || review !== pendingReview || project !== review.project) return;
+    const exact = modelSections(objects, metadata).filter(item =>
+      item.id === section.id && item.object === section.object && review.ids.has(item.id));
+    const binding = reviewedBinding(exact, data, review.target);
+    pendingReview = null;
+    if (!binding || api.canSelectMaterial?.(section.name) === false) {
+      sync();
+      window.toast?.('This section changed. Refresh the review.', 'warning');
+      return;
+    }
+    if (compactSidebar.matches) { compactSidebarOpen = false; layout(); }
+    restoreLibraryBinding(binding)().focus({preventScroll:true});
   }
 
   function sameLibraryBinding(actual, target) {
@@ -945,7 +995,7 @@ export function createAssemblyView(api) {
   }
   shortStudio.addEventListener('change', () => { if (active && shelfChoice === null) { layout(); renderTextures(true); } });
   compactSidebar.addEventListener('change', () => { compactSidebarOpen = false; if (active) layout(); });
-  $('assembly-search').addEventListener('input', event => { query = surfaceKey(event.target.value); renderGeometry(); updateRelationships(); });
+  $('assembly-search').addEventListener('input', event => { pendingReview = null; query = surfaceKey(event.target.value); renderGeometry(); updateRelationships(); });
   $('assembly-geometry-collapse').addEventListener('click', () => {
     if (compactSidebar.matches) compactSidebarOpen = false;
     else geometryCollapsed = true;
@@ -991,10 +1041,11 @@ export function createAssemblyView(api) {
     if (!value) costumeEffects.clear();
     active = !!value; box.classList.toggle('is-assembly', active);
     geometry.hidden = shelf.hidden = context.hidden = resourceResize.hidden = selection.hidden = focusPanel.hidden = materialBrowse.hidden = !active;
-    if (!active) { restoreIsolation(); stage.removeAttribute('data-surface-isolated'); clearSurfaceLabel(); returnedBinding = null; updateReturnedFile(); clearLink(); clearThumbnailWork(); effectsRequest?.abort(); effectsRequest = null; api.highlight(null); }
+    if (!active) { pendingReview = null; restoreIsolation(); stage.removeAttribute('data-surface-isolated'); clearSurfaceLabel(); returnedBinding = null; updateReturnedFile(); clearLink(); clearThumbnailWork(); effectsRequest?.abort(); effectsRequest = null; api.highlight(null); }
     else { shelfSignature = ''; layout(); sync(); }
   }
   function reset() {
+    pendingReview = null;
     clearSurfaceLabel();
     returnedBinding = null; updateReturnedFile();
     surface = texture = cueSurface = null; materialFocus = false; lastMaterial = null; sections = []; effectsKey = ''; effectResults.clear();
@@ -1023,7 +1074,8 @@ export function createAssemblyView(api) {
   window.addEventListener('atelier:project-assets', schedule);
   window.addEventListener('pagehide', () => { reset(); cancelAnimationFrame(syncFrame); });
   setActive(false);
-  return {setActive, setPanelsVisible, sync:schedule, syncIsolation, restoreIsolation, reset, canEditCandidate, resolveLibraryBinding, resolveReviewedSlot, lookRow, restoreLibraryBinding, clearWorklight:clearLink, clearSurfaceLabel, surfacePicked(hit) {
+  return {setActive, setPanelsVisible, sync:schedule, syncIsolation, restoreIsolation, reset, canEditCandidate, resolveLibraryBinding, resolveReviewedSlot, offerReviewedSections, lookRow, restoreLibraryBinding, clearWorklight:clearLink, clearSurfaceLabel, surfacePicked(hit) {
+    pendingReview = null;
     clearLink(); clearSurfaceLabel();
     if (hit.point) labelHit = hit;
     surface = hit; texture = null; materialFocus = false; lastMaterial = hit.name;
@@ -1034,6 +1086,7 @@ export function createAssemblyView(api) {
   },
     invalidateReferences() {costumeEffects.clear();effectsRequest?.abort();effectsRequest=null;effectResults.clear();schedule();},
     clearPickedSurface() {
+      pendingReview = null;
       surface = cueSurface = null;
       returnedBinding = null;
       clearLink(); clearSurfaceLabel();

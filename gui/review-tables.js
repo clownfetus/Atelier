@@ -8,6 +8,21 @@
     return node;
   }
 
+  function appendIssues(host, issues) {
+    if (!Array.isArray(issues) || !issues.length) return;
+    const details = el('details', undefined, 'coverage-issues');
+    details.append(el('summary', 'Unverified links (' + issues.length + ')'));
+    const list = el('ul');
+    for (const issue of issues) {
+      const scope = issue.view === 'lobby' ? 'Lobby · ' : issue.view === 'gameplay' ? 'Gameplay · ' : '';
+      const item = el('li', scope + issue.reason);
+      item.append(el('small', issue.path), el('small', issue.recovery));
+      list.append(item);
+    }
+    details.append(list);
+    host.append(details);
+  }
+
   function reviewTable(label, headings) {
     const region = el('div', undefined, 'review-table-scroll');
     region.setAttribute('role', 'region');
@@ -176,6 +191,7 @@
         ' on this costume. Choose a binding to inspect it in Assembly.' : 'No edited surface could be verified for this costume.';
       if (data.partial.length) status.append(' Some '+data.partial.map(v=>v==='lobby'?'Lobby':'Gameplay').join(' and ')+' links are unknown.');
       if (seen.size) host.append(grid.region);
+      appendIssues(host, data.issues);
       if (data.unmatched.length) {
         const other = el('details');
         other.append(el('summary','Other or unresolved edits ('+data.unmatched.length+')'));
@@ -218,5 +234,5 @@
     return details;
   }
 
-  window.AtelierReviewTables = {profiles, coverage};
+  window.AtelierReviewTables = {profiles, coverage, appendIssues};
 })();

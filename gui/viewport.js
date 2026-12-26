@@ -3837,6 +3837,17 @@ async function openReviewedSlot(project, skin, target, guided = false, title = s
     if (!inScene() || gen !== generation || hasPendingEdits()) return false;
     const binding = assembly.resolveReviewedSlot(target);
     if (!binding) throw Error('This exact slot is no longer visible or its binding changed. Refresh the review.');
+    if (binding.ids) {
+      surfaceIsolation.clear();
+      selection.clear();
+      selectedMaterial = null;
+      configureInspector(false);
+      assembly.setActive(true);
+      buildPanel();
+      assembly.offerReviewedSections(binding);
+      requestAnimationFrame(onResize);
+      return true;
+    }
     configureInspector(guided);
     assembly.setActive(!guided);
     buildPanel();
