@@ -106,6 +106,31 @@ def main():
         routes.shutdown(5)
 
 
+def compare_skin(part, source, nearest=None):
+    """Check every decoded influence, including the decoder's local-zero padding."""
+    assert part['bonemap'] == source['bonemap']
+    actual, expected = np.asarray(part['weight']), np.asarray(source['weight'])
+    assert actual.shape == np.shape(part['global_idx'])
+    assert expected.shape == np.shape(source['global_idx'])
+    for field in ('weight', 'global_idx'):
+        observed, wanted = np.asarray(part[field]), np.asarray(source[field])
+        if nearest is not None:
+            wanted = wanted[nearest]
+        if observed.shape != wanted.shape:
+            # A variable LOD is padded to the largest count anywhere in that LOD
+            # (at least eight). Replacing the widest vertex can change this even
+            # for untouched sections. Only the exact decoder fill is permissible.
+            assert observed.ndim == wanted.ndim == 2 and len(observed) == len(wanted)
+            a, b = observed.shape[1], wanted.shape[1]
+            assert min(a, b) >= 8
+            fill = source['bonemap'][0] if field == 'global_idx' else 0
+            if a < b:
+                observed = np.pad(observed, ((0, 0), (0, b - a)), constant_values=fill)
+            else:
+                wanted = np.pad(wanted, ((0, 0), (0, a - b)), constant_values=fill)
+        np.testing.assert_array_equal(observed, wanted)
+
+
 def compare_geometry(original, donor, cooked, selected, record, fit):
     """Match every reopened section to its original or selected donor geometry."""
     from atelier.handlers import hair_swap as hair, hair_strands
@@ -161,8 +186,7 @@ def compare_geometry(original, donor, cooked, selected, record, fit):
                     assert parts[index]['mat'] == len(original.model.materials)
                 extra[index] = incoming
                 nearest = cKDTree(anchor['positions']).query(incoming['positions'])[1]
-                for field in ('global_idx', 'weight'):
-                    np.testing.assert_array_equal(parts[index][field], anchor[field][nearest])
+                compare_skin(parts[index], anchor, nearest)
                 anchor = parts[index]
         for key, outline, field in [('strands', False, 'strand'), ('outline', True, 'rim')]:
             if not any(part.startswith('hair-') for part in selected) and key not in selected:
@@ -196,8 +220,7 @@ def compare_geometry(original, donor, cooked, selected, record, fit):
                 extra[index] = detail
                 if added and original.scalp_masks:
                     nearest = cKDTree(anchor['positions']).query(detail['positions'])[1]
-                    for attr in ('global_idx', 'weight'):
-                        np.testing.assert_array_equal(parts[index][attr], anchor[attr][nearest])
+                    compare_skin(parts[index], anchor, nearest)
                 count_key = 'outline_triangles' if outline else 'strand_triangles'
                 assert len(parts[index]['triangles']) == fit['validation'][count_key][i]
                 if added:
@@ -238,14 +261,12 @@ def compare_geometry(original, donor, cooked, selected, record, fit):
                         assert np.median(near) <= 4 and np.max(near) <= 15
                 else:
                     assert np.median(distance) <= 8 and np.max(distance) <= 40
-                for field in ('global_idx', 'weight'):
-                    np.testing.assert_array_equal(part[field], anchor[field][nearest])
+                compare_skin(part, anchor, nearest)
             if j >= len(target_parts):
                 continue
             assert part['bonemap'] == target_parts[j]['bonemap']
             if j not in replacements:
-                np.testing.assert_array_equal(part['weight'], source['weight'])
-                np.testing.assert_array_equal(part['global_idx'], source['global_idx'])
+                compare_skin(part, source)
 
 
 if __name__ == '__main__':

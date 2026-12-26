@@ -105,6 +105,39 @@ class StormPair(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Dependency missing'):
             pair.check_response('install_mod', {'ok': False, 'error': 'Dependency missing'})
 
+    def test_reopened_skin_rows_distinguish_padding_from_a_lost_influence(self):
+        import numpy as np
+        # A replacement can remove the only ten-influence vertex in a variable LOD.
+        # The reader decodes local padding to the first section bone, here bone 7.
+        def part(width):
+            indices = np.full((3, width), 7, np.uint16)
+            weights = np.zeros((3, width), np.float32)
+            weights[:, 0] = 1
+            indices[1, 0] = 9
+            return dict(global_idx=indices, weight=weights, bonemap=[7, 9])
+
+        original = part(10)
+        for width in (8, 9, 10, 11):
+            with self.subTest(width=width):
+                actual = part(width)
+                single.compare_skin(actual, original)
+                single.compare_skin(original, actual, np.arange(3))
+                for field in ('weight', 'global_idx'):
+                    actual[field][-1, -1] += 1
+                    with self.assertRaises(AssertionError):
+                        single.compare_skin(actual, original)
+                    with self.assertRaises(AssertionError):
+                        single.compare_skin(original, actual)
+                    actual[field][-1, -1] -= 1
+                with self.assertRaises(AssertionError):
+                    single.compare_skin(actual, original, np.zeros(3, dtype=int))
+        with self.assertRaises(AssertionError):
+            single.compare_skin(part(7), original)
+        with self.assertRaises(AssertionError):
+            single.compare_skin(dict(part(9), bonemap=[7, 10]), original)
+        with self.assertRaises(AssertionError):
+            single.compare_skin(dict(part(9), weight=part(10)['weight']), original)
+
     def test_reopened_geometry_is_compared_to_the_donor_and_original(self):
         from atelier.handlers import hair_swap
         import numpy as np
