@@ -10,7 +10,7 @@ from io import BytesIO
 import json
 from pathlib import Path
 import time
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from PIL import Image
 from playwright.sync_api import sync_playwright
@@ -21,7 +21,7 @@ HOOK = r'''
 const assemblyNativeLoad=loader.loadAsync.bind(loader);let assemblyNativeLoads=0;
 loader.loadAsync=async(...args)=>{assemblyNativeLoads++;return assemblyNativeLoad(...args);};
 window.__assemblyReal={
- ready:()=>!modelLoading&&!materialTask&&!animation.loading()&&!connectedEditorPending&&!!objects.length,
+ ready:()=>!!animation&&!!inspection&&!modelLoading&&!materialTask&&!animation.loading()&&!connectedEditorPending&&!!objects.length,
  rest(){const control=document.getElementById('viewport-animation');control.value='';control.dispatchEvent(new Event('change'));},
  state(){const hit=assembly?.selectedSurface();return {
   project:viewportProject,selected:selectedMaterial,info:matData[selectedMaterial],
@@ -94,7 +94,7 @@ def main():
         page.on('pageerror',lambda error:result['page_errors'].append(str(error)))
         def response_received(response):
             if response.status>=400 and any('/api/'+name in response.url for name in ('model_gltf','skin_materials','texture_png','assembly_thumbnail','material_save')):
-                result['asset_errors'].append({'url':response.url,'status':response.status})
+                result['asset_errors'].append({'path':urlsplit(response.url).path,'status':response.status})
         page.on('response',response_received)
         page.route('**/static/viewport.js',lambda route:route.fulfill(body=(ROOT/'gui/viewport.js').read_text(encoding='utf-8')+HOOK,content_type='text/javascript'))
         def inspect_hook(route):
