@@ -1,5 +1,6 @@
 """Synthetic stock directory and publication checks at the paired-save boundary."""
 import os
+from hashlib import sha256
 from pathlib import Path
 import threading
 import unittest
@@ -7,7 +8,7 @@ from unittest.mock import patch
 
 import test_asset_integration_safety as boundary
 from test_asset_integration_safety import asset_evidence, material_pairing, stock
-from atelier import jobs, material_owners
+from atelier import index, jobs, material_owners
 from atelier.handlers import costume_components
 
 
@@ -89,6 +90,30 @@ class Publication(unittest.TestCase):
         with self.during_publication(change):
             self.assertEqual(self.snapshot().outcome, 'stale')
         self.assertFalse(self.target.exists())
+
+    def test_missing_change_counter_needs_current_export_bytes_before_reuse(self):
+        def coarse_stamp(path, info):
+            return info.st_size, info.st_mtime_ns, None
+
+        with patch.object(index, 'file_stamp', coarse_stamp):
+            before = self.snapshot()
+            self.assertTrue(asset_evidence.revalidate(before))
+            # Only the Lobby export changes. Directory and reverse header
+            # remain byte-identical and there is no usable change counter.
+            payload = self.root / 'Paks' / 'pakchunkBase.ucas'
+            original = payload.stat()
+            data = payload.read_bytes()
+            name = stock._DST.encode()
+            self.assertEqual(data.count(name), 1)
+            changed = b'?' * len(name)
+            payload.write_bytes(data.replace(name, changed))
+            os.utime(payload, ns=(original.st_atime_ns, original.st_mtime_ns))
+            self.assertEqual(self.generation, asset_evidence.generation())
+            current = self.snapshot()
+            if current.outcome == 'complete':
+                [asset] = [a for a in current.assets if a.path == stock._DST]
+                self.assertEqual(asset.digest, sha256(changed).hexdigest())
+            self.assertFalse(asset_evidence.revalidate(before))
 
 
 if __name__ == '__main__':
