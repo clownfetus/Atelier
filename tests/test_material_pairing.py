@@ -94,6 +94,17 @@ class PairResolution(unittest.TestCase):
         duplicate = replace(self.stock.assets[0], container='Other.utoc')
         self.assertEqual(self.decide(assets=(*self.stock.assets, duplicate)).action, 'block')
 
+    def test_another_spelling_never_hides_an_ambiguous_material_or_slot(self):
+        for alias in (replace(self.b, mesh='Other/Mesh', material=_SRC.lower(), default=_SRC.lower()),
+                      replace(self.a, mesh=_BODY.lower(), material=_WRONG, default=_WRONG)):
+            with self.subTest(alias=alias):
+                self.assertEqual(self.decide(bindings=(*self.stock.bindings, alias)).action, 'block')
+        issue = Issue('case', _SRC.lower(), 'Different spelling.', 'Refresh the index.')
+        self.assertEqual(self.decide(issues=(issue,)).action, 'block')
+        users = tuple(replace(r, importers=(*r.importers, _DST.lower())) if r.path == _TEXTURE else r
+                      for r in self.stock.references)
+        self.assertEqual(self.decide(references=users).action, 'block')
+
     def test_only_known_authoritative_fields_can_transfer(self):
         a, b = self.context.inputs
         for changes in (dict(parameters=()), dict(parameters=(_KEY, _KEY)),
@@ -437,6 +448,21 @@ class PairReview(unittest.TestCase):
                 result = self.review(_SRC, {}, {})
                 self.assertEqual(result['action'], 'block')
                 self.assertFalse(result['review_id'])
+
+    def test_pairing_requires_explicit_layer_and_index_on_both_inputs(self):
+        for slot in (1, 3):  # BaseTint and BaseColor
+            for field in ('Association', 'Index', 'ParameterInfo'):
+                with self.subTest(slot=slot, field=field):
+                    candidate = document(_DST)
+                    info = candidate['Exports'][0]['Data'][slot]['Value'][0]['Value'][0]
+                    if field == 'ParameterInfo':
+                        info['IsZero'] = True
+                    else:
+                        info['Value'] = [item for item in info['Value'] if item['Name'] != field]
+                    self.write(_DST, candidate)
+                    result = self.review(_SRC, {}, {})
+                    self.assertEqual(result['action'], 'block')
+                    self.assertFalse(result['review_id'])
 
     def test_change_during_surface_inspection_is_not_offered_as_an_inspectable_target(self):
         self.fixture.documents[_DST] = document(_DST, master='Other/Master')

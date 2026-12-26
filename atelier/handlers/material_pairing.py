@@ -67,7 +67,7 @@ def _package(stock, path):
             or any(a is not asset and a.package_id == asset.package_id for a in stock.assets)):
         raise _Blocked('identity', 'The installed package identity is uncertain.', _REFRESH)
     if (ref.path != path or ref.generation != stock.generation or ref.outcome != 'complete' or ref.issues
-            or any(i.path == path for i in stock.issues)):
+            or any(i.path.casefold() == path.casefold() for i in stock.issues)):
         raise _Blocked('references', 'The installed package or its users could not be verified.', _REFRESH)
     return asset, ref.importers
 
@@ -91,9 +91,9 @@ def _visible(stock, row):
     for other in stock.bindings:
         if other is row:
             continue
-        if row.material in (other.default, other.material):
+        if row.material.casefold() in (other.default.casefold(), other.material.casefold()):
             raise _Blocked('uses', 'More than one surface uses this material.')
-        if other.mesh == row.mesh and (
+        if other.mesh.casefold() == row.mesh.casefold() and (
                 other.slot_index == row.slot_index or other.slot.casefold() == row.slot.casefold()
                 or {s[:2] for s in row.sections}.intersection(s[:2] for s in other.sections)):
             raise _Blocked('ambiguous', 'The installed slot or its geometry is shared between parts.')
@@ -162,9 +162,11 @@ def resolve_pair(snapshot: Snapshot, source: str, context: PairContext, changed_
         if not left.base_colour or left.base_colour != right.base_colour:
             raise _Blocked('texture', 'The surfaces do not have the same verified BaseColor texture.',
                            target=b.material)
+        names = {a.material.casefold(), b.material.casefold()}
         for path in (_MASTER, left.base_colour):
             _, users = _package(snapshot, path)
-            if a.material not in users or b.material not in users:
+            if (a.material not in users or b.material not in users
+                    or sum(user.casefold() in names for user in users) != 2):
                 raise _Blocked('inputs', 'The installed imports do not confirm the material inputs.', _REFRESH)
         for record in inputs:
             if [key for key in record.parameters if key[1].casefold() == 'basetint'] != [_TINT]:
@@ -254,6 +256,19 @@ def _corroborate(stock, identity, values):
             raise _Blocked('inputs', 'The installed readers disagree about BaseTint or BaseColor.', _REFRESH)
 
 
+def _authored_identity(entry):
+    # Ordinary rebuilds can infer defaults for older layouts. A paired
+    # change needs a complete authored identity on both materials.
+    info = material_rebuild._field(entry['Value'], 'ParameterInfo')
+    if not info or info.get('IsZero'):
+        return False
+    for name in ('Name', 'Association', 'Index'):
+        field = material_rebuild._field(info['Value'], name)
+        if not field or field.get('IsZero'):
+            return False
+    return True
+
+
 def _inputs(path, document, *, stock=None):
     """Accept only direct, exact object links. Inherited graphs need their own rule."""
     _, export = material_rebuild._validated(document, path, config.USMAP)
@@ -280,7 +295,8 @@ def _inputs(path, document, *, stock=None):
     values = material_rebuild.parameter_values(export)
     if _TINT in values:
         entry, node, _ = material_rebuild._matches(export, (_TINT,), _INVALID)[_TINT]
-        if not node or node.get('IsZero') or entry.get('IsZero') or not material._mat_color(entry):
+        if (not node or node.get('IsZero') or entry.get('IsZero') or not material._mat_color(entry)
+                or not _authored_identity(entry)):
             raise _Blocked('parameter', 'BaseTint has no editable authored colour.')
     slots = material.unique_texture_slots(document, path)
     array = material_rebuild._field(props, 'TextureParameterValues')
@@ -288,6 +304,7 @@ def _inputs(path, document, *, stock=None):
     texture = ''
     if base:
         if (array.get('IsZero') or base['entry'].get('IsZero') or base['value'].get('IsZero')
+                or not _authored_identity(base['entry'])
                 or material_rebuild._parameter_key('texture', base['entry']['Value'])
                 != ('texture', 'BaseColor', 'GlobalParameter', -1)
                 or material_rebuild._field(base['entry']['Value'], 'ParameterValue') is not base['value']
@@ -524,7 +541,7 @@ def _proposal(proof, colors, scalars):
                 game[index] = lobby[index] = new
     if incompatible:
         fields = ', '.join(sorted(set(incompatible)))
-        raise _Blocked('unsupported', f'Cannot verify these changes for Lobby: {fields}.',
+        raise _Blocked('unsupported', f'Cannot verify changes to {fields} for Lobby.',
                        target=proof.rows[1].material)
     current, original = proof.lobby[_TINT], proof.stock_lobby[_TINT]
     conflicts = tuple(i for i in mask if not _same(current[i], original[i]) and not _same(current[i], lobby[i]))
@@ -649,7 +666,7 @@ def _saved_fields(proof):
             unsupported.append(key[1])
     if unsupported:
         fields = ', '.join(sorted(set(unsupported)))
-        return PairDecision('review', 'saved_fields', f'Gameplay has changes outside paired RGB edits: {fields}.',
+        return PairDecision('review', 'saved_fields', f'Changes to {fields} apply to Gameplay alone.',
                             proof.rows[1].material, 'Keep this form alone or check both materials separately.')
     conflicts = ['BaseTint.' + 'RGB'[i] for i in range(3)
                  if not _same(stock[_TINT][i], proof.gameplay[_TINT][i])
