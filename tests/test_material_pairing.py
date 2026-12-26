@@ -379,6 +379,23 @@ class PairReview(unittest.TestCase):
             self.assertFalse((self.root / (_SRC + '.json')).exists())
             self.assertFalse((self.root / (_DST + '.json')).exists())
 
+    def test_installed_users_are_revalidated_once_after_capturing_the_preimages(self):
+        token = self.review(_SRC, self.colors, {})
+        with self.assertRaises(ValueError):
+            self.save(token, colors={'BaseTint': [.2, .2, .2, 0]})
+        self.fixture.revalidate.assert_not_called()
+
+        def added_importer(*args):
+            self.fixture.revalidate.return_value = False
+
+        token = self.review(_SRC, self.colors, {})
+        with self.assertRaises(ValueError):
+            self.save(token, before_publish=added_importer)
+        self.fixture.revalidate.assert_called_once_with(self.fixture.stock)
+        self.assertFalse(list(self.root.rglob('*.json')))
+        with self.assertRaises(ValueError):
+            self.save(token)
+
     def test_non_finite_or_non_numeric_drafts_never_produce_a_ticket(self):
         for number in (True, '1', None, 1e300, float('inf'), float('nan')):
             with self.subTest(number=number):

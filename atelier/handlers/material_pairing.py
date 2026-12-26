@@ -706,8 +706,7 @@ def _consume(source, colors, scalars, review_id, replace_lobby):
             raise ValueError(_STALE)
         current = _authority(proof.stock, proof.rows, proof.hint, proof.context.inputs)
         decision = resolve_pair(proof.stock, source, current, (_TINT,))
-        if (decision.action != 'allow' or decision.target != proof.rows[1].material
-                or asset_evidence.revalidate(proof.stock) is not True):
+        if decision.action != 'allow' or decision.target != proof.rows[1].material:
             raise ValueError(_STALE)
         return handle, proof, actual
     except (_Blocked, *_READ_ERRORS) as error:
@@ -741,6 +740,11 @@ def save(game_rel, colors, scalars, *, review_id, replace_lobby, before_publish)
             if before_publish is not None:
                 before_publish(game_rel, lobby, changes)
             try:
+                # Undo capture can overlap a patch. Recheck the actual packages
+                # and their users once, after capture and before the final
+                # project revision check, even if the visible stamps agree.
+                if asset_evidence.revalidate(proof.stock) is not True:
+                    raise ValueError(_STALE)
                 _fresh(proof)
             except (_Blocked, *_READ_ERRORS) as error:
                 raise ValueError(_STALE) from error
