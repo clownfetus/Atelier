@@ -523,6 +523,31 @@ class TextureRepairTests(unittest.TestCase):
         texture_history.compare(mounted(OWNER))
         self.assertEqual(texture_history.retired(), {OLD: [(OWNER, "BaseColor")]})
 
+    def test_case_or_mount_lookalikes_are_not_observed_as_new_bindings(self):
+        self.lookup.update(mounted(OLD))
+        data = {"textures": {"BaseColor": OLD.lower()}, "texture_classes": {"BaseColor": "Texture2D"}}
+        texture_history.observe(PREFIX + OWNER, data)
+        data["textures"]["BaseColor"] = OLD
+        texture_history.observe(PREFIX + OWNER.lower(), data)
+        self.assertNotIn(OWNER, texture_history.material_candidates(OLD, "BaseColor"))
+        texture_history.observe(PREFIX + OWNER, data)
+        self.assertIn(OWNER, texture_history.material_candidates(OLD, "BaseColor"))
+        self.assertNotIn(OWNER, texture_history.material_candidates(OLD.lower(), "BaseColor"))
+
+    def test_returned_texture_needs_a_fresh_observation_before_reuse(self):
+        self.lookup.update(mounted(OLD))
+        data = {"textures": {"BaseColor": OLD}, "texture_classes": {"BaseColor": "Texture2D"}}
+        with patch.object(index, "index_warnings", return_value=[{"container": "partial"}]):
+            texture_history.observe(PREFIX + OWNER, data)
+        texture_history.observe(PREFIX + OWNER, data)
+        texture_history.compare(mounted(OWNER))
+        self.assertEqual(texture_history.retired(), {OLD: [(OWNER, "BaseColor")]})
+        texture_history.compare(self.lookup)
+        self.assertNotIn(OWNER, texture_history.material_candidates(OLD, "BaseColor"))
+        texture_history.observe(PREFIX + OWNER, data)
+        self.assertEqual(texture_history.retired(), {})
+        self.assertIn(OWNER, texture_history.material_candidates(OLD, "BaseColor"))
+
     def test_local_binding_cannot_be_used_to_edit_a_non_material_first_export(self):
         doc = document(OLD)
         doc["Exports"].insert(0, {"ObjectName": "Meta", "Data": []})

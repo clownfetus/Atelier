@@ -92,6 +92,7 @@ def _path():
 
 
 def observe(asset, data):
+    from atelier import index
     if not asset.startswith(MOUNT + "Characters/") or not asset.rsplit("/", 1)[-1].startswith("MI_"):
         return
     classes = data.get("texture_classes") or {}
@@ -100,36 +101,39 @@ def observe(asset, data):
     if not slots:
         return
     try:
-        _remember(_path(), asset[len(MOUNT):], slots)
+        lookup = index.index_lookup()
+
+        def mounted(name):
+            entry = lookup.get(name.lower() + ".uasset")
+            return entry and entry[0] == name + ".uasset" and entry[2] == MOUNT
+
+        owner = asset[len(MOUNT):]
+        if index.index_warnings() or not mounted(owner):
+            return
+        rows = tuple((value, owner, slot) for slot, value in slots if mounted(value))
+        if rows:
+            _remember(_path(), rows)
     except (OSError, sqlite3.Error) as error:
         # Previewing an asset must still work if the history is read-only.
         print(f"  [warn] Could not record texture history. {error}", file=sys.stderr)
 
 
 @lru_cache(maxsize=8192)
-def _remember(path, owner, slots):
-    from atelier import index
-    lookup = index.index_lookup()
-
-    def mounted(name):
-        entry = lookup.get(name.lower() + ".uasset")
-        return entry[0][:-7] if entry and entry[2] == MOUNT else None
-
-    if index.index_warnings() or not (material := mounted(owner)):
-        return
-    rows = [(texture, material, slot) for slot, value in slots if (texture := mounted(value))]
-    if not rows:
-        return
+def _remember(path, rows):
     path.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(path, timeout=0.5)) as db, db:
         db.execute("""CREATE TABLE IF NOT EXISTS bindings (
             texture TEXT, material TEXT, slot TEXT, retired INTEGER DEFAULT 0,
             PRIMARY KEY (texture, material, slot)) WITHOUT ROWID""")
-        db.executemany("INSERT OR IGNORE INTO bindings(texture, material, slot) VALUES (?, ?, ?)", rows)
+        db.executemany("""INSERT INTO bindings(texture, material, slot) VALUES (?, ?, ?)
+                          ON CONFLICT(texture, material, slot) DO UPDATE SET retired = 0""", rows)
 
 
 def compare(current):
     """Compare the last confirmed game paths before publishing a new clean index."""
+    # A returning package must be observed again in its original material
+    # and slot. The mere presence of its name cannot restore an old binding.
+    _remember.cache_clear()
     path = _path()
     if not current or not path.is_file():
         return
@@ -144,15 +148,14 @@ def compare(current):
 
 def material_candidates(texture, slot):
     """Moved and previously seen textures give hints. The current slot must confirm each link."""
-    key = texture.casefold()
     owners = {owner for links in _moves().values() for owner, name, target in links
-              if name == slot and target.casefold() == key}
+              if name == slot and target == texture}
     path = _path()
     if path.is_file():
         try:
             with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0.5)) as db:
                 owners.update(row[0] for row in db.execute(
-                    "SELECT material FROM bindings WHERE texture = ? COLLATE NOCASE AND slot = ? AND retired = 0",
+                    "SELECT material FROM bindings WHERE texture = ? AND slot = ? AND retired = 0",
                     (texture, slot)))
         except sqlite3.Error:
             pass

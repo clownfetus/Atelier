@@ -12,8 +12,10 @@ from wsgiref.util import setup_testing_defaults
 data = tempfile.TemporaryDirectory(prefix="atelier-patch-radar-")
 os.environ["ATELIER_DATA_DIR"] = data.name
 
-from atelier import config, patch_radar, project_meta
+from atelier import asset_evidence, config, index, material_owners, patch_radar, project_meta
 from atelier.web import routes
+with patch.dict(os.environ):
+    from test_asset_evidence import _utoc
 
 
 @atexit.register
@@ -83,19 +85,177 @@ class PatchRadarTests(unittest.TestCase):
             self.assertTrue(all(c["risk"] == "high" for c in after["changed"]))
 
 
+def simulated_installation(case, paks):
+    mapping = paks.parent/'mapping.usmap'
+    mapping.write_bytes(b'simulated v1')
+    for module, name, value in ((config, 'PAKS', str(paks)), (index, 'PAKS', str(paks)),
+                                (index, '_INDEX', None), (index, '_CACHE_FILE', str(paks/'index.json')),
+                                (config, 'USMAP', str(mapping)), (config, 'TOOLS', str(paks/'tools'))):
+        case.enterContext(patch.object(module, name, value))
+    case.enterContext(patch.object(index, 'warm_views'))
+    case.addCleanup(asset_evidence.invalidate)
+    return mapping
+
+
+class SimulatedPatch(unittest.TestCase):
+    """Synthetic package IDs, export bytes, users and mapping. No installed reads."""
+    owner = 'Characters/1234/1234001/Materials/MI_Coat'
+    mesh = 'Characters/1234/1234001/Meshes/SK_Coat'
+    texture = 'Characters/1234/1234001/Textures/T_Coat'
+    master = 'Materials/M_Parent'
+    other = 'Characters/1234/1234002/Materials/MI_Shirt'
+    control = 'UI/Textures/T_Control'
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.paks = self.root/'paks'
+        self.paks.mkdir()
+        self.proj = self.root/'project'
+        self.proj.mkdir()
+        self.mapping = simulated_installation(self, self.paks)
+        self.toc = self.paks/'game.utoc'
+        self.rows = [(1, self.mesh, (2,)), (2, self.owner, (3, 4)), (3, self.master, ()),
+                     (4, self.texture, ()), (5, self.other, (4,))]
+        _utoc(self.toc, self.rows)
+        _utoc(self.paks/'control.utoc', [(6, self.control, ())], identity=9)
+        self.items = [self.owner, self.control]
+        self.before = patch_radar.record_baseline(self.proj, self.items)
+
+    def rewrite(self, position):
+        ucas = self.toc.with_suffix('.ucas')
+        previous = ucas.stat()
+        ucas.write_bytes(ucas.read_bytes().replace(f'game:{position}'.encode(), f'edit:{position}'.encode()))
+        os.utime(ucas, ns=(previous.st_atime_ns, previous.st_mtime_ns))
+
+    def changed(self, code, path):
+        result = patch_radar.scan_project(self.proj, self.items)
+        self.assertEqual(result['unchanged_count'], 1, result)
+        self.assertEqual([r['game_rel'] for r in result['changed']], [self.owner])
+        row = result['changed'][0]
+        self.assertEqual((row['code'], row['path']), (code, path))
+        self.assertTrue(row['advice'])
+        self.assertIn(path, row['reason'])
+        self.assertEqual(patch_radar.load_baseline(self.proj), self.before)
+
+    def test_in_place_parent_bytes_recheck_only_the_affected_closure(self):
+        self.rewrite(3)
+        reads = []
+        original = asset_evidence._read_assets
+
+        def capture(store, paths):
+            reads.extend(paths)
+            return original(store, paths)
+
+        with patch.object(asset_evidence, '_read_assets', capture):
+            self.changed('input_changed', self.master)
+        self.assertIn(self.master, reads)
+        self.assertNotIn(self.control, reads)
+
+    def test_selected_material_and_importing_mesh_are_both_rechecked(self):
+        self.rewrite(1)
+        self.changed('importer_changed', self.mesh)
+        self.rewrite(2)
+        self.changed('target_changed', self.owner)
+
+    def test_winner_changes_and_added_then_removed_user_without_target_change(self):
+        _utoc(self.toc, [*self.rows[:-1], (5, self.other, (2,))])
+        self.changed('users_changed', self.other)
+        self.before = patch_radar.record_baseline(self.proj, self.items)
+        _utoc(self.toc, self.rows)
+        self.changed('users_changed', self.other)
+        self.before = patch_radar.record_baseline(self.proj, self.items)
+        _utoc(self.paks/'hotfix_P.utoc', [(3, self.master, ())], identity=11)
+        index._INDEX = None
+        self.changed('input_changed', self.master)
+
+    def test_removed_import_and_deleted_texture_have_distinct_explanations(self):
+        _utoc(self.toc, [self.rows[0], (2, self.owner, (3,)), *self.rows[2:]])
+        self.changed('imports_changed', self.texture)
+        _utoc(self.toc, [row for row in self.rows if row[1] != self.texture])
+        index._INDEX = None
+        self.changed('input_missing', self.texture)
+
+    def test_mapping_change_rechecks_the_material(self):
+        stamp = self.mapping.stat()
+        self.mapping.write_bytes(b'simulated v2')
+        os.utime(self.mapping, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        result = patch_radar.scan_project(self.proj, self.items)
+        self.assertTrue(result['needs_attention'])
+        self.assertIn((self.owner, 'mapping_changed'),
+                      [(row['game_rel'], row['code']) for row in result['changed']])
+
+    def test_partial_scan_never_erases_last_complete_proof(self):
+        self.toc.with_suffix('.ucas').write_bytes(b'bad')
+        result = patch_radar.scan_project(self.proj, self.items)
+        self.assertTrue(result['needs_attention'])
+        self.assertEqual(result['outcome'], 'partial')
+        self.assertEqual(result['removed'], [])
+        with self.assertRaisesRegex(ValueError, 'index|check|review'):
+            patch_radar.record_baseline(self.proj, self.items, merge=True)
+        self.assertEqual(patch_radar.load_baseline(self.proj), self.before)
+
+    def test_quiet_check_does_not_scan_headers_or_decode_packages(self):
+        with patch.object(material_owners, 'stock', side_effect=AssertionError('header pass')), \
+                patch.object(asset_evidence, '_read_assets', side_effect=AssertionError('package read')):
+            result = patch_radar.scan_project(self.proj, self.items, quiet=True)
+        self.assertFalse(result['needs_attention'])
+        self.assertNotIn(str(self.root), json.dumps(self.before))
+
+    def test_changed_mount_or_path_spelling_is_not_a_verified_match(self):
+        for new_name, mount, code in [(self.owner, 'Engine/Content/', 'mount_changed'),
+                                      (self.owner.lower(), 'Marvel/Content/Marvel/', 'spelling_changed')]:
+            with patch.dict(index.index_lookup(), {self.owner.lower()+'.uasset':
+                                 (new_name+'.uasset', self.toc.name, mount)}):
+                self.changed(code, self.owner)
+
+    def test_a_failed_index_is_not_a_removal_and_cannot_clear_the_baseline(self):
+        with patch.dict(index.index_lookup()), patch.object(index, 'index_warnings',
+                                                           return_value=[{'container': 'bad.utoc'}]):
+            index.index_lookup().pop(self.owner.lower()+'.uasset')
+            result = patch_radar.scan_project(self.proj, [self.owner])
+            self.assertEqual(result['outcome'], 'partial')
+            self.assertEqual(result['removed'], [])
+            self.assertEqual(result['changed'][0]['code'], 'unknown_stock')
+            with self.assertRaises(ValueError):
+                patch_radar.record_baseline(self.proj, [self.owner])
+        self.assertEqual(patch_radar.load_baseline(self.proj), self.before)
+
+    def test_new_user_of_a_material_input_invalidates_its_sharing_check(self):
+        _utoc(self.toc, [*self.rows[:-1], (5, self.other, (5,))])
+        self.changed('input_users_changed', self.texture)
+
+    def test_partial_baseline_from_a_previous_version_cannot_claim_current_links(self):
+        baseline = patch_radar._baseline_path(self.proj)
+        self.before['targets'][self.owner].pop('evidence', None)
+        baseline.write_text(json.dumps(self.before))
+        result = patch_radar.scan_project(self.proj, self.items)
+        self.assertEqual(result['outcome'], 'partial')
+        self.assertIn(self.owner, result['unverified'])
+
+    def test_a_baseline_link_cannot_alias_other_project_data(self):
+        baseline = patch_radar._baseline_path(self.proj)
+        alias = self.root/'unrelated.json'
+        os.link(baseline, alias)
+        with self.assertRaises(ValueError):
+            patch_radar.record_baseline(self.proj, self.items)
+        self.assertEqual(json.loads(alias.read_text()), self.before)
+
+
 class PatchRadarRouteTests(unittest.TestCase):
     def test_subset_skipped_and_batch_excluded_paths_keep_previous_fingerprints(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             project = root/'Project'
             first, second = 'A/T_Same', 'B/T_Same'
-            lookup = {}
+            paks = root/'paks'
+            paks.mkdir()
+            simulated_installation(self, paks)
             for gr, name in ((first, 'first.utoc'), (second, 'second.utoc')):
                 image = project/(gr+'.png')
                 image.parent.mkdir(parents=True)
                 image.write_bytes(b'fixture')
-                (root/name).write_bytes(b'initial')
-                lookup[gr.lower()+'.uasset'] = (gr+'.uasset', name, 'Marvel/Content/Marvel/')
+                pid = 1 if gr == first else 2
+                _utoc(paks/name, [(pid, gr, ())], identity=pid+10)
 
             def build(name, textures, materials, output, **kwargs):
                 pak = Path(output)/(name+'.pak')
@@ -104,12 +264,12 @@ class PatchRadarRouteTests(unittest.TestCase):
                 return dict(ok=True, pak=str(pak), applied=['tex T_Same'], applied_paths=[first],
                             artifacts=[str(pak)], skipped=['T_Same failed'] if second in textures else [])
 
-            with config.project_context(str(project)), patch.object(config, 'PAKS', tmp), \
-                    patch('atelier.index.index_lookup', return_value=lookup), \
+            with config.project_context(str(project)), \
                     patch.object(routes, 'ASSETS_MODS', str(root/'output')), patch.object(routes, 'build_mod', build):
                 items = [first, second]
                 patch_radar.record_baseline(project, items)
-                (root/'second.utoc').write_bytes(b'new patch')
+                data = paks/'second.ucas'
+                data.write_bytes(data.read_bytes().replace(b'second:2', b'update:2'))
                 for profile in ('Red', 'Blue'):
                     project_meta.save_profile(str(project), profile, [second])
                 for handler, selection in ((routes._install_mod_payload, [first]), (routes._install_mod_payload, items),
@@ -150,10 +310,10 @@ class PatchRadarRouteTests(unittest.TestCase):
         paks = Path(data.name, "Paks")
         paks.mkdir()
         container = paks / "pakchunk0-Windows.utoc"
-        container.write_bytes(b"original")
-        index = [(asset + ".uasset", container.name, "Marvel/Content/Marvel/")]
+        _utoc(container, [(1, asset, ())])
+        simulated_installation(self, paks)
 
-        with patch.object(config, "PAKS", str(paks)), patch("atelier.index.ensure_index", return_value=index):
+        with config.project_context(project):
             before = self.call("/api/patch_radar")
             self.assertFalse(before["has_baseline"])
             self.assertEqual(before["unchanged_count"], 1)
@@ -162,7 +322,8 @@ class PatchRadarRouteTests(unittest.TestCase):
             self.assertEqual(saved["tracked_count"], 1)
             self.assertEqual(set(patch_radar.load_baseline(project)["targets"]), {asset})
 
-            container.write_bytes(b"game patch with a different size")
+            payload = container.with_suffix('.ucas')
+            payload.write_bytes(payload.read_bytes().replace(b'Windows:1', b'Updated:1'))
             after = self.call("/api/patch_radar")
             self.assertTrue(after["has_baseline"])
             self.assertEqual([item["game_rel"] for item in after["changed"]], [asset])
