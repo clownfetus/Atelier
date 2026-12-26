@@ -1,5 +1,6 @@
 import os, json, shutil, stat, tempfile, threading, hashlib, copy
 from collections import Counter
+from functools import lru_cache
 from pathlib import Path
 from struct import error as StructError
 from atelier.added_assets import recorded_file_type
@@ -355,21 +356,31 @@ def _mat_json(game_rel, out_dir=None, prefer_exact=False):
         if not os.path.exists(converted): raise RuntimeError("to_json produced no JSON")
         return publish(converted)
 
-def read_material(game_rel, cache_only=False):
+def read_material(game_rel, cache_only=False, *, bounded=False):
     """{colors:[{name,rgba}], scalars:[{name,value}], textures:{slot:game_rel}} for an MI instance.
     cache_only=True routes any freshly-extracted JSON into CACHE_3DVIEW instead of the project
     folder — used by the 3D viewport's automatic per-mesh material reads."""
+    if bounded and not cache_only:
+        raise ValueError("A bounded material read cannot import a project document.")
     if cache_only:
         _check_material_path(game_rel)
         native = _import_parameters(game_rel)
         if native is not None:
             return native
+        if bounded:
+            saved = _project_document(get_import_root(), game_rel)["data"]
+            if saved is not None and not _holds_nothing(saved):
+                return _parameters(_require_decoded(saved, game_rel))
+            return _coverage_parameters(game_rel)
     path = mat_json(game_rel, out_dir=CACHE_3DVIEW if cache_only else None,
                     **({'prefer_exact': True} if cache_only else {}))
     with open(path, encoding="utf-8-sig") as stream:
         d = json.load(stream)
     _require_material_owner(d, game_rel)
-    _require_decoded(d, game_rel)
+    return _parameters(_require_decoded(d, game_rel))
+
+
+def _parameters(d):
     colors, scalars = _mat_params(d)
     return {"colors": colors, "scalars": scalars, "textures": _mat_textures(d), "surface": _mat_surface(d),
             "texture_classes": _mat_texture_classes(d), "material_source": d.get(_SOURCE_KEY, ""),
@@ -447,14 +458,47 @@ def _original_document(game_rel):
                 return data
 
 
-def read_material_original(game_rel):
+def read_material_original(game_rel, *, bounded=False):
     """Original comparison bypasses saved edits, including a replacement's donor snapshot."""
     native = _import_parameters(game_rel, original=True)
     if native is not None:
         return native
+    if bounded:
+        return _coverage_parameters(game_rel)
     d = _original_document(game_rel)
     colors, scalars = _mat_params(d)
     return {"colors": colors, "scalars": scalars, "textures": _mat_textures(d), "surface": _mat_surface(d)}
+
+
+@lru_cache(maxsize=128)
+def _indexed_parameters(game_rel, container, mount, revision):
+    """Up to 8 MiB of compact stock parameters. Failed conversions remain retryable."""
+    from atelier import asset_evidence
+    document = read_indexed_material_document(game_rel, container, mount)
+    _require_material_owner(document, game_rel)
+    raw = json.dumps(_parameters(document), allow_nan=False, separators=(',', ':')).encode()
+    if len(raw) > 65536:
+        raise ValueError("The material parameters are too large for this review.")
+    if asset_evidence.reader_revision() != revision:
+        raise ValueError("The installed material changed. Refresh the review.")
+    jobs.checkpoint()
+    return raw
+
+
+def _coverage_parameters(game_rel):
+    """Fallback for unsupported native reads. Never open the entire installation to find a slot."""
+    from atelier import asset_evidence, index
+    from atelier.inflight import key_lock
+    _check_material_path(game_rel)
+    path = game_rel + '.uasset'
+    with key_lock('coverage-material', game_rel):
+        revision = asset_evidence.reader_revision()
+        entry = index.index_lookup().get(path.casefold())
+        if (not entry or entry[0] != path or entry[2] != 'Marvel/Content/Marvel/' or
+                not isinstance(entry[1], str) or not entry[1].lower().endswith('.utoc')):
+            raise ValueError("The material has no exact mounted package.")
+        raw = _indexed_parameters(game_rel, entry[1], entry[2], revision)
+        return json.loads(raw)
 
 
 def _material_container_stamp(source):

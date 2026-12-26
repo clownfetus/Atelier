@@ -92,6 +92,54 @@ class MaterialOriginal(unittest.TestCase):
         self.stack.close()
         self.temp.cleanup()
 
+    def test_bounded_material_uses_saved_exact_json_then_one_indexed_original(self):
+        from atelier import asset_evidence, index
+        path = self.game_rel + ".uasset"
+        mount = "Marvel/Content/Marvel/"
+        with (patch.object(M, "_import_parameters", return_value=None),
+              patch.object(index, "index_lookup", return_value={path.casefold(): (path, "winner.utoc", mount)}),
+              patch.object(asset_evidence.material_owners, "installation",
+                           return_value=('fixture', ('base',), (('base', 2, 3, (1, 2, 3)),))),
+              patch.object(asset_evidence, "_manifest", return_value={"fixture": True}),
+              patch.object(M, "read_indexed_material_document", return_value=material(.175)) as exact):
+            project = M.read_material(self.game_rel, cache_only=True, bounded=True)
+            self.assertEqual(project["colors"][0]["rgba"][0], .9)
+            exact.assert_not_called()
+            stock = M.read_material_original(self.game_rel, bounded=True)
+            self.assertEqual(stock["colors"][0]["rgba"][0], .175)
+            stock["colors"][0]["rgba"][0] = 1
+            again = M.read_material_original(self.game_rel, bounded=True)
+            self.assertEqual(again["colors"][0]["rgba"][0], .175)
+            exact.assert_called_once_with(self.game_rel, "winner.utoc", mount)
+            asset_evidence.invalidate()
+            M.read_material_original(self.game_rel, bounded=True)
+            self.assertEqual(exact.call_count, 2)
+        self.extract.assert_not_called()
+
+    def test_bounded_material_refuses_an_uncertain_or_failed_container_without_broad_fallback(self):
+        from atelier import asset_evidence, index
+        path = 'Characters/1015/1015502/Materials/MI_New'
+        key = path.casefold() + '.uasset'
+        lookup = {}
+        with (patch.object(M, "_import_parameters", return_value=None),
+              patch.object(index, "index_lookup", return_value=lookup),
+              patch.object(asset_evidence, "reader_revision", return_value=(1, "fixture", "local")),
+              patch.object(M, "read_indexed_material_document", side_effect=ValueError("Unavailable")) as exact):
+            for inputs in (None, (path.swapcase() + '.uasset', 'winner.utoc', 'Marvel/Content/Marvel/'),
+                           (path + '.uasset', 'winner.utoc', 'Plugin/')):
+                lookup[key] = inputs
+                with self.assertRaises(ValueError):
+                    M.read_material(path, cache_only=True, bounded=True)
+            exact.assert_not_called()
+            lookup[key] = (path + '.uasset', "winner.utoc", "Marvel/Content/Marvel/")
+            with self.assertRaisesRegex(ValueError, "Unavailable"):
+                M.read_material(path, cache_only=True, bounded=True)
+            exact.side_effect = None
+            exact.return_value = material(.234)
+            self.assertEqual(M.read_material(path, cache_only=True, bounded=True)["colors"][0]["rgba"][0], .234)
+            self.assertEqual(exact.call_count, 2)
+        self.extract.assert_not_called()
+
     def test_indexed_document_retains_exact_export_and_rejects_changed_source(self):
         self.write_json(self.cache / (self.game_rel + ".json"), material(.1))
         stock = material(.192344789)
