@@ -177,6 +177,26 @@ class StudioRecovery(BrowserRecovery):
         page.locator('#atelier-confirm-ok').click()
         expect(page.locator('#viewport-overlay')).to_be_hidden()
 
+    def test_intervening_material_edit_leaves_studio_draft_and_requires_review(self):
+        page = self.open_studio(workspace=True)
+        page.route('**/api/material_save', lambda route: route.fulfill(json={
+            'ok': True, 'partial': True, 'inten_saved': False, 'edit_revision': None,
+            'warning': 'Reopen the material before editing again.'}))
+        if not page.locator('#assembly-search').is_visible():
+            page.locator('#viewport-inspector-mode').click()
+        page.locator('.assembly-section').first.click()
+        tint = page.get_by_label('Hex colour for BaseTint')
+        tint.fill('#0088CC')
+        tint.press('Tab')
+        button = page.locator('#viewport-mat-save')
+        button.click()
+        note = page.locator('#viewport-save-feedback')
+        expect(note).to_have_attribute('data-kind', 'warning')
+        expect(note).to_contain_text('Reopen the material')
+        expect(note).not_to_contain_text('Select Save changes to retry')
+        expect(button).to_be_enabled()
+        self.assertEqual(tint.input_value().lower(), '#0088cc')
+
     def test_studio_save_replaces_an_open_saved_sphere(self):
         page = self.open_studio()
         saved = []

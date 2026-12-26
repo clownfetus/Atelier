@@ -3179,7 +3179,7 @@ async function saveEdits() {
     stopBadge = window.AtelierMaterialSaveFeedback?.saving($('viewport-mat-save'), stillCurrent, 'material');
   } catch (_) { /* Optional presentation never blocks saving. */ }
   let ok = 0;
-  const failed = [];
+  const failed = [], uncertain = [];
   let reason = '';
   try {
     for (const name of names) {
@@ -3192,6 +3192,11 @@ async function saveEdits() {
           body: JSON.stringify({ game_rel: d.game_rel, colors: submitted[name], scalars: {}, edit_revision: d.edit_revision }),
         }, project).then(r => r.json());
         if (!r || !r.ok) throw new Error(r?.error || 'Save failed');
+        if (r.partial || r.inten_saved === false) {
+          const warning = r.warning || 'Check the saved colours and intensity before editing again.';
+          uncertain.push(`${labels[name]} · ${warning}`);
+          continue;
+        }
         window.AtelierRoster?.rememberEditor(d.game_rel,'studio',project);
         ok++;
         for(const key of names.filter(key=>targets[key].game_rel===d.game_rel)) {
@@ -3211,12 +3216,13 @@ async function saveEdits() {
   } finally {
     try { stopBadge?.(); } catch (_) {}
   }
-  // The sphere in this inspector shows the saved revision, including partial saves.
-  if (ok) window.AtelierMaterialBall?.invalidate(project);
+  // A partial save can change disk state. Refresh saved previews and keep the draft for review.
+  const wrote = ok || uncertain.length;
+  if (wrote) window.AtelierMaterialBall?.invalidate(project);
   const cleanReceipt = project === (window.atelierProject?.() || '') && ok === 1 &&
-    !failed.length && receipt && receiptCurrent() && !Object.values(edited).some(params => Object.keys(params).length);
+    !failed.length && !uncertain.length && receipt && receiptCurrent() && !Object.values(edited).some(params => Object.keys(params).length);
   let trayUpdated = false;
-  if (ok && project === (window.atelierProject?.() || '')) {
+  if (wrote && project === (window.atelierProject?.() || '')) {
     try { trayUpdated = await window.loadSidebar?.(cleanReceipt ? {quietTrayPath:trayPath} : undefined); }
     catch (error) { console.warn('Saved material; project list could not refresh', error); }
   }
@@ -3224,25 +3230,27 @@ async function saveEdits() {
   const newerEdits = ownsView && Object.values(edited).some(params => Object.keys(params).length);
   const failedLabels = failed.map(name => labels[name]);
   const failedTarget = failedLabels[0] && ` ${failedLabels[0]}${failedLabels.length > 1 ? ` and ${failedLabels.length - 1} more` : ''} did not save.`;
-  const failureSummary = ok ? `Saved ${ok} of ${ok + failed.length} materials.` : 'Could not save changes.';
+  const failureSummary = ok ? `Saved ${ok} of ${ok + failed.length + uncertain.length} materials.` : 'Could not save changes.';
   const failureReason = reason && reason !== 'Save failed' ? ` ${reason.replace(/\.?$/, '.')}` : '';
-  const message = failed.length
+  const message = uncertain.length
+    ? `Save needs review. ${uncertain.join(' ')}${failedTarget || ''}${failureReason} Your draft is retained.`
+    : failed.length
     ? `${failureSummary}${failedTarget || ''}${failureReason} Unsaved recolours are retained. Select Save changes to retry.`
     : newerEdits ? 'Submitted changes saved; newer edits remain unsaved.'
     : `Saved recolours to ${ok} material${ok !== 1 ? 's' : ''}`;
-  const state = failed.length || newerEdits ? 'warning' : 'success';
+  const state = failed.length || uncertain.length || newerEdits ? 'warning' : 'success';
   const currentProject = project === (window.atelierProject?.() || '');
   // The singleton saving guard forbids another save until this operation finishes.
   saving = false;
   // Only the originating view owns its controls; old results keep their own notification.
   if (ownsView) {
     if (currentProject) {
-      const workspaceIssue = failed.length && $('viewport-overlay').classList.contains('mounted');
+      const workspaceIssue = (failed.length || uncertain.length) && $('viewport-overlay').classList.contains('mounted');
       const status = $('viewport-status');
       status.textContent = workspaceIssue ? '' : message;
       status.dataset.kind = workspaceIssue ? 'info' : state;
       if (workspaceIssue) {
-        $('viewport-save-feedback').dataset.kind = ok ? 'warning' : 'error';
+        $('viewport-save-feedback').dataset.kind = wrote ? 'warning' : 'error';
         saveMessage.textContent = message;
       }
     }
