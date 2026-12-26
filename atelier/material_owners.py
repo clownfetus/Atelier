@@ -226,6 +226,11 @@ class _Store:
         self.positions = {}   # winning virtual name -> (package ID, chunk index)
         self.edges = 0
         self._unindexed = False
+        self._maps = set()
+
+    def map_conflict(self, path):
+        """Maps and assets share the same extensionless package namespace."""
+        return path.casefold() in self._maps
 
     @property
     def directory_complete(self):
@@ -238,9 +243,10 @@ class _Store:
         return (bool(self.positions) and not self.failed and not self._unindexed
                 and len(self.positions) == len(self.lookup))
 
-    def _directory(self, container, toc):
+    def _directory(self, container, toc, ids):
         # Borrow strings and tuples from the existing lookup. Resolve from
         # both directions so a stale or corrupt cached winner cannot win.
+        seen = bytearray(toc.entry_count)
         for ordinal, (raw, i) in enumerate(io_lib.parse_dir_index(toc)):
             if ordinal % 4096 == 0:
                 jobs.checkpoint()
@@ -251,6 +257,14 @@ class _Store:
                 continue
             pid = int.from_bytes(chunk[:8], 'little')
             name, mount = index._virtual_path(raw)
+            if seen[i]:
+                self.ambiguous.add(pid)
+                self._unindexed = True
+            seen[i] = 1
+            if name and name.lower().endswith('.umap'):
+                self._maps.add(name[:-5].casefold())
+            elif not name or not name.lower().endswith('.uasset'):
+                self._unindexed = True
             row = self.lookup.get(name.lower()) if name else None
             if name and name.lower().endswith('.uasset') and (not row or row[0] in self.positions):
                 # An unknown path, a duplicate, or a later container shadowing
@@ -279,6 +293,12 @@ class _Store:
                 if prior is not None and (prior != pid or prior in self.ambiguous):
                     self.ambiguous.update((prior, pid))
                 self.positions[row[0]] = pid, i
+        # A patch can contain a replacement by package ID even if the
+        # directory omits its name. Never fall back to the base asset then.
+        missing = (ids['kind'] == 1) & (np.frombuffer(seen, np.uint8) == 0)
+        if missing.any():
+            self._unindexed = True
+            self.ambiguous.update(map(int, ids['package'][missing]))
 
     def add(self, path):
         toc = io_lib.parse_toc(path)
@@ -287,7 +307,7 @@ class _Store:
         exports = ids['package'][ids['kind'] == 1]
         extents, signature = (), None
         heads = np.flatnonzero(ids['kind'] == 6)
-        self._directory(container, toc)
+        self._directory(container, toc, ids)
         if len(exports) or len(heads):
             extents = _header_extents(path, toc, heads)
             signature = _packed_digest(path, extents)

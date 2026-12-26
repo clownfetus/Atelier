@@ -46,7 +46,11 @@ class Directory(unittest.TestCase):
         raw = self.toc.read_bytes()
         self.assertEqual(raw.count(before), 1)
         self.toc.write_bytes(raw.replace(before, after))
-        self.assertTrue(material_owners.stock(material_owners.installation()).directory_complete)
+        store = material_owners.stock(material_owners.installation())
+        self.assertTrue(store.directory_complete)
+        self.assertTrue(store.map_conflict(stock._OTHER + 'XX'))
+        self.assertTrue(store.map_conflict(stock._OTHER.lower() + 'xx'))
+        self.assertFalse(store.map_conflict(stock._OTHER))
         result = self.case.save(lambda *args: None)
         self.assertEqual(result['lobby_saved'], stock._DST)
 
