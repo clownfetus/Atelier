@@ -54,14 +54,14 @@ class Export(unittest.TestCase):
         self.enterContext(patch.object(index, 'warm_views'))
         self.addCleanup(asset_evidence.invalidate)
         Path(config.USMAP).write_bytes(b'simulated mapping')
-        self.doc = document('MI_Coat', 'material')
+        self.doc = document('MI_Coat', 'material', OWNER.rsplit('/', 1)[0])
         self.doc[material._MOD_TEXTURES_KEY] = {'BaseColor': TARGET}
         self.owner = self.edit(OWNER + '.json', self.doc)
         self.other = self.edit(OTHER + '.png', b'texture')
         self.target = self.edit(TARGET + '.png', b'private')
         self.marker = self.edit(TARGET + '.asset.json', RECORD)
         self.source = self.edit('.atelier/added-assets/' + RECORD['id'] + '/T_Coat.uasset', b'asset')
-        self.lobby = self.edit(LOBBY + '.json', document('MI_Coat', 'material'))
+        self.lobby = self.edit(LOBBY + '.json', document('MI_Coat', 'material', LOBBY.rsplit('/', 1)[0]))
         self.packs = []
         self.failed_path = None
         self.extra = None
@@ -599,7 +599,7 @@ class Export(unittest.TestCase):
     def test_a_new_material_parent_must_ship_but_an_installed_parent_may_stay_external(self):
         self.edit(OWNER+'.json', {material._PARENT_KEY: EXTERNAL})
         self.assertEqual(self.review(OWNER)['action'], 'allow')
-        self.edit(EXTERNAL+'.json', document('MI_External', 'material'))
+        self.edit(EXTERNAL+'.json', document('MI_External', 'material', EXTERNAL.rsplit('/', 1)[0]))
         self.edit(EXTERNAL+'.asset.json', dict(RECORD, file_type='material'))
         self.edit('.atelier/added-assets/' + RECORD['id'] + '/MI_External.uasset', b'added')
         _utoc(self.toc, [row for row in self.stock if row[1] != EXTERNAL])

@@ -924,6 +924,7 @@ def export_texture_links(game_rel):
             if _MOD_TEXTURES_KEY.encode() not in raw:
                 return []
             saved = json.loads(raw)
+            _require_material_owner(saved, game_rel)
             links = saved.get(_MOD_TEXTURES_KEY)
             if not isinstance(links, dict) or _holds_nothing(saved):
                 return []
@@ -1187,8 +1188,7 @@ def stage_material(stage, game_rel, colors, scalars, *, use_project=True, depend
         if os.path.isfile(base + ".json"):
             with open(base + ".json", encoding="utf-8-sig") as stream:
                 saved = json.load(stream)
-            if base != project_bases[0]:
-                _require_material_owner(saved, game_rel)
+            _require_material_owner(saved, game_rel)
             if not _holds_nothing(saved):
                 _require_decoded(saved, game_rel)
                 mod_textures = saved.pop(_MOD_TEXTURES_KEY, {})
@@ -1227,6 +1227,7 @@ def stage_material(stage, game_rel, colors, scalars, *, use_project=True, depend
                 raise RuntimeError("Current material conversion produced no JSON")
             with open(jp, encoding="utf-8-sig") as stream:
                 d = _require_decoded(json.load(stream), source)
+            _require_material_owner(d, source)
         if source != game_rel:
             if not parent:
                 _check_replacement_parents(d, source, game_rel)

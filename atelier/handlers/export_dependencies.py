@@ -310,6 +310,12 @@ class Selection:
                              'Choose a free path for the added asset and relink it.')
 
     def material(self, owner, saved):
+        try:
+            material._require_material_owner(saved, owner)
+        except ValueError:
+            self.problem('material_owner', owner, owner, 'The saved material belongs to a different package.',
+                         'Check its project path and restore the matching material before exporting.')
+            return
         custom = custom_texture.assignments(owner, self.root)
         raw = self.options.get(owner, {}).get('custom_textures') or {}
         if raw != custom:
