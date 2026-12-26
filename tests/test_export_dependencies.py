@@ -320,6 +320,36 @@ class Export(unittest.TestCase):
         self.assertFalse(self.build()['ok'])
         self.assertEqual(old.read_bytes(), b'old')
 
+    def test_outputs_changed_while_rechecking_the_project_are_preserved(self):
+        from atelier.handlers.export_dependencies import Selection
+        self.out.mkdir()
+        check = self.review(OWNER, TARGET)['dependency_check']
+        original = Selection.recheck
+        def change(selection):
+            original(selection)
+            stamp = file.stat() if file.exists() else None
+            file.write_bytes(b'late')
+            if stamp:
+                os.utime(file, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        with patch.object(Selection, 'recheck', change):
+            for suffix in ('.pak', '.utoc', '_s1.ucas'):
+                with self.subTest(suffix=suffix):
+                    file = self.out/(MAGIC+'_9999999_P'+suffix)
+                    if suffix != '.pak':
+                        file.write_bytes(b'prev')
+                    build = self.build((TARGET,), dependency_check=check, before_replace=lambda: None)
+                    self.assertFalse(build['ok'], build)
+                    self.assertIn('review', build['error'].lower())
+                    self.assertEqual(file.read_bytes(), b'late')
+
+    def test_existing_output_alias_is_rejected_before_publication(self):
+        self.out.mkdir()
+        old = self.out/(MAGIC+'_9999999_P.pak')
+        os.link(self.lobby, old)
+        build = self.build()
+        self.assertFalse(build['ok'], build)
+        self.assertTrue(old.samefile(self.lobby))
+
     def test_partial_independent_texture_failure_preserves_skip_and_actual_paths(self):
         self.failed_path = OTHER
         result = self.build()

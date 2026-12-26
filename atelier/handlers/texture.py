@@ -1243,6 +1243,32 @@ def verify_review(items, check):
     Selection(items, publish=True).require(check)
 
 
+def _output_versions(directory, names):
+    """Guard the gap while validating inputs, including newly appearing and obsolete files."""
+    from atelier import index
+    from atelier.mod_inputs import _regular_file, replacement_names
+    versions = {}
+    try:
+        for name in replacement_names(directory, names):
+            path = os.path.join(directory, name)
+            try:
+                info = os.lstat(path)
+            except FileNotFoundError:
+                versions[name] = None
+                continue
+            if not _regular_file(info) or info.st_nlink != 1:
+                raise ValueError('Choose an export filename without linked files or folders.')
+            size, mtime, identity = index.file_stamp(path, info)
+            if identity is None:
+                from hashlib import file_digest
+                with open(path, 'rb') as stream:
+                    identity = file_digest(stream, 'sha256').digest()
+            versions[name] = (size, mtime, identity)
+        return os.path.normcase(os.path.realpath(directory)), versions
+    except OSError as error:
+        raise ValueError('The export files could not be checked. Review the filename again.') from error
+
+
 def build_mod(mod_name, tex_items, mat_items, out_dir, force=True, curve_items=None, vfx_items=None,
               mesh_items=None, asset_opts=None,
               *, audio_items=None, private_output=False, before_replace=None, relay_assets=False,
@@ -1301,17 +1327,18 @@ def build_mod(mod_name, tex_items, mat_items, out_dir, force=True, curve_items=N
             if relay_assets:
                 jobs.export_phase("publish")
             jobs.begin_publication()
-        from atelier.mod_inputs import publish_mod, replacement_names
+        from atelier.mod_inputs import publish_mod
+        names = [os.path.basename(path) for path in sources]
+        destination = _output_versions(out_dir, names)
         def verify():
             if before_replace is not None:
                 before_replace()
-            else:
-                # Supplying an input guard must not consent to removing a
-                # legacy caller's unreviewed loose-PAK companions.
-                names = [os.path.basename(path) for path in sources]
-                if set(replacement_names(out_dir, names)) != set(names):
-                    raise ValueError('Existing mod companions need a separate filename. Choose Keep both or a new name.')
+            elif set(destination[1]) != set(names):
+                # An input guard cannot consent to removing unreviewed loose-PAK companions.
+                raise ValueError('Existing mod companions need a separate filename. Choose Keep both or a new name.')
             selection.recheck()
+            if _output_versions(out_dir, names) != destination:
+                raise ValueError('The export files changed. Review the filename again before exporting.')
         result["artifacts"] = publish_mod(sources, out_dir, before_replace=verify)
         if private_output:
             result['dependency_check'] = selection.check
