@@ -1,9 +1,14 @@
 """Synthetic stock directory and publication checks at the paired-save boundary."""
+import os
+from pathlib import Path
+import threading
 import unittest
+from unittest.mock import patch
 
 import test_asset_integration_safety as boundary
 from test_asset_integration_safety import asset_evidence, material_pairing, stock
-from atelier import material_owners
+from atelier import jobs, material_owners
+from atelier.handlers import costume_components
 
 
 class Directory(unittest.TestCase):
@@ -43,6 +48,47 @@ class Directory(unittest.TestCase):
         self.assertTrue(material_owners.stock(material_owners.installation()).directory_complete)
         result = self.case.save(lambda *args: None)
         self.assertEqual(result['lobby_saved'], stock._DST)
+
+
+class Publication(unittest.TestCase):
+    def setUp(self):
+        self.root = self.enterContext(stock.stock())
+        asset_evidence.invalidate()
+        self.addCleanup(asset_evidence.invalidate)
+        self.generation = asset_evidence.generation()
+        self.target = asset_evidence._scope(self.generation, stock._SKIN, stock._FORMS)
+
+    def snapshot(self):
+        return asset_evidence.snapshot(stock._SKIN, stock._FORMS, generation=self.generation)
+
+    def during_publication(self, change):
+        replace = os.replace
+
+        def interrupt(source, destination):
+            if Path(destination) == self.target:
+                change()
+            replace(source, destination)
+
+        return patch.object(os, 'replace', interrupt)
+
+    def test_cancelling_the_final_snapshot_rename_cannot_supply_the_retry(self):
+        cancelled = threading.Event()
+        with (jobs.cancellation_scope(cancelled), self.during_publication(cancelled.set),
+              self.assertRaises(jobs.Cancelled)):
+            self.snapshot()
+        with self.subTest('published file'):
+            self.assertFalse(self.target.exists())
+        with patch.object(costume_components, 'stock_evidence', wraps=costume_components.stock_evidence) as build:
+            self.assertEqual(self.snapshot().outcome, 'complete')
+            self.assertEqual(build.call_count, 1)
+
+    def test_new_importer_during_final_rename_cannot_publish_a_complete_snapshot(self):
+        def change():
+            stock._container(self.root / 'Paks' / 'patch_P.utoc', 200, {stock._OTHER: (stock._DST,)})
+
+        with self.during_publication(change):
+            self.assertEqual(self.snapshot().outcome, 'stale')
+        self.assertFalse(self.target.exists())
 
 
 if __name__ == '__main__':
