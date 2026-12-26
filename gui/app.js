@@ -1575,7 +1575,7 @@ async function editAsset(item) {
   try {
     let res;
     if (item.file_type === "material") {
-      res = await api(`/api/material_params?game_rel=${encodeURIComponent(item.game_rel)}&preview_dye=1`);
+      res = await api(`/api/material_params?game_rel=${encodeURIComponent(item.game_rel)}&preview_dye=1&inspect=1`, {project});
     } else if (item.file_type === "curve") {
       // curves: api_curve_params triggers extraction + to_json for any game_rel path
       res = await api(`/api/curve_params?game_rel=${encodeURIComponent(item.game_rel)}`);
@@ -1589,7 +1589,7 @@ async function editAsset(item) {
     if (project !== _activeProjectName) { loadingToast.remove(); return; }
     if (res.ok) {
       suppressedImportGameRels.delete(key);
-      if (res.preview_dye) {
+      if (res.preview_dye || res.inspect) {
         loadingToast.remove();
         if (_requestedEdit !== key) return;
         clearPreparation();
@@ -1857,7 +1857,7 @@ function _matRefreshDirty() {
   }
   const save = document.getElementById("mat-save");
   const reviewed = window.AtelierMaterialPair.ready(matEditor);
-  save.disabled = busy || !reviewed || (matEditor.previewDye && !n);
+  save.disabled = busy || !reviewed || (matEditor.previewOnly && !n);
   save.textContent = busy ? "Saving…" : n ? `Save changes (${n})` : "Save";
   document.getElementById("mat-reset").disabled = busy;
   bodyMaterialBusy(busy);
@@ -2097,7 +2097,7 @@ async function openMaterialEditor(item, prepared = null) {
   const stopWorking = editorWorking('material-overlay', current, 'loading');
   let res;
   const mask = item.colourId ? "&colour_id=" + encodeURIComponent(item.colourId) : "";
-  try { res = prepared || await api(`/api/material_params?game_rel=${encodeURIComponent(item.game_rel)}${mask}`, {project}); }
+  try { res = prepared || await api(`/api/material_params?game_rel=${encodeURIComponent(item.game_rel)}${mask}&inspect=1`, {project}); }
   catch (e) { res = {ok:false, error:e.message}; }
   if (!current()) { stopWorking(); return; }
   if (!res?.ok) {
@@ -2106,7 +2106,7 @@ async function openMaterialEditor(item, prepared = null) {
     stopWorking('error');
     return;
   }
-  matEditor = { game_rel: item.game_rel, name: item.name, previewDye: res.preview_dye,
+  matEditor = { game_rel: item.game_rel, name: item.name, previewOnly: res.preview_dye || res.inspect,
                 dyeable: !!res.textures?.DyeingTexture, dyeOff: !!res.dye_off, dyeMask: res.textures?.DyeingTexture,
                 colors: _seedColors(res.colors, res.inten), scalars: _seedScalars(res.scalars), compareMode: "saved",
                 textures: res.textures || {}, textureClasses: res.texture_classes || {},
@@ -3067,7 +3067,7 @@ async function saveMaterial() {
     matColorText(Number(invalid.closest("[data-color-index]").dataset.colorIndex), invalid);
     return;
   }
-  if (matEditor.previewDye && !materialDirtyCount()) return;
+  if (matEditor.previewOnly && !materialDirtyCount()) return;
   if (!window.AtelierMaterialPair.ready(matEditor)) {
     document.getElementById('mat-status').textContent = 'Check Lobby or choose to save Gameplay only.';
     document.querySelector('#mat-pair-review button:not([hidden]):enabled')?.focus();

@@ -183,18 +183,19 @@ def register(app, R):
             from atelier.handlers import material_pairing
             mask = request.query.get("colour_id", "")
             preview = bool(mask) or request.query.get("preview_dye") == "1"
-            if preview:
+            inspect = request.query.get("inspect") == "1"
+            if preview or inspect:
                 p = R.read_material(gr, cache_only=True)
                 target = (p.get("textures") or {}).get(MASK_SLOT)
                 if mask and mask.casefold() != (target or "").casefold():
                     raise ValueError("This material no longer uses that Colour ID texture.")
-                preview = bool(target)
-            if not preview:
+                preview = preview and bool(target)
+            if not (preview or inspect):
                 p = R.read_material(gr)
             response.content_type = "application/json"
             opts = R._project_meta.get_asset_opts(R.get_import_root(), gr) if (p.get("textures") or {}).get(MASK_SLOT) else {}
             return json.dumps({"ok": True, "game_rel": gr, "token": R.token(gr), "dye_off": bool(opts.get("dye_off")),
-                               "preview_dye": preview, "pair_available": material_pairing.eligible(gr),
+                               "preview_dye": preview, "inspect": inspect, "pair_available": material_pairing.eligible(gr),
                                "inten": _get_inten(gr), "custom_textures": R._custom_tex.public(gr), **p})
         except Exception as e:
             response.content_type = "application/json"

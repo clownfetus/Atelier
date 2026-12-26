@@ -139,7 +139,8 @@ def check_reopened(case, pair, original, selected, label):
 def proposal(case, pair, *, model=False, conflict=False):
     source = pair.source
     context = {'selection': pair.selection} if model else {}
-    details = case.request('material_params', query={'game_rel': source})
+    details = case.request('material_params', query={'game_rel': source, 'inspect': '1'})
+    assert details.get('inspect')
     assert details['ok'] and details['pair_available'] and not details.get('lobby_material')
     discovery = case.request('material_pair', dict(game_rel=source, colors={}, scalars={}, **context))
     assert discovery['ok'] and discovery.get('target') == pair.target, discovery.get('code')

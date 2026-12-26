@@ -80,6 +80,17 @@ class ReviewRoutes(unittest.TestCase):
                 self.assertFalse(record.get("lobby_material"))
         self.api.review.assert_not_called()
 
+    def test_inspection_never_imports_the_gameplay_or_lobby_material(self):
+        with patch.object(routes, 'read_material', return_value={'colors': [], 'textures': {}}) as read, \
+                patch.object(routes._custom_tex, 'public', return_value={}):
+            for gr in (SOURCE, LOBBY):
+                record = call('material_params', query={'game_rel': gr, 'inspect': '1'})
+                self.assertTrue(record['ok'])
+                read.assert_called_with(gr, cache_only=True)
+                self.assertTrue(record['inspect'])
+                self.assertFalse(record['preview_dye'])
+        self.api.review.assert_not_called()
+
     def test_review_uses_the_pinned_project_and_only_permitted_fields(self):
         selection = {"skin_id": "1000001", "mesh": "Characters/1000/1000001/Meshes/SK_Test", "slot_index": 0}
 
