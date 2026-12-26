@@ -4,6 +4,8 @@ from bottle import request, response, static_file
 
 
 def register(app, R):
+    from atelier.web import material_edits
+
     # ── vfx import ────────────────────────────────────────────────────────────────
 
     @app.post("/api/import_vfx")
@@ -184,6 +186,7 @@ def register(app, R):
             mask = request.query.get("colour_id", "")
             preview = bool(mask) or request.query.get("preview_dye") == "1"
             inspect = request.query.get("inspect") == "1"
+            before = material_edits.revision(gr)
             if preview or inspect:
                 p = R.read_material(gr, cache_only=True)
                 target = (p.get("textures") or {}).get(MASK_SLOT)
@@ -192,11 +195,19 @@ def register(app, R):
                 preview = preview and bool(target)
             if not (preview or inspect):
                 p = R.read_material(gr)
+                # A conventional import can create a project file. Read the
+                # exact resulting document when its identity has changed.
+                after = material_edits.revision(gr)
+                if after.key != before.key:
+                    p = R.read_material(gr, cache_only=True)
+                    before = after
+            before.verify()
             response.content_type = "application/json"
             opts = R._project_meta.get_asset_opts(R.get_import_root(), gr) if (p.get("textures") or {}).get(MASK_SLOT) else {}
             return json.dumps({"ok": True, "game_rel": gr, "token": R.token(gr), "dye_off": bool(opts.get("dye_off")),
                                "preview_dye": preview, "inspect": inspect, "pair_available": material_pairing.eligible(gr),
-                               "inten": _get_inten(gr), "custom_textures": R._custom_tex.public(gr), **p})
+                               "inten": before.intensity or {}, "edit_revision": before.key,
+                               "custom_textures": R._custom_tex.public(gr), **p})
         except Exception as e:
             response.content_type = "application/json"
             return json.dumps({"ok": False, "error": str(e)})
@@ -247,7 +258,8 @@ def register(app, R):
         response.content_type = "application/json"
         response.set_header("Cache-Control", "no-store")
         try:
-            gr, colours, numbers = _material_request(body, {"selection", "previous"})
+            gr, colours, numbers = _material_request(body, {"selection", "previous", "edit_revision"})
+            opening = material_edits.checked(gr, body)
             previous, selection = body.get("previous"), body.get("selection")
             if previous is not None and (not isinstance(previous, str) or not 0 < len(previous) <= 256):
                 raise ValueError("Refresh the Lobby check for this edit.")
@@ -260,12 +272,13 @@ def register(app, R):
                         or not isinstance(selection.get("shape", ""), str)):
                     raise ValueError("Select a visible material section and try again.")
                 R._c.validate_game_rel(selection.get("mesh"))
-            return json.dumps(material_pairing.review(gr, colours, numbers, selection=selection, previous=previous),
-                              allow_nan=False)
+            result = material_pairing.review(gr, colours, numbers, selection=selection, previous=previous)
+            opening.verify()
+            return json.dumps(result, allow_nan=False)
         except (ValueError, RuntimeError, OSError) as error:
             return json.dumps({"ok": False, "error": str(error), "refresh_pair": True})
 
-    def _material_intensity(gr, requested, names, receipt=None):
+    def _material_intensity(gr, requested, names, receipt=None, opening=None):
         from atelier.storage import project_transaction
         # Intensity splits live outside the material transaction. An empty
         # split after a failed removal is different from a successful removal.
@@ -277,7 +290,8 @@ def register(app, R):
                 previous = R._project_meta.get_asset_opts(root, gr).get("color_inten")
                 # A late edit can land between the two-material check and this
                 # read. Only the value recorded by the receipt is ours to update.
-                if receipt is not None and previous != receipt.after[gr]:
+                if ((receipt is not None and previous != receipt.after[gr]) or
+                        (opening is not None and previous != opening.intensity)):
                     return _get_inten(gr), False
                 if previous is not None and not isinstance(previous, dict):
                     return {}, False
@@ -309,7 +323,7 @@ def register(app, R):
         sync = isinstance(body, dict) and body.get("sync_lobby", False)
         undo = None
         try:
-            allowed = {"inten", "sync_lobby"}
+            allowed = {"inten", "sync_lobby", "edit_revision"}
             options = {}
             if type(sync) is not bool:
                 raise ValueError("Choose whether to include Lobby.")
@@ -327,19 +341,28 @@ def register(app, R):
                     or round(value, 5) <= 0 for name, value in raw.items())):
                 raise ValueError("Set a positive, finite colour intensity and try again.")
             requested = _clean_inten(raw)
+            # A paired approval already binds the opening and both documents.
+            opening = (material_edits.revision(gr) if sync and "edit_revision" not in body
+                       else material_edits.checked(gr, body))
+            if not sync:
+                options["verify"] = opening.verify
             p = R.save_material(gr, colours, numbers, **options)
         except Exception as e:
             return json.dumps({"ok": False, "error": str(e), "refresh_pair": sync is True})
 
-        inten, saved = _material_intensity(gr, requested, colours, undo)
+        inten, saved = _material_intensity(gr, requested, colours, undo, opening)
         copied = p.pop("lobby_colours", ())
         if copied:
             _, p["lobby_inten_saved"] = _material_intensity(p["lobby_saved"], requested, copied, undo)
         if sync:
             p["undo_id"] = undo.finish()
         partial = not saved or not p.get("lobby_inten_saved", True) or (sync and not p["undo_id"])
+        try:
+            revision = material_edits.revision(gr).key
+        except (OSError, ValueError, RuntimeError):
+            revision, partial = None, True
         return json.dumps({"ok": True, "game_rel": gr, "token": R.token(gr), "partial": partial,
-                           "inten": inten, "inten_saved": saved, **p})
+                           "edit_revision": revision, "inten": inten, "inten_saved": saved, **p})
 
     @app.post("/api/material_pair_undo")
     def api_material_pair_undo():
@@ -362,6 +385,8 @@ def register(app, R):
             response.content_type = "application/json"
             return json.dumps({"ok": False, "error": "missing game_rel"})
         try:
+            if "edit_revision" in body:
+                material_edits.checked(gr, body)
             p = R.reset_material(gr)
             try:
                 R._custom_tex.prune()
@@ -370,6 +395,7 @@ def register(app, R):
             custom = R._custom_tex.public(gr)
             response.content_type = "application/json"
             return json.dumps({"ok": True, "game_rel": gr, "token": R.token(gr), "inten": {},
+                               "edit_revision": material_edits.revision(gr).key,
                                "custom_textures": custom, **p})
         except Exception as e:
             response.content_type = "application/json"
@@ -457,6 +483,8 @@ def register(app, R):
         body = request.json or {}
         try:
             gr = body.get("game_rel", "")
+            if "edit_revision" in body:
+                material_edits.checked(gr, body)
             p = R._material_mod.replace_material(gr, body.get("source_game_rel", ""))
             try:
                 R._custom_tex.prune()
@@ -464,7 +492,7 @@ def register(app, R):
                 pass
             custom = R._custom_tex.public(gr)
             return {"ok": True, "game_rel": gr, "token": R.token(gr), "inten": {},
-                    "custom_textures": custom, **p}
+                    "custom_textures": custom, "edit_revision": material_edits.revision(gr).key, **p}
         except Exception as e:
             return {"ok": False, "error": str(e)}
 

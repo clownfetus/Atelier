@@ -139,8 +139,13 @@ class ReplacementTests(unittest.TestCase):
         self.write_project(PLAY, pair.documents[PLAY])
         return pair
 
+    def opening(self):
+        _, result = self.call("/api/material_params", query={"game_rel": PLAY, "inspect": "1"})
+        self.assertTrue(result["ok"], result)
+        return {"game_rel": PLAY, "edit_revision": result["edit_revision"]}
+
     def proposal(self, **extra):
-        body = {"game_rel": PLAY, "colors": {"BaseTint": [1.2, 0, 0, 0]}, **extra}
+        body = {**self.opening(), "colors": {"BaseTint": [1.2, 0, 0, 0]}, **extra}
         _, review = self.call("/api/material_pair", body)
         self.assertTrue(review["ok"] and review["review_id"], review)
         return {**body, "sync_lobby": True, "review_id": review["review_id"]}
@@ -176,7 +181,7 @@ class ReplacementTests(unittest.TestCase):
         self.assertFalse(M.lobby_material(PLAY.replace("1001001", "1001002")))
         self.assertFalse(M.lobby_material(PLAY.replace("/Materials/", "/Weapons/Materials/")))
         self.assertEqual(M.lobby_material(PLAY), LOBBY)
-        _, result = self.call("/api/material_save", {"game_rel": PLAY, "sync_lobby": False,
+        _, result = self.call("/api/material_save", {**self.opening(), "sync_lobby": False,
                               "scalars": {"Speed": 0}})
         self.assertTrue(result["ok"], result)
         self.assertEqual(M.read_material(PLAY)["scalars"][0]["value"], 0)
@@ -187,7 +192,7 @@ class ReplacementTests(unittest.TestCase):
         data = self.docs[LOBBY]["Exports"][0]["Data"]
         tint = M._gn(data, "VectorParameterValues")["Value"][0]
         tint["Value"][0]["Value"][1]["Value"] = "LayerParameter"
-        _, review = self.call("/api/material_pair", {"game_rel": PLAY, "colors": {"BaseTint": [.5, .2, .2, 0]}})
+        _, review = self.call("/api/material_pair", {**self.opening(), "colors": {"BaseTint": [.5, .2, .2, 0]}})
         self.assertEqual(review["action"], "block")
         self.assertFalse(review["review_id"])
         with self.assertRaises(ValueError):

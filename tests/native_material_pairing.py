@@ -213,6 +213,7 @@ def proposal(case, pair, *, model=False, conflict=False):
     context = {'selection': pair.selection} if model else {}
     details = case.request('material_params', query={'game_rel': source, 'inspect': '1'})
     assert details.get('inspect')
+    context['edit_revision'] = details['edit_revision']
     assert details['ok'] and details['pair_available'] and not details.get('lobby_material')
     discovery = case.request('material_pair', dict(game_rel=source, colors={}, scalars={}, **context))
     assert discovery['ok'] and discovery.get('target') == pair.target, discovery.get('code')
@@ -226,7 +227,8 @@ def proposal(case, pair, *, model=False, conflict=False):
     assert len(set(impact['importers'])) == impact['importer_count'] == pair.users
     assert {pair.source, pair.target} <= set(impact['importers'])
     record = {k: review[k] for k in ('action', 'target', 'code', 'preselect', 'conflicts', 'texture_impact')}
-    payload = dict(pair.edit, inten={}, sync_lobby=True, review_id=review['review_id'])
+    payload = dict(pair.edit, inten={}, sync_lobby=True, review_id=review['review_id'],
+                   edit_revision=details['edit_revision'])
     return record, payload
 
 
@@ -287,7 +289,9 @@ def both_and_single(root, result, pair):
     single = Case(root, pair.skin + '-single')
     record['single_timings'] = single.timings
     proposal(single, pair, model=pair is WIDOW)
-    reply = single.request('material_save', dict(pair.edit, sync_lobby=False, inten={}))
+    opening = single.request('material_params', query={'game_rel': pair.source, 'inspect': '1'})
+    reply = single.request('material_save', dict(pair.edit, sync_lobby=False, inten={},
+                                                  edit_revision=opening['edit_revision']))
     assert reply['ok'] and not reply['partial'] and not reply.get('lobby_saved')
     assert not saved(single, pair.target).exists()
     record['single_coverage'] = coverage(single, pair, False)

@@ -95,6 +95,62 @@ class MaterialPublication(unittest.TestCase):
         self.assertEqual(actual[3], .875)
         self.assertFalse(self.target.exists())
 
+    def open_saved(self):
+        self.source.parent.mkdir(parents=True, exist_ok=True)
+        self.source.write_bytes(json.dumps(document(_SRC)).encode())
+        opened = api.call('material_params', project=self.case.project.name, query={'game_rel': _SRC, 'inspect': '1'})
+        self.assertTrue(opened['ok'], opened)
+        self.assertTrue(opened.get('edit_revision'), opened)
+        return dict(self.edit, edit_revision=opened['edit_revision'])
+
+    def test_exact_saved_revision_allows_both_discovery_and_an_explicit_single_edit(self):
+        payload = self.open_saved()
+        review = self.call('material_pair', payload)
+        self.assertEqual(review.get('action'), 'allow', review)
+        single = self.call('material_save', dict(payload, sync_lobby=False))
+        self.assertTrue(single['ok'], single)
+        self.assertFalse(single['partial'])
+        self.assertNotEqual(single.get('edit_revision'), payload['edit_revision'])
+        self.assertFalse(self.target.exists())
+        self.assertFalse(self.call('material_save', payload)['ok'])
+        refreshed = api.call('material_params', project=self.case.project.name, query={'game_rel': _SRC})
+        self.assertEqual(single['edit_revision'], refreshed['edit_revision'])
+
+    def test_changed_document_before_discovery_blocks_edit_even_with_a_newer_editor_open(self):
+        payload = self.open_saved()
+        foreign = json.dumps(document(_SRC, (1, .625, 1, .875))).encode()
+        self.source.write_bytes(foreign)
+        opened = api.call('material_params', project=self.case.project.name, query={'game_rel': _SRC})
+        self.assertNotEqual(payload['edit_revision'], opened['edit_revision'])
+        for endpoint in ('material_pair', 'material_save'):
+            for token in (payload['edit_revision'], None, [], ''):
+                result = self.call(endpoint, dict(payload, edit_revision=token))
+                self.assertFalse(result['ok'], (endpoint, result))
+        self.assertEqual(self.source.read_bytes(), foreign)
+        self.assertFalse(self.target.exists())
+
+    def test_changed_split_before_save_blocks_the_old_edit(self):
+        payload = self.open_saved()
+        before = self.source.read_bytes()
+        project_meta.set_asset_opts(self.case.project, _SRC, {'color_inten': {'BaseTint': 3.75}})
+        self.assertFalse(self.call('material_save', payload)['ok'])
+        self.assertEqual(self.source.read_bytes(), before)
+        self.assertEqual(project_meta.get_asset_opts(self.case.project, _SRC)['color_inten'], {'BaseTint': 3.75})
+
+    def test_new_document_after_inspection_is_not_part_of_the_original_draft(self):
+        with patch.object(api.routes, 'read_material', return_value={'colors': [], 'textures': {}}):
+            opened = api.call('material_params', project=self.case.project.name,
+                              query={'game_rel': _SRC, 'inspect': '1'})
+        self.assertTrue(opened['ok'], opened)
+        self.assertFalse(self.source.exists())
+        self.source.parent.mkdir(parents=True, exist_ok=True)
+        foreign = json.dumps(document(_SRC, (1, 1, 1, .875))).encode()
+        self.source.write_bytes(foreign)
+        original = dict(self.edit, edit_revision=opened['edit_revision'])
+        self.assertFalse(self.call('material_pair', original)['ok'])
+        self.assertFalse(self.call('material_save', original)['ok'])
+        self.assertEqual(self.source.read_bytes(), foreign)
+
     def test_backslash_alias_does_not_create_an_independent_intensity_owner(self):
         self.source.parent.mkdir(parents=True)
         original = json.dumps(document(_SRC)).encode()

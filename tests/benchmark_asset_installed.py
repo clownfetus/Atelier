@@ -141,12 +141,14 @@ def coverage(case, *, cancel=False):
     return result
 
 
-def paired(case, report, warm):
+def paired(case, report, warm, edit_revision=None):
     """Keep candidate-only review work separate from the matched GET requests."""
     from atelier import asset_evidence as reader
 
     def review(previous=None):
         body = dict(EMMA.edit, previous=previous) if previous else dict(game_rel=EMMA.source)
+        if edit_revision is not None:
+            body['edit_revision'] = edit_revision
         result = case.request('material_pair', body)
         assert result['ok'] and result['action'] == 'allow' and result['target'] == EMMA.target, result.get('code')
         assert result.get('review_id')
@@ -195,12 +197,16 @@ def workload(case, report, warm, launch):
         data = case.request('search', query=dict(q=Path(EMMA.source).name))
         assert not data['building'] and any(row['game_rel'] == EMMA.source for row in data['assets'])
 
+    edit_revision = None
+
     def editor(inspect):
+        nonlocal edit_revision
         query = dict(game_rel=EMMA.source)
         if inspect:
             query['inspect'] = '1'
         reply = case.request('material_params', query=query)
         assert reply['ok'] and reply['game_rel'] == EMMA.source
+        edit_revision = reply.get('edit_revision')
         assert any(c['name'] == 'BaseTint' for c in reply['colors'])
         assert bool(reply.get('inspect')) == (report['candidate'] and inspect)
 
@@ -224,7 +230,7 @@ def workload(case, report, warm, launch):
     before = native.sha(saved)
     size('editor')
     if report['candidate']:
-        paired(case, report, warm)
+        paired(case, report, warm, edit_revision)
         size('paired')
 
     first = measure(report, 'coverage', lambda: coverage(case))

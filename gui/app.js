@@ -2119,6 +2119,7 @@ async function openMaterialEditor(item, prepared = null) {
     return;
   }
   matEditor = { game_rel: item.game_rel, name: item.name, previewOnly: res.preview_dye || res.inspect,
+                editRevision: res.edit_revision,
                 dyeable: !!res.textures?.DyeingTexture, dyeOff: !!res.dye_off, dyeMask: res.textures?.DyeingTexture,
                 colors: _seedColors(res.colors, res.inten), scalars: _seedScalars(res.scalars), compareMode: "saved",
                 textures: res.textures || {}, textureClasses: res.texture_classes || {},
@@ -2942,7 +2943,7 @@ async function replaceMaterialFromSource() {
   try {
     const res = await api("/api/material_replace", { project, method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ game_rel: editor.game_rel, source_game_rel: source }) });
+      body: JSON.stringify({ game_rel: editor.game_rel, source_game_rel: source, edit_revision: editor.editRevision }) });
     if (!res.ok) throw new Error(res.error || "Replacement failed");
     window.AtelierMaterialBall?.invalidate(project);
     if (project === _activeProjectName) {
@@ -2951,6 +2952,7 @@ async function replaceMaterialFromSource() {
     }
     if (!current()) { toast(`${project}: Replaced ${editor.name}`, "success"); return; }
     const revision = ++_materialOpenRevision;
+    editor.editRevision = res.edit_revision;
     editor.colors = _seedColors(res.colors, res.inten); editor.scalars = _seedScalars(res.scalars);
     editor.textures = res.textures || {}; editor.textureClasses = res.texture_classes || {};
     editor.custom = res.custom_textures || {}; editor.materialSource = res.material_source || "";
@@ -3098,7 +3100,7 @@ async function saveMaterial() {
   const body = JSON.stringify(submitted);
   // Keep preview rounding out of unchanged fields in both forms. The opaque
   // approval belongs only to this submission, never to the editor history.
-  const payload = JSON.stringify({...submitted, ...window.AtelierMaterialPair.draft(editor),
+  const payload = JSON.stringify({...submitted, edit_revision:editor.editRevision, ...window.AtelierMaterialPair.draft(editor),
     ...window.AtelierMaterialPair.approval(editor)});
   const isCurrent = () => matEditor === editor && project === _activeProjectName;
   const notify = (msg, state, duration) => toastMaterialSave(
@@ -3155,6 +3157,7 @@ async function saveMaterial() {
         if (res.lobby_swatches?.length) _refreshEditedSwatches(res.lobby_saved, res.lobby_swatches.map(c => c.rgba));
       }
       if (isCurrent()) {
+        editor.editRevision = res.edit_revision;
         const refs = _materialReferences.get(editor);
         if (refs) refs.saved = {
           colors: _seedColors(Object.entries(submitted.colors).map(([name, rgba]) => ({ name, rgba })), intenLost ? res.inten : submitted.inten),
@@ -3212,12 +3215,13 @@ async function resetMaterial() {
     const res = await api("/api/material_reset", {
       project,
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ game_rel: editor.game_rel }),
+      body: JSON.stringify({ game_rel: editor.game_rel, edit_revision: editor.editRevision }),
     });
     if (res.ok) window.AtelierMaterialBall?.invalidate(project);
     if (!current()) return;
     if (res.ok) {
       const newer = !structural && JSON.stringify(materialSaveSnapshot(editor)) !== submitted;
+      editor.editRevision = res.edit_revision;
       if (!newer) { editor.colors = _seedColors(res.colors, res.inten); editor.scalars = _seedScalars(res.scalars); }
       const original = { colors: _seedColors(res.colors, res.inten), scalars: _seedScalars(res.scalars) };
       _materialReferences.set(editor, { saved: original, original });

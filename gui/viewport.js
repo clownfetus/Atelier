@@ -3189,13 +3189,14 @@ async function saveEdits() {
       try {
         const r = await projectFetch('/api/material_save', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ game_rel: d.game_rel, colors: submitted[name], scalars: {} }),
+          body: JSON.stringify({ game_rel: d.game_rel, colors: submitted[name], scalars: {}, edit_revision: d.edit_revision }),
         }, project).then(r => r.json());
         if (!r || !r.ok) throw new Error(r?.error || 'Save failed');
         window.AtelierRoster?.rememberEditor(d.game_rel,'studio',project);
         ok++;
         for(const key of names.filter(key=>targets[key].game_rel===d.game_rel)) {
           const target=targets[key];
+          target.edit_revision=r.edit_revision;
           target.colors=r.colors || target.colors.map(col=>({...col,rgba:submitted[key][col.name]?.slice() || col.rgba}));
           if (gen === generation && edited === draft) {
             for (const [param, rgba] of Object.entries(submitted[key])) {

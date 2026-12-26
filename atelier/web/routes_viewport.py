@@ -203,7 +203,8 @@ def register(app, R):
             def read(gr):
                 try:
                     R.jobs.checkpoint()
-                    return _viewport_material_payload(gr, R.read_material(gr, cache_only=True))
+                    from atelier.web import material_edits
+                    return _viewport_material_payload(gr, material_edits.read(gr, R.read_material))
                 except R.jobs.Cancelled:
                     raise
                 except Exception as exc:
@@ -247,7 +248,8 @@ def register(app, R):
             seen.add(base)
             gr = R.game_rel_for_skin(skin_id, skin_rel(p, skin_id))
             try:
-                params = R.read_material(gr, cache_only=True)
+                from atelier.web import material_edits
+                params = material_edits.read(gr, R.read_material)
                 R.jobs.checkpoint()
                 # Dyeing materials must render the COMPOSITE, not the raw diffuse. Chromas differ only in
                 # their "Region N" colours over the same mask+diffuse, so handing three.js the BaseColor

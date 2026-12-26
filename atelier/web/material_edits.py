@@ -1,0 +1,59 @@
+"""Bind a colour draft to the project document and intensity split the editor read."""
+from dataclasses import dataclass
+from hashlib import sha256
+import json
+from pathlib import Path
+
+from atelier import config, project_meta, storage
+from atelier.handlers import material
+
+_CHANGED = "The saved material changed. Reopen it to see the latest values before saving."
+
+
+@dataclass(frozen=True)
+class Revision:
+    path: str
+    key: str
+    saved: bool
+    intensity: dict | None
+
+    def verify(self):
+        if revision(self.path).key != self.key:
+            raise ValueError(_CHANGED)
+
+
+def revision(game_rel):
+    """No stock lookup. The pairing service independently verifies installed packages."""
+    if '/'.join(config.validate_game_rel(game_rel)) != game_rel:
+        raise ValueError("Reopen the original material path before editing.")
+    with storage.project_transaction():
+        root = Path(config.get_import_root())
+        info = root.stat() if root.is_dir() else None
+        identity = (info.st_dev, info.st_ino) if info else None
+        path = material._saved_material_path(game_rel)
+        document = storage._revision(path) if path else None
+        if path and not document:
+            raise ValueError(_CHANGED)
+        split = project_meta.get_asset_opts(root, game_rel).get('color_inten')
+        if split is not None and not isinstance(split, dict):
+            raise ValueError("Check this material's saved colour intensity settings.")
+    record = [str(root), identity, game_rel, str(path) if path else None, document, split]
+    digest = sha256(json.dumps(record, sort_keys=True, allow_nan=False).encode()).hexdigest()
+    return Revision(game_rel, digest, document is not None, split)
+
+
+def checked(game_rel, body):
+    """A first direct edit of pristine stock can start without a recorded project value."""
+    current = revision(game_rel)
+    if 'edit_revision' in body or current.saved or current.intensity:
+        if body.get('edit_revision') != current.key:
+            raise ValueError(_CHANGED)
+    return current
+
+
+def read(game_rel, reader):
+    """Reject a response that straddles two documents, including absent to present."""
+    before = revision(game_rel)
+    result = reader(game_rel, cache_only=True)
+    before.verify()
+    return {**result, 'edit_revision': before.key}

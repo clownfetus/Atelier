@@ -143,7 +143,7 @@
     // handle, then request a one-use decision for the latest fields.
     const edit = state.previous ? draft(state.editor) : {colors:{}, scalars:{}};
     const revision = state.revision;
-    const body = {game_rel:state.editor.game_rel, ...edit};
+    const body = {game_rel:state.editor.game_rel, edit_revision:state.editor.editRevision, ...edit};
     if (state.selection) body.selection = state.selection;
     if (state.previous) body.previous = state.previous;
     const id = 'pair-' + crypto.randomUUID();
