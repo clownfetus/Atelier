@@ -85,6 +85,23 @@ class Safety(unittest.TestCase):
             with self.subTest(rows=other), self.assertRaises(AssertionError):
                 exact_packages(other, expected)
 
+    def test_bulk_chunks_belong_to_the_declared_owner_and_no_hidden_data(self):
+        from native_asset_case import exact_directory, MOUNT
+        stems = ['A/Material', 'B/Texture']
+        rows = [((s + ext, MOUNT), i) for i, (s, ext) in enumerate([
+            (stems[0], '.uasset'), (stems[1], '.uasset'), (stems[1], '.ubulk'), (stems[1], '.uptnl')])]
+        ids = [bytes([owner])*8 + bytes([0, 0, 0, kind])
+               for owner, kind in [(1, 1), (2, 1), (2, 2), (2, 3), (9, 6)]]
+        bulk = {stems[1]: ['.ubulk', '.uptnl']}
+        self.assertEqual(exact_directory(rows, ids, stems, bulk), stems)
+        for names, chunks, claims in [(rows, ids, {}), (rows[:-1], ids, bulk),
+                                      (rows, ids + [ids[1]], bulk), (rows, ids + [ids[2]], bulk),
+                                      (rows, ids[:2] + [ids[0][:8] + ids[2][8:]] + ids[3:], bulk),
+                                      (rows, ids[:2] + [ids[3], ids[2], ids[4]], bulk),
+                                      (rows[:-1] + [(('Extra.uptnl', MOUNT), 3)], ids, bulk)]:
+            with self.subTest(names=names, chunks=chunks, claims=claims), self.assertRaises(AssertionError):
+                exact_directory(names, chunks, stems, claims)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -60,6 +60,26 @@ def exact_packages(rows, selected):
     return sorted(selected)
 
 
+def exact_directory(rows, ids, selected, sidecars):
+    """Check package names, every owned data chunk, and the one container header."""
+    assert set(sidecars) <= set(selected) and len(set(selected)) == len(selected)
+    expected = {(path + '.uasset', MOUNT): (path, 1) for path in selected}
+    for path, suffixes in sidecars.items():
+        for ext in suffixes:
+            assert ext in {'.ubulk', '.uptnl'} and (path + ext, MOUNT) not in expected
+            expected[path + ext, MOUNT] = path, 2 if ext == '.ubulk' else 3
+    assert Counter(name for name, _ in rows) == Counter(expected.keys())
+    assert all(len(chunk) == 12 for chunk in ids)
+    assert len([chunk for chunk in ids if chunk[-1] == 6]) == 1
+    assert Counter(i for _, i in rows) == Counter(i for i, chunk in enumerate(ids) if chunk[-1] != 6)
+    owners = {expected[name][0]: ids[i][:8] for name, i in rows if expected[name][1] == 1}
+    assert len(set(owners.values())) == len(selected)
+    for name, index in rows:
+        path, kind = expected[name]
+        assert ids[index][:8] == owners[path] and ids[index][-1] == kind
+    return sorted(owners)
+
+
 def installation():
     from atelier import config, index
     files = sorted((p.name, p.stat().st_size, p.stat().st_mtime_ns) for p in Path(config.PAKS).iterdir()
@@ -157,7 +177,7 @@ class Case:
         with config.project_context(str(self.project)):
             return sorted(row['game_rel'] for row in all_imported())
 
-    def export(self, selected, label, *, refuse=False):
+    def export(self, selected, label, *, refuse=False, sidecars=None):
         from atelier import config
         from atelier.web import routes
         from unittest.mock import patch
@@ -182,19 +202,21 @@ class Case:
         assert files and all(p.parent == checked(config.ASSETS_MODS) and p.name.startswith(mod) for p in files)
         folder = self.report / label
         folder.mkdir()
-        reopened = reopen(files, folder, selected)
+        reopened = reopen(files, folder, selected, sidecars=sidecars)
         results = dict(selected=selected, applied=receipt['applied_paths'], skipped=receipt['skipped'],
-                       files={p.name: sha(p) for p in files}, packages=sorted(reopened),
+                       files={p.name: sha(p) for p in files}, packages=sorted(reopened), sidecars=sidecars or {},
                        dependency_outcome=review['outcome'], collisions=collision(files, mod))
         return results, reopened
 
 
-def reopen(files, folder, selected):
+def reopen(files, folder, selected, *, sidecars=None):
     import io_lib
     from atelier import config, index, tools
     [utoc] = [p for p in files if p.suffix == '.utoc']
     toc = io_lib.parse_toc(str(utoc))
-    exact_packages([index._virtual_path(path) for path, i in io_lib.parse_dir_index(toc)], selected)
+    rows = [(index._virtual_path(path), i) for path, i in io_lib.parse_dir_index(toc)]
+    exact_directory(rows, toc.chunk_ids, selected, sidecars or {})
+    assert all(toc.offlen[i][1] > 0 for _, i in rows)
     containers = folder / 'containers'
     containers.mkdir()
     for source in [*files, *(Path(config.PAKS) / name for name in ('global.utoc', 'global.ucas'))]:

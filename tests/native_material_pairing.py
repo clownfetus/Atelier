@@ -385,7 +385,8 @@ def private_dependency(root, result):
         assert not path.exists()
         parked.rename(path)
     assert path.read_bytes() == raw
-    built, assets = case.export([target, pair.source], 'private-pair')
+    built, assets = case.export([target, pair.source], 'private-pair',
+                                sidecars={target: ['.ubulk', '.uptnl']})
     readback = added_assets._read_package(str(assets[pair.source].with_suffix('')), case.report / 'decoded')
     assert material._mat_textures(readback)['BaseColor'] == target
     assert assets[target].stat().st_size and pair.base not in assets
