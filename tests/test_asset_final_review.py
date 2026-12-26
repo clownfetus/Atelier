@@ -259,5 +259,65 @@ class ProjectIdentity(unittest.TestCase):
         self.change_during_metadata(self.case.reviewed())
 
 
+class FirstOption(unittest.TestCase):
+    """The first Colour ID option imports the reviewed stock material into the tray."""
+
+    def setUp(self):
+        from atelier.handlers.dye import MASK_SLOT
+
+        self.case = publication.MaterialPublication()
+        self.addCleanup(self.case.doCleanups)
+        self.case.setUp()
+        self.root = self.case.case.project
+        self.stock = json.loads(json.dumps(publication.document(_SRC)).replace('"BaseColor"', json.dumps(MASK_SLOT)))
+        self.enterContext(patch.object(material, '_original_document', return_value=self.stock))
+        project_meta.set_palette(self.root, ['#445566'])
+        with patch.object(material, '_import_parameters', return_value=material._parameters(self.stock)):
+            result = publication.api.call('material_params', project=self.root.name,
+                                          query={'game_rel': _SRC, 'inspect': '1'})
+        self.assertTrue(result['ok'])
+        self.payload = dict(game_rel=_SRC, opts={'dye_off': True}, edit_revision=result['edit_revision'])
+
+    def test_first_import_preserves_a_palette_changed_between_read_and_write(self):
+        path = self.root / '.atelier' / 'project.json'
+        write = project_meta._write
+        palette = ['#abcdef']
+
+        def change_palette(*args, **kwargs):
+            if kwargs.get('new_asset') is not None:
+                other = json.loads(path.read_bytes())
+                other['palette'] = palette
+                path.write_text(json.dumps(other))
+            return write(*args, **kwargs)
+
+        with patch.object(project_meta, '_write', side_effect=change_palette):
+            result = self.case.call('asset_opts', self.payload)
+        self.assertEqual(project_meta.get_palette(self.root), palette)
+        if not result.get('ok'):
+            self.assertFalse(self.case.source.exists())
+
+    def test_recreated_project_cannot_inherit_the_open_draft_after_first_import(self):
+        original = self.root.stat().st_ino
+        publish = project_meta.set_asset_opts
+
+        def recreate(*args, **kwargs):
+            result = publish(*args, **kwargs)
+            data = self.case.source.read_bytes()
+            self.root.rename(self.root.with_name('Previous'))
+            self.case.source.parent.mkdir(parents=True)
+            self.case.source.write_bytes(data)
+            return result
+
+        with patch.object(project_meta, 'set_asset_opts', side_effect=recreate):
+            result = self.case.call('asset_opts', self.payload)
+        self.assertNotEqual(original, self.root.stat().st_ino)
+        if result.get('edit_revision'):
+            self.case.call('material_save', dict(self.case.edit, sync_lobby=False,
+                                                 edit_revision=result['edit_revision']))
+        self.assertEqual(json.loads(self.case.source.read_bytes()), self.stock)
+        self.assertFalse(result.get('edit_revision'))
+        self.assertTrue(result.get('partial') or not result.get('ok'))
+
+
 if __name__ == '__main__':
     unittest.main()
