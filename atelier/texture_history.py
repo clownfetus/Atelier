@@ -123,11 +123,13 @@ def observe(asset, data):
         return
     from atelier import index
     try:
-        # A cold lookup can itself call compare() with the index lock held.
-        # Finish all index work before taking the database writer lock.
+        # Finish the cold build (including its own comparison) before
+        # sampling the retirement counter. A later comparison during lookup
+        # supersedes this observation. Never take the writer lock first.
         epoch = _stock_epoch()
-        lookup = index.index_lookup()
+        index.ensure_index()
         comparison = _comparison
+        lookup = index.index_lookup()
 
         def mounted(name):
             entry = lookup.get(name.lower() + ".uasset")

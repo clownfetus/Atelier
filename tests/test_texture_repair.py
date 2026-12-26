@@ -74,6 +74,7 @@ class TextureRepairTests(unittest.TestCase):
         self.lookup = mounted(OWNER, LOBBY, SHARED, OTHER)
         self.skips = []
         self.files = []
+        self.enterContext(patch.object(repair.index, "ensure_index", side_effect=lambda: list(self.lookup.values())))
         self.enterContext(patch.object(repair.index, "index_lookup", return_value=self.lookup))
         self.enterContext(patch.object(repair.index, "index_warnings", return_value=[]))
         self.enterContext(patch.object(repair, "_history", return_value=self.history))

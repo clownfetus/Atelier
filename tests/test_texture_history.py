@@ -47,6 +47,7 @@ class HistoryTests(unittest.TestCase):
                        for p in (*OWNERS, TEXTURE)}
         self.removed = self.lookup.copy()
         del self.removed[TEXTURE.lower() + ".uasset"]
+        self.enterContext(patch.object(index, "ensure_index", return_value=list(self.lookup.values())))
         self.enterContext(patch.object(index, "index_lookup", return_value=self.lookup))
         self.enterContext(patch.object(index, "index_warnings", return_value=[]))
         self.enterContext(patch.object(history, "_moves", return_value={}))
@@ -159,6 +160,31 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(self.owners(), {OWNERS[0]})
         history.compare(self.removed)
         self.assertEqual(history.retired(), {TEXTURE: [(OWNERS[0], "BaseColor")]})
+
+    def test_a_retirement_during_lookup_discards_the_old_result(self):
+        self.observe()
+
+        def retire():
+            old = self.lookup
+            history.compare(self.removed)
+            return old
+
+        with patch.object(index, "index_lookup", side_effect=retire):
+            self.observe()
+        self.assertEqual(history.retired(), {TEXTURE: [(OWNERS[0], "BaseColor")]})
+        self.assertEqual(self.owners(), set())
+        self.observe()
+        self.assertEqual(self.owners(), {OWNERS[0]})
+
+    def test_the_initial_index_build_can_still_record_its_first_observation(self):
+        def cold():
+            history.compare(self.lookup)
+            return list(self.lookup.values())
+
+        with patch.object(index, "ensure_index", side_effect=cold) as build:
+            self.observe()
+            build.assert_called_once()
+        self.assertEqual(self.owners(), {OWNERS[0]})
 
     def test_old_observation_cannot_revive_a_binding_retired_during_validation(self):
         self.observe()
