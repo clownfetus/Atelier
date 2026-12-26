@@ -191,13 +191,17 @@ def check_reopened(case, pair, original, selected, label):
         assert proof == original[path]['zen'], 'The cooked import map or object hashes changed.'
         compiled = added_assets._read_package(str(asset.with_suffix('')), case.report / label / 'decoded')
         actual = controls(compiled, path)
+        # A single edit may have come from the fully resolved native cache.
+        # Check that richer project graph against the isolated readback too.
+        project = controls(json.loads(saved(case, path).read_bytes()), path)
+        project_graph = checked_imports(project['imports'], actual['imports'], proof)
+        assert project == dict(actual, imports=project_graph)
         actual['imports'] = checked_imports(original[path]['controls']['imports'], actual['imports'], proof)
         readback = compare(original[path]['controls'], actual, [*RGB, pair.fourth])
         readback['zen'] = proof
         readback['sha256'] = digest(compiled)
         readback['project_sha256'] = sha(saved(case, path))
         readback['stock_sha256'] = original[path]['sha256']
-        assert controls(json.loads(saved(case, path).read_bytes()), path) == actual
         receipt['readback'][path] = readback
     return receipt
 
