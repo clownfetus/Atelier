@@ -378,6 +378,10 @@ def _revision(rows):
     fallbacks = tuple(config.project_base_legacy(p) for p in sorted(names)
                       if files.get(p.rsplit('/', 1)[-1] + '.json') is not None)
     options = (project_meta._read_document(str(root)) or {}).get('asset_opts') or {}
+    relevant = {p.casefold() for p in names}
+    if any(p not in names and p.replace('\\', '/').casefold() in relevant for p in options):
+        raise _Blocked('alias', 'A material or mesh setting uses a different path spelling.',
+                       'Check the project settings and reopen the original costume.')
     if any(not isinstance(options.get(p, {}), dict) for p in names):
         raise _Blocked('metadata', 'A material or mesh setting could not be verified.')
     return (str(root), info.st_dev, info.st_ino, files, fallbacks,

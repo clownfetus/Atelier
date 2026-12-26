@@ -555,6 +555,26 @@ class PairReview(unittest.TestCase):
         self.write(_SRC, dict(document(_SRC), _atelier_material_source=_WRONG))
         self.assertEqual(self.review(_SRC, {}, {})['action'], 'block')
 
+    def test_aliased_project_options_block_inspection_and_publication(self):
+        from atelier import project_meta
+        root = str(self.root)
+        project_meta.set_asset_opts(root, _WRONG.upper(), {'color_inten': {'Other': 3}})
+        for path, settings in ((_BODY.upper(), {'hidden_sections': [{'slot_index': 3}]}),
+                               (_DST.replace('/', '\\'), {'custom_textures': {'BaseColor': 'Other'}})):
+            with self.subTest(path=path):
+                project_meta.set_asset_opts(root, path, settings)
+                invalid = self.review(_SRC, {}, {})
+                self.assertEqual(invalid['action'], 'block')
+                self.assertFalse(invalid.get('inspectable') or invalid.get('review_id'))
+                project_meta.forget_asset(root, path)
+                ticket = self.review(_SRC, self.colors, {})
+                self.assertEqual(ticket['action'], 'allow')
+                with self.assertRaises(ValueError):
+                    self.save(ticket, before_publish=lambda *_: project_meta.set_asset_opts(root, path, settings))
+                project_meta.forget_asset(root, path)
+                self.assertFalse((self.root / (_SRC + '.json')).exists())
+                self.assertFalse((self.root / (_DST + '.json')).exists())
+
     def test_old_handle_never_refreshes_changed_selection_project_or_files_silently(self):
         from atelier import config
         first = self.review(_SRC, {}, {}, selection=self.selection)
