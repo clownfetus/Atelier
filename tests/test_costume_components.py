@@ -425,10 +425,15 @@ class StockEvidence(unittest.TestCase):
         return SimpleNamespace(returncode=0, stdout='', stderr='')
 
     @staticmethod
-    def gallery_row(actor, shape='0'):
-        identity = [field('HeroID', '1046'), field('SkinID', '100'), field('ShapeID', shape)]
+    def gallery_row(actor, shape='0', item='1046100'):
+        identity = [field('HeroID', item[:4]), field('SkinID', item[4:]), field('ShapeID', shape)]
         return {'Value': [field('Identifier', identity), field('ShowActorClass', soft(actor)),
                           field('SkinLevel', soft('Maps/Lobby/Synthetic'))]}
+
+    @staticmethod
+    def gameplay_spec(item, actor):
+        return {'Value': [field('SkinItemID', item), field('BaseSkinId', 1),
+                          field('SculptSpecs', [{'Value': [field('ChildActor', soft(actor))]}])]}
 
     def add_mesh(self, path, material):
         self.slots[path] = [dict(slot_name_idx=i, imported_slot_name_idx=i, slot_name_number=0,
@@ -471,6 +476,100 @@ class StockEvidence(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.read(iter(()))
         self.assertEqual(self.read(iter(('gameplay',))), self.read(('gameplay',)))
+
+    def test_foreign_soft_actor_usage_vetoes_an_otherwise_verified_body_pair(self):
+        from test_asset_contract import _KEY, _WRONG, surface
+        from atelier.handlers.material_pairing import resolve_pair
+
+        stock, context = surface()
+        left, right = stock.bindings
+        specs = [self.gameplay_spec('ps' + stock.skin_id, left.actor)]
+        self.docs[self.gameplay]['Exports'][0]['Table']['Data'] = [{'Value': [field('SkinSpecs', specs)]}]
+        self.gallery[:] = [self.gallery_row(right.actor, item=stock.skin_id)]
+        for row in stock.bindings:
+            self.docs[row.actor] = actor_document(row.actor, mesh=row.mesh, lobby=row.form == 'lobby')
+            self.add_mesh(row.mesh, row.material)
+            self.docs[row.mesh]['Imports'] += [
+                {'ObjectName': _WRONG.split('/')[-1], 'ClassName': 'MaterialInstanceConstant', 'OuterIndex': -5},
+                {'ObjectName': '/Game/Marvel/' + _WRONG, 'ClassName': 'Package'}]
+            self.slots[row.mesh][1]['pkg_idx'] = -4
+        self.mount(*(asset.path for asset in stock.assets))
+
+        def review():
+            components = costumes.stock_evidence(stock.skin_id, stock.forms)
+            snapshot = replace(stock, bindings=components.bindings, issues=components.issues)
+            return resolve_pair(snapshot, left.material, context, (_KEY,)), components
+
+        before, clean = review()
+        self.assertEqual((before.action, before.target), ('allow', right.material))
+        self.assertFalse(clean.issues)
+        self.assertIn('ps' + stock.skin_id, clean.bindings[0].proof[0])
+        for rows, foreign, affected, prop in (
+                (specs, self.gameplay_spec('ps1001002', left.actor), left, 'ChildActor'),
+                (self.gallery, self.gallery_row(right.actor, item='1001002'), right, 'ShowActorClass'),
+                (self.gallery, self.gallery_row(left.actor, item='1001002'), left, 'ShowActorClass')):
+            with self.subTest(actor=affected.actor, table=prop):
+                self.reads.clear()
+                rows.insert(0, foreign)
+                try:
+                    decision, result = review()
+                finally:
+                    rows.pop(0)
+                self.assertEqual((decision.action, decision.target), ('block', None))
+                shared, = [issue for issue in result.issues if issue.code == 'actor_shared']
+                self.assertEqual(shared.path, affected.actor)
+                self.assertIn('1001002', shared.reason)
+                self.assertIn(prop, shared.reason)
+                self.assertTrue(shared.recovery)
+                self.assertEqual(result.dependencies, clean.dependencies)
+                self.assertEqual(len(self.reads), len(set(self.reads)))
+                self.assertFalse(any(r.confidence == 'verified' for r in result.bindings if r.actor == affected.actor))
+                self.assertTrue(any(r.confidence == 'verified' for r in result.bindings if r.actor != affected.actor))
+
+    def test_reverse_table_check_keeps_same_numeric_id_and_unrelated_colour_actors_distinct(self):
+        other = 'Characters/1046/1046101/'
+        specs = self.docs[self.gameplay]['Exports'][0]['Table']['Data'][0]['Value'][0]['Value']
+        specs.append(self.gameplay_spec('ps1046101', other + 'Child'))
+        self.gallery[0]['Value'].append(field('SkinItemID', '1046100'))
+        self.gallery.append(self.gallery_row(other + 'Show', item='1046101'))
+        result = self.read()
+        self.assertEqual([r.material for r in result.bindings if r.confidence == 'verified'],
+                         [self.first, self.second])
+        self.assertFalse(any(i.code.startswith('actor_') for i in result.issues))
+        self.assertFalse(any(path.startswith(other) for path in self.reads))
+
+    def test_two_distinct_ids_on_one_lobby_row_cannot_hide_a_shared_actor(self):
+        self.gallery[0]['Value'].append(field('SkinItemID', '1046101'))
+        result = self.read(('lobby',))
+        self.assertFalse(any(row.confidence == 'verified' for row in result.bindings))
+        self.assertTrue(any(i.code == 'actor_shared' and i.path == self.show and '1046101' in i.reason
+                            for i in result.issues))
+
+    def test_uncertain_foreign_soft_references_do_not_prove_actor_exclusivity(self):
+        for spelling, name in ((self.show.lower(), None), (self.show, 'OtherClass_C')):
+            with self.subTest(spelling=spelling, name=name):
+                row = self.gallery_row(spelling, item='1046101')
+                if name:
+                    row['Value'][1]['Value']['AssetPath']['AssetName'] = name
+                self.gallery[1:] = [row]
+                self.reads.clear()
+                result = self.read(('lobby',))
+                self.assertFalse(any(r.confidence == 'verified' for r in result.bindings))
+                self.assertTrue(any(i.code == 'actor_unverified' and i.path == self.show for i in result.issues))
+                self.assertEqual(self.reads.count(self.show), 1)
+                if spelling != self.show:
+                    self.assertNotIn(spelling, self.reads)
+
+    def test_known_actor_use_in_an_unresolved_table_row_does_not_disappear(self):
+        specs = self.docs[self.gameplay]['Exports'][0]['Table']['Data'][0]['Value'][0]['Value']
+        specs.append(self.gameplay_spec(None, self.child))
+        row = self.gallery_row(self.show, item='1046101')
+        row['Value'][-1] = field('SkinLevel', soft(None))
+        self.gallery.append(row)
+        result = self.read()
+        self.assertFalse(any(r.confidence == 'verified' for r in result.bindings))
+        self.assertEqual({i.path for i in result.issues if i.code == 'actor_unverified'},
+                         {self.child, self.show})
 
     def test_windows_batches_only_the_named_winner_with_metadata_and_no_game_sweep(self):
         for ext in ('utoc', 'ucas'):
