@@ -257,9 +257,20 @@ def both_and_single(root, result, pair):
     record['pair'] = check_reopened(case, pair, original, [pair.source, pair.target], 'both')
     print('PASS', pair.skin, 'exact pair exported and reopened', flush=True)
     if pair is WIDOW:
+        from atelier.handlers import material
         for path in (pair.source, pair.target):
+            # Reset reads the native stock graph, which names more of the
+            # dependencies than the single-container indexed decoder can.
+            pristine = material._original_document(path)
+            native = controls(pristine, path)
+            proof = original[path]['zen']
+            compiled = case.report / 'both' / 'decoded' / (Path(path).name + '.json')
+            isolated = controls(json.loads(compiled.read_bytes()), path)
+            graph = checked_imports(native['imports'], isolated['imports'], proof)
+            assert native == dict(original[path]['controls'], imports=graph)
             assert case.request('material_reset', {'game_rel': path})['ok']
-            assert controls(json.loads(saved(case, path).read_bytes()), path) == original[path]['controls']
+            reset = json.loads(saved(case, path).read_bytes())
+            assert reset == pristine and controls(reset, path) == native
         record['reset'] = hashes(case, pair)
         assert not case.request('material_pair_undo', dict(undo_id=response['undo_id']))['ok']
         assert hashes(case, pair) == record['reset']
