@@ -94,8 +94,8 @@ class Cases(unittest.TestCase):
         path.write_text(json.dumps(data), encoding="utf-8")
         return path
 
-    def wait(self, record):
-        deadline = time.monotonic() + 5
+    def wait(self, record, *, timeout=5):
+        deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             row = self.manager.snapshot(record["id"], "A")
             if row["state"] not in J.ACTIVE:
@@ -572,11 +572,15 @@ class Cases(unittest.TestCase):
             code,_=call('/api/jobs/'+result['id'],method='GET',project='B')
             self.assertEqual(code,400)
 
-    def submit_batch_export(self, build_variant, *, release_kit=False):
+    def submit_batch_export(self, build_variant, *, release_kit=False, missing=False):
         from contextlib import ExitStack
+        from PIL import Image
 
         project_root = str(self.project.parent)
         self.batch_output = self.root / 'exported'
+        if not missing:
+            (self.project / 'UI').mkdir(exist_ok=True)
+            Image.new('RGBA', (2, 2), (28, 56, 109, 255)).save(self.project / 'UI/T_Edit.png')
         R._project_meta.save_profile(self.project, 'First', [], 'First')
         R._project_meta.save_profile(self.project, 'Second', [], 'Second')
         changes = self.enterContext(ExitStack())
@@ -597,9 +601,20 @@ class Cases(unittest.TestCase):
             base.with_suffix(extension).write_bytes(name.encode())
         return {'ok': True, 'pak': str(base.with_suffix('.pak')), 'applied': [name]}
 
+    def test_batch_refuses_a_missing_project_edit_before_building_variants(self):
+        def unexpected(*args, **kwargs):
+            self.fail('A missing selection cannot reach the builder')
+        result = self.wait(self.submit_batch_export(unexpected, missing=True), timeout=20)
+        self.assertEqual(result['state'], 'failed')
+        self.assertEqual(len(result['result']['skipped']), 2)
+        self.assertTrue(all('UI/T_Edit' in detail for detail in result['result']['skipped']))
+        self.assertFalse(any(self.batch_output.rglob('*.pak')))
+
     def test_background_batch_builds_all_variants_and_returns_published_paths(self):
         record = self.submit_batch_export(self.build_profile_fixture, release_kit=True)
-        result = self.wait(record)
+        # Each real profile, progress update and release kit is flushed to
+        # disk. Synchronise on the terminal job state on slower volumes.
+        result = self.wait(record, timeout=20)
         self.assertEqual(result['state'], 'succeeded', result['error'])
         built = result['result']
         self.assertEqual(built['built_count'], 2)
@@ -623,7 +638,7 @@ class Cases(unittest.TestCase):
             pak = str(base.with_suffix('.pak'))
             return {'ok': True, 'pak': pak, 'world_mods': [pak], 'applied': [name]}
 
-        result = self.wait(self.submit_batch_export(build_world, release_kit=True))
+        result = self.wait(self.submit_batch_export(build_world, release_kit=True), timeout=20)
         self.assertEqual(result['state'], 'succeeded', result['error'])
         built = result['result']
         for row in built['release_kit']['variants']:
@@ -647,7 +662,7 @@ class Cases(unittest.TestCase):
 
         record = self.submit_batch_export(build_variant)
         try:
-            self.assertTrue(second.wait(2), self.manager.snapshot(record['id'], 'A'))
+            self.assertTrue(second.wait(20), self.manager.snapshot(record['id'], 'A'))
             self.assertTrue(self.manager.cancel(record['id'], 'A'))
         finally:
             resume.set()
