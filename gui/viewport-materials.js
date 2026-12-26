@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { flowRibbonPreview } from './viewport-ribbon.js';
 
+// Keep the iris coverage mask, colour atlas and interactive edits at one resolution.
+export const eyePreviewSize = 1024;
+
 const aliases = {
   basecolor:['basecolor','base','diffuse','albedo','basecolormap','basecolortexture','diffusemap'],
   emissive:['emissive','emissivemap','emission','emissivetexture','emissivecolor'],

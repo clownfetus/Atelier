@@ -907,6 +907,12 @@ def register(app, R):
         gr = body.get('game_rel') or request.query.get('game_rel', '')
         original = request.query.get('original') == '1'
         emissive = request.query.get('layer') == 'emissive'
+        # Bound the cost and cache cardinality, including three-tile eye atlases.
+        size = body.get('size', request.query.get('size', '512'))
+        if not ((type(size) is int and size in (512, 1024)) or size in ('512', '1024')):
+            response.status = 400
+            return {'ok': False, 'error': 'Eye preview size must be 512 or 1024'}
+        size = int(size)
         try:
             R._c.validate_game_rel(gr)
             params = _preview_surface(R.read_material_original(gr) if original else R.read_material(gr, cache_only=True), original=original)
@@ -938,17 +944,17 @@ def register(app, R):
             stamp = [(os.path.realpath(path), os.stat(path).st_mtime_ns, os.path.getsize(path)) for path in images]
             shade = [params.get(key, []) for key in ('colors', 'scalars', 'inherited_colors', 'inherited_scalars')]
             recipe = 'eye-emissive-v1' if emissive else 'split-eye-v1' if atlas_textures else 'eye-v3'
-            identity = hashlib.sha256(json.dumps([recipe, stamp, shade], sort_keys=True).encode()).hexdigest()
+            identity = hashlib.sha256(json.dumps([recipe, size, stamp, shade], sort_keys=True).encode()).hexdigest()
             directory = os.path.join(R.CACHE_3DVIEW, 'eyes')
             os.makedirs(directory, exist_ok=True)
             target = os.path.join(directory, identity + '.png')
             if not os.path.isfile(target):
                 if emissive:
-                    image = eye_emissive_mask(params)
+                    image = eye_emissive_mask(params, size=size)
                 else:
                     with ExitStack() as stack:
                         layers = [stack.enter_context(Image.open(path)) for path in images]
-                        image = (split_eye_image if atlas_textures else eye_image)(*layers, params)
+                        image = (split_eye_image if atlas_textures else eye_image)(*layers, params, size=size)
                 with tempfile.TemporaryDirectory(prefix='.eye-', dir=directory) as scratch:
                     temporary = os.path.join(scratch, 'eye.png')
                     image.save(temporary, 'PNG')

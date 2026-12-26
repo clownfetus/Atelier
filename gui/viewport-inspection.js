@@ -10,7 +10,7 @@ import { materialProofRows, materialProofSnapshot } from './viewport-proof.js';
 import { createSavedLooks } from './viewport-saved-looks.js';
 import { createCaptureProof } from './viewport-capture-preview.js';
 import { createReviewTween, reviewMotionAllowed } from './viewport-review-motion.js';
-import { isHairSlot, hasShadowUV, characterSurfaceDetails, applyPreviewOrm, eyeShadowLayer, previewOpacityMap, previewEffects, translucentTextureSlot, loadYggrootRuneAtlas, hairShadowSources, preparePreviewTexture, repairCollapsedPreviewNormals, addLunaEyeAtlasUV } from './viewport-materials.js';
+import { isHairSlot, hasShadowUV, characterSurfaceDetails, eyePreviewSize, applyPreviewOrm, eyeShadowLayer, previewOpacityMap, previewEffects, translucentTextureSlot, loadYggrootRuneAtlas, hairShadowSources, preparePreviewTexture, repairCollapsedPreviewNormals, addLunaEyeAtlasUV } from './viewport-materials.js';
 
 const $ = id => document.getElementById(id);
 const directions = {perspective:[.32,.10,1], front:[0,0,1], back:[0,0,-1], left:[-1,0,0], right:[1,0,0], top:[0,1,0]};
@@ -888,7 +888,7 @@ export function createViewportInspection(api) {
       const detail = characterSurfaceDetails(result, roles);
       const effectMaps = Object.entries(previewEffects(result)?.maps || {});
       const materialPath = encodeURIComponent(info.preview_game_rel || info.game_rel);
-      const eyeUrl = `/api/eye_texture?game_rel=${materialPath}&original=1`;
+      const eyeUrl = `/api/eye_texture?size=${eyePreviewSize}&game_rel=${materialPath}&original=1`;
       const emissive = roles.emissive ? originalMap(roles.emissive, 'emissiveMap')
         : result.eye_emission ? loadTexture(eyeUrl + '&layer=emissive', stamp, true, 'eyeEmissiveMap') : null;
       const layers = await Promise.allSettled([

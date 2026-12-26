@@ -15,7 +15,7 @@ import { createViewportAnimation } from './viewport-animation.js';
 import { staticAssetAngles } from './viewport-asset-angles.js';
 import { createViewportFloor, paintNorthScan } from './viewport-effects.js';
 import { galleryShade } from './viewport-gallery.js';
-import { textureRoles, cosmicSurface, capeLiningSlot, characterSurfaceDetails, applyPreviewOrm, discardParallelTangents, addLunaEyeAtlasUV, repairCollapsedPreviewNormals, addArcanaForearmWeights, applyYggrootGemColours, loadYggrootRuneAtlas, paintedCrystalDiffuse, previewPaintTint, previewOpacityMap, translucentPreview, previewEffects, translucentTextureSlot, applyEyeOverlay, hairShadowSources, isHairSlot, hasShadowUV, preparePreviewTexture, applySurface, usesTorchHeat, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
+import { textureRoles, cosmicSurface, capeLiningSlot, characterSurfaceDetails, eyePreviewSize, applyPreviewOrm, discardParallelTangents, addLunaEyeAtlasUV, repairCollapsedPreviewNormals, addArcanaForearmWeights, applyYggrootGemColours, loadYggrootRuneAtlas, paintedCrystalDiffuse, previewPaintTint, previewOpacityMap, translucentPreview, previewEffects, translucentTextureSlot, applyEyeOverlay, hairShadowSources, isHairSlot, hasShadowUV, preparePreviewTexture, applySurface, usesTorchHeat, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
 import { loadWarlockStar } from './viewport-warlock.js';
 import { loadStrangeWristRings } from './viewport-strange.js';
 import { loadTorchFlames } from './viewport-torch.js';
@@ -2385,7 +2385,7 @@ async function loadMaterialSet(skinId, load, additions=null) {
     // through the ColorID mask, NOT in the diffuse — every chroma of a skin shares one diffuse, so
     // loading BaseColor renders them all identically. Ask for the server-side composite instead.
     if (info.eye_preview) {
-      const eyeUrl = `/api/eye_texture?game_rel=${encodeURIComponent(info.game_rel)}&v=${info.eye_ver}`;
+      const eyeUrl = `/api/eye_texture?size=${eyePreviewSize}&game_rel=${encodeURIComponent(info.game_rel)}&v=${info.eye_ver}`;
       queueTexture(name, tex.ScleraBaseColor, info.eye_atlas ? 'eyeAtlasMap' : 'map', info.eye_ver, eyeUrl);
       if (info.eye_emission && !roles.emissive) queueTexture(name, tex.IrisBaseColor,
         'eyeEmissiveMap', info.eye_ver, eyeUrl + '&layer=emissive');
@@ -2984,7 +2984,7 @@ function dyeRebakeMesh(matName, {immediate=false}={}) {
     try {
       const r = await materialFetch(d.eye_preview ? '/api/eye_preview' : '/api/dye_preview', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ game_rel: d.game_rel, size: 1024, overrides: d.eye_preview ? edited[matName] || {} : _dyeOverridesFor(matName) }),
+        body: JSON.stringify({ game_rel: d.game_rel, size: d.eye_preview ? eyePreviewSize : 1024, overrides: d.eye_preview ? edited[matName] || {} : _dyeOverridesFor(matName) }),
       }, load);
       if (!r.ok) return;
       blobUrl = URL.createObjectURL(await r.blob());
@@ -3754,7 +3754,7 @@ async function hotReloadTexture(gameRel, ver, project) {
     if (info.eye_preview && Object.values(tex).some(matches)) {
       info.eye_ver = stamp;
       jobs.push(applyMatTexture(name, tex.ScleraBaseColor || gameRel, info.eye_atlas ? 'eyeAtlasMap' : 'map', stamp,
-        `/api/eye_texture?game_rel=${encodeURIComponent(info.game_rel)}&v=${encodeURIComponent(stamp)}`));
+        `/api/eye_texture?size=${eyePreviewSize}&game_rel=${encodeURIComponent(info.game_rel)}&v=${encodeURIComponent(stamp)}`));
       updatedSlot = true;
     } else if (info.dyeable && (matches(tex.BaseColor) || matches(tex.DyeingTexture) || matches(roles.basecolor))) {
       info.dye_ver = stamp;

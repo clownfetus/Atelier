@@ -529,12 +529,13 @@ class Effects(unittest.TestCase):
 
 
 class EyeRoutes(unittest.TestCase):
-    def call(self, original=False, body=None, layer=''):
+    def call(self, original=False, body=None, layer='', size=None):
         env = {}
         setup_testing_defaults(env)
         env.update(REQUEST_METHOD='GET' if body is None else 'POST',
                    PATH_INFO='/api/eye_texture' if body is None else '/api/eye_preview',
-                   QUERY_STRING=urlencode({'game_rel': 'Characters/Test/MI_Eye', 'original': '1' if original else '0', 'layer': layer}))
+                   QUERY_STRING=urlencode({'game_rel': 'Characters/Test/MI_Eye', 'original': '1' if original else '0', 'layer': layer,
+                                           **({'size': size} if size is not None else {})}))
         if body is not None:
             encoded = json.dumps(body).encode()
             env.update(CONTENT_TYPE='application/json', CONTENT_LENGTH=str(len(encoded)), **{'wsgi.input': io.BytesIO(encoded)})
@@ -546,6 +547,46 @@ class EyeRoutes(unittest.TestCase):
             if hasattr(response, 'close'):
                 response.close()
         return int(statuses[0].split()[0]), data
+
+    def test_eye_detail_keeps_stock_draft_and_mask_resolution_separate_in_cache(self):
+        root = Path(temporary.name) / 'eye-detail'
+        root.mkdir()
+        iris, sclera = root / 'iris.png', root / 'sclera.png'
+        Image.new('RGB', (64, 64), 'red').save(iris)
+        Image.new('RGB', (64, 64), 'blue').save(sclera)
+        params = {'surface': {'parent': 'M_Common_Eye_Opt'},
+                  'textures': {'IrisBaseColor': 'Iris', 'ScleraBaseColor': 'Sclera'},
+                  'colors': [{'name': 'EmissiveColor', 'rgba': [0, .7, 1, 0]},
+                             {'name': 'ScleraTint', 'rgba': [1, 1, 1, 1]}],
+                  'scalars': [{'name': 'EmissiveStrength', 'value': 2}]}
+        with patch.object(R, 'CACHE_3DVIEW', str(root / 'cache')), \
+             patch.object(R, 'read_material', return_value=params), patch.object(R, 'read_material_original', return_value=params), \
+             patch.object(R, '_texture_png', side_effect=lambda name, **_: str(iris if name == 'Iris' else sclera)), \
+             patch.object(R._custom_tex, 'image_path', return_value=None):
+            for kwargs, size in (({}, 512), ({'original': True, 'size': '1024'}, 1024),
+                                 ({'size': 1024}, 1024), ({'size': 512}, 512),
+                                 ({'body': {'size': 1024, 'overrides': {'ScleraTint': [1, 0, 0, 1]}}}, 1024),
+                                 ({'layer': 'emissive'}, 512), ({'layer': 'emissive', 'size': 1024}, 1024)):
+                with self.subTest(kwargs=kwargs):
+                    status, data = self.call(**kwargs)
+                    self.assertEqual(status, 200)
+                    with Image.open(io.BytesIO(data)) as image:
+                        self.assertEqual(image.size, (size, size))
+                        if 'layer' in kwargs:
+                            self.assertEqual(image.getpixel((0, 0)), 0)
+                            self.assertEqual(image.getpixel((size // 2, size // 2)), 255)
+                        else:
+                            self.assertEqual(image.getpixel((0, 0)), (0, 0, 0 if 'body' in kwargs else 255))
+                            self.assertEqual(image.getpixel((size // 2, size // 2)), (255, 0, 0))
+            self.assertEqual(len(list((root / 'cache' / 'eyes').glob('*.png'))), 5)
+
+    def test_eye_detail_rejects_unbounded_or_malformed_sizes_before_material_reads(self):
+        with patch.object(R, 'read_material', side_effect=AssertionError('Invalid size reached a material read')):
+            for value in (True, 0, 1, -512, 1024.0, 999999, [1024], {}, '1e3', ' 512', None):
+                with self.subTest(value=value):
+                    self.assertEqual(self.call(body={'size': value})[0], 400)
+            for value in ('', '0512', '-1', '1024.0', '2048'):
+                self.assertEqual(self.call(size=value)[0], 400)
 
     def test_iris_emission_mask_uses_the_requested_original_or_edited_radius(self):
         params = {'surface': {'parent': 'M_Common_Eye_Opt'},
