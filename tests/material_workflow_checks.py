@@ -297,16 +297,27 @@ def _check_pair_actions(context, url, report, checks):
         tab.locator('#mat-pair-details summary').click()
         expect(panel).to_contain_text('1000002/Material/MI_Fabric')
         tab.locator('#mat-pair-details summary').click()
+        appearance = tab.locator('#settings-theme')
+        activity = tab.locator('#settings-motion')
+        initial_theme, initial_motion = appearance.input_value(), activity.input_value()
         for width, height, theme, motion, forced in [(1440,900,'light','full',False), (1024,768,'dark','calm',False),
                                                     (900,600,'dark','off',True)]:
             tab.set_viewport_size({'width': width, 'height': height})
             tab.emulate_media(forced_colors='active' if forced else 'none',
                               reduced_motion='reduce' if forced else 'no-preference')
-            tab.evaluate('values=>Object.assign(document.documentElement.dataset,values)',
-                         {'theme': theme, 'motionMode': motion})
+            activity.select_option(motion, force=True)
+            appearance.select_option(theme, force=True)
+            tab.wait_for_function("""([theme, motion, forced]) =>
+              document.documentElement.dataset.theme === theme && AtelierMotionPolicy.mode() === motion &&
+              matchMedia('(forced-colors: active)').matches === forced &&
+              matchMedia('(prefers-reduced-motion: reduce)').matches === forced""",
+                                  arg=[theme, motion, forced])
             expect(button).to_be_in_viewport()
             assert panel.evaluate("el=>el.scrollWidth<=el.clientWidth+1")
-            tab.screenshot(path=str(report / f'pair-conflict-{width}.png'))
+            tab.screenshot(path=str(report / f'pair-conflict-{width}.png'), animations='disabled')
+        tab.emulate_media(forced_colors='none', reduced_motion='no-preference')
+        activity.select_option(initial_motion, force=True)
+        appearance.select_option(initial_theme, force=True)
         tab.locator('#mat-pair-replace').press('Enter')
         expect(sync).to_be_checked()
         expect(button).to_be_enabled()
