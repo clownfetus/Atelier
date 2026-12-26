@@ -54,3 +54,40 @@ assert.match(notices[0].body,/other swaps/);
 assert.ok(notices[0].body.includes(fringe.game_rel) && notices[0].body.includes(cut.game_rel));
 assert.equal(await confirmHairEdit([]),true);
 assert.equal(notices.length,1);
+
+const THREE = await import('three');
+const {createShowcaseDuo} = await import('../gui/viewport-showcase-compare.js');
+class Stock {
+  async loadAsync() {
+    const scene = new THREE.Group();
+    const surface = new THREE.MeshStandardMaterial();
+    surface.name = cut.slot_name;
+    scene.add(new THREE.Mesh(new THREE.BoxGeometry(),surface));
+    return {scene,parser:{associations:new Map([[surface,{materials:0}]]),
+      json:{materials:[{name:cut.slot_name,extras:{atelier_slot_index:10}}]}}};
+  }
+}
+for (const mode of ['failed','absent','wrong-slot','ready']) {
+  const result = [], root = new THREE.Group();
+  const right = new THREE.MeshStandardMaterial({color:0x035152});
+  const duo = createShowcaseDuo({THREE,GLTFLoader:Stock,modelRoot:root,objects:()=>[],
+    primaryMeshRel:()=>mesh,hasShadowUV:()=>false,notify:(label,kind)=>result.push([label,kind]),
+    materials:()=>({data:{cut:mode==='wrong-slot'?{...cut,slot_name:'MI_Hair_19'}:cut}}),
+    originalSurfaces:async()=>{
+      if (mode === 'failed') throw Error('missing surface');
+      return mode === 'absent' ? new Map() : new Map([[10,right]]);
+    },
+  });
+  try {
+    assert.equal(await duo.toggle(), mode === 'ready', mode+': '+JSON.stringify(result));
+    if (mode !== 'ready') {
+      assert.equal(root.children.length,0);
+      assert.match(result.at(-1)[0], /original hair/i);
+      assert.equal(result.at(-1)[1], 'warning');
+    } else {
+      const seen = [];
+      root.traverse(node=>{ if (node.isMesh) seen.push(node.material.color.getHex()); });
+      assert.deepEqual(seen,[0x035152]);
+    }
+  } finally {duo.clear();right.dispose();}
+}

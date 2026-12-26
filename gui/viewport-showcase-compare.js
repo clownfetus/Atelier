@@ -231,6 +231,9 @@ export function createShowcaseDuo({
         group.add(gltf.scene);
 
         const matData = materials()?.data || {};
+        const hair = Object.values(matData).filter(info=>info?.mesh_game_rel === path && info.hair_swap);
+        const unavailable = () => { throw Error('Cannot verify the original hair. Reopen the model and try again.'); };
+        if (hair.length && !surfaces) unavailable();
         const byName = new Map(), byCookedSlot = new Map();
         for (const [slotKey, info] of Object.entries(matData)) {
           if (!info || (info.mesh_game_rel && info.mesh_game_rel !== path)) continue;
@@ -270,6 +273,7 @@ export function createShowcaseDuo({
             const hasCookedSlot = Number.isInteger(slot);
             const info = hasCookedSlot ? byCookedSlot.get(slot) : byName.get(name);
             const original = surfaces?.get(hasCookedSlot ? slot : name || index);
+            if (info?.hair_swap && (!original || info.hair_added || info.slot_name?.toLowerCase() !== name)) unavailable();
             if (original) {
               if (original.map?.channel === 3) addLunaEyeAtlasUV?.(node.geometry, path, name);
               const material = original.clone();

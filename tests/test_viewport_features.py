@@ -411,7 +411,8 @@ class WorkbenchMotion(unittest.TestCase):
             "assert(src.includes('if (!angleRequest) triggerModelArrivalSpring();'));"
             "const selIdx=src.indexOf('function selectPreviewMesh('),refIdx=src.indexOf('async function refreshAssemblyMeshes(');"
             "assert(src.slice(selIdx,selIdx+80).includes('resetModelArrival()'));"
-            "assert(src.slice(refIdx,refIdx+80).includes('resetModelArrival()'));"
+            # Check the first statement regardless of the signature's length.
+            r"assert.match(src.slice(refIdx), /^async function refreshAssemblyMeshes\([^)]*\)\s*\{\s*resetModelArrival\(\);/);"
         )
 
     def test_camera_spring_overshoot_and_settle_behavior(self):

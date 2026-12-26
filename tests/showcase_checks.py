@@ -3,6 +3,7 @@ from base64 import b64decode, b64encode
 from pathlib import Path
 from io import BytesIO
 from struct import pack
+from urllib.parse import parse_qs, urlsplit
 
 
 def comparison_model():
@@ -353,6 +354,40 @@ window.__showcase={
         assert tab.evaluate('__showcase.comparisonHair()') == {'masked':True, 'shadow':True}
         assert not errors, errors
         checks.append('Showcase side-by-side uses the original hair mask and authored RGB shadow on the left model')
+
+        # A donor with an opaque material must never mask a missing stock read.
+        donor = dict(hair, game_rel='Characters/Fixture/Donor/MI_Hair_05',
+                     mesh_game_rel='Characters/1029/1029001/Meshes/Body', slot_index=0,
+                     slot_name='MI_Hair_01', mapping_via='imports', hair_swap=True,
+                     hair_stock_game_rel=hair['game_rel'], surface={}, textures={'BaseColor':path})
+        requested = []
+        def originals(route):
+            rel = parse_qs(urlsplit(route.request.url).query)['game_rel'][0]
+            requested.append(rel)
+            if rel == hair['game_rel'] and requested.count(rel) == 1:
+                return route.fulfill(json={'ok':False, 'error':'Fixture read failed'})
+            route.fulfill(json={'ok':True, **(hair if rel == hair['game_rel'] else donor)})
+
+        tab.unroute(material_route)
+        tab.route(material_route, lambda route: route.fulfill(json={'ok': True, 'materials': {'MI_Hair_01': donor}}))
+        tab.unroute('**/api/material_original?*')
+        tab.route('**/api/material_original?*', originals)
+        tab.evaluate("AtelierViewport.open('1029001','Donor comparison fixture')")
+        tab.wait_for_function("document.getElementById('viewport-status').textContent==='Materials ready'")
+        assert 'current haircut' in tab.locator('#viewport-original').get_attribute('title')
+        tab.locator('#viewport-showcase').click()
+        if not tab.locator('#viewport-settings-menu').evaluate('el=>el.open'):
+            tab.locator('#viewport-settings-menu > summary').click()
+        duo.click()
+        tab.wait_for_function("document.getElementById('viewport-status').textContent.includes('original hair')")
+        assert duo.get_attribute('aria-pressed') == 'false'
+        assert requested == [donor['game_rel'],hair['game_rel']], requested
+        duo.click()
+        tab.wait_for_function("document.getElementById('viewport-showcase-duo').textContent==='Single model'")
+        assert tab.evaluate('__showcase.comparisonHair()') == {'masked':True, 'shadow':True}
+        assert requested == [donor['game_rel'],hair['game_rel'],hair['game_rel']], requested
+        assert not errors, errors
+        checks.append('Showcase with a hair swap refuses missing stock, retries the stock read and keeps the original mask and shadow')
 
         duplicate_model = comparison_model()
         duplicate_model['materials'] = [
