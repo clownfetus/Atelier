@@ -4,10 +4,22 @@ Only the stock reader attests to actors, slots and sections. A project or model
 selection can veto that evidence, never supply it. The pure decision below is
 shared by editor discovery, proposed changes, publication and Review mod.
 """
+from collections import OrderedDict
+from dataclasses import asdict, dataclass
+from hashlib import sha256
+import json
+from pathlib import Path
 import re
+import secrets
+import stat
+import threading
+from time import monotonic
 
-from atelier import config
-from atelier.asset_records import PairContext, PairDecision, Snapshot
+from atelier import asset_evidence, config, jobs, material_owners, project_meta
+from atelier.asset_records import Binding, MaterialInput, PairContext, PairDecision, Snapshot
+from atelier.handlers import costume_components, costume_textures, material, material_rebuild
+from atelier.inflight import key_lock
+from atelier.unreal_refs import imported_package
 
 _FORMS = ('gameplay', 'lobby')
 _MOUNT = 'Marvel/Content/Marvel/'
@@ -165,3 +177,503 @@ def resolve_pair(snapshot: Snapshot, source: str, context: PairContext, changed_
         return error.decision
     except (AttributeError, IndexError, TypeError, ValueError):
         return PairDecision('block', 'invalid', 'The surface evidence is incomplete.', recovery=_REFRESH)
+
+
+# Only pristine, exact material documents enter this bounded memory cache.
+# Drafts live in short-lived project-scoped reviews, never in the stock cache.
+_DOCUMENT_LIMIT = 4 << 20
+_REVISION_LIMIT = 8 << 20
+_STALE = 'The material review has changed or expired. Check the Lobby material again.'
+_INVALID = 'The material or its project links could not be verified.'
+_READ_ERRORS = (AttributeError, IndexError, KeyError, OSError, OverflowError, RuntimeError, TypeError, ValueError)
+_lock = threading.RLock()
+_epoch = 0
+_documents = OrderedDict()
+_reviews = OrderedDict()
+
+
+def invalidate():
+    global _epoch
+    with _lock:
+        _epoch += 1
+        _documents.clear()
+        _reviews.clear()
+
+
+def _encode(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, allow_nan=False, separators=(',', ':')).encode()
+
+
+def _original(stock, path, epoch):
+    asset, _ = _package(stock, path)
+    key = (stock.generation, asset)
+    with key_lock('pair-material', *key):
+        with _lock:
+            if epoch != _epoch:
+                raise _Blocked('stale', _STALE, _REFRESH)
+            if key in _documents:
+                _documents.move_to_end(key)
+                return _documents[key]
+        jobs.checkpoint()
+        data = material.read_indexed_material_document(path, asset.container, asset.mount)
+        raw = _encode(data)
+        if len(raw) > _DOCUMENT_LIMIT:
+            raise _Blocked('size', 'This material is too large for paired review.')
+        _inputs(path, data, stock=stock)
+        jobs.checkpoint()
+        with _lock:
+            if epoch != _epoch:
+                raise _Blocked('stale', _STALE, _REFRESH)
+            _documents[key] = raw
+            while len(_documents) > 32 or sum(map(len, _documents.values())) > 16 << 20:
+                _documents.popitem(last=False)
+        return raw
+
+
+def _corroborate(stock, identity, values):
+    """An isolated conversion can retain only the outer package of a parent.
+
+    Require agreement with a second reader which resolves the object across
+    containers. Never fall back to decoding the same isolated package again.
+    """
+    _, parents = _package(stock, identity.master)
+    native = material._import_parameters(identity.path, original=True) or {}
+    surface = native.get('surface') or {}
+    if (identity.path not in parents or surface.get('parent_path') != identity.master
+            or surface.get('parent') != identity.master.rsplit('/', 1)[-1]):
+        raise _Blocked('parent', 'The installed reader could not confirm the exact shader parent.', _REFRESH)
+    if identity.master == _MASTER:
+        tint = [row['rgba'] for row in native.get('colors', ()) if row['name'].casefold() == 'basetint']
+        if (not identity.base_colour or native.get('textures', {}).get('BaseColor') != identity.base_colour
+                or native.get('texture_classes', {}).get('BaseColor') != 'Texture2D'
+                or _TINT not in values or tint != [[round(channel, 5) for channel in values[_TINT]]]):
+            raise _Blocked('inputs', 'The installed readers disagree about BaseTint or BaseColor.', _REFRESH)
+
+
+def _inputs(path, document, *, stock=None):
+    """Accept only direct, exact object links. Inherited graphs need their own rule."""
+    _, export = material_rebuild._validated(document, path, config.USMAP)
+    if export is not document['Exports'][0]:
+        raise ValueError(_INVALID)
+    props = export['Data']
+    parent = material_rebuild._field(props, 'Parent')
+    index = (parent or {}).get('Value')
+    link = imported_package(document, index)
+    if not link:
+        raise ValueError(_INVALID)
+    package, master = link
+    imports = document['Imports']
+    entry = imports[-index-1]
+    placeholder = (entry.get('ClassName') == 'Object' and entry.get('ObjectName') == 'Export_0'
+                   and entry.get('ClassPackage') == '/Script/CoreUObject')
+    direct = entry.get('ClassName') == 'Material' and entry.get('ObjectName') == master.split('/')[-1]
+    if (package.get('ClassName') != 'Package' or package.get('OuterIndex') != 0
+            or not (direct or placeholder)
+            or imports[-entry['OuterIndex']-1] is not package):
+        raise _Blocked('parent', 'The installed material has no verified direct shader parent.')
+    values = material_rebuild.parameter_values(export)
+    slots = material.unique_texture_slots(document, path)
+    material_rebuild._field(props, 'TextureParameterValues')
+    base = slots.get('BaseColor')
+    texture = ''
+    if base:
+        if (material_rebuild._parameter_key('texture', base['entry']['Value'])
+                != ('texture', 'BaseColor', 'GlobalParameter', -1)
+                or material_rebuild._field(base['entry']['Value'], 'ParameterValue') is not base['value']
+                or not (texture := material.texture_slot_path(base))
+                or imports[-base['import']['OuterIndex']-1] is not base['package']):
+            raise _Blocked('texture_slot', 'BaseColor does not identify one global texture import.')
+    flags = _encode([material_rebuild._field(props, key) for key in (
+        'BasePropertyOverrides', 'StaticParametersRuntime', 'StaticParameters', 'bHasStaticPermutationResource')])
+    identity = MaterialInput(path, master, texture, tuple(sorted(values)),
+                             ('Exports[0].Parent', 'Exports[0].TextureParameterValues',
+                              'Exports[0].VectorParameterValues'))
+    if stock is not None and placeholder:
+        _corroborate(stock, identity, values)
+    links = tuple(sorted((name, slot['game_rel']) for name, slot in slots.items()))
+    return identity, flags, links, values
+
+
+def _file(path):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or str(path.resolve()) != str(path)
+            or getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+        raise _Blocked('alias', 'A project file has another name or an unexpected location.')
+    if path.suffix == '.json':
+        if info.st_size > _REVISION_LIMIT:
+            raise _Blocked('size', 'A project document is too large for paired review.')
+        with path.open('rb') as stream:
+            return sha256(stream.read(_REVISION_LIMIT + 1)).digest()
+    # The component reader independently validates the full Blender digest.
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def _revision(rows):
+    """Fingerprint both spellings, including absent fallbacks and project overrides."""
+    root = Path(config.get_import_root())
+    info = root.stat()
+    paths, names = set(), set()
+    for row in rows:
+        jobs.checkpoint()
+        for path, suffixes in ((row.material, ('.json', '.asset.json')),
+                               (row.mesh, ('.mesh.json', '.asset.json', '.graft.json', '.blend.graft.json', '.blend'))):
+            names.add(path)
+            for stem in (path, path.rsplit('/', 1)[-1]):
+                paths.update(stem + ext for ext in suffixes)
+    # Resolve each parent once. Repeatedly resolving every absent file in
+    # the same tree is expensive on Windows, particularly while typing.
+    dirs = {'': root}
+    files = {}
+    paths.add('.atelier/project.json')
+    for relative in sorted(paths):
+        config.validate_game_rel(relative)
+        folder, _, name = relative.rpartition('/')
+        if folder not in dirs:
+            directory = Path(config.project_base(folder))
+            if str(directory.resolve()) != str(directory):
+                raise _Blocked('alias', 'A project folder has an unexpected location.')
+            dirs[folder] = directory
+        files[relative] = _file(dirs[folder] / name)
+    # Only relevant settings are part of this review. Project navigation
+    # and unrelated tray choices are allowed to change independently.
+    del files['.atelier/project.json']
+    # Basename ownership can change even when the flat file's bytes do not.
+    fallbacks = tuple(config.project_base_legacy(p) for p in sorted(names)
+                      if files.get(p.rsplit('/', 1)[-1] + '.json') is not None)
+    options = (project_meta._read_document(str(root)) or {}).get('asset_opts') or {}
+    if any(not isinstance(options.get(p, {}), dict) for p in names):
+        raise _Blocked('metadata', 'A material or mesh setting could not be verified.')
+    return (str(root), info.st_dev, info.st_ino, files, fallbacks,
+            _encode({p: options.get(p) for p in sorted(names)}))
+
+
+def _changes(rows, originals):
+    changes = []
+    for row, raw in zip(rows, originals):
+        change = material._material_change(row.material, original=raw)
+        if '/' not in change['path']:
+            if (change['data'].get('FolderName') != '/Game/Marvel/' + row.material or
+                    sum(r.material.rsplit('/', 1)[-1].casefold() == row.material.rsplit('/', 1)[-1].casefold()
+                        for r in rows) != 1):
+                raise _Blocked('legacy', 'The older flat file does not identify one material.')
+        changes.append(change)
+    if changes[0]['path'].casefold() == changes[1]['path'].casefold():
+        raise _Blocked('alias', 'Both materials use the same project file.')
+    return changes
+
+
+def _selection(source, selection):
+    if not eligible(source):
+        raise _Blocked('source', 'Only a Gameplay material can be paired.')
+    if selection is None:
+        return PairContext((), ())
+    if (not isinstance(selection, dict) or selection.keys() - {'skin_id', 'mesh', 'slot_index', 'shape'}
+            or selection.get('skin_id') != _costume(source) or type(selection.get('slot_index')) is not int
+            or not isinstance(selection.get('mesh'), str) or not selection['mesh']
+            or not isinstance(selection.get('shape', ''), str)):
+        raise _Blocked('selection', 'Choose an exact visible Gameplay surface and try again.')
+    return PairContext((), (), selection['mesh'], selection.get('shape', ''), selection['slot_index'])
+
+
+def _authority(stock, rows, hint, inputs=()):
+    issues = costume_components.project_issues(stock.skin_id, rows)
+    owners = []
+    if not issues:
+        for row in rows:
+            jobs.checkpoint()
+            try:
+                material_owners.verify(row.material, row.mesh)
+            except ValueError as error:
+                raise _Blocked('ownership', 'The material or its mesh has unverified users.', _REFRESH) from error
+            owners.append((row.material, row.mesh))
+    return PairContext(inputs, tuple(owners), hint.mesh, hint.shape, hint.slot_index, issues)
+
+
+@dataclass(frozen=True)
+class _Proof:
+    epoch: int
+    stock: Snapshot
+    hint: PairContext
+    context: PairContext
+    rows: tuple[Binding, Binding]
+    originals: tuple[bytes, bytes]
+    revision: tuple
+    gameplay: dict
+    lobby: dict
+    stock_lobby: dict
+
+
+def _inspect(source, hint):
+    epoch = _epoch
+    skin = _costume(source)
+    generation = asset_evidence.generation()
+    stock = asset_evidence.snapshot(skin, _FORMS, generation=generation)
+    if stock.generation != generation or stock.skin_id != skin:
+        raise _Blocked('stale', _STALE, _REFRESH)
+    rows = _surface(stock, source, hint)
+    revision = _revision(rows)
+    context = _authority(stock, rows, hint)
+    if context.issues:
+        issue = context.issues[0]
+        raise _Blocked(issue.code, issue.reason, issue.recovery)
+    originals = tuple(_original(stock, row.material, epoch) for row in rows)
+    changes = _changes(rows, originals)
+    inputs, flags, saved, initial = [], [], [], []
+    for row, raw, change in zip(rows, originals, changes):
+        original = _inputs(row.material, json.loads(raw))
+        current = _inputs(row.material, change['data'])
+        if original[:3] != current[:3]:
+            raise _Blocked('project_input', 'The saved material has different inputs from the installed material.')
+        inputs.append(original[0])
+        flags.append(original[1])
+        saved.append(current[-1])
+        initial.append(original[-1])
+    context = PairContext(tuple(inputs), context.owners, hint.mesh, hint.shape, hint.slot_index)
+    decision = resolve_pair(stock, source, context, ())
+    if decision.action != 'allow':
+        raise _Blocked(decision.code, decision.reason, decision.recovery, decision.target)
+    if flags[0] != flags[1]:
+        raise _Blocked('switches', 'The materials use different shader settings.', target=rows[1].material)
+    proof = _Proof(epoch, stock, hint, context, rows, originals, revision, *saved, initial[1])
+    _fresh(proof)
+    return proof
+
+
+def _fresh(proof):
+    jobs.checkpoint()
+    if (proof.epoch != _epoch or proof.stock.generation != asset_evidence.generation()
+            or proof.revision != _revision(proof.rows)):
+        raise ValueError(_STALE)
+
+
+@dataclass(frozen=True)
+class _Proposal:
+    payload: bytes
+    mask: tuple[int, ...]
+    game: tuple
+    lobby: tuple
+    conflicts: tuple[int, ...]
+
+
+def _number(value):
+    if type(value) not in (int, float):
+        raise ValueError('Choose finite colour values.')
+    return material_rebuild._number(value, _TINT)
+
+
+def _same(left, right):
+    return material_rebuild._float_bytes(left) == material_rebuild._float_bytes(right)
+
+
+def _proposal(proof, colors, scalars):
+    """Compare the submitted display controls to full precision saved values."""
+    if not isinstance(colors, dict) or not isinstance(scalars, dict):
+        raise ValueError('Choose valid material controls.')
+    values = proof.gameplay
+    incompatible = []
+    mask = []
+    game = list(values[_TINT])
+    lobby = list(proof.lobby[_TINT])
+    for kind, edits in (('scalar', scalars), ('vector', colors)):
+        for name, value in edits.items():
+            if not isinstance(name, str) or not name or len(name) > 256:
+                raise ValueError('Choose named material controls.')
+            keys = [k for k in values if k[:2] == (kind, name)]
+            if len(keys) != 1:
+                incompatible.append(name)
+                continue
+            key = keys[0]
+            if kind == 'vector':
+                if not isinstance(value, (list, tuple)) or len(value) != 4:
+                    raise ValueError('Choose four finite components for each colour.')
+                before, after = values[key], tuple(map(_number, value))
+            else:
+                before, after = (values[key],), (_number(value),)
+            for index, (old, new) in enumerate(zip(before, after)):
+                if new == round(old, 5) or _same(old, new):
+                    continue
+                if key != _TINT or index == 3:
+                    incompatible.append(name + ('.A' if key == _TINT else ''))
+                    break
+                mask.append(index)
+                game[index] = lobby[index] = new
+    if incompatible:
+        fields = ', '.join(sorted(set(incompatible)))
+        raise _Blocked('unsupported', f'Cannot verify these changes for Lobby: {fields}.',
+                       target=proof.rows[1].material)
+    current, original = proof.lobby[_TINT], proof.stock_lobby[_TINT]
+    conflicts = tuple(i for i in mask if not _same(current[i], original[i]) and not _same(current[i], lobby[i]))
+    return _Proposal(_encode((colors, scalars)), tuple(mask), tuple(game), tuple(lobby), conflicts)
+
+
+@dataclass
+class _Review:
+    proof: _Proof
+    expires: float
+    version: int = 0
+    ticket: str = ''
+    proposal: _Proposal | None = None
+
+
+def _prune():
+    while _reviews:
+        oldest = next(iter(_reviews.values()))
+        if len(_reviews) <= 8 and oldest.expires > monotonic():
+            break
+        _reviews.popitem(last=False)
+
+
+def _lookup(key, source, hint=None):
+    _prune()
+    if isinstance(key, str) and key:
+        for handle, session in _reviews.items():
+            proof = session.proof
+            if (key in (handle, session.ticket) and source == proof.rows[0].material
+                    and (hint is None or hint == proof.hint) and proof.revision[0] == config.get_import_root()):
+                return handle, session
+    raise ValueError(_STALE)
+
+
+def _public(decision):
+    return dict(ok=True, **asdict(decision), review_id=None, conflicts=[], preselect=False,
+                inspectable=bool(decision.target))
+
+
+def _describe(proof, proposal):
+    decision = resolve_pair(proof.stock, proof.rows[0].material, proof.context,
+                            (_TINT,) if proposal.mask else ())
+    result = _public(decision)
+    texture = proof.context.inputs[0].base_colour
+    ref = next(r for r in proof.stock.references if r.path == texture)
+    result['texture_impact'] = dict(path=texture, **costume_textures.texture_impact(
+        texture, ref, proof.stock.generation, limit=32))
+    if decision.action == 'allow':
+        if proposal.conflicts:
+            result.update(action='review', code='conflict',
+                          reason='These fields already have different saved Lobby values.',
+                          recovery='Keep Lobby or replace only the reviewed fields.',
+                          conflicts=[dict(field='BaseTint.' + 'RGB'[i], current=proof.lobby[_TINT][i],
+                                          proposed=proposal.lobby[i]) for i in proposal.conflicts])
+        elif not proposal.mask and proof.lobby != proof.stock_lobby:
+            result.update(code='edited', reason='Lobby already has saved changes. Check the fields before saving.')
+        else:
+            result['preselect'] = True
+    return result
+
+
+def review(game_rel, colors, scalars, *, selection=None, previous=None):
+    """Review a draft using an opaque, short-lived handle for this exact project."""
+    try:
+        hint = _selection(game_rel, selection)
+        if previous is None:
+            proof = _inspect(game_rel, hint)
+            handle = secrets.token_urlsafe(24)
+            session = _Review(proof, monotonic() + 600)
+            version = 0
+        else:
+            with _lock:
+                handle, session = _lookup(previous, game_rel, hint)
+                session.version += 1
+                version = session.version
+                session.ticket, session.proposal = '', None
+                proof = session.proof
+            _fresh(proof)
+        proposal = _proposal(proof, colors, scalars)
+        result = _describe(proof, proposal)
+        jobs.checkpoint()
+        with _lock:
+            if (proof.epoch != _epoch or version != session.version or monotonic() >= session.expires
+                    or previous is not None and _reviews.get(handle) is not session):
+                raise ValueError(_STALE)
+            if result['action'] in ('allow', 'review'):
+                if proposal.mask:
+                    session.ticket, session.proposal = secrets.token_urlsafe(24), proposal
+                _reviews[handle] = session
+                _prune()
+                result['review_id'] = session.ticket or handle
+        return result
+    except _Blocked as error:
+        if previous is not None and error.decision.code != 'unsupported':
+            raise ValueError(_STALE) from error
+        return _public(error.decision)
+    except _READ_ERRORS as error:
+        if previous is not None:
+            raise ValueError(_STALE) from error
+        return _public(PairDecision('block', 'unavailable', _INVALID, recovery=_REFRESH))
+
+
+def check(game_rel, *, selection=None):
+    """Describe a surface for inspection or coverage without granting write access."""
+    try:
+        proof = _inspect(game_rel, _selection(game_rel, selection))
+        outcome = _describe(proof, _proposal(proof, {}, {}))
+    except _Blocked as error:
+        outcome = _public(error.decision)
+    except _READ_ERRORS:
+        outcome = _public(PairDecision('block', 'unavailable', _INVALID, recovery=_REFRESH))
+    return {k: outcome[k] for k in ('action', 'code', 'reason', 'recovery', 'target', 'inspectable')}
+
+
+def _consume(source, colors, scalars, review_id, replace_lobby):
+    with _lock:
+        handle, session = _lookup(review_id, source)
+        if review_id != session.ticket or session.proposal is None:
+            raise ValueError(_STALE)
+        del _reviews[handle]  # A rejected, interrupted or failed save also needs a fresh decision.
+    proof, expected = session.proof, session.proposal
+    try:
+        _fresh(proof)
+        actual = _proposal(proof, colors, scalars)
+        if actual != expected or not actual.mask or type(replace_lobby) is not bool:
+            raise ValueError(_STALE)
+        if bool(actual.conflicts) != replace_lobby:
+            raise ValueError(_STALE)
+        current = _authority(proof.stock, proof.rows, proof.hint, proof.context.inputs)
+        decision = resolve_pair(proof.stock, source, current, (_TINT,))
+        if (decision.action != 'allow' or decision.target != proof.rows[1].material
+                or not asset_evidence.revalidate(proof.stock)):
+            raise ValueError(_STALE)
+        return proof, actual
+    except (_Blocked, *_READ_ERRORS) as error:
+        raise ValueError(_STALE) from error
+
+
+def save(game_rel, colors, scalars, *, review_id, replace_lobby, before_publish):
+    """Recheck both forms before committing the proposed RGB components together."""
+    from atelier import operations, storage
+    root = config.get_import_root()
+    with operations.project_use(root, write=True):
+        proof, proposed = _consume(game_rel, colors, scalars, review_id, replace_lobby)
+        lobby = proof.rows[1].material
+        with storage.project_transaction():
+            try:
+                _fresh(proof)
+                gameplay, target = _changes(proof.rows, proof.originals)
+            except (_Blocked, *_READ_ERRORS) as error:
+                raise ValueError(_STALE) from error
+            material_rebuild.transfer_components(gameplay['data']['Exports'][0], _TINT, proposed.game, proposed.mask)
+            cols, numbers = material._mat_params(gameplay['data'])
+            result = dict(colors=cols, scalars=numbers, lobby_skipped=0)
+            changes = [gameplay]
+            if _same(proposed.lobby, proof.lobby[_TINT]):
+                result.update(lobby_unchanged=lobby)
+            else:
+                material_rebuild.transfer_components(target['data']['Exports'][0], _TINT, proposed.lobby, proposed.mask)
+                changes.append(target)
+                result.update(lobby_saved=lobby, lobby_colours=['BaseTint'],
+                              lobby_swatches=material._mat_params(target['data'])[0])
+            if before_publish is not None:
+                before_publish(game_rel, lobby, changes)
+            try:
+                _fresh(proof)
+            except (_Blocked, *_READ_ERRORS) as error:
+                raise ValueError(_STALE) from error
+            with _lock:
+                jobs.checkpoint()
+                if proof.epoch != _epoch:
+                    raise ValueError(_STALE)
+                storage.publish_project_json(root, changes)
+            return result

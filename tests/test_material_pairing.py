@@ -1,12 +1,18 @@
 """Synthetic material, component and project controls. No installed game required."""
 from dataclasses import replace
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
 from pathlib import Path
 import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from test_asset_contract import surface, _BODY, _DST, _KEY, _MASTER, _SKIN, _SRC, _TEXTURE, _WRONG
 from atelier.asset_records import Issue
+from material_pair_fixture import StockPair, document
 
 
 class PairResolution(unittest.TestCase):
@@ -103,6 +109,263 @@ class PairResolution(unittest.TestCase):
     def test_shared_material_is_one_edit(self):
         result = self.decide(bindings=(self.a, replace(self.b, default=_SRC, material=_SRC)))
         self.assertEqual((result.action, result.code), ('block', 'shared'))
+
+
+class PairReview(unittest.TestCase):
+    def setUp(self):
+        from atelier import config
+        from atelier.handlers import material_pairing
+        self.review = material_pairing.review
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(config.project_context(str(self.root)))
+        self.fixture = self.enterContext(StockPair())
+        self.selection = dict(mesh=_BODY, slot_index=3, skin_id=_SKIN, shape='0')
+        self.colors = {'BaseTint': [.25, .5, 1, 0]}
+
+    def write(self, path, data):
+        dest = self.root / (path + '.json')
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(json.dumps(data), encoding='utf-8')
+        return dest
+
+    def save(self, review, colors=None, **kwargs):
+        from atelier.handlers import material
+        return material.save_material(_SRC, self.colors if colors is None else colors, {}, sync_lobby=True,
+                                      review_id=review['review_id'], **kwargs)
+
+    def read(self, path):
+        return json.loads((self.root / (path + '.json')).read_bytes())
+
+    def test_first_edit_preserves_untouched_raw_components_and_unrelated_properties(self):
+        self.fixture.documents[_SRC] = document(_SRC, (1, 1, .82654139, 0))
+        self.fixture.documents[_DST] = document(_DST, (.91, 1, .188291, .129813))
+        self.colors['BaseTint'][2] = .82654
+        first = self.review(_SRC, self.colors, {})
+        before = []
+        result = self.save(first, before_publish=lambda a, b, changes: before.append(
+            (a, b, [(c['path'], c['before']) for c in changes])))
+        self.assertEqual(before, [(_SRC, _DST, [(_SRC + '.json', None), (_DST + '.json', None)])])
+        self.assertEqual(result['lobby_saved'], _DST)
+        self.assertEqual(result['lobby_colours'], ['BaseTint'])
+        self.assertEqual(self.read(_SRC), document(_SRC, (.25, .5, .82654139, 0)))
+        self.assertEqual(self.read(_DST), document(_DST, (.25, .5, .188291, .129813)))
+        self.assertFalse((self.root / (_WRONG + '.json')).exists())
+        self.assertEqual(self.fixture.read.call_count, 2)
+        self.assertEqual(self.fixture.revalidate.call_count, 1)
+
+    def test_placeholder_parent_requires_native_object_and_exact_inputs(self):
+        from atelier.handlers import material_pairing
+        self.fixture.documents[_DST] = document(_DST)
+        for doc in self.fixture.documents.values():
+            doc['Imports'][2].update(ClassName='Object', ObjectName='Export_0', ClassPackage='/Script/CoreUObject')
+        native = {'surface': {'parent': 'M_Common_Body', 'parent_path': _MASTER},
+                  'textures': {'BaseColor': _TEXTURE}, 'texture_classes': {'BaseColor': 'Texture2D'},
+                  'colors': [{'name': 'BaseTint', 'rgba': [1, 1, 1, 0]}]}
+        for wrong in (None, dict(native, surface={'parent': 'M_Common_Body', 'parent_path': 'Other/M_Common_Body'}),
+                      dict(native, textures={'BaseColor': _TEXTURE.lower()}),
+                      dict(native, colors=[{'name': 'BaseTint', 'rgba': [.23, 1, 1, 0]}])):
+            material_pairing.invalidate()
+            with self.subTest(native=wrong), patch('atelier.handlers.material._import_parameters', return_value=wrong):
+                self.assertEqual(self.review(_SRC, {}, {})['action'], 'block')
+        material_pairing.invalidate()
+        with patch('atelier.handlers.material._import_parameters', return_value=native) as lookup:
+            valid = self.review(_SRC, self.colors, {})
+            self.assertEqual(valid['action'], 'allow', valid)
+            self.save(valid)
+            self.assertTrue(all(c.kwargs.get('original') is True for c in lookup.call_args_list))
+        self.assertEqual(self.read(_SRC)['Imports'][2]['ObjectName'], 'Export_0')
+
+    def test_non_edited_signed_zero_components_retain_their_cooked_json_representation(self):
+        self.fixture.documents[_SRC] = document(_SRC, (1, 1, '-0', '+0'))
+        self.fixture.documents[_DST] = document(_DST, (1, 1, '+0', '-0'))
+        self.colors = {'BaseTint': [.25, .5, 0, 0]}
+        self.save(self.review(_SRC, self.colors, {}))
+        self.assertEqual(self.read(_SRC), document(_SRC, (.25, .5, '-0', '+0')))
+        self.assertEqual(self.read(_DST), document(_DST, (.25, .5, '+0', '-0')))
+
+    def test_one_use_replace_is_bound_to_current_values_and_exact_fields(self):
+        prior = document(_DST, (.8, .5, .7, .86), scalar=4.6)
+        self.write(_DST, prior)
+        for flag in (False, 1, 'yes'):
+            token = self.review(_SRC, self.colors, {})
+            with self.assertRaises(ValueError):
+                self.save(token, replace_lobby=flag)
+            with self.assertRaises(ValueError):
+                self.save(token, replace_lobby=True)
+            self.assertFalse((self.root / (_SRC + '.json')).exists())
+            self.assertEqual(self.read(_DST), prior)
+        token = self.review(_SRC, self.colors, {})
+        with self.assertRaises(ValueError):
+            self.save(token, colors={'BaseTint': [.25, .5, .7, 0]}, replace_lobby=True)
+        self.assertEqual(self.read(_DST), prior)
+        token = self.review(_SRC, self.colors, {})
+        self.save(token, replace_lobby=True)
+        self.assertEqual(self.read(_DST), document(_DST, (.25, .5, .7, .86), scalar=4.6))
+        with self.assertRaises(ValueError):
+            self.save(token, replace_lobby=True)
+
+    def test_identical_lobby_values_leave_its_document_and_metadata_untouched(self):
+        path = self.write(_DST, document(_DST, (.25, .5, .3, .91)))
+        before = path.read_bytes(), path.stat().st_mtime_ns
+        token = self.review(_SRC, self.colors, {})
+        result = self.save(token)
+        self.assertNotIn('lobby_saved', result)
+        self.assertNotIn('lobby_colours', result)
+        self.assertEqual(result['lobby_unchanged'], _DST)
+        self.assertEqual((path.read_bytes(), path.stat().st_mtime_ns), before)
+        self.assertEqual(self.read(_SRC), document(_SRC, (.25, .5, 1, 0)))
+
+    def test_superseded_draft_stale_project_and_absent_alias_all_revoke_authority(self):
+        from atelier import config
+        first = self.review(_SRC, {}, {})
+        prior = self.review(_SRC, self.colors, {}, previous=first['review_id'])
+        latest = self.review(_SRC, {'BaseTint': [.1, .2, .3, 0]}, {}, previous=first['review_id'])
+        with self.assertRaises(ValueError):
+            self.save(prior)
+        with self.assertRaises(ValueError):
+            self.save(first)
+        with tempfile.TemporaryDirectory() as other, config.project_context(other), self.assertRaises(ValueError):
+            self.save(latest, colors={'BaseTint': [.1, .2, .3, 0]})
+        trial = self.review(_SRC, self.colors, {})
+        self.write('MI_Cloth', document(_DST))
+        with self.assertRaises(ValueError):
+            self.save(trial)
+        self.assertFalse((self.root / (_SRC + '.json')).exists())
+
+    def test_legacy_document_is_updated_in_place_and_aliases_are_refused(self):
+        old = self.write('MI_Cloth', self.fixture.documents[_DST])
+        self.save(self.review(_SRC, self.colors, {}))
+        self.assertFalse((self.root / (_DST + '.json')).exists())
+        self.assertEqual(json.loads(old.read_bytes()), document(_DST, (.25, .5, 1, .13794598)))
+        linked = self.root / (_DST + '.json')
+        linked.parent.mkdir(parents=True, exist_ok=True)
+        os.link(old, linked)
+        result = self.review(_SRC, {}, {})
+        self.assertEqual(result['action'], 'block')
+        self.assertFalse(result['review_id'])
+
+    def test_changed_winner_importers_or_project_binding_prevent_publication(self):
+        from atelier import project_meta
+        for method, option in ((self.fixture.revalidate, dict(return_value=False)),
+                               (self.fixture.owners, dict(side_effect=ValueError('Changed users'))),
+                               (self.fixture.bindings, dict(side_effect=ValueError('Changed slot')))):
+            token = self.review(_SRC, self.colors, {})
+            with self.subTest(method=method), patch.multiple(method, **option), self.assertRaises(ValueError):
+                self.save(token)
+        token = self.review(_SRC, self.colors, {})
+        project_meta.set_asset_opts(str(self.root), _DST, {'color_inten': {'BaseTint': 2}})
+        with self.assertRaises(ValueError):
+            self.save(token)
+        self.assertFalse((self.root / (_SRC + '.json')).exists())
+        self.assertFalse((self.root / (_DST + '.json')).exists())
+
+    def test_second_write_failure_restores_preexisting_document_and_removes_first_edit(self):
+        from atelier import storage
+        path = self.write(_DST, self.fixture.documents[_DST])
+        before = path.read_bytes()
+        original = storage.atomic_json
+
+        def fail_second(target, *args, **kwargs):
+            if Path(target) == path:
+                raise OSError('Second write failed')
+            return original(target, *args, **kwargs)
+
+        token = self.review(_SRC, self.colors, {})
+        with patch.object(storage, 'atomic_json', side_effect=fail_second), self.assertRaisesRegex(OSError, 'Second'):
+            self.save(token)
+        self.assertFalse((self.root / (_SRC + '.json')).exists())
+        self.assertEqual(path.read_bytes(), before)
+        with self.assertRaises(ValueError):
+            self.save(token)
+
+    def test_concurrent_double_submit_only_saves_once(self):
+        from atelier import config
+        token = self.review(_SRC, self.colors, {})
+
+        def submit():
+            with config.project_context(str(self.root)):
+                try:
+                    return self.save(token)['lobby_saved']
+                except ValueError:
+                    return None
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = [pool.submit(submit) for _ in range(2)]
+        self.assertCountEqual([future.result() for future in results], [_DST, None])
+
+    def test_discovery_and_changes_share_one_scan_and_no_project_writes(self):
+        first = self.review(_SRC, {}, {}, selection=self.selection)
+        self.assertEqual((first['action'], first['target']), ('allow', _DST))
+        self.assertTrue(first['preselect'])
+        self.assertEqual(first['texture_impact']['path'], _TEXTURE)
+        self.assertEqual(first['texture_impact']['importer_count'], 2)
+        proposed = self.review(_SRC, self.colors, {}, selection=self.selection, previous=first['review_id'])
+        self.assertEqual(proposed['action'], 'allow')
+        self.assertTrue(proposed['review_id'] and proposed['review_id'] != first['review_id'])
+        self.assertFalse(list(self.root.rglob('*.json')))
+        self.assertEqual(self.fixture.snapshot.call_count, 1)
+        self.assertEqual(self.fixture.read.call_count, 2)
+        self.assertEqual(self.fixture.bindings.call_count, 2)
+
+    def test_unsupported_shader_is_inspectable_only_after_surface_proof(self):
+        self.fixture.documents[_DST] = document(_DST, master='Other/M_Common_Body')
+        result = self.review(_SRC, {}, {})
+        self.assertEqual((result['action'], result['target']), ('block', _DST))
+        self.assertTrue(result['inspectable'])
+        self.assertFalse(result['review_id'] or result['preselect'])
+        self.fixture.owners.side_effect = ValueError('Uncertain use')
+        rejected = self.review(_SRC, {}, {})
+        self.assertFalse(rejected.get('inspectable') or rejected['review_id'])
+
+    def test_lobby_conflicts_show_only_modified_components_and_exact_values(self):
+        self.write(_DST, document(_DST, (.8, .5, .9, 0)))
+        first = self.review(_SRC, {}, {})
+        self.assertFalse(first['preselect'])
+        changed = self.review(_SRC, self.colors, {}, previous=first['review_id'])
+        self.assertEqual(changed['action'], 'review')
+        self.assertTrue(changed['review_id'])
+        self.assertFalse(changed['preselect'])
+        self.assertEqual(changed['conflicts'], [{'field': 'BaseTint.R', 'current': .8, 'proposed': .25}])
+
+    def test_unsupported_fields_and_ambiguous_source_must_not_transfer_a_subset(self):
+        for colors, numbers, field in ((self.colors, {'Speed': 0}, 'Speed'),
+                                       ({'BaseTint': [.25, .5, 1, .4]}, {}, 'BaseTint'),
+                                       ({**self.colors, 'Unknown': [1, 2, 3, 4]}, {}, 'Unknown')):
+            with self.subTest(field=field):
+                result = self.review(_SRC, colors, numbers)
+                self.assertEqual(result['action'], 'block')
+                self.assertIn(field, result['reason'])
+                self.assertFalse(result['review_id'])
+        saved = document(_SRC)
+        vectors = saved['Exports'][0]['Data'][1]['Value']
+        duplicate = document(_SRC)['Exports'][0]['Data'][1]['Value'][0]
+        duplicate['Value'][0]['Value'][1]['Value'] = 'LayerParameter'
+        vectors.append(duplicate)
+        self.write(_SRC, saved)
+        self.assertEqual(self.review(_SRC, {}, {})['action'], 'block')
+
+    def test_hidden_replaced_and_unresolved_components_have_no_write_or_inspection(self):
+        from atelier import project_meta
+        project_meta.set_asset_opts(str(self.root), _BODY, {'hidden_sections': [{'slot_index': 3}]})
+        hidden = self.review(_SRC, {}, {})
+        self.assertEqual(hidden['action'], 'block')
+        self.assertFalse(hidden.get('inspectable'))
+        project_meta.set_asset_opts(str(self.root), _BODY, {'hidden_sections': None})
+        self.write(_SRC, dict(document(_SRC), _atelier_material_source=_WRONG))
+        self.assertEqual(self.review(_SRC, {}, {})['action'], 'block')
+
+    def test_old_handle_never_refreshes_changed_selection_project_or_files_silently(self):
+        from atelier import config
+        first = self.review(_SRC, {}, {}, selection=self.selection)
+        with self.assertRaises(ValueError):
+            self.review(_SRC, self.colors, {}, previous=first['review_id'])
+        with tempfile.TemporaryDirectory() as other, config.project_context(other), self.assertRaises(ValueError):
+            self.review(_SRC, self.colors, {}, selection=self.selection, previous=first['review_id'])
+        self.write(_DST, document(_DST))
+        with self.assertRaises(ValueError):
+            self.review(_SRC, self.colors, {}, selection=self.selection, previous=first['review_id'])
+        self.assertEqual(self.fixture.snapshot.call_count, 1)
+        self.assertFalse((self.root / (_SRC + '.json')).exists())
 
 
 if __name__ == '__main__':

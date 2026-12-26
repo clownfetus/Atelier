@@ -181,6 +181,18 @@ def transfer_parameters(export, edits, *, missing_message="Missing current mater
             _write_value(entry, node, value)
 
 
+def transfer_components(export, key, value, mask):
+    """Update only reviewed vector components, retaining raw signed-zero fields."""
+    entry, node, before = _matches(export, (key,), "Missing current material parameter: ")[key]
+    colour = material._mat_color(entry)
+    if key[0] != "vector" or not colour or node.get("IsZero"):
+        raise ValueError("This colour has no editable authored components.")
+    for index in mask:
+        if _float_bytes(before[index]) != _float_bytes(value[index]):
+            mark_changed(entry, node)
+            colour["RGBA"[index]] = value[index]
+
+
 def _decode(asset, game_rel, mapping, work, converter):
     with tempfile.TemporaryDirectory(prefix=".material-read-", dir=work) as conversion:
         jobs.checkpoint()
