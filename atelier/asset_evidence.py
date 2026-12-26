@@ -528,6 +528,29 @@ def _cached(path, stamp, readers):
     return None
 
 
+def recent_snapshot(skin_id, forms) -> Snapshot | None:
+    """Reuse a live slot table for the same scope. Never build or trust a disk-only record."""
+    jobs.checkpoint()
+    forms = tuple(forms)
+    with _lock:
+        epoch = _epoch
+        for key, (item, _) in reversed(_recent.items()):
+            if item.skin_id == skin_id and item.forms == forms:
+                break
+        else:
+            return None
+
+    path, stamp, readers, *weak_sources = key
+    if weak_sources or item.outcome != 'complete':
+        return None
+    if (_cached(path, stamp, readers) is not item
+            or not _current(item.generation, epoch, stamp, readers)):
+        return None
+    with _lock:
+        row = _recent.get(key)
+        return item if epoch == _epoch and row and row[0] is item else None
+
+
 def review_current(snapshot: Snapshot) -> bool:
     """Check a draft against the private source identity, including re-timed writes."""
     jobs.checkpoint()

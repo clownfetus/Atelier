@@ -216,6 +216,60 @@ class StockCache(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.reader.reader_revision()
 
+    def test_recent_snapshot_only_reuses_a_live_exact_scope_without_a_new_read(self):
+        recent = self.reader.recent_snapshot
+        with patch.object(material_owners, "installation", side_effect=AssertionError("no cold lookup")):
+            self.assertIsNone(recent(_SKIN, _FORMS))
+        proof = self.complete()
+        with read_counts() as reads:
+            self.assertIs(recent(_SKIN, list(_FORMS)), proof)
+        self.assertFalse(sum(reads.values()), reads)
+        with patch.object(material_owners, "installation", side_effect=AssertionError("no matching scope")):
+            self.assertIsNone(recent("1001999", _FORMS))
+            self.assertIsNone(recent(_SKIN, tuple(reversed(_FORMS))))
+            self.assertIsNone(recent(_SKIN, _FORMS[:1]))
+            self.reader.invalidate()
+            self.assertIsNone(recent(_SKIN, _FORMS))
+
+    def test_recent_snapshot_refuses_corrupt_local_receipt_and_new_reader(self):
+        recent = self.reader.recent_snapshot
+        self.complete()
+        path, = self.published()
+        path.write_text("{}", encoding="utf-8")
+        self.assertIsNone(recent(_SKIN, _FORMS))
+        proof = self.complete()
+        tool = self.root / "Tools/UAssetTool.exe"
+        stamp = tool.stat()
+        os.utime(tool, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 2_000_000_000))
+        self.assertEqual(self.reader.generation(), proof.generation)
+        self.assertIsNone(recent(_SKIN, _FORMS))
+
+    def test_recent_snapshot_declines_weak_identities_without_a_second_read(self):
+        recent = self.reader.recent_snapshot
+        def no_identity(path, info):
+            return info.st_size, info.st_mtime_ns, None
+
+        with patch.object(index, "file_stamp", no_identity):
+            self.complete()
+            with read_counts() as counts:
+                self.assertIsNone(recent(_SKIN, _FORMS))
+            self.assertFalse(sum(counts.values()), counts)
+
+    def test_recent_snapshot_refuses_a_late_reset_and_never_builds_on_a_miss(self):
+        recent = self.reader.recent_snapshot
+        self.complete()
+        current = self.reader._current
+
+        def reset(*args, **kwargs):
+            ok = current(*args, **kwargs)
+            self.reader.invalidate()
+            return ok
+
+        with patch.object(self.reader, "_current", reset), read_counts() as counts:
+            self.assertIsNone(recent(_SKIN, _FORMS))
+            self.assertIsNone(recent(_SKIN, _FORMS))
+        self.assertFalse(sum(counts.values()), counts)
+
     def test_parallel_then_warm_reads_only_build_once(self):
         with read_counts() as cold:
             replies = simultaneous(self.current)
