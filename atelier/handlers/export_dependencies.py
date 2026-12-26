@@ -7,6 +7,8 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+from struct import error as StructError
+from subprocess import SubprocessError
 
 from atelier import added_assets, asset_evidence, config, index, jobs, material_owners, project_meta
 from atelier.handlers import custom_texture, material, meshtextures
@@ -85,6 +87,65 @@ def _custom_claims(options):
     return claims
 
 
+def _hair_parent(document, saved):
+    """Only an exact imported material instance can supply inherited parameters."""
+    override = saved.get(material._PARENT_KEY)
+    if override:
+        document = saved
+    parent = material._instance_parent(document)
+    if override and material._material_path(override, allow_base=True) != parent:
+        raise ValueError('Unresolved replacement parent')
+    prop = material._gn(material._ex_props(document['Exports'][0]), 'Parent')
+    if not prop:
+        return None
+    parent = _path(parent)
+    imports = document['Imports']
+    entry = imports[-prop['Value'] - 1]
+    outer = entry.get('OuterIndex')
+    if (entry.get('ObjectName') != parent.rsplit('/', 1)[-1] or type(outer) is not int or
+            not -len(imports) <= outer < 0 or imports[-outer-1].get('ClassName') != 'Package'
+            or imports[-outer-1].get('OuterIndex') != 0):
+        raise ValueError('Unresolved material parent')
+    if entry.get('ClassName') == 'Material':
+        return None
+    if entry.get('ClassName') != 'MaterialInstanceConstant':
+        raise ValueError('Unsupported material parent')
+    return parent
+
+
+def _hair_slots(document, source, owner, saved, custom):
+    """Mirror stage_material's precedence, including overrides of a retained diffuse."""
+    from atelier.handlers import material_rebuild
+    material._require_decoded(document, source)
+    material._require_material_owner(document, source)
+    slots = material.unique_texture_slots(document, source)
+    raw = material_rebuild._field(material._ex_props(document['Exports'][0]), 'TextureParameterValues') or {}
+    links = saved.get(material._MOD_TEXTURES_KEY, {})
+    if raw.get('IsZero') or not (links.keys() | custom.keys()) <= slots.keys():
+        raise ValueError('Unresolved texture parameter')
+    incomplete = len(raw.get('Value') or ()) != len(slots)
+    diffuse = saved.get(material._DIFFUSE_KEY) if source != owner else None
+    if diffuse and (diffuse['slot'] not in slots or diffuse['object'] != _path(diffuse['game_rel']).rsplit('/', 1)[-1]):
+        raise ValueError('Unresolved retained diffuse')
+    result = {}
+    for name, slot in slots.items():
+        _, _, association, index = material_rebuild._parameter_key('texture', slot['entry']['Value'])
+        path = material.texture_slot_path(slot)
+        if (slot['entry'].get('IsZero') or slot['value'].get('IsZero') or
+                (not path and not (name in custom and slot['class'] == 'TextureCube'))):
+            incomplete = True
+            continue
+        if name in custom:
+            record = custom[name]
+            path = custom_texture.package_game_rel(owner, name, record['name'], record.get('folder'))
+        elif name in links:
+            path = links[name]
+        elif diffuse and name == diffuse['slot']:
+            path = diffuse['game_rel']
+        result[name.casefold(), association, index] = (_path(path), name in custom)
+    return result, incomplete
+
+
 class Selection:
     def __init__(self, items, *, imported=None, kinds=None, publish=False):
         if not isinstance(items, (list, tuple)) or not items:
@@ -101,6 +162,9 @@ class Selection:
         self.stock = {}
         self.material_bases = set()
         self.material_inputs = {}
+        self.hair_donors = set()
+        self.hair_materials = {}
+        self.hair_edits = []
         self.externals = []
         self.destinations = set()
         self.private = {}
@@ -144,6 +208,8 @@ class Selection:
         self.check = _identity((self.root, directory, self.selected, self.kinds, self.files, generation,
                                 self.dependencies, self.stock, self.private, self.issues,
                                 {p: self.options.get(p) for p in self.kinds}))
+        if self.hair_edits:
+            self.check = _identity((self.check, self.hair_edits))
 
     def problem(self, code, owner, path, reason, recovery):
         self.issues.append(dict(code=code, owner=owner, path=path, action='block',
@@ -229,6 +295,8 @@ class Selection:
                     from atelier.handlers import hair_swap
                     self.file(base + '.mesh.glb')
                     hair_swap._check_project(path)
+                    bindings = record.get('bindings', {})
+                    self.hair_donors.update({(path, _path(v)) for v in bindings.values()})
                 bundled, external = meshtextures.export_links(record, saved.get('.graft.json', {}))
                 for target in bundled:
                     self.bundled.add(_path(target))
@@ -319,6 +387,9 @@ class Selection:
                 elif target.lower()+'.uasset' not in lookup:
                     available = False
             self.link(owner, target, 'stock', available)
+        if self.hair_donors:
+            self.hair_notices(store if lookup is not None else None)
+            self.hair_materials.clear()
         if not self.destinations:
             return
         claims = _custom_claims(self.options)
@@ -394,6 +465,8 @@ class Selection:
             else:
                 self.external(owner, target)
         self.material_inputs[owner] = None if saved.get(material._MOD_LAYOUT_KEY) else source
+        if self.hair_donors:
+            self.hair_materials[owner] = (saved, custom)
         if saved.get(material._MOD_LAYOUT_KEY):
             for row in saved['Imports']:
                 package = row['ObjectName']
@@ -402,6 +475,101 @@ class Selection:
                 target = package.removeprefix('/Game/Marvel/')
                 if target not in links.values():
                     self.external(owner, target)
+
+    def hair_edit(self, path, kind):
+        """Count an exact saved edit. A same-named flat file alone has no proven owner."""
+        if path in self.kinds:
+            return self.kinds[path] == kind and path in self.file_owners.values()
+        base = config.project_base(path)
+        for suffix in _SUFFIXES[kind]:
+            file = Path(base + suffix)
+            if not file.is_file():
+                continue
+            if str(file.resolve()) != str(file) or file.lstat().st_nlink != 1:
+                raise ValueError('Invalid donor edit')
+            if kind == 'material':
+                saved = json.loads(file.read_bytes())
+                material._require_material_owner(saved, path)
+                return not material._holds_nothing(saved)
+            return True
+        return False
+
+    def hair_notices(self, store):
+        """Observe only these donors and their exact MI parents. Never select another edit."""
+        cache = {}
+        bundled = {(d['owner'], d['target']) for d in self.dependencies
+                   if d['kind'] == 'custom' and d['available']}
+        project_links = {(d['owner'], d['target']) for d in self.dependencies
+                         if d['kind'] == 'texture' and d['available']}
+
+        def exact_stock(path):
+            pid, _, _, mount = store.package(path)
+            if mount != 'Marvel/Content/Marvel/' or store.redirected(pid) or store.map_conflict(path):
+                raise ValueError('Unverified hair input')
+
+        def inputs(path):
+            if path not in cache:
+                jobs.checkpoint()
+                saved, custom = self.hair_materials.get(path, ({}, {}))
+                source = self.material_inputs.get(path, path)
+                if source is None:
+                    document = saved
+                else:
+                    origin = self.stock.get(source)
+                    if origin is None:
+                        # Inherited stock instances need not appear as direct mesh dependencies.
+                        exact_stock(source)
+                        assets, _ = asset_evidence._read_assets(store, [source])
+                        asset, = assets
+                        origin = asset.container, asset.mount, asset.package_id, asset.digest
+                    document = material.read_indexed_material_document(source, *origin[:2], expected=origin[2:])
+                slots, incomplete = _hair_slots(document, source or path, path, saved, custom)
+                cache[path] = slots, incomplete, document, saved
+            return cache[path]
+
+        rows = {}
+        for owner, donor in sorted(self.hair_donors):
+            def note(path, kind, *, included=False):
+                row = dict(owner=owner, donor=donor, path=path, kind=kind, selected=included or path in self.selected)
+                if included:
+                    row['bundled'] = True
+                rows[owner, donor, path, kind] = row
+
+            current, seen, overridden = donor, set(), set()
+            while current:
+                try:
+                    if store is None or donor not in self.stock or current in seen or len(seen) >= 16:
+                        raise ValueError('Unverified hair material')
+                    seen.add(current)
+                    if current not in self.stock and current not in self.hair_materials:
+                        exact_stock(current)
+                    try:
+                        if self.hair_edit(current, 'material'):
+                            note(current, 'material', included=current in self.bundled and current not in self.selected)
+                    except _READ_ERRORS:
+                        # An unreadable omitted edit does not shadow the installed material.
+                        note(current, 'unknown')
+                    slots, incomplete, document, saved = inputs(current)
+                    for slot, (target, custom) in slots.items():
+                        if slot in overridden:
+                            continue
+                        if custom:
+                            if (current, target) in bundled:
+                                note(target, 'texture', included=True)
+                        elif self.hair_edit(target, 'texture'):
+                            if (current, target) not in project_links:
+                                exact_stock(target)
+                            note(target, 'texture')
+                    if incomplete:
+                        # Preserve known direct inputs. Do not infer what the unreadable slot overrides.
+                        note(current, 'unknown')
+                        break
+                    overridden.update(slots)
+                    current = _hair_parent(document, saved)
+                except _READ_ERRORS + (StructError, SubprocessError):
+                    note(current, 'unknown')
+                    break
+        self.hair_edits = [rows[key] for key in sorted(rows)]
 
     def material_origin(self, owner, source):
         """Bind staging to the reviewed layout, added source or exact stock winner."""
@@ -419,7 +587,8 @@ class Selection:
         outcome = 'stale' if 'stale' in codes else 'partial' if partial else 'complete'
         return dict(ok=True, selected=self.selected, required=sorted(self.required),
                     dependencies=self.dependencies, issues=self.issues, outcome=outcome,
-                    action='block' if self.issues else 'allow', dependency_check=self.check)
+                    action='block' if self.issues else 'allow', dependency_check=self.check,
+                    **({'hair_edits': self.hair_edits} if self.hair_edits else {}))
 
     def require(self, check):
         if self.issues:

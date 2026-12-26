@@ -33,6 +33,26 @@ RECORD = {'version': 1, 'file_type': 'texture', 'id': 'a'*32, 'source': STOCK}
 MAGIC = 'Simulated'
 
 
+def donor_document(path, slots=(), parent=None):
+    folder, name = path.rsplit('/', 1)
+    doc = document(name, 'material', folder)
+
+    def reference(target, kind):
+        imports = doc['Imports']
+        imports.append(dict(ClassName='Package', OuterIndex=0, ObjectName='/Game/Marvel/'+target))
+        imports.append(dict(ClassName=kind, OuterIndex=-len(imports), ObjectName=target.rsplit('/', 1)[-1]))
+        return -len(imports)
+
+    data = doc['Exports'][0]['Data']
+    data.append(dict(Name='TextureParameterValues', Value=[
+        dict(Value=[dict(Name='ParameterInfo', Value=[dict(Name='Name', Value=key)]),
+                    dict(Name='ParameterValue', Value=reference(target, 'Texture2D'))])
+        for key, target in slots]))
+    if parent:
+        data.append(dict(Name='Parent', Value=reference(parent, 'MaterialInstanceConstant')))
+    return doc
+
+
 class Export(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -692,11 +712,17 @@ class Export(unittest.TestCase):
                     self.assertFalse(list(self.out.glob('*.pak')))
                 file.write_bytes(original)
 
-    def test_hair_swap_rejects_a_modified_preview_or_added_graft(self):
+    def hair_swap(self, documents, donor=EXTERNAL):
         from hashlib import sha256
-        self.edit(MESH+'.mesh.json', {'state': 'hair-swap', 'bindings': {'coat': EXTERNAL},
+        self.edit(MESH+'.mesh.json', {'state': 'hair-swap', 'bindings': {'cut': donor, 'strands': donor},
                                      'preview_sha256': sha256(b'glb').hexdigest()})
-        preview = self.edit(MESH+'.mesh.glb', b'glb')
+        self.edit(MESH+'.mesh.glb', b'glb')
+        return self.enterContext(patch.object(material, 'read_indexed_material_document',
+                                  side_effect=lambda path, *a, **kw: documents[path]))
+
+    def test_hair_swap_rejects_a_modified_preview_or_added_graft(self):
+        self.hair_swap({EXTERNAL: donor_document(EXTERNAL)})
+        preview = self.project/(MESH+'.mesh.glb')
         review = self.review(MESH)
         self.assertEqual(review['action'], 'allow', review)
         preview.write_bytes(b'new')
@@ -705,6 +731,182 @@ class Export(unittest.TestCase):
         preview.write_bytes(b'glb')
         self.edit(MESH+'.blend.graft.json', {})
         self.assertEqual(self.review(MESH)['action'], 'block')
+
+    def test_hair_review_names_exact_included_and_omitted_edits_once(self):
+        reader = self.hair_swap({EXTERNAL: donor_document(EXTERNAL, [('BaseColor', STOCK), ('Mask', STOCK)])})
+        self.edit(EXTERNAL+'.json', donor_document(EXTERNAL, [('BaseColor', OTHER)]))
+        self.edit(STOCK+'.png', b'strand colours')
+        for selected in ([], [STOCK], [EXTERNAL], [EXTERNAL, STOCK]):
+            with self.subTest(selected=selected):
+                reader.reset_mock()
+                result = self.review(MESH, OTHER, *selected)
+                self.assertEqual(result['action'], 'allow', result)
+                self.assertEqual(result['required'], [])
+                self.assertCountEqual(result['hair_edits'], [
+                    dict(owner=MESH, donor=EXTERNAL, kind=kind, path=path, selected=path in selected)
+                    for path, kind in [(EXTERNAL, 'material'), (STOCK, 'texture')]])
+                reader.assert_called_once()
+                self.assertEqual(reader.call_args.args, (EXTERNAL, self.toc.name, MOUNT))
+                self.assertEqual(len(reader.call_args.kwargs['expected'][1]), 64)
+        reader.reset_mock()
+        self.assertFalse(self.review(OTHER).get('hair_edits'))
+        self.edit(MESH+'.mesh.json', {'state': 'edited', 'material_donors': {'cut': EXTERNAL}})
+        self.assertFalse(self.review(MESH).get('hair_edits'))
+        reader.assert_not_called()
+
+    def test_hair_notices_use_effective_slots_with_custom_and_required_texture_links(self):
+        self.hair_swap({OWNER: donor_document(OWNER, [('BaseColor', STOCK)])}, OWNER)
+        self.edit(STOCK+'.png', b'stock map edit')
+        omitted = self.review(MESH, STOCK)
+        self.assertEqual(omitted['action'], 'allow')
+        self.assertCountEqual(omitted['hair_edits'], [
+            dict(owner=MESH, donor=OWNER, path=OWNER, kind='material', selected=False),
+            dict(owner=MESH, donor=OWNER, path=STOCK, kind='texture', selected=True)])
+        blocked = self.review(MESH, OWNER, STOCK)
+        self.assertEqual(blocked['action'], 'block')
+        self.assertEqual(blocked['required'], [TARGET])
+        self.assertEqual({r['path'] for r in blocked['hair_edits']}, {OWNER, TARGET})
+        linked = self.review(MESH, OWNER, TARGET)
+        self.assertTrue(all(r['selected'] for r in linked['hair_edits']))
+        custom = 'Atelier/Custom/T_HairColour'
+        self.custom(OWNER, 'BaseColor', custom)
+        bundled = self.review(MESH, OWNER, STOCK, TARGET)
+        self.assertEqual(bundled['action'], 'allow', bundled)
+        self.assertEqual(bundled['required'], [])
+        self.assertCountEqual(bundled['hair_edits'], [
+            dict(owner=MESH, donor=OWNER, path=OWNER, kind='material', selected=True),
+            dict(owner=MESH, donor=OWNER, path=custom, kind='texture', selected=True, bundled=True)])
+        self.assertEqual(self.review(MESH, STOCK)['hair_edits'], omitted['hair_edits'])
+
+    def test_hair_inheritance_respects_child_slots_and_separate_material_edits(self):
+        self.hair_swap({EXTERNAL: donor_document(EXTERNAL, [('BaseColor', STOCK)], parent=LOBBY),
+                        LOBBY: donor_document(LOBBY, [('basecolor', OTHER), ('Mask', STOCK)])})
+        self.edit(STOCK+'.png', b'mask')
+        result = self.review(MESH, OTHER)
+        self.assertEqual(result['action'], 'allow', result)
+        self.assertCountEqual(result['hair_edits'], [
+            dict(owner=MESH, donor=EXTERNAL, path=LOBBY, kind='material', selected=False),
+            dict(owner=MESH, donor=EXTERNAL, path=STOCK, kind='texture', selected=False)])
+        self.custom(LOBBY, 'Mask', 'Atelier/Custom/T_HairMask')
+        result = self.review(MESH, LOBBY)
+        self.assertTrue(any(r['path'] == 'Atelier/Custom/T_HairMask' and r['bundled']
+                            for r in result['hair_edits']))
+
+    def test_hair_replacement_uses_its_reviewed_source_and_retained_diffuse(self):
+        self.hair_swap({OWNER: donor_document(OWNER, [('BaseColor', OTHER)]),
+                        EXTERNAL: donor_document(EXTERNAL, [('BaseColor', OTHER)])}, OWNER)
+        self.edit(STOCK+'.png', b'diffuse')
+        self.edit(OWNER+'.json', {material._SOURCE_KEY: EXTERNAL, material._DIFFUSE_KEY:
+                                  {'slot': 'BaseColor', 'game_rel': STOCK, 'object': 'T_Original'}})
+        result = self.review(MESH, OWNER, OTHER)
+        self.assertEqual(result['action'], 'allow', result)
+        self.assertCountEqual(result['hair_edits'], [
+            dict(owner=MESH, donor=OWNER, path=OWNER, kind='material', selected=True),
+            dict(owner=MESH, donor=OWNER, path=STOCK, kind='texture', selected=False)])
+
+    def test_hair_notice_rechecks_presence_at_publication_and_ignores_unrelated_edits(self):
+        self.hair_swap({EXTERNAL: donor_document(EXTERNAL, [('BaseColor', STOCK)])})
+        self.edit('Elsewhere/T_Original.png', b'same basename')
+        original = self.review(MESH)
+        self.assertFalse(original.get('hair_edits'))
+        self.other.write_bytes(b'unrelated')
+        texture.verify_review([MESH], original['dependency_check'])
+        target = self.edit(STOCK+'.png', b'strand colours')
+        with self.assertRaisesRegex(ValueError, 'changed'):
+            texture.verify_review([MESH], original['dependency_check'])
+        reviewed = self.review(MESH)
+        self.assertEqual(reviewed['hair_edits'], [
+            dict(owner=MESH, donor=EXTERNAL, path=STOCK, kind='texture', selected=False)])
+        target.unlink()
+        with self.assertRaisesRegex(ValueError, 'changed'):
+            texture.verify_review([MESH], reviewed['dependency_check'])
+
+    def test_hair_unknown_is_advisory_and_does_not_disclose_untrusted_paths(self):
+        docs = {}
+        self.hair_swap(docs)
+        for problem in [None, donor_document(EXTERNAL, [('Mask', '../T_Private')]),
+                        donor_document(EXTERNAL, [('Mask', OTHER), ('Mask', STOCK)]),
+                        donor_document(EXTERNAL, parent=EXTERNAL)]:
+            if problem is not None:
+                docs[EXTERNAL] = problem
+            result = self.review(MESH, OTHER)
+            self.assertEqual(result['action'], 'allow', result)
+            self.assertEqual(result['hair_edits'], [
+                dict(owner=MESH, donor=EXTERNAL, path=EXTERNAL, kind='unknown', selected=False)])
+            self.assertNotIn('T_Private', json.dumps(result))
+        record = json.loads((self.project/(MESH+'.mesh.json')).read_bytes())
+        record['bindings'] = {'cut': '../T_Private'}
+        self.edit(MESH+'.mesh.json', record)
+        invalid = self.review(MESH)
+        self.assertEqual(invalid['action'], 'block')
+        self.assertNotIn('T_Private', json.dumps(invalid))
+
+    def test_hair_unknown_parent_keeps_verified_child_texture_notice(self):
+        child = donor_document(EXTERNAL, [('BaseColor', STOCK)], parent=LOBBY)
+        child['Imports'][-1].update(ClassName='Object', ObjectName='Export_0')
+        reader = self.hair_swap({EXTERNAL: child})
+        self.edit(STOCK+'.png', b'coloured strand')
+        review = self.review(MESH, STOCK)
+        self.assertEqual(review['action'], 'allow', review)
+        self.assertCountEqual(review['hair_edits'], [
+            dict(owner=MESH, donor=EXTERNAL, path=STOCK, kind='texture', selected=True),
+            dict(owner=MESH, donor=EXTERNAL, path=EXTERNAL, kind='unknown', selected=False)])
+        reader.assert_called_once()
+
+    def test_hair_unreadable_neighbour_cannot_hide_a_verified_texture(self):
+        docs = {EXTERNAL: donor_document(EXTERNAL, [('BaseColor', OTHER)])}
+        self.hair_swap(docs)
+        broken = self.edit(EXTERNAL+'.json', b'{')
+        for source in ('saved edit', 'other slot'):
+            if source == 'other slot':
+                broken.unlink()
+                docs[EXTERNAL] = donor_document(EXTERNAL, [('Invalid', '../T_Private'), ('BaseColor', OTHER)])
+            with self.subTest(source=source):
+                review = self.review(MESH, OTHER)
+                self.assertEqual(review['action'], 'allow')
+                self.assertCountEqual(review['hair_edits'], [
+                    dict(owner=MESH, donor=EXTERNAL, path=OTHER, kind='texture', selected=True),
+                    dict(owner=MESH, donor=EXTERNAL, path=EXTERNAL, kind='unknown', selected=False)])
+                self.assertNotIn('T_Private', json.dumps(review))
+
+    def test_hair_distinct_parameter_layers_can_inherit_the_same_name(self):
+        parent = donor_document(LOBBY, [('BaseColor', OTHER)])
+        entry = parent['Exports'][0]['Data'][-1]['Value'][0]
+        entry['Value'][0]['Value'].extend([dict(Name='Association', Value='LayerParameter'),
+                                           dict(Name='Index', Value=0)])
+        self.hair_swap({EXTERNAL: donor_document(EXTERNAL, [('BaseColor', STOCK)], parent=LOBBY), LOBBY: parent})
+        result = self.review(MESH, OTHER)
+        self.assertCountEqual(result['hair_edits'], [
+            dict(owner=MESH, donor=EXTERNAL, path=OTHER, kind='texture', selected=True),
+            dict(owner=MESH, donor=EXTERNAL, path=LOBBY, kind='material', selected=False)])
+
+    def test_hair_does_not_assign_an_unverified_package_to_an_unrelated_edit(self):
+        missing = 'Wrong/T_Original'
+        self.hair_swap({EXTERNAL: donor_document(EXTERNAL, [('BaseColor', missing)])})
+        self.edit(missing+'.png', b'unrelated')
+        result = self.review(MESH)
+        self.assertEqual(result['action'], 'allow')
+        self.assertEqual(result['hair_edits'], [
+            dict(owner=MESH, donor=EXTERNAL, path=EXTERNAL, kind='unknown', selected=False)])
+
+    def test_hair_missing_stock_stays_blocked_without_a_material_decode(self):
+        reader = self.hair_swap({}, EXTERNAL+'Missing')
+        result = self.review(MESH)
+        self.assertEqual(result['action'], 'block')
+        self.assertEqual(result['issues'][0]['code'], 'missing_stock')
+        reader.assert_not_called()
+
+    def test_hair_notice_does_not_infer_bindings_from_old_validation_metadata(self):
+        reader = self.hair_swap({})
+        record = json.loads((self.project/(MESH+'.mesh.json')).read_bytes())
+        record['validation'] = {'material_donors': record.pop('bindings')}
+        record['material_donors'] = {'cut': EXTERNAL+'Missing'}
+        self.edit(MESH+'.mesh.json', record)
+        result = self.review(MESH)
+        self.assertEqual(result['action'], 'block', result)
+        self.assertEqual(result['issues'][0]['code'], 'missing_stock')
+        self.assertFalse(result.get('hair_edits'))
+        reader.assert_not_called()
 
     def test_saved_replacement_needs_its_model_file(self):
         self.edit(MESH+'.mesh.json', {'state': 'replacement', 'game_rel': MESH})
