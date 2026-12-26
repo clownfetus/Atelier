@@ -83,6 +83,19 @@ Atelier mark. Choose **Contact close-up** to follow the disc. Drag the slider
 or select **Impact** or **Halftone** to hold a frame. Press Escape to return
 to the finished mark. Motion sounds are optional.
 
+### Copy a project after an interrupted save
+
+If **Duplicate** or **Export project** names a pending save, open the named
+project in Atelier first. This lets Atelier recover the original files together.
+Check both Gameplay and Lobby before trying the copy again. For a ZIP of
+several projects, reopen each project named in the message and retry the export.
+
+If the message persists, keep the original folder and its recovery files intact.
+Check access to the project and its `.atelier` folder. Ask for help before
+changing or removing any recovery files. If Atelier reports a linked file or
+folder, use ordinary local files for the copy. A link can point into another
+project's recovery data.
+
 ## Open a cooked mod
 
 Choose **Open a mod** and pick a loose `.pak`, `.utoc` or `.ucas`, or a ZIP, 7z or RAR archive. Keep

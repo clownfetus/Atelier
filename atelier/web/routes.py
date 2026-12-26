@@ -18,6 +18,7 @@ from atelier import changelog
 from atelier import updates
 from atelier import retired_cache
 from atelier.storage import publish_files, container_files, publication_scope, PublicationRecoveryError
+from atelier.storage import check_project_copy, project_copy_exclusions
 from atelier.inflight import key_lock
 from contextlib import ExitStack
 from functools import wraps
@@ -1549,8 +1550,10 @@ def api_project_duplicate():
     if os.path.exists(dst_dir):
         response.content_type = "application/json"
         return json.dumps({"ok": False, "error": "name already taken"})
+    check_project_copy(src_dir)
     _project_meta.load(src_dir)  # Do not start a duplicate that cannot be opened safely.
-    shutil.copytree(src_dir, dst_dir)
+    shutil.copytree(src_dir, dst_dir, ignore=lambda directory, names:
+                    project_copy_exclusions(src_dir, directory, names))
     _project_meta.mark_opened(dst_dir, reset=True)
     response.content_type = "application/json"
     return json.dumps({"ok": True})
@@ -1621,6 +1624,7 @@ def _build_project_zip_reserved(names):
         d = _safe_project_dir(name)
         if not d:
             raise ValueError(f"project not found: {name}")
+        check_project_copy(d)
         dirs.append((name, d))
     if not dirs:
         raise ValueError("no projects given")
@@ -1646,7 +1650,8 @@ def _build_project_zip_reserved(names):
             prefix = "" if len(dirs) == 1 else name + "/"
             image_store = _custom_tex.store_dir(d)
             for root, _subdirs, files in os.walk(d):
-                _subdirs[:] = [part for part in _subdirs if part != project_trash.DIRECTORY]
+                excluded = project_copy_exclusions(d, root, _subdirs + files)
+                _subdirs[:] = [part for part in _subdirs if part != project_trash.DIRECTORY and part not in excluded]
                 if root == os.path.join(d, '.atelier'):
                     _subdirs[:] = [part for part in _subdirs if part != view_references.FOLDER]
                 if os.path.dirname(root) == os.path.join(d, '.atelier', 'artwork'):
@@ -1656,6 +1661,7 @@ def _build_project_zip_reserved(names):
                     # The private store also holds images kept solely for local Undo.
                     live = _custom_tex.stored_images(_project_meta.get_asset_opts(d).values())
                     files = [name for name in files if name in live]
+                files = [part for part in files if part not in excluded]
                 rel_root = os.path.relpath(root, d)
                 if not files and rel_root != ".":
                     z.writestr(prefix + rel_root.replace(os.sep, "/") + "/", b"")

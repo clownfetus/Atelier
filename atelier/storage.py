@@ -479,6 +479,56 @@ def _recover_entry(folder, i, target, entry):
         _place(backup, target)
 
 
+def check_project_copy(root):
+    """A copy cannot recover a half-written project using another file's identity.
+
+    Called under the source reservations. Copying must not modify an unopened
+    project. Recovery belongs to the original project when it is opened.
+    """
+    name = os.path.basename(root)
+    metadata = os.path.normcase(os.path.join(root, ".atelier"))
+    reserved = os.path.join(metadata, "transactions")
+    try:
+        project_identity(root)
+        # A nested alias could bring another project's recovery files into
+        # this one. Check before starting a duplicate or opening an archive.
+        pending = [root]
+        while pending:
+            directory = pending.pop()
+            with os.scandir(directory) as entries:
+                if os.path.normcase(directory) == reserved:
+                    if next(entries, None) is not None:
+                        raise PublicationRecoveryError(
+                            f'Open “{name}” to recover a pending save, then try again. '
+                            'If copying stays blocked, keep the original project intact and seek help.')
+                    continue
+                for entry in entries:
+                    info = os.lstat(entry.path)
+                    folder = stat.S_ISDIR(info.st_mode)
+                    if not folder and os.path.normcase(entry.path) in (metadata, reserved):
+                        raise ValueError("Invalid recovery directory")
+                    if (getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                            or not folder and (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1)):
+                        raise PublicationRecoveryError(
+                            f'“{name}” contains a linked or special file or folder. '
+                            'Use ordinary files and folders before copying the project.')
+                    if folder:
+                        pending.append(entry.path)
+    except (OSError, ValueError) as error:
+        raise PublicationRecoveryError(
+            f'Cannot check files in “{name}”. Check access to the project and '
+            'its .atelier folder before copying. Keep all recovery files intact.') from error
+
+
+def project_copy_exclusions(root, directory, names):
+    """Leave local recovery data and staged payloads out of duplicates and ZIPs."""
+    metadata = os.path.normcase(directory) == os.path.normcase(os.path.join(root, ".atelier"))
+    return {name for name in names
+            if (metadata and os.path.normcase(name) == "transactions")
+            or (re.fullmatch(r"\.atelier-write-[a-z0-9_]{8}", name)
+                and not os.path.isdir(os.path.join(directory, name)))}
+
+
 def recover_project_writes(root):
     """Roll back an interrupted bulk save before serving project data again."""
     base = _project_target(root, ".atelier/transactions")
