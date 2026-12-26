@@ -2256,6 +2256,7 @@ function loadMaterials(skinId, additions=null) {
 
 async function loadMaterialSet(skinId, load, additions=null) {
   if (!skinId && !meshSlots.length) return;
+  const firstSurface = currentSkin === null && !Object.keys(matData).length;
   currentSkin = skinId;
   window.AtelierViewportIdentity?.show(skinId,heroId);
   const gen = generation;
@@ -2270,7 +2271,10 @@ async function loadMaterialSet(skinId, load, additions=null) {
     return loadMaterials(skinId, additions);
   };
   if(!additions) {
-    inspection?.clearMaterials();
+    // clearModel already cleared the previous scene. The new body can be
+    // orbitable while its accessories load. Reuse its display copies so
+    // ANGLE can finish linking their shaders before Three releases them.
+    if (!firstSurface) inspection?.clearMaterials();
     recolour.discard();
     nativeRegions.clear();
     clearLiveDyes(); baselineMaps.clear();
