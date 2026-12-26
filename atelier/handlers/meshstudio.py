@@ -1092,13 +1092,17 @@ def _stock_bindings(game_rel, *, cooked_defaults=()):
             slots = cooked_defaults
     if not slots:
         slots = cooked_slots(game_rel)
+    return _slot_bindings(game_rel, slots)
+
+
+def _slot_bindings(game_rel, slots):
     return [{'key': str(slot['index']), 'slot_index': slot['index'], 'slot_name': slot['slot'],
              'game_rel': slot.get('mi'), 'mesh_game_rel': game_rel, 'mapping_via': slot.get('via'),
              'gameplay_tags': list(slot.get('gameplay_tags') or ())}
             for slot in slots]
 
 
-def material_bindings(skin_id, meshes, *, stock_slots=False, cooked_defaults=()):
+def material_bindings(skin_id, meshes, *, stock_slots=False, cooked_defaults=(), slot_reader=None):
     """Bind component overrides, mesh defaults and manually selected recolour materials."""
     from atelier.paths import skin_entries
     from atelier.handlers.meshvisibility import hidden_sections, is_saved
@@ -1107,6 +1111,8 @@ def material_bindings(skin_id, meshes, *, stock_slots=False, cooked_defaults=())
         raise ValueError('Invalid model list')
     if cooked_defaults and (not stock_slots or len(meshes) != 1):
         raise ValueError('A checked slot table belongs to one installed mesh.')
+    if slot_reader is not None and (not stock_slots or cooked_defaults):
+        raise ValueError('Choose one installed slot reader.')
     for record in meshes:
         if not isinstance(record, dict):
             raise ValueError('Invalid model identity')
@@ -1120,7 +1126,7 @@ def material_bindings(skin_id, meshes, *, stock_slots=False, cooked_defaults=())
     from atelier.handlers.texture import prefetch_exact
     try:
         from atelier import import_server
-        if not cooked_defaults and not import_server.available():
+        if slot_reader is None and not cooked_defaults and not import_server.available():
             prefetch_exact([record['game_rel'] for record in meshes])
     except jobs.Cancelled:
         raise
@@ -1139,7 +1145,11 @@ def material_bindings(skin_id, meshes, *, stock_slots=False, cooked_defaults=())
         config.validate_game_rel(gr)
         requested = record.get('slots', [])
         try:
-            if cooked_defaults:
+            if slot_reader is not None:
+                # Costume discovery supplies a bounded server-side reader. A miss
+                # must stay unresolved, never trigger general-purpose extraction.
+                bindings = _slot_bindings(gr, slot_reader(gr))
+            elif cooked_defaults:
                 bindings = _stock_bindings(gr, cooked_defaults=cooked_defaults)
             else:
                 bindings = _stock_bindings(gr) if stock_slots else preview_bindings(gr, requested)
