@@ -23,6 +23,30 @@ class Review(unittest.TestCase):
             self.enterContext(patch.object(obj, 'PROJECTS_ROOT', str(self.root)))
         self.enterContext(patch.object(routes, 'ASSETS_MODS', str(self.root / 'export')))
 
+    def test_only_actor_inspection_can_narrow_a_costume_check(self):
+        from atelier.handlers import assembly
+        system = 'VFX/Particles/Characters/1000/1000001/NS_Cloth'
+
+        def submit(kind, label, read):
+            self.assertEqual(kind, 'bulk-preview')
+            self.assertEqual(Path(config.get_import_root()), self.root/'B')
+            return read(None)
+
+        with patch.object(routes, '_submit_job', side_effect=submit), \
+                patch.object(assembly, 'costume_effects', return_value={'ok': True, 'eligible': 0}) as inspect:
+            route = 'assembly/costume_effects'
+            for bad in ([], {}, {'skin_id':'12345'}, {'skin_id':True}, {'skin_id':'1000001','apply':True},
+                        {'skin_id':'1000001','inspect':'../Other'}, {'skin_id':'1000001','inspect':23},
+                        {'skin_id':'1000001','background':'false'}, {'skin_id':'1000001','eligible':1}):
+                self.assertFalse(call(route, bad, project='B')['ok'])
+            inspect.assert_not_called()
+            for path in (None, system):
+                request = dict(skin_id='1000001', background=True)
+                if path:
+                    request['inspect'] = path
+                self.assertEqual(call(route, request, project='B')['eligible'], 0)
+                inspect.assert_called_with('1000001', inspect=path)
+
     def test_dependencies_use_exact_server_tray_for_pinned_project(self):
         def inputs():
             self.assertEqual(Path(config.get_import_root()), self.root / 'B')

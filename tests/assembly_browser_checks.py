@@ -121,6 +121,75 @@ def check_surface_isolation(tab, report, checks, material_saves):
     checks.append('Exact preview-only surface isolation leaves camera, draft, model visibility and saved data unchanged; keyboard and reduced motion can restore it')
 
 
+def check_costume_effects(tab, report, checks):
+    requests, held = [], []
+    path = 'VFX/Particles/Characters/1029/1029001/NS_Cosmetic'
+    name = 'NS_Cosmetic'
+    source = 'Characters/1029/1029001/1029001_ChildBP'
+    system = dict(game_rel=path, name=name, action='block', confidence='verified', outcome='complete',
+                  proof=[dict(source=source, source_class='BlueprintGeneratedClass',
+                              imports=[dict(index=7, name='Export_0', **{'class':'Object'})])])
+    groups = [dict(context='actor', sources=[source], forms=['gameplay', 'lobby'], effects=[system],
+                   reason='Actor link only. Cosmetic purpose is unverified.'),
+              dict(context='sequence', sources=['Animations/LS_Show'], forms=[],
+                   reason='Sequence use is separate.', effects=[dict(system, name='NS_Sequence', game_rel=path+'S')]),
+              dict(context='unobserved', sources=[], forms=[], reason='No direct imports observed.',
+                   effects=[dict(system, name='NS_Other', game_rel=path+'E', confidence='candidate')])]
+    result = dict(ok=True, skin_id='1029001', total=3, eligible=0, groups=groups, generation='b'*64,
+                  scope='Direct package imports only.', outcome='complete', issues=[])
+    detail = dict(game_rel=path, outcome='partial', eligible=0, sidecar='incompatible', action='block',
+                  total_exports=3, reason='Cosmetic RGB is unverified.',
+                  unsupported_exports=[dict(export_index=19, reason='Unsupported channel count.')],
+                  groups=[dict(channels=4, sample_count=33, time_range=[0, 1], lossy_channels=[3],
+                               export_indices=[5, 9], bindings=[
+                                   dict(export_index=5, label='Colour', source='binding', reasons=['Mixed clone group.']),
+                                   dict(export_index=9, label='Unused', source='owner', reasons=['Unbound input.'])])])
+
+    def costume(route):
+        body = route.request.post_data_json
+        requests.append(body)
+        if len(requests) == 1:
+            held.append(route)
+        elif len(requests) == 2:
+            route.fulfill(json=dict(ok=False, error='Actor reader unavailable.'))
+        elif 'inspect' in body:
+            route.fulfill(json=dict(result, inspection=detail, outcome='partial'))
+        else:
+            route.fulfill(json=result)
+
+    tab.route('**/api/assembly/costume_effects', costume)
+    panel = tab.locator('#assembly-costume-effects')
+    expect(panel.get_by_role('button', name='Check costume effects')).to_be_visible(timeout=4000)
+    assert not requests
+    panel.get_by_role('button', name='Check costume effects').click()
+    tab.wait_for_timeout(150)
+    panel.get_by_role('button', name='Cancel check').press('Enter')
+    expect(panel).to_contain_text('Check cancelled')
+    panel.get_by_role('button', name='Check costume effects').click()
+    expect(panel).to_contain_text('Actor reader unavailable')
+    held.pop().fulfill(json=result)
+    expect(panel).not_to_contain_text('NS_Cosmetic')
+    panel.get_by_role('button', name='Check costume effects').press('Enter')
+    expect(panel).to_contain_text('Gameplay and Lobby')
+    expect(panel).to_contain_text('Sequence use is separate')
+    expect(panel).to_contain_text('No direct imports observed')
+    expect(panel).to_contain_text(source)
+    expect(panel).to_contain_text('NS_Sequence')
+    expect(panel.get_by_role('button', name='Inspect curves', exact=False)).to_have_count(1)
+    panel.get_by_role('button', name='Inspect curves', exact=False).press('Enter')
+    expect(panel).to_contain_text('Mixed clone group')
+    expect(panel).to_contain_text('Unbound input')
+    expect(panel).to_contain_text('Unsupported channel count')
+    expect(panel).to_contain_text('incompatible')
+    expect(panel).to_contain_text('Partial')
+    assert not tab.locator('#vfx-overlay.active').count()
+    assert requests == [dict(skin_id='1029001', background=True)]*3 + [
+        dict(skin_id='1029001', background=True, inspect=path)]
+    assert panel.evaluate('e=>e.scrollWidth<=e.clientWidth+1')
+    tab.locator('#assembly-geometry').screenshot(path=str(report/'assembly-costume-effects.png'))
+    checks.append('Costume effects separate actors, sequences and unobserved systems, reject stale checks and explain mixed or unsupported curves without editing')
+
+
 def run_assembly_checks(context, url, report, checks, *, audit_only=False, isolation_only=False):
     tab = context.new_page()
     tab.set_viewport_size({'width':1600, 'height':1000})
@@ -739,6 +808,7 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False, isola
         before = tab.evaluate('__assembly.state()')
         effects_tab.click()
         effect_panel = tab.get_by_role('tabpanel', name='Effects', exact=True)
+        check_costume_effects(tab, report, checks)
         effect_panel.get_by_role('button', name='Inspect references', exact=True).click()
         last_effect = effect_panel.get_by_role('button', name=effects[-1]['name'], exact=True)
         last_effect.wait_for()
@@ -1012,7 +1082,10 @@ def run_library_roundtrip_checks(tab, report, checks, texture, binding, reply_ma
         expect(review.get_by_text('Included changes · 1', exact=True)).to_be_visible()
         expect(review.get_by_text('Excluded changes · 1', exact=True)).to_be_visible()
         review.get_by_role('button', name='Export mod', exact=True).click()
-        expect(review.get_by_role('heading', name='Mod exported', exact=True)).to_be_visible(timeout=15000)
+        # The real Radar sees an empty synthetic game index. The PNG was
+        # exported but this fixture cannot establish a patch baseline.
+        expect(review.get_by_role('heading', name='Mod exported with warnings', exact=True)).to_be_visible(timeout=15000)
+        expect(review.locator('.export-review-notice')).to_contain_text('Could not update Game Patch Radar.')
         tab.keyboard.press('Escape')
         expect(review).to_be_hidden()
 

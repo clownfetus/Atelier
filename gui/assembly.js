@@ -1,5 +1,6 @@
 import {assetKey, verifiedBinding, bindingNotice, boundTextures, libraryBinding, relatedMaterials, textureUsers, modelSections, hitSection, isolatedMaterialSection} from './assembly-data.js';
 import {drawWorklight, worklightTarget} from './assembly-worklight.js';
+import {createCostumeEffects} from './assembly-effects.js';
 
 const $ = id => document.getElementById(id);
 const make = (tag, text, cls) => {
@@ -53,12 +54,16 @@ export function createAssemblyView(api) {
       <div id="assembly-geometry-selection"></div>
       <p class="assembly-footnote">Select a surface to follow its material and texture bindings.</p>
     </div>
-    <div id="assembly-effects" class="assembly-sidebar-content" role="tabpanel" aria-labelledby="assembly-effects-tab" tabindex="0" hidden><div id="assembly-effect-content"></div></div>`;
+    <div id="assembly-effects" class="assembly-sidebar-content" role="tabpanel" aria-labelledby="assembly-effects-tab" tabindex="0" hidden>
+      <div id="assembly-effect-content"></div>
+      <section id="assembly-costume-effects" aria-label="Costume effects"></section>
+    </div>`;
   const geometryResize = make('div', null, 'assembly-resize assembly-geometry-resize');
   geometryResize.setAttribute('role', 'separator'); geometryResize.tabIndex = 0;
   geometryResize.setAttribute('aria-label', 'Resize geometry panel'); geometryResize.setAttribute('aria-orientation', 'vertical');
   geometry.append(geometryResize); body.prepend(geometry);
   const geometryContent = $('assembly-geometry-content'), effectsPanel = $('assembly-effects');
+  const costumeEffects = createCostumeEffects($('assembly-costume-effects'), api.state);
   const geometryTab = $('assembly-geometry-tab'), effectsTab = $('assembly-effects-tab');
   const sidebarTabs = [geometryTab, effectsTab];
   const sidebarTabBar = geometry.querySelector('.assembly-sidebar-tabs');
@@ -763,6 +768,7 @@ export function createAssemblyView(api) {
     const key = JSON.stringify([api.state().project, section?.mesh_game_rel, verifiedBinding(info) ? info.game_rel : null]);
     if (key !== effectsKey) { effectsRequest?.abort(); effectsRequest = null; effectsKey = key; effectsPanel.scrollTop = 0; }
     if (effectsPanel.hidden) return;
+    costumeEffects.sync();
     const scroll = effectsPanel.scrollTop;
     const host = $('assembly-effect-content'); host.replaceChildren();
     const result = effectResults.get(key);
@@ -915,6 +921,7 @@ export function createAssemblyView(api) {
   }
   function schedule() { if (!active || syncFrame) return; syncFrame = requestAnimationFrame(() => { syncFrame = 0; sync(); }); }
   function selectSidebarTab(tab) {
+    if (tab !== effectsTab) costumeEffects.clear();
     for (const control of sidebarTabs) {
       const selected = control === tab;
       control.setAttribute('aria-selected', String(selected));
@@ -989,6 +996,7 @@ export function createAssemblyView(api) {
     materialBrowse.setAttribute('aria-expanded', String(materialBrowse.getAttribute('aria-expanded') === 'false'));
   });
   function setActive(value) {
+    if (!value) costumeEffects.clear();
     active = !!value; box.classList.toggle('is-assembly', active);
     geometry.hidden = shelf.hidden = context.hidden = resourceResize.hidden = selection.hidden = focusPanel.hidden = materialBrowse.hidden = !active;
     if (!active) { restoreIsolation(); stage.removeAttribute('data-surface-isolated'); clearSurfaceLabel(); returnedBinding = null; updateReturnedFile(); clearLink(); clearThumbnailWork(); effectsRequest?.abort(); effectsRequest = null; api.highlight(null); }
@@ -1032,7 +1040,7 @@ export function createAssemblyView(api) {
     updateReturnedFile();
     schedule();
   },
-    invalidateReferences() {effectsRequest?.abort();effectsRequest=null;effectResults.clear();},
+    invalidateReferences() {costumeEffects.clear();effectsRequest?.abort();effectsRequest=null;effectResults.clear();schedule();},
     materialPreviewSection(name, info) {
       const {objects, metadata} = api.state();
       return isolatedMaterialSection(modelSections(objects, metadata), name, info, surface);

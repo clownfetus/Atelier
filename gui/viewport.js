@@ -709,7 +709,8 @@ function init(roomPixels) {
     }, resumeAnimation:state=>animation.resume(state), resetModelArrival, withUnscaledModel, invalidate:invalidateFrame});
   skinVfx = createSkinVfxEditor(projectFetch, invalidateFrame);
   assembly = createAssemblyView({
-    state:()=>({data:matData, edited, selected:selectedMaterial, objects, metadata:meshMeta, project:viewportProject, loading:modelLoading || !!materialTask}),
+    state:()=>({data:matData, edited, selected:selectedMaterial, objects, metadata:meshMeta,
+      project:viewportProject, skin:chromaSkin || meshSkin, generation, loading:modelLoading || !!materialTask}),
     label:materialLabel, group:materialGroup, swatch:materialChipColor, fetch:projectFetch, url:projectUrl,
     worklightGeometry:hit=>{onResize();return inspection.worklightGeometry(hit);},
     sectionHandoffPoint:section=>{
