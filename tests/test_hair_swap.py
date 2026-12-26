@@ -155,6 +155,17 @@ class Hair(unittest.TestCase):
                   patch.object(hair, '_sections', lambda model, level: list(model.parts[level]))):
                 candidate, = hair.choices(TARGET)['candidates']
                 self.assertEqual(candidate['parts'], expected)
+                self.assertEqual(candidate['layers'], expected or ['hair-1', 'strands', 'outline'])
+                self.assertEqual(candidate['removes_strands'], 'strands' not in candidate['layers'])
+
+    def test_picker_describes_cut_only_styles_and_strand_only_recovery(self):
+        base = body(strands=True)
+        with patch.object(hair, '_sections', lambda model, level: list(model.parts[level])):
+            parts, layers, removed = hair._fitted_choice(base, body(), [], None)
+            self.assertEqual((parts, layers, removed), (None, ['hair-1'], True))
+            self.assertEqual(hair._fitted_choice(body(), body(), [], None), (None, ['hair-1'], False))
+            with self.assertRaisesRegex(hair.PartMismatch, 'Fine strands.*LOD 1.*main hair'):
+                hair._fitted_choice(base, layered_donor(strand_offset=100), [], ['strands'])
 
     def test_picker_preserves_explicit_parts_and_rechecks_the_cut_after_a_detail_fails(self):
         base, donor = body(strands=True), layered_donor(outline_offset=100)
@@ -214,6 +225,8 @@ class Hair(unittest.TestCase):
             self.assertIsNotNone(hair._matching_form(TARGET, DONOR, ['strands']))
             selection = hair.choices(target, preferred=donor, selected=['strands'])
             self.assertEqual(selection['candidates'][0]['parts'], ['strands'])
+            self.assertEqual(selection['candidates'][0]['layers'], ['strands'])
+            self.assertFalse(selection['candidates'][0]['removes_strands'])
             self.assertFalse(hair.choices(target, preferred=DONOR, selected=['strands'])['candidates'])
 
     def test_unsupported_target_stops_before_donors_and_hidden_hair_explains_recovery(self):

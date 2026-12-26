@@ -48,9 +48,12 @@
       const parts=selected();
       const dirty=inputs.some((box,i)=>info.parts[i].selected!==box.checked);
       update.disabled=!dirty || !parts.length;
+      const cut=parts.some(part=>part.startsWith('hair-'));
       hint.textContent=!parts.length?'Choose at least one part.':
         !active && !dirty?'Untick the part that did not fit, then update the preview.':
-        !parts.some(part=>part.startsWith('hair-'))?'Only selected details change. The original cut stays in place.':
+        !cut && parts.includes('strands')?'The original cut stays. If the strands do not fit, tick the matching cut too.':
+        !cut?'Only selected details change. The original cut stays in place.':
+        parts.includes('strands')?'After saving, select Hair strands in Model Studio to check their colours.':
         'Unticked fine strands and outlines are left off the new cut.';
       if(!active)return;
       active.dirty=dirty;
@@ -360,7 +363,8 @@
         showStatus('Preview a style before saving it to the Mod tray.');
       }
       for(const row of result.candidates){
-        const detail = hairSelection(row.parts);
+        const detail = row.removes_strands ? hairSelection(row.layers) + ' · removes loose strands'
+          : hairSelection(row.layers || row.parts);
         const option = new Option(detail ? row.label + ' · ' + detail : row.label, row.game_rel);
         if(row.parts)hairParts.set(option,row.parts);
         donorList.append(option);

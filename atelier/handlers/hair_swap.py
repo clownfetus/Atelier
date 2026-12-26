@@ -557,7 +557,9 @@ def _fit_level(base, other, level, options, roles, layers):
         except ValueError as error:
             if len(options) < 2:
                 raise ValueError(f"{options[0]['label']} could not be fitted at LOD {level}. {error}") from error
-            raise PartMismatch(f'LOD {level}. {error}', options, key) from error
+            recovery = (' Try selecting the main hair with the strands and update the preview.'
+                        if not roles and key == 'strands' else '')
+            raise PartMismatch(f'LOD {level}. {error}{recovery}', options, key) from error
 
     parts = _sections(model, level)
     source = _sections(other.model, level)
@@ -631,6 +633,15 @@ def _suggest_parts(base, other, hidden, selected=None):
             selected = [row['id'] for row in error.options if row['selected'] and row['id'] != error.key]
 
 
+def _fitted_choice(base, other, hidden, requested):
+    # A null selection still has specific fitted layers. Show them without
+    # changing what the user requested or keeping the donor mesh in memory.
+    parts = _suggest_parts(base, other, hidden, requested)
+    layers = [p['id'] for p in part_choices(other, parts) if p['selected']]
+    removes = bool(base.strands and 'strands' not in layers and any(k.startswith('hair-') for k in layers))
+    return parts, layers, removes
+
+
 def choices(target, *, limit=None, preferred=None, selected=None):
     """Screen one form, retaining only the target and one donor at a time."""
     from atelier.handlers.meshvisibility import hidden_sections
@@ -660,7 +671,7 @@ def choices(target, *, limit=None, preferred=None, selected=None):
         result['checked'] += 1
         try:
             requested = selected if row['game_rel'] == preferred else None
-            parts = _suggest_parts(base, _load(row['game_rel'], donor=True), hidden, requested)
+            parts, layers, removes = _fitted_choice(base, _load(row['game_rel'], donor=True), hidden, requested)
         except (ValueError, RuntimeError, OSError) as error:
             if isinstance(error, ValueError):
                 reason = str(error)
@@ -671,7 +682,7 @@ def choices(target, *, limit=None, preferred=None, selected=None):
             if row['game_rel'] == preferred:
                 result['reason'] = reason
             continue
-        result['candidates'].append(dict(row, parts=parts))
+        result['candidates'].append(dict(row, parts=parts, layers=layers, removes_strands=removes))
         if limit and len(result['candidates']) >= limit:
             break
     if not result['candidates'] and result['blocked'] and 'reason' not in result:
@@ -769,6 +780,8 @@ def rebuild(target, donor, stage, expected=None, *, selected=None):
     warnings = []
     if other.cut_only:
         warnings.append('Only the main cut is available. The donor’s fine details are joined to the face or costume.')
+    if roles and base.strands and 'strands' not in chosen:
+        warnings.append('This cut removes the original loose strands. No separate donor strands are included.')
     if base.scalp_masks or other.scalp_masks:
         warnings.append('This style shares a material with other features. Check the hairline and brows in the preview.')
     if base.attachments or other.attachments:

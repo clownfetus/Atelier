@@ -143,7 +143,8 @@ def check_hair_forms(tab, report, checks):
             assert body['parts'] == previews[-1][2]
         route.fulfill(json={'ok':True, 'form':'Lobby' if suffix else 'Gameplay', 'target_label':'1015502',
                             'checked':5, 'candidates':[{'label':'1015001','game_rel':cut+suffix, 'parts':['hair-1']},
-                                          {'label':'1015800','game_rel':donor+suffix,'parts':body.get('parts')},
+                                          {'label':'1015800','game_rel':donor+suffix,'parts':body.get('parts'),
+                                           'layers':body.get('parts') or ['hair-1','strands']},
                                           {'label':'1015300','game_rel':joined+suffix,'parts':['hair-1']}]})
 
     def preview(route):
@@ -195,6 +196,7 @@ def check_hair_forms(tab, report, checks):
         assert use.is_disabled()
         confirm.check()
         if action == 'cancel':
+            assert 'Main hair + Fine strands' in dialog.locator('.mesh-fit-labels span').last.inner_text()
             tab.screenshot(path=str(report/'hair-gameplay-review.png'))
         use.click()
         if action in ('blocked', 'other-donors'):
@@ -216,6 +218,11 @@ def check_hair_forms(tab, report, checks):
         assert not confirm.is_checked() and use.is_disabled()
         assert not dialog.get_by_role('checkbox',name='Preview Gameplay after saving Lobby').count()
         if action == 'cancel':
+            main = dialog.get_by_role('checkbox', name='Main hair')
+            main.uncheck()
+            assert 'matching cut' in dialog.locator('.mesh-hair-parts:visible small').inner_text()
+            assert use.is_disabled()
+            main.check()
             strands = dialog.get_by_role('checkbox', name='Fine strands')
             strands.uncheck()
             strands.check()
