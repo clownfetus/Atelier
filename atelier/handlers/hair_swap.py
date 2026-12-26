@@ -658,6 +658,11 @@ def _check_layers(proof):
     hair_layers.check(proof)
 
 
+def _distinct_layer_paths(pairs):
+    """The material verifier requires four different packages, including across roles."""
+    return len({path.casefold() for pair in pairs for path in pair[:2]}) == 4
+
+
 def _fit_receiver(base, other):
     """Interpret two independent receiver layers only for this otherwise unmatched pair."""
     if (base.roles.keys() == other.roles.keys() or len(base.roles) != 2 or set(other.roles) != {1}
@@ -671,8 +676,8 @@ def _fit_receiver(base, other):
     main, detail = _independent_layers(base)
     _check_donor_layers(other, len(base.levels))
     pairs = [(main[1], detail[1]), (other.roles[1][1], other.strands[1])]
-    if pairs[0] == pairs[1]:
-        raise ValueError('The costumes need distinct hair material pairs.')
+    if not _distinct_layer_paths(pairs):
+        raise ValueError('The original and donor layers need four separate hair materials.')
     proof = []
     for cut, fine in pairs:
         jobs.checkpoint()
@@ -897,19 +902,19 @@ def _reviewed_layers(record, validation=None):
         return
     layers, slots = record.get('hair_layers'), review.get('layer_slots')
     if (record.get('strand_fit') != 3 or record.get('strand_slot') or record.get('cut_slot')
-            or not isinstance(layers, list) or len(layers) != 2 or layers[0] == layers[1]
+            or not isinstance(layers, list) or len(layers) != 2
             or not isinstance(slots, list) or len(slots) != 2 or stamp != _layer_stamp(record, slots)):
         raise ValueError(_RETRY)
     for layer, slot in zip(layers, slots):
         if (not isinstance(layer, list) or len(layer) != 3 or not all(isinstance(v, str) for v in layer)
-                or layer[0] == layer[1] or not re.fullmatch('[a-f0-9]{64}', layer[2])
+                or not re.fullmatch('[a-f0-9]{64}', layer[2])
                 or not isinstance(slot, list) or len(slot) != 2 or type(slot[0]) is not int
                 or slot[0] < 0 or not isinstance(slot[1], str) or not slot[1]):
             raise ValueError(_RETRY)
         for path in layer[:2]:
             config.validate_game_rel(path)
     selected, links, rim = record.get('parts'), record.get('bindings'), record.get('rim_slot')
-    if (not isinstance(links, dict) or not isinstance(selected, list)
+    if (not _distinct_layer_paths(layers) or not isinstance(links, dict) or not isinstance(selected, list)
             or slots[0][0] == slots[1][0] or slots[0][1] == slots[1][1]):
         raise ValueError(_RETRY)
     expected, parts = {slots[0][1]: layers[1][0]}, ['hair-1']

@@ -59,9 +59,9 @@ def body(*, offset=0, strands=False):
                      (1,'ink') if strands else None, standalone=strands)
 
 
-def numbered_layers(path, *, change=None):
+def numbered_layers(path, *, change=None, two_roles=False):
     """Two LODs. A retained face alias uses the same MI as the smaller, first hair slot."""
-    receiver = path == TARGET
+    receiver = path == TARGET or two_roles
     skin = hair._identity(path)[1]
     labels = (2, 1, 3) if receiver else (1, 2)
     imports = (2, 2, 1) if receiver else (1, 2)
@@ -299,9 +299,11 @@ class Hair(unittest.TestCase):
         with self.assertRaises(ValueError):
             hair._fitted_choice(target, donor, [], None)
 
-    def _layer_rebuild(self, *, parts=None):
+    def _layer_rebuild(self, *, parts=None, direct=False):
         """Keep the real fit and row verification. Only the cooked mesh writer is a stand-in."""
         target, donor, verify = self._numbered_pair()
+        if direct:
+            donor = numbered_layers(DONOR, two_roles=True)
         cooked = copy(target.model)
         cooked.parts = deepcopy(target.model.parts)
         for lod in cooked.lods:
@@ -324,6 +326,55 @@ class Hair(unittest.TestCase):
         record = dict(identity, validation=info, reviewed_hidden=[], state='hair-swap')
         self._saved_preview(record, hair.mesh.material_fnames(cooked.materials))
         return target, donor, verify, cooked, hair.saved(TARGET)
+
+    def test_layer_mismatch_rejects_one_shared_material_even_across_roles_and_case(self):
+        target, donor, verify, _, record = self._layer_rebuild()
+        verify.reset_mock()
+        for overlap in (target.roles[3][1], target.roles[3][1].swapcase()):
+            donor.strands = (1, overlap)
+            donor.evidence['cooked'][1]['mi'] = donor.evidence['bindings'][1]['game_rel'] = overlap
+            with self.subTest(fit=overlap), self.assertRaises(ValueError):
+                hair._fit_receiver(target, donor)
+            changed = deepcopy(record)
+            changed['hair_layers'][1][1] = changed['bindings'][record['validation']['layer_slots'][1][1]] = overlap
+            validation = changed['validation']
+            validation['layer_stamp'] = hair._layer_stamp(changed, validation['layer_slots'])
+            with self.subTest(preview=overlap), self.assertRaises(ValueError):
+                hair.preview(TARGET, changed)
+        verify.assert_not_called()
+
+    def test_layer_mismatch_replays_sorted_json_by_reviewed_part_order(self):
+        target, _, _, _, record = self._layer_rebuild()
+        Path(self.base+'.mesh.json').write_text(json.dumps(record, sort_keys=True))
+        saved = hair.saved(TARGET)
+        self.assertNotEqual(list(saved['bindings']), list(record['bindings']))
+        self.assertEqual(saved['validation']['material_previews'], record['validation']['material_previews'])
+        rows = deepcopy(target.evidence['bindings'])
+        hair.preview_bindings(rows)
+        self.assertEqual([row.get('hair_part') for row in rows], [None, 'strands', 'cut'])
+        hair.stage_saved(TARGET, str(self.root), saved)
+
+    def test_layer_mismatch_preserves_legacy_direct_roles_without_a_material_check(self):
+        target, donor, verify, _, record = self._layer_rebuild(direct=True)
+        self.assertEqual(record['strand_fit'], 2)
+        self.assertNotIn('hair_layers', record)
+        self.assertNotIn('layer_slots', record['validation'])
+        self.assertEqual(record['parts'], ['hair-1', 'hair-3'])
+        names = hair.mesh.material_fnames(target.model.materials)
+        self.assertEqual(record['bindings'], {names[i]: donor.roles[key][1] for key, (i, _) in target.roles.items()})
+        recipe = Path(self.base+'.mesh.json')
+        proof = SimpleNamespace(game_rel=TARGET, changes=[{}, dict(source=recipe)], preview=self.base+'.mesh.glb',
+                                validation=record['validation'])
+        with (patch.object(hair.meshedit, '_resolve_base', return_value=self.base),
+              patch.object(hair, '_check_layers') as check):
+            hair.check_proof(proof)
+            check.assert_not_called()
+        for legacy in (record, {k: v for k, v in record.items() if k != 'parts'}):
+            hair.preview(TARGET, legacy)
+            hair.stage_saved(TARGET, str(self.root), legacy)
+        with self.assertRaises(ValueError):
+            hair.stage_saved(TARGET, str(self.root), dict(record, strand_fit=3))
+        verify.assert_not_called()
 
     def test_layer_mismatch_rebuild_rechecks_both_pairs_and_preserves_the_face_alias(self):
         target, donor, verify, cooked, record = self._layer_rebuild()
