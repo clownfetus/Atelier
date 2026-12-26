@@ -260,6 +260,29 @@ class Private(unittest.TestCase):
             private.create(review)
         self.assertEqual(added_assets.added_items(), [])
 
+    def test_private_export_names_the_failed_owner_and_preserves_the_saved_link(self):
+        target = private.create(self.plan())['asset']['game_rel']
+        before = self.owner.read_bytes()
+        selection = [MI, target]
+        review = texture.review_export(selection, imported=browse.all_imported())
+        self.assertEqual(review['action'], 'allow', review)
+        texture.verify_review(selection, review['dependency_check'])
+        self.verify.side_effect = ValueError('Another costume uses the material')
+        blocked = texture.review_export(selection)
+        self.assertEqual(blocked['action'], 'block')
+        self.assertEqual(blocked['issues'][0]['code'], 'private_owner')
+        self.assertEqual(blocked['issues'][0]['path'], MI)
+        self.assertIn('Assembly', blocked['issues'][0]['recovery'])
+        with self.assertRaises(ValueError):
+            texture.verify_review(selection, review['dependency_check'])
+        self.assertEqual(self.owner.read_bytes(), before)
+
+    def test_private_target_also_linked_by_another_material_is_no_longer_private(self):
+        target = private.create(self.plan())['asset']['game_rel']
+        other = self.owner.with_name('MI_Borrower.json')
+        other.write_text(json.dumps({material._MOD_TEXTURES_KEY: {'BaseColor': target}}))
+        self.assertEqual(texture.review_export([MI, target])['action'], 'block')
+
     def test_second_mesh_owner_inside_unreadable_project_is_unknown(self):
         original = os.walk
 

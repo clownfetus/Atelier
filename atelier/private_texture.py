@@ -32,14 +32,15 @@ def _source_file(game_rel, suffix):
     return regular
 
 
-def _check_project_owners(owner):
+def _check_project_owners(owner, target=None):
     """Account for imports created by this project after the game was installed."""
     from atelier.handlers.meshgraft import repoints_from
     from atelier.web.browse import project_edits_in_folder
 
     def check(reference):
         path = (reference or '').replace('\\', '/').split('.')[0].strip('/').casefold()
-        if path.removeprefix('game/marvel/') == owner.casefold():
+        path = path.removeprefix('game/marvel/')
+        if path == owner.casefold() or (target and path == target.casefold()):
             raise ValueError('Another project asset uses this material. Remove its link before making this texture private.')
 
     def unreadable(error):
@@ -63,6 +64,13 @@ def _check_project_owners(owner):
             if kind == 'material' and path != owner:
                 document = json.loads(Path(file).read_text('utf-8-sig'))
                 check(document.get(material._PARENT_KEY))
+                if target:
+                    for reference in document.get(material._MOD_TEXTURES_KEY, {}).values():
+                        check(reference)
+                    check((document.get(material._DIFFUSE_KEY) or {}).get('game_rel'))
+                    for row in document.get('Imports', []):
+                        if row.get('ClassName') == 'Package':
+                            check(row.get('ObjectName'))
                 if document.get('Exports'):
                     check(material._instance_parent(document))
             if kind == 'mesh' and added_assets.recorded_file_type(path):
@@ -72,7 +80,7 @@ def _check_project_owners(owner):
                     check(entry.get('mi'))
 
 
-def _binding(mesh, owner, index, name):
+def _binding(mesh, owner, index, name, *, target=None):
     config.validate_game_rel(mesh)
     config.validate_game_rel(owner)
     match = re.match(r'^Characters/(\d{4})/(\d{7})/', mesh)
@@ -94,7 +102,7 @@ def _binding(mesh, owner, index, name):
             or any(slot.get(key) for key in ('mapping_error', 'shared_slots', 'material_set_override',
                                             'preview_game_rel', 'preview_hidden', 'hidden'))):
         raise ValueError('Select a visible, directly imported material on the original costume.')
-    _check_project_owners(owner)
+    _check_project_owners(owner, target)
     return material_owners.verify(owner, mesh)
 
 
@@ -229,6 +237,27 @@ def create(data):
     return {'ok': True, 'asset': asset, 'material': owner, 'slot': slot}
 
 
+def saved_proof(owner, document, custom, *, publish=False):
+    """Check persisted ownership against the selected project and current stock."""
+    if any(document.get(key) for key in (material._MOD_LAYOUT_KEY, material._SOURCE_KEY, material._PARENT_KEY)):
+        raise ValueError('A replacement cannot confirm a private texture link.')
+    links = document.get(material._MOD_TEXTURES_KEY, {})
+    proof = {}
+    for slot, record in document[material._PRIVATE_KEY].items():
+        if slot in custom:
+            continue
+        target = record['target']
+        mesh = record['mesh']
+        _slot(document, owner, slot, target)
+        source = added_assets.record(target)
+        if (target != links.get(slot) or not source or source['file_type'] != 'texture'
+                or source.get('source') != record['original']):
+            raise ValueError(_CHANGED)
+        stamp = _binding(mesh, owner, record['index'], record['name'], target=target)
+        proof[slot] = _sources(stamp, mesh, owner, record['original'], publish=publish)
+    return proof
+
+
 def verify_export(owner, document, private, links, custom):
     """Refuse changed owners and recheck the fresh game slot before repointing."""
     if not isinstance(private, dict):
@@ -238,5 +267,5 @@ def verify_export(owner, document, private, links, custom):
             continue
         if not isinstance(record, dict) or not record.get('target') or record['target'] != links.get(slot):
             raise ValueError('A private texture link has changed. Check '+slot+' in Assembly.')
-        _binding(record['mesh'], owner, record['index'], record['name'])
+        _binding(record['mesh'], owner, record['index'], record['name'], target=record['target'])
         _slot(document, owner, slot, record['original'])

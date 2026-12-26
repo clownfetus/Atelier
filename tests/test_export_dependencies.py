@@ -1,0 +1,299 @@
+"""Simulated Export only. The package directory is real, native encoders are fixtures."""
+import atexit
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+_data = tempfile.TemporaryDirectory(prefix='atelier-dependencies-')
+atexit.register(_data.cleanup)
+os.environ['ATELIER_DATA_DIR'] = _data.name
+
+from atelier import asset_evidence, config, index, project_meta
+from atelier.handlers import material, meshtextures, texture
+from added_asset_fixtures import document
+with patch.dict(os.environ):
+    from test_asset_evidence import _utoc
+
+MOUNT = 'Marvel/Content/Marvel/'
+BASE = 'Characters/1234/1234001/'
+MESH = BASE + 'Meshes/SK_Coat'
+OWNER = BASE + 'Materials/MI_Coat'
+LOBBY = BASE + 'Materials/Lobby/MI_Coat'
+STOCK = BASE + 'Textures/T_Original'
+EXTERNAL = BASE + 'Materials/MI_External'
+TARGET = 'Atelier/Fork/T_Coat'
+OTHER = BASE + 'Textures/T_Other'
+RECORD = {'version': 1, 'file_type': 'texture', 'id': 'a'*32, 'source': STOCK}
+MAGIC = 'Simulated'
+
+
+class Export(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.out = self.root/'out'
+        self.project = self.root/'project'
+        self.project.mkdir()
+        self.enterContext(config.project_context(self.project))
+        paks = self.root/'paks'
+        paks.mkdir()
+        self.toc = paks/'base.utoc'
+        self.stock = [(1, MESH, (2,)), (2, OWNER, (3,)), (3, STOCK, ()),
+                      (4, LOBBY, (3,)), (5, EXTERNAL, (3,)), (6, OTHER, ())]
+        _utoc(self.toc, self.stock)
+        for module, key, value in ((config, 'PAKS', str(paks)), (index, 'PAKS', str(paks)),
+                                   (index, '_INDEX', None), (index, '_CACHE_FILE', str(self.root/'index.json')),
+                                   (config, 'USMAP', str(self.root/'game.usmap')),
+                                   (config, 'TOOLS', str(self.root/'tools'))):
+            self.enterContext(patch.object(module, key, value))
+        self.enterContext(patch.object(index, 'warm_views'))
+        self.addCleanup(asset_evidence.invalidate)
+        Path(config.USMAP).write_bytes(b'simulated mapping')
+        self.doc = document('MI_Coat', 'material')
+        self.doc[material._MOD_TEXTURES_KEY] = {'BaseColor': TARGET}
+        self.owner = self.edit(OWNER + '.json', self.doc)
+        self.other = self.edit(OTHER + '.png', b'texture')
+        self.target = self.edit(TARGET + '.png', b'private')
+        self.marker = self.edit(TARGET + '.asset.json', RECORD)
+        self.source = self.edit('.atelier/added-assets/' + RECORD['id'] + '/T_Coat.uasset', b'asset')
+        self.lobby = self.edit(LOBBY + '.json', document('MI_Coat', 'material'))
+        self.packs = []
+        self.failed_path = None
+        self.extra = None
+        self.enterContext(patch.object(material, 'stage_material', self.stage))
+        self.enterContext(patch.object(texture, 'stage_inject', self.stage))
+        self.enterContext(patch.object(texture, 'uat', self.pack))
+
+    def edit(self, name, data):
+        file = self.project/name
+        file.parent.mkdir(exist_ok=True, parents=True)
+        file.write_bytes(data if isinstance(data, bytes) else json.dumps(data).encode())
+        return file
+
+    def stage(self, stage, path, *args, **kwargs):
+        if self.failed_path == path:
+            raise ValueError('simulated failed conversion')
+        for rel in [path] + ([self.extra] if self.extra and path == OWNER else []):
+            package = Path(stage)/(MOUNT + rel + '.uasset')
+            package.parent.mkdir(parents=True, exist_ok=True)
+            package.write_bytes(b'simulated')
+        return path
+
+    def pack(self, args):
+        self.assertEqual(args[0], 'create_mod_iostore')
+        self.packs.append(sorted(item.relative_to(Path(args[2])/MOUNT).as_posix()[:-7]
+                                 for item in Path(args[2]).rglob('*.uasset')))
+        for suffix in ('.pak', '.utoc', '.ucas'):
+            Path(args[1]+suffix).write_bytes(b'new')
+        return SimpleNamespace(returncode=0)
+
+    def build(self, textures=(OTHER, TARGET), **kwargs):
+        return texture.build_mod(MAGIC, list(textures), [{'game_rel': OWNER}], str(self.out), **kwargs)
+
+    def review(self, *items):
+        return texture.review_export(list(items))
+
+    def test_omitted_link_blocks_before_staging_even_for_legacy_caller(self):
+        result = self.build((OTHER,))
+        self.assertFalse(result['ok'])
+        self.assertIn(TARGET, result['error'])
+        self.assertFalse(self.packs)
+        self.assertFalse(self.out.exists())
+
+    def test_stage_failure_cannot_publish_half_a_required_pair(self):
+        for failed in (TARGET, OWNER):
+            self.failed_path = failed
+            with self.subTest(path=failed):
+                result = self.build()
+                self.assertFalse(result['ok'])
+                self.assertIn(failed, result['error'])
+                self.assertIn('simulated failed conversion', str(result['skipped']))
+                self.assertFalse(self.packs)
+
+    def test_unexpected_package_prevents_publishing_a_different_selection(self):
+        self.extra = LOBBY
+        result = self.build()
+        self.assertFalse(result['ok'])
+        self.assertFalse(self.packs)
+
+    def test_resolved_link_reaches_the_packer_once_and_unticked_lobby_is_not_added(self):
+        review = self.review(OWNER, TARGET)
+        self.assertEqual(review['action'], 'allow', review)
+        self.assertEqual(set(review['selected']), {OWNER, TARGET})
+        self.assertEqual(review['required'], [TARGET])
+        self.assertEqual(review['issues'], [])
+        self.assertNotIn(str(self.root), json.dumps(review))
+        result = self.build((TARGET,), dependency_check=review['dependency_check'])
+        self.assertTrue(result['ok'], result)
+        self.assertEqual(result['skipped'], [])
+        self.assertEqual(set(result['applied_paths']), {OWNER, TARGET})
+        self.assertEqual(self.packs, [sorted([OWNER, TARGET])])
+
+    def test_omission_and_loss_have_distinct_recovery_for_the_exact_link(self):
+        omitted = self.review(OWNER)
+        self.assertEqual(omitted['action'], 'block')
+        self.assertTrue(omitted['dependencies'][0]['available'])
+        issue = omitted['issues'][0]
+        self.assertEqual((issue['owner'], issue['path']), (OWNER, TARGET))
+        self.assertIn('Include linked textures', issue['recovery'])
+        self.target.unlink()
+        missing = self.review(OWNER)
+        self.assertEqual(missing['action'], 'block')
+        self.assertFalse(missing['dependencies'][0]['available'])
+        self.assertNotEqual(missing['issues'][0]['code'], issue['code'])
+        self.assertNotEqual(missing['issues'][0]['recovery'], issue['recovery'])
+
+    def test_missing_added_source_marker_or_package_is_not_a_valid_project_link(self):
+        for file in [self.marker, self.source]:
+            data = file.read_bytes()
+            file.unlink()
+            with self.subTest(file=file.name):
+                self.assertEqual(self.review(OWNER, TARGET)['action'], 'block')
+            file.write_bytes(data)
+
+    def test_malformed_link_or_material_never_looks_like_no_dependencies(self):
+        for broken in [b'{', {material._MOD_TEXTURES_KEY: 'bad'},
+                       {material._MOD_TEXTURES_KEY: {'BaseColor': '../T_Bad'}},
+                       {material._MOD_TEXTURES_KEY: {'BaseColor': TARGET.lower()}},
+                       {material._PRIVATE_KEY: {'BaseColor': {'target': TARGET}}}]:
+            self.edit(OWNER+'.json', broken)
+            with self.subTest(broken=broken):
+                result = self.review(OWNER, TARGET)
+                self.assertEqual(result['action'], 'block')
+                self.assertTrue(result['issues'][0]['recovery'])
+                self.assertNotIn('../T_Bad', json.dumps(result))
+
+    def test_custom_assignment_supersedes_old_link_but_needs_its_saved_image(self):
+        image = 'b'*20 + '.png'
+        custom = {'BaseColor': {'file': image, 'name': 'T_Replacement'}}
+        project_meta.set_asset_opts(str(self.project), OWNER, {'custom_textures': custom})
+        self.assertEqual(self.review(OWNER)['action'], 'block')
+        self.edit('.atelier/custom_textures/'+image, b'map')
+        review = self.review(OWNER)
+        self.assertEqual(review['action'], 'allow', review)
+        self.assertNotIn(TARGET, review['required'])
+        self.assertTrue(any(dep['target'].endswith('/T_Replacement') for dep in review['dependencies']))
+
+    def test_bundled_material_closure_includes_its_link_even_if_the_owner_is_unticked(self):
+        self.edit(MESH+'.mesh.json', {'bundle': {'material': OWNER}})
+        self.assertEqual(meshtextures.dependencies(MESH), [OWNER])
+        omitted = self.review(MESH)
+        self.assertEqual(omitted['action'], 'block')
+        self.assertEqual(set(omitted['required']), {OWNER, TARGET})
+        self.assertEqual(omitted['selected'], [MESH])
+        self.assertEqual(self.review(MESH, TARGET)['action'], 'allow')
+        self.owner.unlink()
+        self.assertEqual(self.review(MESH, TARGET)['action'], 'block')
+
+    def test_direct_mesh_repoint_uses_exact_installed_external_dependency(self):
+        for src, row in [('.mesh.json', {'material_donors': {'coat': EXTERNAL}}),
+                         ('.graft.json', {'slots': {'coat': {'repoint': '/Game/Marvel/'+EXTERNAL}}})]:
+            self.edit(MESH+'.blend', b'blend')
+            sidecar = self.edit(MESH+src, row)
+            with self.subTest(source=src):
+                result = self.review(MESH)
+                self.assertEqual(result['action'], 'allow', result)
+                self.assertFalse(result['required'])
+                self.assertEqual(result['dependencies'][0]['target'], EXTERNAL)
+                sidecar.write_text(json.dumps(row).replace(EXTERNAL, EXTERNAL.lower()))
+                self.assertEqual(self.review(MESH)['action'], 'block')
+                sidecar.write_text(json.dumps(row).replace(EXTERNAL, EXTERNAL+'Missing'))
+                self.assertEqual(self.review(MESH)['action'], 'block')
+            sidecar.unlink()
+
+    def test_receipt_tracks_selection_project_inputs_and_mapping_but_not_unrelated_edits(self):
+        selected = [OWNER, TARGET]
+        receipt = self.review(*selected)['dependency_check']
+        self.lobby.write_bytes(b'unrelated')
+        self.assertEqual(self.review(*reversed(selected))['dependency_check'], receipt)
+        with self.assertRaises(ValueError):
+            texture.verify_review([*selected, OTHER], receipt)
+        for file in [self.target, self.owner, self.source, Path(config.USMAP)]:
+            with self.subTest(file=file.name):
+                original = file.read_bytes()
+                old = file.stat()
+                file.write_bytes(original[:-1]+bytes([original[-1]^1]))
+                os.utime(file, ns=(old.st_atime_ns, old.st_mtime_ns))
+                with self.assertRaises(ValueError):
+                    texture.verify_review(selected, receipt)
+                file.write_bytes(original)
+                os.utime(file, ns=(old.st_atime_ns, old.st_mtime_ns))
+        with config.project_context(self.root/'different'):
+            with self.assertRaises(ValueError):
+                texture.verify_review(selected, receipt)
+
+    def test_saved_path_cannot_override_a_stock_collision_or_a_duplicate_tray_row(self):
+        tray = [{'game_rel': p, 'file_type': k} for p, k in [(OWNER, 'material'), (TARGET, 'texture')]]
+        duplicate = texture.review_export([OWNER, TARGET], imported=tray+[tray[1]])
+        self.assertEqual(duplicate['action'], 'block')
+        conflict = {TARGET.lower()+'.uasset': (TARGET+'.uasset', 'new.utoc', MOUNT)}
+        with patch.dict(index.index_lookup(), conflict):
+            self.assertEqual(self.review(OWNER, TARGET)['action'], 'block')
+
+    def test_failed_stock_reader_does_not_prove_a_missing_external_package(self):
+        self.edit(MESH+'.mesh.json', {'bindings': {'Material': EXTERNAL}})
+        with patch.object(index, 'index_warnings', return_value=[{'container': 'broken.utoc'}]):
+            result = self.review(MESH)
+        self.assertEqual(result['action'], 'block')
+        self.assertEqual(result['outcome'], 'partial')
+        self.assertEqual(result['issues'][0]['code'], 'unknown_stock')
+
+    def test_private_output_verifies_the_actual_batch_just_before_publication(self):
+        result = self.build(private_output=True)
+        self.assertTrue(result['ok'], result)
+        selected = [TARGET, OTHER, OWNER]
+        texture.verify_review(selected, result['dependency_check'])
+        self.edit(TARGET+'.dds', b'added')
+        with self.assertRaisesRegex(ValueError, 'changed'):
+            texture.verify_review(selected, result['dependency_check'])
+
+    def test_added_material_source_replacement_invalidates_the_review(self):
+        self.doc = {material._SOURCE_KEY: EXTERNAL}
+        self.edit(OWNER+'.json', self.doc)
+        self.edit(EXTERNAL+'.asset.json', dict(RECORD, file_type='material'))
+        source = self.edit('.atelier/added-assets/' + RECORD['id'] + '/MI_External.uasset', b'new')
+        # A project addition has no installed package at this exact path.
+        with patch.dict(index.index_lookup()):
+            index.index_lookup().pop(EXTERNAL.lower()+'.uasset')
+            review = self.review(OWNER)
+            self.assertEqual(review['action'], 'allow', review)
+            source.write_bytes(b'changed')
+            with self.assertRaisesRegex(ValueError, 'changed'):
+                texture.verify_review([OWNER], review['dependency_check'])
+
+    def test_last_moment_dds_addition_refuses_publication_and_preserves_existing_files(self):
+        self.out.mkdir()
+        outputs = [self.out/(MAGIC+'_9999999_P'+suffix) for suffix in ['.pak', '.utoc', '.ucas']]
+        for path in outputs:
+            path.write_bytes(b'old')
+        def edit():
+            self.edit(TARGET+'.dds', b'new edit')
+        result = self.build(before_replace=edit)
+        self.assertFalse(result['ok'])
+        self.assertIn('review', result['error'].lower())
+        self.assertEqual([p.read_bytes() for p in outputs], [b'old']*3)
+
+    def test_an_unreviewed_legacy_build_cannot_remove_obsolete_companions(self):
+        self.out.mkdir()
+        (self.out/(MAGIC+'_9999999_P.utoc')).write_bytes(b'old TOC')
+        old = self.out/(MAGIC+'_9999999_P_s1.ucas')
+        old.write_bytes(b'old')
+        self.assertFalse(self.build()['ok'])
+        self.assertEqual(old.read_bytes(), b'old')
+
+    def test_partial_independent_texture_failure_preserves_skip_and_actual_paths(self):
+        self.failed_path = OTHER
+        result = self.build()
+        self.assertTrue(result['ok'], result)
+        self.assertEqual(set(result['applied_paths']), {OWNER, TARGET})
+        self.assertEqual(len(result['skipped']), 1)
+        self.assertEqual(self.packs, [sorted([OWNER, TARGET])])
+
+
+if __name__ == '__main__':
+    unittest.main()

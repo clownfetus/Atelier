@@ -1,0 +1,272 @@
+"""Resolve the selected saved edits, their required packages and their review identity.
+
+On demand only. The Mod tray keeps its cheap hints. No proof, classification
+or write destination from a client is trusted by the builder.
+"""
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+
+from atelier import added_assets, asset_evidence, config, index, jobs, project_meta
+from atelier.handlers import custom_texture, material, meshtextures
+
+
+_STALE = 'The selected edits or game files changed. Review the mod again.'
+_READ_ERRORS = (OSError, ValueError, TypeError, LookupError, AttributeError, RuntimeError, RecursionError)
+_SUFFIXES = {'material': ('.json',), 'mesh': ('.mesh.json', '.blend', '.graft.json'),
+             'texture': ('.png', '.dds'), 'audio': ('.audio.json', '.wav')}
+
+
+def _path(value):
+    parts = config.validate_game_rel(value)
+    if parts[0].casefold() in ('.atelier', '.atelier-trash') or '\\' in value:
+        raise ValueError('Choose an exact asset path in the Mod tray.')
+    return value
+
+
+def _identity(value):
+    return sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, allow_nan=False,
+                             separators=(',', ':')).encode()).hexdigest()
+
+
+def _generation():
+    # The portable generation does not contain the machine-local change ID.
+    # Also catch an in-place rewrite that restores both byte size and mtime.
+    if not config.PAKS or not os.path.isdir(config.PAKS):
+        return None
+    try:
+        return _identity((asset_evidence.generation(), index.stock_signature()[1]))
+    except OSError:
+        return None
+
+
+class Selection:
+    def __init__(self, items, *, imported=None, kinds=None, publish=False):
+        if not isinstance(items, (list, tuple)) or not items:
+            raise ValueError('Choose at least one saved edit in the Mod tray.')
+        self.selected = sorted(_path(p) for p in items)
+        self.reviewed = kinds is None
+        if len({p.casefold() for p in self.selected}) != len(items):
+            raise ValueError('Choose each exact asset once in the Mod tray.')
+        self.root = os.path.realpath(config.get_import_root())
+        self.options = project_meta.get_asset_opts(self.root)
+        self.files = {}
+        self.stock = {}
+        self.private = {}
+        self.issues = []
+        self.dependencies = []
+        self.bundled = set()
+        self.custom = {}
+        self.critical = set()
+        self.required = set()
+        self.publish = publish
+        self.kinds = {}
+        self.tray = None
+        if imported is not None:
+            self.tray = {}
+            for row in imported:
+                path = row['game_rel']
+                self.tray[path] = row['file_type'] if path not in self.tray else None
+        generation = _generation()
+        from atelier.web.browse import project_file_type
+        for path in self.selected:
+            kind = kinds[path] if kinds is not None else project_file_type(path)
+            if kind == 'other':
+                kind = 'texture'
+            self.kinds[path] = kind
+        # Models come first, since their bundled material can introduce a
+        # second required edge even when its own checkbox was unticked.
+        for path in self.selected:
+            if self.kinds[path] == 'mesh':
+                self.inspect(path, 'mesh', mandatory=kinds is None)
+        for path in sorted(set(self.selected) | self.bundled):
+            kind = self.kinds.setdefault(path, 'material')
+            if kind != 'mesh':
+                self.inspect(path, kind, mandatory=kinds is None or path in self.bundled)
+        if generation != _generation():
+            self.problem('stale', '', '', 'Game files changed during review.', 'Review the mod again.')
+        self.check = _identity((self.root, self.selected, self.kinds, self.files, generation,
+                                self.dependencies, self.stock, self.private,
+                                {p: self.options.get(p) for p in self.kinds}))
+
+    def problem(self, code, owner, path, reason, recovery):
+        self.issues.append(dict(code=code, owner=owner, path=path, action='block',
+                                reason=reason, recovery=recovery))
+
+    def file(self, path, *, document=False):
+        """Pin presence *and* contents. A later DDS, flat edit or added source matters."""
+        path = Path(path)
+        key = path.relative_to(self.root).as_posix()
+        if str(path.resolve()) != str(path):
+            raise ValueError('Linked project file')
+        if not os.path.lexists(path):
+            self.files[key] = None
+            return None
+        if not path.is_file() or path.stat().st_nlink != 1:
+            raise ValueError('Invalid project file')
+        digest = sha256()
+        with path.open('rb') as stream:
+            if document:
+                raw = stream.read()
+                digest.update(raw)
+            else:
+                while chunk := stream.read(1 << 20):
+                    jobs.checkpoint()
+                    digest.update(chunk)
+        self.files[key] = digest.hexdigest()
+        if not document:
+            return True
+        data = json.loads(raw.decode('utf-8-sig'))
+        if not isinstance(data, dict):
+            raise ValueError('Invalid project document')
+        return data
+
+    def added_source(self, path, kind):
+        if not self.file(config.project_base(path)+'.asset.json'):
+            return False
+        if added_assets.record(path)['file_type'] != kind:
+            raise ValueError('Invalid added package')
+        if path.lower()+'.uasset' in index.index_lookup():
+            self.problem('collision', path, path, 'An installed package now uses this added path.',
+                         'Choose a free path for the added asset and relink it.')
+        source = added_assets.source_base(path)
+        for suffix in added_assets.PACKAGE_EXTS:
+            self.file(source + suffix)
+        return True
+
+    def inspect(self, path, kind, *, mandatory):
+        jobs.checkpoint()
+        try:
+            if self.tray is not None and self.tray.get(path) != kind:
+                raise ValueError('Missing or ambiguous selection')
+            base = config.project_base(path)
+            bases = [base]
+            if kind in ('material', 'texture'):
+                legacy = config.project_base_legacy(path)
+                if legacy != base:
+                    bases.append(legacy)
+            saved = {}
+            for stem in bases:
+                for ext in _SUFFIXES.get(kind, ('.json',)):
+                    data = self.file(stem + ext, document=ext.endswith('.json'))
+                    if data is not None:
+                        if ext in saved:
+                            raise ValueError('Conflicting project edits')
+                        saved[ext] = data
+            if mandatory and (not saved or (kind == 'mesh' and not (saved.keys() & {'.mesh.json', '.blend'}))):
+                raise ValueError('Missing project file')
+            self.added_source(path, kind)
+            if kind == 'mesh':
+                bundled, external = meshtextures.export_links(saved.get('.mesh.json', {}),
+                                                              saved.get('.graft.json', {}))
+                for target in bundled:
+                    self.bundled.add(_path(target))
+                    self.link(path, target, 'bundle', Path(config.project_base(target)+'.json').is_file())
+                for target in external:
+                    self.external(path, target)
+            if kind == 'material':
+                self.material(path, saved.get('.json', {}))
+        except _READ_ERRORS:
+            self.problem('unreadable', path, path, 'The saved edit or its links could not be verified.',
+                         'Check this file in the project, then review the mod again.')
+
+    def link(self, owner, target, kind, available):
+        _path(target)
+        selected = target in self.selected
+        self.dependencies.append(dict(owner=owner, target=target, kind=kind,
+                                      available=available, selected=selected))
+        self.critical.add(owner)
+        if kind == 'custom':
+            self.custom.setdefault(owner, set()).add(target)
+        elif kind != 'stock':
+            self.required.add(target)
+            self.critical.add(target)
+        if available is None:
+            self.problem('unknown_stock', owner, target, 'The installed package check is incomplete.',
+                         'Refresh the game index, then review the mod again.')
+        elif not available:
+            self.problem('missing_'+kind, owner, target, 'A required package or source is missing.',
+                         'Check the exact installed path and refresh the index.' if kind == 'stock' else
+                         'Restore the missing file or relink it in the editor, then review the mod again.')
+        elif not selected and kind not in ('bundle', 'custom', 'stock'):
+            self.problem('omitted_'+kind, owner, target, 'A required edit is unticked.',
+                         'Choose Include linked textures, then review the mod again.' if kind == 'texture' else
+                         'Tick the required edit in the Mod tray, then review the mod again.')
+
+    def external(self, owner, target):
+        _path(target)
+        hit = index.index_lookup().get(target.lower()+'.uasset')
+        self.stock[target] = hit
+        installed = bool(hit and hit[0] == target+'.uasset' and hit[2] == 'Marvel/Content/Marvel/')
+        self.link(owner, target, 'stock', None if index.index_warnings() else installed)
+
+    def material(self, owner, saved):
+        custom = custom_texture.assignments(owner, self.root)
+        raw = self.options.get(owner, {}).get('custom_textures') or {}
+        if raw != custom:
+            raise ValueError('Unreadable custom texture assignment')
+        links = saved.get(material._MOD_TEXTURES_KEY, {})
+        private = saved.get(material._PRIVATE_KEY, {})
+        if not isinstance(links, dict) or not isinstance(private, dict) or material._holds_nothing(saved):
+            raise ValueError('Unreadable material')
+        for slot, target in sorted(links.items()):
+            if slot in custom:
+                continue
+            _path(target)
+            if not slot:
+                raise ValueError('Missing texture slot')
+            available = (added_assets.recorded_file_type(target) == 'texture'
+                         and Path(config.project_base(target)+'.png').is_file()
+                         and (self.tray is None or self.tray.get(target) == 'texture'))
+            self.link(owner, target, 'texture', available)
+        for slot, info in sorted(custom.items()):
+            target = custom_texture.package_game_rel(owner, slot, info['name'], info.get('folder'))
+            file = Path(custom_texture.store_dir(self.root)) / (info.get('hdr_file') or info['file'])
+            self.link(owner, target, 'custom', bool(self.file(file)))
+        if private:
+            from atelier.private_texture import saved_proof
+            try:
+                self.private[owner] = saved_proof(owner, saved, custom, publish=self.publish)
+            except _READ_ERRORS:
+                self.problem('private_owner', owner, owner, 'The private texture link or its ownership changed.',
+                             'Check the original surface and private texture in Assembly, then review the mod again.')
+        for key in (material._PARENT_KEY, material._SOURCE_KEY):
+            if saved.get(key):
+                target = material._material_path(saved[key], allow_base=key == material._PARENT_KEY)
+                if not self.added_source(target, 'material'):
+                    self.external(owner, target)
+                elif key == material._PARENT_KEY:
+                    self.link(owner, target, 'material', True)
+        if saved.get(material._DIFFUSE_KEY):
+            target = _path(saved[material._DIFFUSE_KEY]['game_rel'])
+            if added_assets.recorded_file_type(target):
+                self.link(owner, target, 'texture', added_assets.recorded_file_type(target) == 'texture')
+            else:
+                self.external(owner, target)
+        if saved.get(material._MOD_LAYOUT_KEY):
+            for row in saved['Imports']:
+                package = row['ObjectName']
+                if row.get('ClassName') != 'Package' or package.startswith('/Script/'):
+                    continue
+                target = package.removeprefix('/Game/Marvel/')
+                if target not in links.values():
+                    self.external(owner, target)
+
+    def report(self):
+        codes = {p['code'] for p in self.issues}
+        partial = codes & {'unreadable', 'private_owner', 'unknown_stock'}
+        outcome = 'stale' if 'stale' in codes else 'partial' if partial else 'complete'
+        return dict(ok=True, selected=self.selected, required=sorted(self.required),
+                    dependencies=self.dependencies, issues=self.issues, outcome=outcome,
+                    action='block' if self.issues else 'allow', dependency_check=self.check)
+
+    def require(self, check):
+        if self.issues:
+            issue = self.issues[0]
+            raise ValueError(' '.join(filter(None, [issue['owner'], issue['path'], issue['reason'], issue['recovery']])))
+        if check != self.check:
+            raise ValueError(_STALE)
+
+    def recheck(self):
+        Selection(self.selected, kinds={p: self.kinds[p] for p in self.selected}, publish=True).require(self.check)
