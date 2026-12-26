@@ -11,6 +11,10 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class StudioPbrTests(unittest.TestCase):
+    def test_studio_distinguishes_original_hair_split_strands_and_shared_edits(self):
+        result = subprocess.run(['node', 'tests/studio_hair.mjs'], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_hair_fits_use_the_reviewed_colour_layers_and_wait_for_coverage(self):
         result = subprocess.run(['node', 'tests/hair_fit_materials.mjs'], cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)

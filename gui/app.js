@@ -2118,7 +2118,7 @@ async function openMaterialEditor(item, prepared = null) {
     stopWorking('error');
     return;
   }
-  matEditor = { game_rel: item.game_rel, name: item.name, previewOnly: res.preview_dye || res.inspect,
+  matEditor = { game_rel: item.game_rel, name: item.name, hairSwap:!!item.hairSwap, previewOnly: res.preview_dye || res.inspect,
                 editRevision: res.edit_revision,
                 dyeable: !!res.textures?.DyeingTexture, dyeOff: !!res.dye_off, dyeMask: res.textures?.DyeingTexture,
                 colors: _seedColors(res.colors, res.inten), scalars: _seedScalars(res.scalars), compareMode: "saved",
@@ -3110,6 +3110,26 @@ async function saveMaterial() {
   const editor = matEditor, project = _activeProjectName, name = editor.name;
   const hadChanges = materialDirtyCount() > 0;
   const submitted = materialSaveSnapshot(editor);
+  if (editor.hairSwap) {
+    _materialSaving.add(editor);
+    let approved = false;
+    try {
+      const {confirmHairEdit} = await import('/static/viewport-hair.js');
+      if (editor !== matEditor || project !== _activeProjectName) return;
+      approved = await confirmHairEdit([submitted.game_rel]);
+    } catch (_) {
+      if (editor === matEditor) toast('Could not review the shared hair material. Try saving again.', 'error');
+    } finally {
+      _materialSaving.delete(editor);
+      if (editor === matEditor) _matRefreshDirty();
+    }
+    if (!approved || editor !== matEditor || project !== _activeProjectName) return;
+    if (!window.AtelierMaterialPair.ready(editor) ||
+        JSON.stringify(materialSaveSnapshot(editor)) !== JSON.stringify(submitted)) {
+      document.getElementById('mat-status').textContent = 'The material changed. Review your edits and save again.';
+      return;
+    }
+  }
   const hadStill = window.AtelierMaterialBall?.cached(submitted.game_rel, project)?.hasColourId === false;
   _matHistory?.endStep();
   const body = JSON.stringify(submitted);

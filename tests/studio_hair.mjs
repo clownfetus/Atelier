@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
+import {pathToFileURL} from 'node:url';
+registerHooks({resolve(name, context, nextResolve) {
+  return name === 'three'
+    ? {url:pathToFileURL('./gui/vendor/three/three.module.min.js').href, shortCircuit:true}
+    : nextResolve(name, context);
+}});
+const {stockHairRows, donorPaths, selectionAfterSwap, confirmHairEdit} = await import('../gui/viewport-hair.js');
+const mesh = 'Characters/1000/1000001/Meshes/SK_Example';
+const retained = {mesh_game_rel:mesh, slot_index:7, slot_name:'MI_Hair_02', mapping_via:'imports',
+  game_rel:'Characters/1000/1000001/Materials/MI_Hair_02'};
+const cut = {...retained, slot_index:10, slot_name:'MI_Hair_01', hair_swap:true, hair_part:'cut',
+  game_rel:'Characters/1000/1000002/Materials/MI_Hair_01',hair_stock_game_rel:'Characters/1000/1000001/Materials/MI_Hair_01'};
+const fringe = {...retained,slot_name:'MI_Hair_02_0',slot_index:null,hair_swap:true,hair_added:true,hair_part:'strands',
+  game_rel:'Characters/1000/1000002/Materials/MI_Hair_02'};
+const outfit = {...retained,slot_index:6,slot_name:'MI_Coat',game_rel:'Characters/1000/1000001/Materials/MI_Coat'};
+const other = {...fringe,mesh_game_rel:'Another mesh'};
+const data = {retained,cut,fringe,outfit,other};
+const byName = {retained:[{}],cut:[{}],fringe:[{}],outfit:[{}],other:[{}]};
+const before = structuredClone(data);
+const stock = stockHairRows(data,byName,mesh);
+assert.deepEqual(Object.keys(stock.data).sort(),['cut','retained']);
+assert.equal(stock.data.cut.game_rel,cut.hair_stock_game_rel);
+assert.equal(stock.data.cut.slot_index,10);
+assert.equal(stock.data.cut.hair_swap,false);
+assert.equal(stock.data.retained.game_rel,retained.game_rel);
+assert.equal(stock.byName.cut,byName.cut);
+assert.deepEqual(Object.keys(stock.byName).sort(),['cut','retained']);
+assert.equal(stockHairRows({outfit,retained},byName,mesh),null);
+assert.deepEqual(data,before);
+for (const bad of [{hair_stock_game_rel:null},{slot_index:null},{shared_slots:true},{preview_game_rel:cut.game_rel},
+    {material_set_override:true},{mapping_error:'stale'}]) {
+  assert.throws(()=>stockHairRows({...data,cut:{...cut,...bad}},byName,mesh),/original hair/i);
+}
+assert.throws(()=>stockHairRows({...data,fringe:{...fringe,slot_index:7}},byName,mesh),/original hair/i);
+assert.throws(()=>stockHairRows({...data,duplicate:cut},{...byName,duplicate:[{}]},mesh),/original hair/i);
+assert.throws(()=>stockHairRows(data,{...byName,cut:[]},mesh),/original hair/i);
+assert.equal(selectionAfterSwap(data,retained),'fringe','never restore the facial slot after splitting off strands');
+assert.equal(selectionAfterSwap(data,outfit),'outfit');
+assert.equal(selectionAfterSwap(data,cut),'cut');
+assert.equal(selectionAfterSwap(data,fringe),'fringe');
+assert.equal(selectionAfterSwap({retained,cut,other},retained),'cut');
+assert.equal(selectionAfterSwap({retained,outfit},retained),null);
+assert.equal(selectionAfterSwap({...data,another:{...fringe,slot_name:'MI_Hair_02_1'}},retained),null);
+assert.deepEqual(donorPaths(data,[outfit,fringe,other]),[fringe.game_rel]);
+assert.deepEqual(donorPaths(data,[{game_rel:cut.game_rel},outfit]),[cut.game_rel]);
+assert.deepEqual(donorPaths(data,[retained,outfit]),[]);
+const notices = [];
+globalThis.window = {AtelierDialog:{confirm:async opts=>{ notices.push(opts); return false; }}};
+assert.equal(await confirmHairEdit([cut.game_rel,fringe.game_rel]),false);
+assert.match(notices[0].body,/donor costume/);
+assert.match(notices[0].body,/other swaps/);
+assert.ok(notices[0].body.includes(fringe.game_rel) && notices[0].body.includes(cut.game_rel));
+assert.equal(await confirmHairEdit([]),true);
+assert.equal(notices.length,1);

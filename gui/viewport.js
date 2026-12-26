@@ -9,6 +9,7 @@ import { studioEnvironment, studioRoom } from './studio-environment.js';
 import './viewport-skinning.js';
 import { createPreviewGltfLoader } from './viewport-preview-gltf.js';
 import { presentationClock } from './viewport-preparation.js';
+import { confirmHairEdit, donorPaths, selectionAfterSwap } from './viewport-hair.js';
 import { createViewportInspection } from './viewport-inspection.js';
 import { createSurfaceDetail, optionalSurfaceMaps } from './viewport-detail.js';
 import { createViewportIsolation } from './viewport-isolation.js';
@@ -171,7 +172,8 @@ const taskRail = createStudioTaskRail();
 let compactStudio;
 const recolour = createViewportRecolour({
   taskRail, label:name => materialLabel(name),
-  confirmImpact:texture => window.AtelierCostumeTextures.confirmImpact(texture, viewportProject, true),
+  confirmImpact:texture => window.AtelierCostumeTextures.confirmImpact(texture, viewportProject, true,
+    Object.values(matData).some(info=>info.hair_swap && textureRoles(info).basecolor === texture)),
   texturePaths:() => Object.values(matData).map(info => info.texture_roles?.basecolor).filter(Boolean),
   materials:name => matsByName[name] || [], baseline:name => baselineMaps.get(name), loader:texLoader,
   modelScope:() => generation,
@@ -190,9 +192,8 @@ const recolour = createViewportRecolour({
   project:() => viewportProject, retireTexture:tex => inspection?.retireTexture ? inspection.retireTexture(tex) : tex?.dispose?.(),
   rebuild:() => buildPanel(), reload:() => reloadMaterials(),
   previewChanged:() => { refreshViewportEditStatus(); invalidateFrame(); },
-  // A saved recolour replaces the map on every part that draws this texture.
-  applied:(texture, ver) => Promise.all(Object.entries(matData).filter(([, info]) => info.texture_roles?.basecolor === texture)
-    .map(([name, info]) => { info.tex_ver = {...info.tex_ver, [texture]:ver}; return applyMatTexture(name, texture, 'map', ver); })),
+  // Preserve each recipient's custom map or dye composite during a shared recolour.
+  applied:(texture, ver) => hotReloadTexture(texture, ver, viewportProject, true),
 });
 const areaTools = {
   ready:()=>!modelLoading && !materialTask && !hasPendingEdits() && !recolour.picking(),
@@ -1663,7 +1664,8 @@ function pickMaterial(name, openEditor = true, surface = null, textureSlot = nul
   const partLabel = textureSlot && textureSlot === capeLiningSlot(info) ? 'Cape lining' : materialLabel(name);
   const item = {name:info.game_rel.split('/').pop(), game_rel:info.game_rel, partLabel};
   const skin = currentSkin || meshSkin;
-  if (lobbyShape === null && verifiedBinding(info) && info.mapping_via === 'imports' &&
+  item.hairSwap = donorPaths(matData, [info]).length > 0;
+  if (!item.hairSwap && lobbyShape === null && verifiedBinding(info) && info.mapping_via === 'imports' &&
       !info.preview_game_rel && !info.preview_hidden && !info.hidden && !info.shared_slots && !info.material_warning &&
       info.mesh_game_rel && Number.isInteger(info.slot_index) && skin) {
     item.pairSelection = {skin_id:skin, mesh:info.mesh_game_rel, slot_index:info.slot_index};
@@ -1900,10 +1902,10 @@ function editAssemblyMesh(gameRel, hairSwap = false) {
   return openConnectedEditor('mesh-edit-overlay',()=>window.AtelierMeshEdit?.open(
     {game_rel:gameRel,name:gameRel.split('/').pop()}, {preserveViewport:true,hairSwap,
       onChanged(path, finished) { changed.add(path); handoff = finished; }}),
-    ()=>changed.size ? refreshAssemblyMeshes(changed, handoff) : undefined);
+    ()=>changed.size ? refreshAssemblyMeshes(changed, handoff, hairSwap) : undefined);
 }
 
-async function refreshAssemblyMeshes(changed, handoff) {
+async function refreshAssemblyMeshes(changed, handoff, hairSwap) {
   resetModelArrival();
   surfaceIsolation.clear();
   const gen = generation;
@@ -1955,7 +1957,9 @@ async function refreshAssemblyMeshes(changed, handoff) {
     for(const object of objects) if(object.loaded)animation.register({scene:object.root,animations:object.animations});
     syncAttachments();assembly?.invalidateReferences();await loadMaterials(chromaSkin || meshSkin);
     if(gen!==generation)return;
-    if(selectionCurrent() && selectedSlot && Number.isInteger(selectedSlot.slot_index)) {
+    if (selectionCurrent() && selectedSlot && hairSwap && changed.has(selectedSlot.mesh_game_rel)) {
+      selectedMaterial = selectionAfterSwap(matData, selectedSlot);
+    } else if(selectionCurrent() && selectedSlot && Number.isInteger(selectedSlot.slot_index)) {
       const match=Object.keys(matData).find(key=>matData[key].mesh_game_rel===selectedSlot.mesh_game_rel && matData[key].slot_index===selectedSlot.slot_index);
       selectedMaterial=match || null;
     }
@@ -2502,7 +2506,10 @@ async function toggleSection(name) {
 }
 
 function materialLabel(name) {
-  if (matData[name]?.hair_strands) return 'Hair strands';
+  const info = matData[name];
+  if (info?.hair_part === 'outline') return 'Hair outline';
+  if (info?.hair_part === 'strands' || info?.hair_strands) return 'Hair strands';
+  if (info?.hair_swap) return info.hair_part === 'cut' ? 'Hair · donor cut' : 'Hair · donor';
   if (capeLiningSlot(matData[name])) return 'Cape exterior';
   name=matData[name]?.slot_name || matsByName[name]?.[0]?.userData?.slotName || name;
   const words = String(name).replace(/^(?:MI|M|Mat)[_-]/i,'').split(/[_-]+/).filter(word=>word && !/^\d{4,}$/.test(word));
@@ -2667,6 +2674,15 @@ function buildMaterialInspector(names = Object.keys(matData)) {
       $('viewport-overlay').classList.contains('active')});
   if (!ball) window.AtelierMaterialBallUI?.unmount(oldBall);
 
+  if (donorPaths(matData, [info]).length) {
+    const hint = document.createElement('p');
+    hint.className = 'vp-inspector-hint vp-hair-source';
+    hint.textContent = 'Editing this material or its textures also affects the donor costume and any other swaps that use them. ';
+    const path = document.createElement('code');
+    path.textContent = gameRel;
+    hint.append(path);
+    editor.append(hint);
+  }
   if (canSwapHair(info)) {
     const swap = document.createElement('button');
     swap.type = 'button'; swap.className = 'btn vp-swap-hair';
@@ -3068,6 +3084,21 @@ async function saveEdits() {
   const trayPath = savedMaterial ? targets[savedMaterial]?.game_rel : null;
   const receiptCurrent = () => stillCurrent() && materialStamp === materialGeneration && selection === selectedMaterial &&
     source.classList.contains('active') && source.classList.contains('mounted');
+  const donors = donorPaths(matData, Object.values(targets));
+  if (donors.length) {
+    let approved = false;
+    try {
+      approved = await confirmHairEdit(donors, $('viewport-materials'));
+    } catch (_) { /* A closed or unavailable review cannot authorise this write. */ }
+    if (!approved || !stillCurrent() || project !== window.atelierProject?.() ||
+        !source.classList.contains('active') || materialStamp !== materialGeneration || names.some(name => targets[name] !== matData[name]) ||
+        JSON.stringify(edited) !== JSON.stringify(submitted)) {
+      saving = false;
+      refreshFoot();
+      if (approved && stillCurrent()) note('The material changed. Review your edits and save again.', 'warning');
+      return;
+    }
+  }
   let receipt;
   try {
     if (receiptCurrent()) receipt = window.AtelierMaterialSaveFeedback?.beginTrayReceipt(project, trayPath, receiptCurrent, $('viewport-mat-save'));
@@ -3625,7 +3656,7 @@ function reloadMaterials() {
 
 const _normRel = path => String(path || '').replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase();
 
-async function hotReloadTexture(gameRel, ver, project) {
+async function hotReloadTexture(gameRel, ver, project, fromRecolour = false) {
   if (!inited || modelLoading || !$('viewport-overlay')?.classList.contains('active')) return false;
   if (project && viewportProject && project !== viewportProject) return false;
   const target = _normRel(gameRel);
@@ -3642,7 +3673,8 @@ async function hotReloadTexture(gameRel, ver, project) {
     const detail = characterSurfaceDetails(info, roles);
     const shadow = hairShadows.get(name);
     const urls = info.texture_urls || {};
-    const matches = candidate => Boolean(candidate) && _normRel(candidate) === target;
+    const matches = candidate => Boolean(candidate) && (fromRecolour ? candidate === gameRel : _normRel(candidate) === target);
+    if (fromRecolour && (!matches(roles.basecolor) || previewTextureUrl(info, 'basecolor', roles.basecolor))) continue;
     let updatedSlot = false;
     if (info.eye_preview && Object.values(tex).some(matches)) {
       info.eye_ver = stamp;
@@ -3660,6 +3692,7 @@ async function hotReloadTexture(gameRel, ver, project) {
       jobs.push(applyMatTexture(name, roles.basecolor, 'map', stamp, previewTextureUrl(info, 'basecolor', roles.basecolor)));
       updatedSlot = true;
     }
+    if (fromRecolour) continue;
     if (matches(roles.emissive)) {
       info.tex_ver = {...(info.tex_ver || {}), [roles.emissive]: stamp};
       jobs.push(applyMatTexture(name, roles.emissive, 'emissiveMap', stamp, previewTextureUrl(info, 'emissive', roles.emissive)));
@@ -3695,6 +3728,7 @@ async function hotReloadTexture(gameRel, ver, project) {
   const results = await Promise.allSettled(jobs);
   if (gen !== generation || matGen !== materialGeneration || results.some(r => r.status !== 'fulfilled' || !r.value)) return false;
   trimTextureCache();
+  if (fromRecolour) return true;
   const shortName = String(gameRel).replace(/\\/g, '/').split('/').pop() || 'texture';
   const status = $('viewport-status');
   if (status) {

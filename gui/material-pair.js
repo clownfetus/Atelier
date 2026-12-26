@@ -204,7 +204,9 @@
       pending:true, revision:0, signature:signature(editor),
       unverified:item.pairUnverified, pairCurrent:item.pairCurrent};
     if (state.unverified) {
-      refuse(state, 'This model section is unverified. Choose a visible section with an exact material link.');
+      refuse(state, item.hairSwap
+        ? 'This material belongs to the donor costume. Check each form of the swap separately.'
+        : 'This model section is unverified. Choose a visible section with an exact material link.');
     } else {
       render(state);
       void check(state);

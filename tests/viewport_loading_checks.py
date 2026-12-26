@@ -193,6 +193,14 @@ loader.loadAsync = async url => {
 window.continuityFixture = {
   state: () => ({skin:meshSkin, selection:selectedMaterial, camera:camera.position.toArray(), target:controls.target.toArray()}),
   noDamping: () => { controls.enableDamping=false; },
+  strands: path => {
+    Object.assign(matData.MI_Body, {game_rel:path, hair_swap:true, hair_part:'strands',
+      hair_added:true, slot_index:null, slot_name:'MI_Hair_02_0'});
+    buildPanel();
+  },
+  editor:()=>pickMaterial('MI_Body',true),
+  dirty:()=>!!edited.MI_Body,
+  supersede:()=>{ materialGeneration++; },
   pendingSave: () => saving,
 };
 """
@@ -269,6 +277,52 @@ window.continuityFixture = {
         tab.locator('#viewport-mat-save').click()
         tab.wait_for_function("!continuityFixture.pendingSave() && document.querySelector('#viewport-status').textContent.includes('Saved recolours')")
         assert len(saves) == 1 and saves[0]['game_rel'] == material(b), saves
+        donor = 'Characters/1029/1029003/Materials/MI_1029003_Hair_02'
+        tab.evaluate('path => continuityFixture.strands(path)', donor)
+        notice = tab.locator('#viewport-material-editor .vp-hair-source')
+        assert 'donor costume' in notice.inner_text() and notice.locator('code').inner_text() == donor
+        assert notice.evaluate('el=>el.scrollWidth <= el.clientWidth + 1')
+        advanced = tab.locator('#viewport-material-editor .vp-advanced')
+        if advanced.count() and not advanced.first.evaluate('el=>el.open'):
+            advanced.first.locator('summary').click()
+        tab.locator('#viewport-material-editor input[type=color]').first.fill('#502578')
+        quick = tab.locator('#viewport-mat-save')
+        quick.click()
+        question = tab.locator('#atelier-confirm-body')
+        assert donor in question.inner_text() and 'facial details' in question.inner_text()
+        tab.keyboard.press('Escape')
+        tab.wait_for_function('!continuityFixture.pendingSave()')
+        assert tab.evaluate('continuityFixture.dirty()') and len(saves) == 1
+        quick.click()
+        tab.evaluate('continuityFixture.supersede()')
+        tab.locator('#atelier-confirm-ok').click()
+        tab.wait_for_function('!continuityFixture.pendingSave()')
+        assert tab.evaluate('continuityFixture.dirty()') and len(saves) == 1
+        quick.click()
+        tab.locator('#atelier-confirm-ok').click()
+        tab.wait_for_function('!continuityFixture.pendingSave() && !continuityFixture.dirty()')
+        assert len(saves) == 2 and saves[-1]['game_rel'] == donor and not saves[-1].get('sync_lobby'), saves
+        tab.route('**/api/material_params?*', lambda r: r.fulfill(json={
+            'ok': True, 'edit_revision': 'fixture-strand', 'pair_available': True,
+            'colors': [{'name': 'Tint', 'rgba': [.25, .5, .75, 1]}], 'scalars': [], 'textures': {}}))
+        tab.route('**/api/dye_info?*', lambda r: r.fulfill(json={'dyeable': False}))
+        tab.evaluate('continuityFixture.editor()')
+        tab.locator('#mat-pair-single').wait_for()
+        assert 'donor costume' in tab.locator('#mat-pair-message').inner_text()
+        assert tab.locator('#mat-sync-lobby').is_disabled()
+        tab.locator('#mat-pair-single').click()
+        tab.evaluate("matColor(0, '#4080bf')")
+        tab.locator('#mat-save').click()
+        assert donor in question.inner_text()
+        tab.locator('#atelier-confirm-cancel').click()
+        tab.wait_for_function('!_materialSaving.has(matEditor)')
+        assert tab.evaluate('materialDirtyCount()') == 1 and len(saves) == 2
+        tab.locator('#mat-save').click()
+        tab.locator('#atelier-confirm-ok').click()
+        tab.wait_for_function("!document.querySelector('#material-overlay.active')")
+        assert len(saves) == 3 and saves[-1]['game_rel'] == donor and not saves[-1].get('sync_lobby'), saves
+        assert not saves[-1].get('review_id') and saves[-1]['edit_revision'] == 'fixture-strand'
+        checks.append('Strand edits name the shared donor, retain cancelled and stale drafts, and save only the confirmed material in both editors')
         assert not errors, errors
         checks.append('Old Studio geometry and Lobby review cannot retake a newer model or save target; a late idle preserves its new orbit and zoom')
     finally:

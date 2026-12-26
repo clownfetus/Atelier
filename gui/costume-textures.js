@@ -60,11 +60,12 @@
     };
   }
 
-  async function confirmImpact(path, project, recolour = false) {
+  async function confirmImpact(path, project, recolour = false, donorHair = false) {
     if (project !== window.atelierProject()) return false;
     const accepted = await window.AtelierDialog.confirm({
       title:recolour ? 'Apply to the whole texture?' : 'Edit this texture in the project?',
-      body:path + '\nA change to this file affects every surface that uses it.',
+      body:path + '\nA change to this file affects every surface that uses it.' +
+        (donorHair ? ' This includes the donor costume and other swaps that use this texture.' : ''),
       confirmLabel:recolour ? 'Apply everywhere' : 'Open image editor', tone:'danger',
       review:impactReview(path, project),
     });
@@ -261,7 +262,7 @@
     setup();
     state?.request?.abort();
     state = {skin, openAsset, opener, returnFocus, restore:true, views:new Map(), project:window.atelierProject?.()};
-    at('costume').textContent = (name || skin) + ' · Installed game materials';
+    at('costume').textContent = (name || skin) + ' · Installed game materials only. Check Form coverage for project changes.';
     at('view').value = view;
     at('filter').value = '';
     at('shared').checked = false;
