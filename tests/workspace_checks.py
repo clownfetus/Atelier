@@ -586,6 +586,7 @@ def run_workspace_checks(context, url, report, checks):
         reject_recolour = True
         apply_recolour.focus()
         page.keyboard.press('Enter')
+        page.get_by_role('button', name='Apply everywhere').click()
         footer = page.locator('#viewport-recolour-footer')
         expect(page.locator('#viewport-unsaved')).to_be_in_viewport(ratio=1)
         expect(page.locator('#viewport-unsaved')).to_have_text('Not saved')
@@ -603,6 +604,7 @@ def run_workspace_checks(context, url, report, checks):
         page.screenshot(path=str(report / 'recolour-failed-1024.png'), animations='disabled')
         reject_recolour = False
         page.keyboard.press('Control+s')
+        page.get_by_role('button', name='Apply everywhere').click()
         page.wait_for_selector(f'.workspace-slot[data-game-rel="{texture_rel}"]')
         assert recolour_saves[-1] == {'game_rel': texture_rel, 'colour': '#2050FF', 'mode': 'hue', 'strength': .64,
                                       'curve': lighter, 'replace': False}

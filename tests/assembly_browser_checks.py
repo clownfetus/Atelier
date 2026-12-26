@@ -636,6 +636,7 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False, isola
         texture_card.click(button='right')
         with tab.expect_response('**/api/open_with'):
             tab.get_by_role('button',name='Open in default image app').click()
+            tab.locator('#atelier-confirm-ok').click()
         assert image_actions == [('prepare',texture), ('open',texture)]
         tab.wait_for_function("document.querySelector('.assembly-texture-card[data-slot=BaseColor]').textContent.includes('In project')")
         checks.append('Assembly texture clicks select a slot. The context menu prepares the project image before opening it')

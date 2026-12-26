@@ -455,6 +455,13 @@ export function createViewportRecolour(api) {
     })();
     let saved = false, completed = false;
     try {
+      if (!replace && api.confirmImpact) {
+        const approved = await api.confirmImpact(textureOf(info));
+        if (!approved || !current() || drafts.get(name) !== draft || stateKey(textureOf(info)) !== key) {
+          if (current()) panel.status.textContent = 'Recolour not applied.';
+          return;
+        }
+      }
       const result = await api.fetch('/api/texture_recolour', {method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({game_rel:textureOf(info), ...draft, replace})}).then(r => r.json());
       stopWorking(); stopWorking = () => {};

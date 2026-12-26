@@ -382,6 +382,16 @@ async function revealLibraryAsset(target, project) {
   const canFocus = !interacted && !document.querySelector('.overlay.active, dialog[open]');
   const asset = exactLibraryAsset(target.gameRel, target.fileType);
   if (_gridStatus !== 'ready' || !asset) return canFocus ? 'unavailable' : 'superseded';
+  if (target.moved && target.fileType === 'texture') {
+    const card = [...document.querySelectorAll('#grid-area .card')].find(node =>
+      node.dataset.libraryPath === (asset.rel_path || asset.game_rel));
+    const meta = card?.querySelector('.card-specimen-meta');
+    if (meta && !meta.querySelector('.texture-link-icon')) {
+      const icon = AtelierCostumeTextures.linkIcon('Current location of a moved texture');
+      meta.append(icon);
+      lucide.createIcons({nodes:[icon]});
+    }
+  }
   if (canFocus) focusLibraryAsset(asset.rel_path || asset.game_rel);
   return 'found';
 }
@@ -640,7 +650,7 @@ function textureLinkLabel(item) {
   if (item.file_type !== 'texture' || !item.game_rel) return '';
   if (linkedTexturePaths.has(item.game_rel)) return 'Linked to a material in the Mod tray';
   if (isColourId(item)) return 'Open linked material';
-  if (window.AtelierCostumeTextures?.isShared(item.game_rel)) return 'Shared game texture';
+  if (window.AtelierCostumeTextures?.isShared(item)) return 'Shared game texture';
   return '';
 }
 function libraryAssetCaption(card) {
@@ -819,7 +829,7 @@ async function renderGrid(focusPath = null, direction = 'forward', savedPosition
       renderBreadcrumbs();
       _gridRenderedPath = path;
       window.AtelierCostumeTextures?.showMoved?.(path, current, gameRel =>
-        revealLibraryAsset({gameRel, fileType:'texture'}, project));
+        revealLibraryAsset({gameRel, fileType:'texture', moved:true}, project));
       area.setAttribute('aria-busy', 'false');
       window.AtelierPolish?.startupDone();
       return bannerReady;

@@ -164,9 +164,11 @@ def run_taste_workbench_checks(context, url, report, checks):
         texture_state = rail.locator('[data-asset-type=texture] span')
         expect(texture_state).to_have_text('Preview only')
         apply.click()
+        tab.get_by_role('button', name='Apply everywhere').click()
         expect(texture_state).to_have_text('Not saved')
         assert tab.evaluate('__glints') == ['preview']
         apply.click()
+        tab.get_by_role('button', name='Apply everywhere').click()
         expect(texture_state).to_have_text('Applied to project')
         tab.wait_for_function("__glints.includes('saved')")
         assert edits == ['/api/texture_recolour', '/api/texture_recolour'], edits

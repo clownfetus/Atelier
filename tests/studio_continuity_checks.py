@@ -319,6 +319,7 @@ def editing(context, url, report):
     expect(rail.locator('button:enabled:visible')).to_have_count(1)
     page.screenshot(path=str(report / 'next-apply.png'))
     apply.press('Enter')
+    page.get_by_role('button', name='Apply everywhere').click()
     expect(page.locator('#viewport-recolour-footer [role=status]')).to_have_text('Applied to project')
     expect(rail.locator('#workspace-review')).to_be_enabled()
     expect(rail.locator('button:enabled:visible')).to_have_count(1)

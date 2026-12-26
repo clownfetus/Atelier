@@ -169,6 +169,7 @@ const taskRail = createStudioTaskRail();
 let compactStudio;
 const recolour = createViewportRecolour({
   taskRail, label:name => materialLabel(name),
+  confirmImpact:texture => window.AtelierCostumeTextures.confirmImpact(texture, viewportProject, true),
   texturePaths:() => Object.values(matData).map(info => info.texture_roles?.basecolor).filter(Boolean),
   materials:name => matsByName[name] || [], baseline:name => baselineMaps.get(name), loader:texLoader,
   modelScope:() => generation,

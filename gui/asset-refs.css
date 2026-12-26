@@ -312,6 +312,11 @@
 button.ct-asset:hover { background: var(--bg3); border-color: var(--border); }
 .ct-section-note { margin: 0 0 6px; font-size: var(--studio-text-detail); }
 .ct-source { overflow-wrap: anywhere; }
+.ct-impact { display: grid; gap: 6px; grid-column: 1 / -1; min-width: 0; overflow-wrap: anywhere; }
+.ct-users { display: grid; gap: 6px; max-height: min(18vh, 148px); padding: 8px; overflow: auto;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--bg); }
+.ct-users code { font-size: var(--studio-text-detail); overflow-wrap: anywhere; }
+.ct-users:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .ct-reference { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
 .ct-reference .ct-asset { flex: 1; min-width: min(210px, 100%); cursor: default; }
 .ct-copy { margin: 4px 0; }
