@@ -92,6 +92,7 @@ def _workspace_theme(page, theme):
 
 
 def run_workspace_checks(context, url, report, checks):
+    from export_review_checks import synthetic_dependencies
     page = context.new_page()
     errors, texture_reads = [], []
     page.on('pageerror', lambda error: errors.append(str(error)))
@@ -147,6 +148,7 @@ def run_workspace_checks(context, url, report, checks):
         route.fulfill(json={'ok': True, 'deleted': 1})
     page.route('**/api/material_save', save)
     page.route('**/api/imported', lambda route: route.fulfill(json=imported))
+    synthetic_dependencies(page)
     page.route('**/api/material_changes?*', lambda route: route.fulfill(json={'ok': True, 'changes': [
         {'name': 'BaseTint', 'before': '#9999e6', 'after': '#9644cc'}, {'name': 'Trim', 'before': None, 'after': '#ffffff'}]}))
     page.route('**/api/delete_imported', delete)
@@ -490,6 +492,7 @@ def run_workspace_checks(context, url, report, checks):
         assert parse_qs(urlparse(conflict_request.value.url).query)['mod_name'] == ['Magik Midnight']
         assert export_request.value.post_data_json['mod_name'] == 'Magik Midnight'
         assert export_request.value.post_data_json['items'] == [body_edit['game_rel']]
+        assert export_request.value.post_data_json['dependency_check'] == 'd'*64
         checks.append('At 1024×768 the filename edited in Workspace review reaches both conflict checks and the build')
         overlay = page.locator('#export-review-overlay')
         overlay.get_by_role('button', name='Hide', exact=True).click()

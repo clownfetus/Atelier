@@ -6,6 +6,7 @@ MESH = 'Characters/1024/1024503/Meshes/SK_1024_1024503'
 
 
 def run_review_followup_checks(context, url, report, checks):
+    from export_review_checks import synthetic_dependencies
     from idle_selection_checks import run_idle_selection_checks
     run_idle_selection_checks(context, url, report, checks)
     tab = context.new_page()
@@ -112,6 +113,7 @@ def run_review_followup_checks(context, url, report, checks):
 
     tab = context.new_page()
     errors, builds, conflicts = [], [], []
+    synthetic_dependencies(tab)
     # Grid readiness precedes the startup tray response. Let that response
     # render before installing synthetic selected assets for the retry scenario.
     tab.add_init_script("window.reviewTrayReady=false;window.addEventListener('atelier:project-assets',()=>{window.reviewTrayReady=true;});")
@@ -157,7 +159,8 @@ def run_review_followup_checks(context, url, report, checks):
         tab.locator('#export-review-retry').click()
         tab.wait_for_function('document.getElementById("export-review-title").textContent.startsWith("Mod exported")')
         assert len(builds) == 2 and all(path == '/api/install_mod' for path, _ in builds), builds
-        assert builds[0][1] == builds[1][1] and len(builds[1][1]['items']) == 2, builds
+        assert builds[0][1] == builds[1][1] and sorted(builds[1][1]['items']) == [MESH, 'Fixture/T_Test'], builds
+        assert builds[0][1]['dependency_check'] == 'd'*64
         checks.append('Cancelling Skin Swapper overwrite then choosing Standard preserves the Standard endpoint and both selected assets on retry')
 
         tab.locator('#export-review-refresh').click()
@@ -172,6 +175,7 @@ def run_review_followup_checks(context, url, report, checks):
         tab.wait_for_function('document.getElementById("export-review-title").textContent.startsWith("Mod exported")')
         assert len(builds) == 4 and all(path == '/api/skin_swapper/build' for path, _ in builds[2:]), builds
         assert builds[2][1] == builds[3][1] and builds[3][1]['meshes'] == [{'game_rel': MESH}]
+        assert 'dependency_check' not in builds[2][1]
         checks.append('Skin Swapper retry retains its endpoint, author, skin name and mesh for automatic form detection')
         tab.screenshot(path=str(report / 'review-followup-retries.png'))
         assert not errors, errors
