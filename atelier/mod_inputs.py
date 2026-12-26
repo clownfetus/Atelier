@@ -117,7 +117,7 @@ def replacement_names(destination, names):
     return names
 
 
-def publish_mod(artifacts, destination, *, before_replace=None, install=False):
+def publish_mod(artifacts, destination, *, before_replace=None, verify_inputs=None, install=False):
     """Replace a reviewed mod as a set, including obsolete loose-PAK companions."""
     names = [os.path.basename(path) for path in artifacts]
     with publication_scope(destination, mod_targets=names if install else None):
@@ -134,6 +134,10 @@ def publish_mod(artifacts, destination, *, before_replace=None, install=False):
                 raise ValueError('The companion files changed. Review the filename again.')
 
         def verify_output():
+            # The destination preimage has just changed. Independent project
+            # dependencies must still match while the old files are recoverable.
+            if verify_inputs is not None:
+                verify_inputs()
             if set(replacement_names(destination, names)) != set(names):
                 raise ValueError('The companion files changed. Review the filename again.')
 

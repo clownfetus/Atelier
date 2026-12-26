@@ -1339,7 +1339,8 @@ def build_mod(mod_name, tex_items, mat_items, out_dir, force=True, curve_items=N
             selection.recheck()
             if _output_versions(out_dir, names) != destination:
                 raise ValueError('The export files changed. Review the filename again before exporting.')
-        result["artifacts"] = publish_mod(sources, out_dir, before_replace=verify)
+        result["artifacts"] = publish_mod(sources, out_dir, before_replace=verify,
+                                          verify_inputs=selection.recheck)
         if private_output:
             result['dependency_check'] = selection.check
         result["pak"] = os.path.join(os.path.abspath(out_dir), os.path.basename(result["pak"]))
