@@ -9,7 +9,8 @@ import test_private_texture as fixture
 import test_costume_components as components
 with patch.dict(os.environ):
     import test_texture_review_safety as direct
-from atelier.handlers import texture_recolour
+    import test_asset_publication_review as publication
+from atelier.handlers import material_pairing, texture_recolour
 from atelier import added_assets, asset_evidence, config, private_texture, storage
 
 
@@ -169,6 +170,35 @@ class PrivateActor(unittest.TestCase):
         self.assertEqual(fixture.texture.review_export(selection)['action'], 'allow')
         self.share_actor()
         self.assertEqual(fixture.texture.review_export(selection)['action'], 'block')
+
+
+class DuplicateMaterial(unittest.TestCase):
+    """Two ordinary saves for one package disagree about its current values."""
+
+    def check_ambiguous(self, path):
+        case = publication.MaterialPublication()
+        self.addCleanup(case.doCleanups)
+        case.setUp()
+        nested = case.case.project / (path + '.json')
+        nested.parent.mkdir(parents=True, exist_ok=True)
+        nested.write_bytes(json.dumps(publication.document(path)).encode())
+        flat = case.case.project / nested.name
+        flat.write_bytes(json.dumps(publication.document(path, (.1, .9, .8, 0))).encode())
+        self.assertEqual(Path(config.project_base_legacy(path) + '.json'), flat)
+        self.assertNotEqual(flat.read_bytes(), nested.read_bytes())
+        export = fixture.texture.review_export([path])
+        self.assertTrue(any(issue['code'] == 'ambiguous_edit' for issue in export['issues']))
+        review = material_pairing.review(publication._SRC, case.edit['colors'], {})
+        self.assertEqual(review['action'], 'block', 'Pairing accepted files that the exporter rejects')
+        self.assertFalse(review.get('preselect'))
+        self.assertFalse(review.get('review_id'))
+        self.assertEqual(material_pairing.check(publication._SRC)['action'], 'block')
+
+    def test_dual_gameplay_layout_cannot_offer_a_pair(self):
+        self.check_ambiguous(publication._SRC)
+
+    def test_dual_lobby_layout_cannot_offer_a_pair(self):
+        self.check_ambiguous(publication._DST)
 
 
 if __name__ == '__main__':
