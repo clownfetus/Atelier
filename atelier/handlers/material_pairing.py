@@ -406,14 +406,24 @@ class _Proof:
     stock_lobby: dict
 
 
-def _inspect(source, hint):
+def _matches_coverage(binding, cell):
+    return (binding.mesh == cell['mesh'] and binding.slot == cell['slot'] and binding.kind == cell['kind']
+            and type(cell['slotIndex']) is int and binding.slot_index == cell['slotIndex']
+            and binding.material == cell['gameRel'] and cell.get('shape') in (None, binding.shape))
+
+
+def _inspect(source, hint, *, stock=None, cells=None):
     epoch = _epoch
     skin = _costume(source)
-    generation = asset_evidence.generation()
-    stock = asset_evidence.snapshot(skin, _FORMS, generation=generation)
+    generation = asset_evidence.generation() if stock is None else stock.generation
+    if stock is None:
+        stock = asset_evidence.snapshot(skin, _FORMS, generation=generation)
     if stock.generation != generation or stock.skin_id != skin:
         raise _Blocked('stale', _STALE, _REFRESH)
     rows = _surface(stock, source, hint)
+    if cells and not all(_matches_coverage(row, cell) for row, cell in zip(rows, cells, strict=True)):
+        raise _Blocked('stale_slot', 'The project slots differ from the installed surfaces.',
+                       'Reopen the original model and check the visible sections.')
     revision = _revision(rows)
     context = _authority(stock, rows, hint)
     if context.issues:
@@ -605,11 +615,35 @@ def review(game_rel, colors, scalars, *, selection=None, previous=None):
         return _public(PairDecision('block', 'unavailable', _INVALID, recovery=_REFRESH))
 
 
-def check(game_rel, *, selection=None):
+def _saved_fields(proof):
+    """Report the scope of a saved edit. A single-form export remains valid."""
+    stock = material_rebuild.parameter_values(json.loads(proof.originals[0])['Exports'][0])
+    unsupported = []
+    for key, saved in proof.gameplay.items():
+        if key == _TINT:
+            if not _same(saved[3], stock[key][3]):
+                unsupported.append('BaseTint.A')
+        elif not _same(saved, stock[key]):
+            unsupported.append(key[1])
+    if unsupported:
+        fields = ', '.join(sorted(set(unsupported)))
+        return PairDecision('review', 'saved_fields', f'Gameplay has changes outside paired RGB edits: {fields}.',
+                            proof.rows[1].material, 'Keep this form alone or check both materials separately.')
+    conflicts = ['BaseTint.' + 'RGB'[i] for i in range(3)
+                 if not _same(stock[_TINT][i], proof.gameplay[_TINT][i])
+                 and not _same(proof.stock_lobby[_TINT][i], proof.lobby[_TINT][i])
+                 and not _same(proof.gameplay[_TINT][i], proof.lobby[_TINT][i])]
+    if conflicts:
+        return PairDecision('review', 'conflict', 'Separate saved colours differ in ' + ', '.join(conflicts) + '.',
+                            proof.rows[1].material, 'Check the saved colours or keep the forms separate.')
+
+
+def check(game_rel, *, stock=None, cells=None):
     """Describe a surface for inspection or coverage without granting write access."""
     try:
-        proof = _inspect(game_rel, _selection(game_rel, selection))
-        outcome = _describe(proof, _proposal(proof, {}, {}))
+        proof = _inspect(game_rel, _selection(game_rel, None), stock=stock, cells=cells)
+        saved = _saved_fields(proof) if cells else None
+        outcome = _public(saved) if saved else _describe(proof, _proposal(proof, {}, {}))
     except _Blocked as error:
         outcome = _public(error.decision)
     except _READ_ERRORS:

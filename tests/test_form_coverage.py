@@ -1,7 +1,10 @@
 """Form matching uses exact slot identity. Read failures are never missing counterparts."""
 import sys
+import json
+import tempfile
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from atelier.handlers.form_coverage import compare, coverage
 
@@ -70,6 +73,76 @@ class Coverage(unittest.TestCase):
         for skin in (None, 1234567, '1234567/', '1234'):
             with self.assertRaises(ValueError):
                 coverage(skin)
+
+
+class PairCoverage(unittest.TestCase):
+    def setUp(self):
+        from atelier import config
+        from material_pair_fixture import StockPair
+        from test_asset_contract import _SRC, _DST, _SKIN
+        self.skin, self.game, self.lobby = _SKIN, _SRC, _DST
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(config.project_context(str(self.root)))
+        self.pair = self.enterContext(StockPair())
+        a, b = self.pair.stock.bindings
+
+        def side(row):
+            return form(mesh=row.mesh, slot=row.slot, slotIndex=row.slot_index, material=row.material,
+                        shape=row.shape if row.form == 'lobby' else None)
+
+        self.sides = [side(a), side(b)]
+        self.enterContext(patch('atelier.handlers.costume_textures.find',
+                                side_effect=lambda _, side, **kw: self.sides[side == 'lobby']))
+        self.enterContext(patch('atelier.web.browse.all_imported', return_value=[
+            dict(game_rel=self.game, file_type='material'), dict(game_rel='Other/Texture', file_type='texture')]))
+        self.file = self.root / (self.game + '.json')
+        self.file.parent.mkdir(parents=True)
+        self.file.write_text(json.dumps(self.pair.documents[self.game]), encoding='utf-8')
+
+    def test_coverage_agrees_with_editor_and_keeps_untouched_lobby_and_unmatched_paths(self):
+        from atelier.handlers import material_pairing
+        result = coverage(self.skin)
+        self.assertEqual(result['unmatched'], ['Other/Texture'])
+        [row] = result['rows']
+        self.assertEqual(row['status'], 'separate')
+        self.assertFalse(row['lobby'][0]['edited'])
+        decision = row['pair_decision']
+        self.assertNotIn('review_id', decision)
+        self.assertFalse((self.root / (self.lobby + '.json')).exists())
+        self.assertEqual((decision['action'], decision['target']), ('allow', self.lobby))
+        review = material_pairing.review(self.game, {}, {})
+        self.assertEqual((decision['target'], decision['code']), (review['target'], review['code']))
+        self.assertEqual(self.pair.read.call_count, 2)
+
+    def test_stale_or_positional_row_never_identifies_a_write_partner(self):
+        slot = self.sides[1]['slots'][0]
+        slot['slotIndex'] = 8
+        [row] = coverage(self.skin)['rows']
+        self.assertEqual((row['status'], row['pair_decision']['action']), ('unknown', 'block'))
+        slot.update(slot='Elsewhere', slotIndex=3, material=self.game.replace('Materials/', 'Materials/Lobby/'))
+        [row] = coverage(self.skin)['rows']
+        self.assertEqual((row['status'], row['pair_decision']['action']), ('unknown', 'block'))
+        self.assertFalse(row['pair_decision']['target'])
+
+    def test_partial_and_missing_are_separate_and_do_not_start_stock_inspection(self):
+        self.sides[1]['slots'] = []
+        for partial, status in ((True, 'unknown'), (False, 'missing')):
+            self.sides[1]['partial'] = partial
+            result = coverage(self.skin)
+            [row] = result['rows']
+            self.assertEqual(row['status'], status)
+            self.assertEqual(row['pair_decision']['action'], 'block')
+            self.assertEqual(result['partial'], ['lobby'] if partial else [])
+        self.assertFalse(self.pair.snapshot.called)
+
+    def test_incompatible_saved_controls_are_named_without_demanding_a_lobby_edit(self):
+        from material_pair_fixture import document
+        self.file.write_text(json.dumps(document(self.game, scalar=.2)), encoding='utf-8')
+        [row] = coverage(self.skin)['rows']
+        decision = row['pair_decision']
+        self.assertNotEqual(decision['action'], 'allow')
+        self.assertIn('Speed', decision['reason'])
+        self.assertEqual(row['status'], 'separate')
 
 
 if __name__ == '__main__':
