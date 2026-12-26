@@ -6,7 +6,7 @@ registerHooks({resolve(name, context, nextResolve) {
     ? {url:pathToFileURL('./gui/vendor/three/three.module.min.js').href, shortCircuit:true}
     : nextResolve(name, context);
 }});
-const {stockHairRows, donorPaths, selectionAfterSwap, confirmHairEdit} = await import('../gui/viewport-hair.js');
+const {stockHairRows, donorPaths, selectionAfterSwap, confirmHairEdit, hairColourScope} = await import('../gui/viewport-hair.js');
 const mesh = 'Characters/1000/1000001/Meshes/SK_Example';
 const retained = {mesh_game_rel:mesh, slot_index:7, slot_name:'MI_Hair_02', mapping_via:'imports',
   game_rel:'Characters/1000/1000001/Materials/MI_Hair_02'};
@@ -46,6 +46,14 @@ assert.equal(selectionAfterSwap({...data,another:{...fringe,slot_name:'MI_Hair_0
 assert.deepEqual(donorPaths(data,[outfit,fringe,other]),[fringe.game_rel]);
 assert.deepEqual(donorPaths(data,[{game_rel:cut.game_rel},outfit]),[cut.game_rel]);
 assert.deepEqual(donorPaths(data,[retained,outfit]),[]);
+const withMap = info => ({...info,texture_roles:{basecolor:'Fixture/T_Hair'}});
+const dyed = withMap(fringe);
+assert.equal(hairColourScope(dyed,[withMap(cut)]),'texture');
+assert.equal(hairColourScope(dyed,[withMap({...cut,game_rel:fringe.game_rel})]),'material');
+assert.equal(hairColourScope(dyed,[withMap({...cut,mesh_game_rel:'different'})]),null);
+assert.equal(hairColourScope(dyed,[withMap({...cut,texture_urls:{basecolor:'/api/custom'}})]),null);
+assert.equal(hairColourScope(dyed,[outfit,other,cut]),null);
+assert.equal(hairColourScope(dyed,[dyed]),null);
 const notices = [];
 globalThis.window = {AtelierDialog:{confirm:async opts=>{ notices.push(opts); return false; }}};
 assert.equal(await confirmHairEdit([cut.game_rel,fringe.game_rel]),false);

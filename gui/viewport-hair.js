@@ -1,4 +1,4 @@
-import {isHairSlot} from './viewport-materials.js';
+import {isHairSlot, previewTextureUrl, textureRoles} from './viewport-materials.js';
 
 const hair = info => info.hair_swap || isHairSlot(info) ||
   (/^MI_\d+_Highpoly$/i.test(info.slot_name) && isHairSlot({game_rel:info.game_rel}));
@@ -47,6 +47,16 @@ export function selectionAfterSwap(data, previous) {
 export function donorPaths(data, targets) {
   const shared = new Set(Object.values(data).filter(info=>info.hair_swap && info.game_rel).map(info=>info.game_rel));
   return [...new Set(targets.map(target=>target?.game_rel).filter(path=>shared.has(path)))];
+}
+
+// A shared image and a shared material have different editing consequences.
+// A project substitution does not use the original image for that parameter.
+export function hairColourScope(info, rows) {
+  const others = rows.filter(row => row !== info && row.mesh_game_rel === info.mesh_game_rel && hair(row));
+  if (info.game_rel && others.some(row=>row.game_rel === info.game_rel)) return 'material';
+  const path = textureRoles(info).basecolor;
+  const usesImage = row => path && !previewTextureUrl(row, 'basecolor', path) && textureRoles(row).basecolor === path;
+  return usesImage(info) && others.some(usesImage) ? 'texture' : null;
 }
 
 export async function confirmHairEdit(paths, owner) {

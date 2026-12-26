@@ -9,7 +9,7 @@ import { studioEnvironment, studioRoom } from './studio-environment.js';
 import './viewport-skinning.js';
 import { createPreviewGltfLoader } from './viewport-preview-gltf.js';
 import { presentationClock } from './viewport-preparation.js';
-import { confirmHairEdit, donorPaths, selectionAfterSwap } from './viewport-hair.js';
+import { confirmHairEdit, donorPaths, hairColourScope, selectionAfterSwap } from './viewport-hair.js';
 import { createViewportInspection } from './viewport-inspection.js';
 import { createSurfaceDetail, optionalSurfaceMaps } from './viewport-detail.js';
 import { createViewportIsolation } from './viewport-isolation.js';
@@ -2677,7 +2677,10 @@ function buildMaterialInspector(names = Object.keys(matData)) {
   if (donorPaths(matData, [info]).length) {
     const hint = document.createElement('p');
     hint.className = 'vp-inspector-hint vp-hair-source';
-    hint.textContent = 'Editing this material or its textures also affects the donor costume and any other swaps that use them. ';
+    const scope = hairColourScope(info, Object.values(matData));
+    const reach = scope === 'material' ? 'Several hair layers use this material. Their colours change together. '
+      : scope === 'texture' ? 'Other hair layers use the same image. For a separate tint, use a material colour if available. ' : '';
+    hint.textContent = reach + 'Edits also affect the donor costume and other swaps that use these files. ';
     const path = document.createElement('code');
     path.textContent = gameRel;
     hint.append(path);
