@@ -16,7 +16,7 @@ import { createViewportAnimation } from './viewport-animation.js';
 import { staticAssetAngles } from './viewport-asset-angles.js';
 import { createViewportFloor, paintNorthScan } from './viewport-effects.js';
 import { galleryShade, studioHighlights } from './viewport-gallery.js';
-import { textureRoles, cosmicSurface, capeLiningSlot, characterSurfaceDetails, eyePreviewSize, applyPreviewOrm, discardParallelTangents, addLunaEyeAtlasUV, repairCollapsedPreviewNormals, addArcanaForearmWeights, applyYggrootGemColours, loadYggrootRuneAtlas, paintedCrystalDiffuse, previewPaintTint, previewOpacityMap, translucentPreview, previewEffects, translucentTextureSlot, applyEyeOverlay, hairShadowSources, isHairSlot, hasShadowUV, preparePreviewTexture, applySurface, usesTorchHeat, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
+import { textureRoles, previewBaseIdx, previewTextureUrl, capeLiningSlot, characterSurfaceDetails, eyePreviewSize, applyPreviewOrm, discardParallelTangents, addLunaEyeAtlasUV, repairCollapsedPreviewNormals, addArcanaForearmWeights, applyYggrootGemColours, loadYggrootRuneAtlas, previewPaintTint, previewOpacityMap, translucentPreview, previewEffects, translucentTextureSlot, applyEyeOverlay, hairShadowSources, isHairSlot, hasShadowUV, preparePreviewTexture, applySurface, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
 import { loadWarlockStar } from './viewport-warlock.js';
 import { loadStrangeWristRings } from './viewport-strange.js';
 import { loadTorchFlames } from './viewport-torch.js';
@@ -449,57 +449,6 @@ function hexToLin(hex) {
     return value<=0 ? 0 : (-b+Math.sqrt(b*b+4*a*value*.14))/(2*a);
   };
   return [c.r,c.g,c.b].map(inverseAces);
-}
-
-function pickBaseIdx(colors, explicitOnly = false) {
-  if (!colors || !colors.length) return -1;
-  const score = n => {
-    n = (n || '').toLowerCase();
-    // Effects and back-face inputs can be labelled as tints but do not colour the whole surface.
-    if (/emissive|glow|spec|rim|fresnel|subsurf|sss|ambient|shadow|cube[ _-]?map|reflection|_ao\b/.test(n)
-        || /(?:^|[ _-])halo(?:[ _-]|colou?r|tint|$)/.test(n)
-        || /^v?fx[ _-]|^back[ _-]?base[ _-]?(?:color|tint)$/.test(n)) return -10;
-    // A global tint takes precedence over colours for a named material effect,
-    // e.g. Venom's VenousGrowthBaseColor must not replace its white BaseTint.
-    if (/^(?:base[ _-]?(?:color|tint)|albedo|diffuse)(?:[ _-]?color)?$/.test(n)) return 8;
-    if (explicitOnly) return -10;
-    if (/base.?color|albedo|diffuse/.test(n)) return 6;
-    if (/main.?color|body.?color|skin.?color/.test(n)) return 5;
-    if (/^color$|_color\b|tint/.test(n)) return 4;
-    if (/color/.test(n)) return 2;
-    return 0;
-  };
-  let bi = 0, bs = score(colors[0].name);
-  for (let i = 1; i < colors.length; i++) { const s = score(colors[i].name); if (s > bs) { bs = s; bi = i; } }
-  return bs >= 4 ? bi : -1;   // only tint from a genuine base/tint/color param; else leave the map/grey
-}
-
-function previewBaseIdx(info, colors = info.colors) {
-  const master = info.surface?.shader_master || info.surface?.parent || '';
-  if (/^M_1027301_Gem$/i.test(master)) return (colors || []).findIndex(row => /^Gra_DownColor$/i.test(row.name));
-  // Base_Color belongs to the Torch's heat layer. BaseTint controls the paint.
-  const chronalHair = /^M_1017001_(?:Hair|Translucent)$/i.test(master) &&
-    /^Characters\/1017\/(101700[245])\/Materials\/MI_\1_Hair_0[12]$/i.test(info.game_rel);
-  if (usesTorchHeat(master, info.game_rel) || chronalHair) return (colors || []).findIndex(row => /^BaseTint$/i.test(row.name));
-  // Iron Fist's stars and Reed's defence colour belong to their ability effects.
-  if (/^M_(?:1052_(?:Body|Cape)|1040001_Body)$/i.test(master)) return pickBaseIdx(colors, true);
-  const cosmic = cosmicSurface(info);
-  if (cosmic && cosmic.baseParam !== 'bgtex') return (colors || []).findIndex(row => /^color[_ ]*overlay$/i.test(row.name));
-  // Hellfire Protocol's painted crystal and skin already have the standing
-  // palette. Its purple BaseColor_High is part of the crystal effect.
-  const paintedHellfire = /^Characters\/1053\/1053300\/Materials\/(?:Lobby\/)?MI_1053300_(?:Body|Equip)_01$/i.test(info.game_rel);
-  return pickBaseIdx(colors, paintedHellfire);
-}
-
-function previewTextureUrl(info, role, path, param) {
-  const url = info.texture_roles?.[role] === path && info.texture_urls?.[role];
-  if (url || !info.texture_sources?.length) return url || undefined;
-  const cosmic = cosmicSurface(info);
-  param ||= role === 'basecolor' && (translucentPreview(info)?.crystalMask || paintedCrystalDiffuse(info)) ? 'diffusetex'
-    : role === 'basecolor' && path === cosmic?.base ? cosmic?.baseParam
-    : role === 'emissive' && path === cosmic?.galaxy ? 'xktex2' : null;
-  return param ? info.texture_sources.find(source => source.custom
-    && source.slot.toLowerCase().replace(/[^a-z0-9]/g, '') === param)?.url : undefined;
 }
 
 function translucentTextures(info) {

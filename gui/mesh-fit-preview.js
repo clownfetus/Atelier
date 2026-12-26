@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { emittedSlot, prepareHairFit } from './mesh-fit-hair.js';
+import { hasShadowUV } from './viewport-materials.js';
 import { authoredMeshClip } from './viewport-animation.js';
 import { fitRigAnchors, mountFitEvidence } from './mesh-fit-evidence.js';
 
-export async function showMeshFit({ host, scrub, readout, motion, rest, project, path, token, signal, preserved, materials = [], focusHair = false, rigProof }) {
+export async function showMeshFit({ host, scrub, readout, motion, rest, project, path, token, signal, preserved, materials = [], focusHair = false, hairMaterials, rigProof }) {
   const loader = new GLTFLoader();
   loader.setRequestHeader({'X-Atelier-Project':encodeURIComponent(project)});
   const renderer = new THREE.WebGLRenderer({antialias:true});
@@ -25,7 +27,9 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
     donorSurfaces.set(row.slot,new THREE.MeshStandardMaterial({color:0x98adeb,roughness:.85,side:THREE.DoubleSide}));
   }
   let disposed = false, roots = [], scenes = [], mixers = [], observer, duration = 0, proofPose = null, clips = [], evidence;
+  let colours;
   const previews = [];
+  const rimShell = new THREE.MeshBasicMaterial({visible:false});
   const suffix = '?original=1&game_rel='+encodeURIComponent(path);
   let lastWidth=0,lastHeight=0;
   const draw = () => {
@@ -47,7 +51,7 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
     root.traverse(node=>{
       for(const resource of [node.geometry,node.skeleton,...[].concat(node.material || [])]){
         if(!resource || seen.has(resource))continue;
-        if(resource===clay || resource===retained || Array.from(donorSurfaces.values()).includes(resource))continue;
+        if(resource===clay || resource===retained || resource===rimShell || Array.from(donorSurfaces.values()).includes(resource))continue;
         seen.add(resource);
         if(resource.isMaterial)for(const value of Object.values(resource)){if(value?.isTexture && !seen.has(value)){seen.add(value);value.dispose();}}
         resource.dispose?.();
@@ -59,7 +63,12 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
     disposed=true;observer?.disconnect();evidence?.dispose();controls.dispose();renderer.dispose();renderer.forceContextLoss();
     for(const mixer of mixers){mixer.stopAllAction();mixer.uncacheRoot(mixer.getRoot());}
     roots.forEach(free);clay.dispose();retained.dispose();
-    for(const surface of donorSurfaces.values()){ surface.map?.dispose();surface.dispose(); }
+    colours?.dispose();
+    rimShell.dispose();
+    for(const surface of donorSurfaces.values()){
+      if (!focusHair) surface.map?.dispose();
+      surface.dispose();
+    }
     renderer.domElement.remove();
     scrub.oninput=null;rest.onclick=null;
   }
@@ -84,7 +93,7 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
     evidence?.poseChanged();draw();
   }
   try{
-    for(const row of materials){
+    if (!focusHair) for(const row of materials){
       if(!row.texture)continue;
       const url='/api/texture_png?original=1&max_dim=512&game_rel='+encodeURIComponent(row.texture);
       new THREE.TextureLoader().loadAsync(url).then(texture=>{
@@ -103,13 +112,23 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
     const bounds=new THREE.Box3();
     scenes=roots.map((root,index)=>{
       const sourceMaterials=new Set();
-      const surface=material=>{
-        if(!material)return clay;
+      const surface = (material, geometry) => {
+        if (!material) return clay;
         sourceMaterials.add(material);
-        return index===1?(donorSurfaces.get(material.name) || (kept.has(material.name.toLowerCase())?retained:clay)):clay;
+        const name = focusHair ? emittedSlot(previews[index], material) : material.name;
+        const donor = index === 1 && donorSurfaces.get(name);
+        if (donor) {
+          if (focusHair) donor.userData.hasShadowUV = donor.userData.hasShadowUV !== false && hasShadowUV(geometry);
+          return donor;
+        }
+        // Leave the Unreal outline shell off the face, as in Model Studio.
+        if (focusHair && /^(?:SK_\w+_Lobby_Rim_)?MI_Rim1?$/i.test(name)) return rimShell;
+        return index === 1 && kept.has(name?.toLowerCase()) ? retained : clay;
       };
-      root.traverse(node=>{
-        if(node.isMesh)node.material=Array.isArray(node.material)?node.material.map(surface):surface(node.material);
+      root.traverse(node => {
+        if (!node.isMesh) return;
+        const mapped = material => surface(material, node.geometry);
+        node.material = Array.isArray(node.material) ? node.material.map(mapped) : mapped(node.material);
       });
       const textures=new Set();
       for(const material of sourceMaterials){
@@ -131,6 +150,11 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
         if (node.isMesh && surfaces.has(node.material)) hair.expandByObject(node,true);
       });
       if (!hair.isEmpty() && hair.getSize(new THREE.Vector3()).length()>0) bounds.copy(hair).expandByScalar(.075);
+      if ([...surfaces].some(material => material.userData.hasShadowUV === undefined)) {
+        throw Error('A selected hair layer is missing from the fitted model.');
+      }
+      colours = await prepareHairFit({surfaces:donorSurfaces, materials:hairMaterials, path, project, signal, renderer});
+      if (disposed) { colours.dispose(); return; }
     }
     bounds.getCenter(controls.target);
     const size=bounds.getSize(new THREE.Vector3()).length();
@@ -141,7 +165,7 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
       getTime:()=>proofPose,setTime,setRest,draw});
     observer=new ResizeObserver(draw);observer.observe(host);draw();
     motion.textContent='Motion: looking for the lobby idle…';
-    const fetchJson=(url,options={})=>atelierFetch(url,{...options,project,signal}).then(r=>r.json());
+    const fetchJson=(url,options={})=>atelierFetch(url,{...options,signal},project).then(r=>r.json());
     const bound=await fetchJson('/api/idle_animations?game_rel='+encodeURIComponent(path))
       .then(async list=>{
         if(!list.ok)return false;
@@ -185,7 +209,7 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
       return handoff.samplePixels(source,{rect:{left:r.left+r.width/2,top:r.top,width:r.width/2,height:r.height},
         crop:[half,0,half,source.height]});
     };
-    return {dispose, motionAvailable:bound, snapshot};
+    return {dispose, motionAvailable:bound, snapshot, colours};
   }catch(error){
     dispose();
     if(signal.aborted)return;

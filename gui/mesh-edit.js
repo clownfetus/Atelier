@@ -9,8 +9,8 @@
   let hair, hairStatus, donorList, previewHair, hairRequest, donorProject, hairSummary, retryParts, previewOther, retryHair;
   const hairParts=new WeakMap();
   const postJSON=(url, body, project)=>atelierFetch(url,{
-    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),project
-  }).then(response=>response.json());
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
+  }, project).then(response=>response.json());
   function resetProof(discard=true){
     const old=fit;fit=null;proofRequest?.abort();proofRequest=null;
     proofPanel.hidden=acceptFit.hidden=blenderFit.hidden=discardFit.hidden=true;
@@ -117,7 +117,7 @@
       mountHairParts(active,info,result.donor);
     }
     else AtelierMeshSlotReview.mount(slotReview,info,options,{
-      search:query=>atelierFetch('/api/material_sources?q='+encodeURIComponent(query),{project}).then(r=>r.json()),
+      search:query=>atelierFetch('/api/material_sources?q='+encodeURIComponent(query),{},project).then(r=>r.json()),
       preview:choices=>replace(active.files,choices,active),
       onDirty:dirty=>{
         if(fit!==active)return;
@@ -131,22 +131,31 @@
       }
     });
     if(info.preserved_parts?.length&&!active.hair)fitStatus.textContent+=' Kept '+info.preserved_parts.length+' original parts (shown in teal).';
-    if(active.hair)materialStatus.textContent='Teal marks unchanged parts. Check shading and physics in game.';
+    if(active.hair)materialStatus.textContent='Loading hair colours and masks…';
     proofPanel.querySelector('h3').focus();
     try{
       const {showMeshFit}=await import('/static/mesh-fit-preview.js');
       if(fit!==active || request.signal.aborted)return;
-      const result=await showMeshFit({
+      const comparison=await showMeshFit({
         host:proofHost,scrub,readout:scrubTime,motion:motionStatus,rest,project,path:target.game_rel,
         token:active.token,signal:request.signal,focusHair:active.hair,preserved:info.preserved_parts || [],materials:info.material_previews || [],
+        hairMaterials:result.hair_materials,
         rigProof:{skeleton_preserved:info.skeleton_preserved,rig_bones:info.rig_bones}
       });
-      if(fit!==active || !result)return;
-      active.ready=true;active.snapshot=result.snapshot;
+      if(fit!==active || !comparison)return;
+      if (active.hair) {
+        const {painted, total, partial} = comparison.colours || {painted:0, total:0, partial:0};
+        const coverage = painted ? 'Colour shown on ' + painted + ' of ' + total + (total === 1 ? ' layer.' : ' layers.')
+          : 'Geometry only. Hair colours unavailable.';
+        const missing = painted < total ? ' Blue shows shape only.' : '';
+        const detail = partial ? ' Some shading maps are unavailable.' : '';
+        materialStatus.textContent = coverage + missing + detail + ' Teal marks unchanged parts. Check shading and physics in game.';
+      }
+      active.ready=true;active.snapshot=comparison.snapshot;
       stage(active.dirty?'select':'ready');confirmFit.disabled=active.hair && active.dirty;
       confirmFit.nextElementSibling.textContent=active.hair
         ? 'I checked the fit against the face and shoulders.'
-        : result.motionAvailable
+        : comparison.motionAvailable
         ? 'I checked the replacement in motion.'
         : 'I checked the rest pose and understand motion was not checked.';
     }catch(error){
@@ -296,6 +305,14 @@
     donorList.disabled=busy || !donorList.options.length || donorProject!==atelierProject();
     previewHair.textContent=donorList.value==='auto'?'Find a fit':'Preview hair';
   }
+  function hairSelection(parts) {
+    if (!parts?.length) return '';
+    const labels = [];
+    if (parts.some(part=>part.startsWith('hair-'))) labels.push('Main hair');
+    if (parts.includes('strands')) labels.push('Fine strands');
+    if (parts.includes('outline')) labels.push('Hair outline');
+    return labels.length === 1 ? labels[0] + ' only' : labels.join(' + ');
+  }
   async function loadHair(preferred=null,parts=null){
     if(hair.hidden || !hair.open || !overlay.classList.contains('active') || busy)return;
     const project=atelierProject(),target=item.game_rel;
@@ -343,8 +360,8 @@
         showStatus('Preview a style before saving it to the Mod tray.');
       }
       for(const row of result.candidates){
-        const detail=row.game_rel===preferred && parts?' · Selected parts':' · Main hair only';
-        const option=new Option(row.label+(row.parts?detail:''),row.game_rel);
+        const detail = hairSelection(row.parts);
+        const option = new Option(detail ? row.label + ' · ' + detail : row.label, row.game_rel);
         if(row.parts)hairParts.set(option,row.parts);
         donorList.append(option);
       }
@@ -410,7 +427,7 @@
     (target.kind==='weapon'?weaponList:bodyList).append(targetButton(target));
     if(!skin)return;
     try{
-      const response=await atelierFetch('/api/skin_meshes?skin_id='+encodeURIComponent(skin),{signal:targetRequest.signal,project});
+      const response=await atelierFetch('/api/skin_meshes?skin_id='+encodeURIComponent(skin),{signal:targetRequest.signal},project);
       if(!response.ok)throw Error('Could not load weapons');
       const meshes=await response.json();if(!Array.isArray(meshes))throw Error('Could not load weapons');
       if(generation!==targetGeneration||project!==atelierProject()||!overlay.classList.contains('active'))return;

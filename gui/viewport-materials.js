@@ -625,6 +625,57 @@ const squirrelTailColours = {
   '1032306': {slots: /Equip_0[56]/i, gain: [1.22, 1.12, 1.16]},
 };
 
+export function pickBaseIdx(colors, explicitOnly = false) {
+  if (!colors || !colors.length) return -1;
+  const score = n => {
+    n = (n || '').toLowerCase();
+    // Effects and back-face inputs can be labelled as tints but do not colour the whole surface.
+    if (/emissive|glow|spec|rim|fresnel|subsurf|sss|ambient|shadow|cube[ _-]?map|reflection|_ao\b/.test(n)
+        || /(?:^|[ _-])halo(?:[ _-]|colou?r|tint|$)/.test(n)
+        || /^v?fx[ _-]|^back[ _-]?base[ _-]?(?:color|tint)$/.test(n)) return -10;
+    // A global tint takes precedence over colours for a named material effect,
+    // e.g. Venom's VenousGrowthBaseColor must not replace its white BaseTint.
+    if (/^(?:base[ _-]?(?:color|tint)|albedo|diffuse)(?:[ _-]?color)?$/.test(n)) return 8;
+    if (explicitOnly) return -10;
+    if (/base.?color|albedo|diffuse/.test(n)) return 6;
+    if (/main.?color|body.?color|skin.?color/.test(n)) return 5;
+    if (/^color$|_color\b|tint/.test(n)) return 4;
+    if (/color/.test(n)) return 2;
+    return 0;
+  };
+  let bi = 0, bs = score(colors[0].name);
+  for (let i = 1; i < colors.length; i++) { const s = score(colors[i].name); if (s > bs) { bs = s; bi = i; } }
+  return bs >= 4 ? bi : -1;   // only tint from a genuine base/tint/color param; else leave the map/grey
+}
+
+export function previewBaseIdx(info, colors = info.colors) {
+  const master = info.surface?.shader_master || info.surface?.parent || '';
+  if (/^M_1027301_Gem$/i.test(master)) return (colors || []).findIndex(row => /^Gra_DownColor$/i.test(row.name));
+  // Base_Color belongs to the Torch's heat layer. BaseTint controls the paint.
+  const chronalHair = /^M_1017001_(?:Hair|Translucent)$/i.test(master) &&
+    /^Characters\/1017\/(101700[245])\/Materials\/MI_\1_Hair_0[12]$/i.test(info.game_rel);
+  if (usesTorchHeat(master, info.game_rel) || chronalHair) return (colors || []).findIndex(row => /^BaseTint$/i.test(row.name));
+  // Iron Fist's stars and Reed's defence colour belong to their ability effects.
+  if (/^M_(?:1052_(?:Body|Cape)|1040001_Body)$/i.test(master)) return pickBaseIdx(colors, true);
+  const cosmic = cosmicSurface(info);
+  if (cosmic && cosmic.baseParam !== 'bgtex') return (colors || []).findIndex(row => /^color[_ ]*overlay$/i.test(row.name));
+  // Hellfire Protocol's painted crystal and skin already have the standing
+  // palette. Its purple BaseColor_High is part of the crystal effect.
+  const paintedHellfire = /^Characters\/1053\/1053300\/Materials\/(?:Lobby\/)?MI_1053300_(?:Body|Equip)_01$/i.test(info.game_rel);
+  return pickBaseIdx(colors, paintedHellfire);
+}
+
+export function previewTextureUrl(info, role, path, param) {
+  const url = info.texture_roles?.[role] === path && info.texture_urls?.[role];
+  if (url || !info.texture_sources?.length) return url || undefined;
+  const cosmic = cosmicSurface(info);
+  param ||= role === 'basecolor' && (translucentPreview(info)?.crystalMask || paintedCrystalDiffuse(info)) ? 'diffusetex'
+    : role === 'basecolor' && path === cosmic?.base ? cosmic?.baseParam
+    : role === 'emissive' && path === cosmic?.galaxy ? 'xktex2' : null;
+  return param ? info.texture_sources.find(source => source.custom
+    && source.slot.toLowerCase().replace(/[^a-z0-9]/g, '') === param)?.url : undefined;
+}
+
 export function previewPaintTint(info, rgba) {
   if (maskedCrystalPaint(info)) {
     // A live edit supplies RGB and an original read can supply RGBA. Keep
@@ -1165,8 +1216,13 @@ export function textureRoles(info) {
   const entries = Object.entries(info.textures || {});
   const master = info.surface?.shader_master || info.surface?.parent || '';
   const hair = usesHairMaster(info);
+  // Original carries raw parameters, so keep the same order as the named
+  // roles supplied for Edited, including a hair DiffuseTex before its parent.
+  const hairDiffuse = (hair || isHairSlot(info)) &&
+    entries.filter(([name,path]) => path && canonical(name) === 'diffusetex').length === 1;
   for (const [name,path] of entries) {
     const canon = canonical(name);
+    if (hairDiffuse && canon === 'diffusetex' && !roles.basecolor) roles.basecolor = path;
     for (const [role,names] of Object.entries(aliases)) if (!roles[role] && names.includes(canon)) roles[role]=path;
   }
   if (usesTransCrystal(info)) {
@@ -1209,9 +1265,18 @@ export function hairShadowSources(materials) {
     const urls = info.texture_urls;
     const colour = urls?.basecolor || roles.basecolor;
     const opacity = urls?.opacity || roles.opacity;
-    const key = colour && opacity && JSON.stringify([info.mesh_game_rel, colour, opacity]);
+    // Donor and retained face slots can point into the same atlas. A dye
+    // composite is also distinct from its uncoloured input.
+    const key = info.mesh_game_rel && colour && opacity && !info.dyeable && !info.textures?.DyeingTexture &&
+      JSON.stringify([info.mesh_game_rel, Boolean(info.hair_swap), colour, opacity]);
     if (path) {
-      const source = {path, url: urls?.ao, version: info.tex_ver?.[path]};
+      const inputs = Object.keys(info.textures || {}).filter(slot => canonical(slot) === 'shadowcoloruv1');
+      if (inputs.length !== 1) continue;
+      const explicit = info.texture_sources?.find(row => row.slot === inputs[0]);
+      const url = explicit ? (explicit.custom ? explicit.url : undefined)
+        : !info.texture_roles?.ao || info.texture_roles.ao === path ? urls?.ao : undefined;
+      if (explicit?.custom && !url) continue;
+      const source = {path, url, version: info.tex_ver?.[path]};
       sources.set(name, source);
       if (key && /masked/i.test(info.surface?.blend_mode || '')) {
         const previous = pairs.get(key);
