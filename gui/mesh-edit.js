@@ -8,6 +8,7 @@
   let confirmFit, acceptFit, blenderFit, discardFit, rest, slotReview, fit = null, proofRequest;
   let hair, hairStatus, donorList, previewHair, hairRequest, donorProject, hairSummary, retryParts, previewOther, retryHair;
   const hairParts=new WeakMap();
+  let moreHairStyles=false;
   const postJSON=(url, body, project)=>atelierFetch(url,{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
   }, project).then(response=>response.json());
@@ -90,8 +91,7 @@
     active.hair=!!info.hair_swap;
     if(active.hair && result.other_form && !returnContext.savedForm){
       active.other=result.other_form;
-      active.parts=info.cut_only || info.parts?.some(part=>!part.selected)
-        ? info.parts.filter(part=>part.selected).map(part=>part.id) : null;
+      active.parts=info.parts.filter(part=>part.selected).map(part=>part.id);
       const current=target.game_rel.endsWith('_Lobby')?'Lobby':'Gameplay';
       previewOther.nextElementSibling.textContent='Preview '+active.other.form+' after saving '+current;
       previewOther.checked=keepOther;
@@ -321,7 +321,7 @@
     const project=atelierProject(),target=item.game_rel;
     hairRequest?.abort();
     if(document.activeElement===retryHair)panel.focus({preventScroll:true});
-    retryHair.hidden=true;
+    moreHairStyles=false;retryHair.hidden=true;retryHair.textContent='Retry hairstyles';
     const request=hairRequest=new AbortController();
     donorList.replaceChildren();donorProject=null;refreshHairButton();
     hairStatus.textContent='Checking hairstyles for this form…';
@@ -332,7 +332,7 @@
     request.signal.addEventListener('abort',cancelCheck,{once:true});
     try{
       const result=await AtelierJobs.run('/api/hair_swap/choices',{
-        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({game_rel:target,preferred,parts}),project,
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({game_rel:target,preferred,parts,match_first:!!preferred}),project,
         onUpdate(job){
           if(!jobId){
             jobId=job.id;
@@ -371,8 +371,12 @@
       }
       if(result.candidates.length>1)donorList.append(new Option('Find a fit for me (up to 3 styles)','auto'));
       if(preferred)donorList.value=preferred;
+      moreHairStyles=!!preferred && result.more_styles===true;
+      if(moreHairStyles){
+        retryHair.textContent='Check all styles';retryHair.hidden=false;
+      }
       const count=result.candidates.length;
-      hairStatus.textContent=count+' compatible '+(count===1?'style':'styles')+' for '+result.form+
+      hairStatus.textContent=moreHairStyles?'Matching style for '+result.form+'.':count+' compatible '+(count===1?'style':'styles')+' for '+result.form+
         '. Preview to check the hairline and shoulders.'+missing;
       refreshHairButton();
       if(returnContext.hairSwap && document.activeElement===panel)donorList.focus();
@@ -383,7 +387,7 @@
     }catch(error){
       if(!request.signal.aborted && project===atelierProject() && item.game_rel===target){
         hairStatus.textContent=error.message;
-        retryHair.hidden=!!donorList.options.length;
+        retryHair.hidden=!moreHairStyles && !!donorList.options.length;
         if(preferred){
           stage('failed');
           showStatus(returnContext.savedForm+' saved to the Mod tray. The other form is unchanged.');
@@ -400,7 +404,7 @@
     returnContext.savedForm=null;
     resetProof();
     item={...target};title.textContent='Replace '+(target.name||'model');description.textContent=target.game_rel;
-    hairRequest?.abort();retryHair.hidden=true;donorList.replaceChildren();donorProject=null;refreshHairButton();
+    hairRequest?.abort();moreHairStyles=false;retryHair.hidden=true;donorList.replaceChildren();donorProject=null;refreshHairButton();
     hair.hidden=target.kind==='weapon'||!skinOf(target.game_rel);
     hair.open=!!returnContext.hairSwap;
     panel.classList.toggle('mesh-hair-only',hair.open);
@@ -516,7 +520,11 @@
       if(busy)return;
       const wasHair=fit?.hair;
       resetProof();stage('select');showStatus('Fit discarded. Your original and saved edits are unchanged.');
-      if(wasHair){hair.open=true;donorList.focus();}else choose.focus();
+      if(wasHair){
+        hair.open=true;
+        if(moreHairStyles){panel.focus();loadHair();}
+        else donorList.focus();
+      }else choose.focus();
     });
     blenderFit=el('button','Open fitted copy in Blender','btn');blenderFit.addEventListener('click',async()=>{
       if(!fit||busy)return;

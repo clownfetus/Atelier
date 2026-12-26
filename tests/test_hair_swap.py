@@ -549,6 +549,44 @@ class Hair(unittest.TestCase):
             with self.assertRaisesRegex(hair.PartMismatch, 'Main hair.*LOD 1'):
                 hair._suggest_parts(base, donor, [])
 
+    def test_second_form_screens_just_the_requested_layers_before_prefetching_alternatives(self):
+        other = DONOR.replace('1015800', '1015001')
+        rows = [{'game_rel': path, 'label': path} for path in (other, DONOR)]
+        base, style = body(), body()
+        def installed(path):
+            return {'candidates': list(rows)}
+
+        with (patch.object(hair, '_installed_choices', side_effect=installed),
+              patch('atelier.handlers.texture.prefetch_exact') as prefetch,
+              patch.object(hair, '_load', side_effect=lambda p, **kw: base if p == TARGET else style) as load,
+              patch.object(hair, '_fitted_choice', return_value=(['hair-1'], ['hair-1'], False)) as fit):
+            result = hair.choices(TARGET, preferred=DONOR, selected=['hair-1'], match_first=True)
+            self.assertEqual(result['checked'], 1)
+            self.assertTrue(result['more_styles'])
+            self.assertEqual([r['game_rel'] for r in result['candidates']], [DONOR])
+            prefetch.assert_called_once_with([DONOR])
+            self.assertEqual([call.args[0] for call in load.call_args_list], [TARGET, DONOR])
+            fit.assert_called_once_with(base, style, [], ['hair-1'])
+
+            # A refused or absent style cannot silently substitute another donor.
+            fit.side_effect = [ValueError('Missing fine strands at LOD 1.'), (None, ['hair-1'], False)]
+            prefetch.reset_mock()
+            refused = hair.choices(TARGET, preferred=DONOR, selected=['hair-1', 'strands'], match_first=True)
+            self.assertEqual(refused['checked'], 2)
+            self.assertFalse(refused.get('more_styles'))
+            self.assertEqual(refused['reason'], 'Missing fine strands at LOD 1.')
+            self.assertEqual([r['game_rel'] for r in refused['candidates']], [other])
+            self.assertEqual([call.args[0] for call in prefetch.call_args_list], [[DONOR], [other]])
+            load.reset_mock()
+            fit.side_effect = None
+            fit.reset_mock()
+            absent = DONOR.replace('1015800', '1015999')
+            result = hair.choices(TARGET, preferred=absent, selected=['strands'], match_first=True)
+            self.assertEqual(result['checked'], 2)
+            self.assertFalse(result.get('more_styles'))
+            self.assertTrue(all(call.args[0] != absent for call in load.call_args_list))
+            self.assertTrue(all(call.args[3] is None for call in fit.call_args_list))
+
     def test_picker_and_preview_preserve_the_failed_donor_layer_and_first_bad_lod(self):
         blocked, good = DONOR.replace('1015800', '1015001'), DONOR.replace('1015800', '1015002')
         models = {TARGET: body(), DONOR: body(offset=100), good: body()}

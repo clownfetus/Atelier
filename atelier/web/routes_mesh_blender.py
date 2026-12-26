@@ -70,7 +70,8 @@ def register(app, R):
         from atelier.handlers.hair_swap import choices
         body = request.json or {}
         return R._submit_job('hair-choices', 'Check compatible hairstyles', lambda job: choices(
-            body.get('game_rel', ''), preferred=body.get('preferred'), selected=body.get('parts')))
+            body.get('game_rel', ''), preferred=body.get('preferred'), selected=body.get('parts'),
+            match_first=body.get('match_first') is True))
 
 
     @app.post('/api/hair_swap/preview')

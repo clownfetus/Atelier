@@ -138,9 +138,13 @@ def check_hair_forms(tab, report, checks):
         if suffix and len(accepted) == 5 and body['preferred'] == donor+suffix:
             return route.fulfill(json={'ok':True, 'form':'Lobby', 'target_label':'1015502',
                 'checked':2, 'reason':reason, 'candidates':[{'label':'1015001', 'game_rel':cut+suffix}]})
-        if suffix:
+        assert body['match_first'] is bool(body['preferred'])
+        if suffix and body['preferred']:
             assert body['preferred'] == previews[-1][1]+suffix
-            assert body['parts'] == previews[-1][2]
+            assert body['parts'] == (previews[-1][2] or ['hair-1','strands'])
+            return route.fulfill(json={'ok':True, 'form':'Lobby', 'target_label':'1015502',
+                'checked':1, 'more_styles':True, 'candidates':[{'label':'Matching style',
+                'game_rel':body['preferred'], 'parts':body['parts'], 'layers':body['parts']}]})
         route.fulfill(json={'ok':True, 'form':'Lobby' if suffix else 'Gameplay', 'target_label':'1015502',
                             'checked':5, 'candidates':[{'label':'1015001','game_rel':cut+suffix, 'parts':['hair-1']},
                                           {'label':'1015800','game_rel':donor+suffix,'parts':body.get('parts'),
@@ -156,7 +160,7 @@ def check_hair_forms(tab, report, checks):
         cut_only = body['donor'].removesuffix('_Lobby') == joined
         parts = [{'id':'hair-1','label':'Main hair','selected':True}]
         if not cut_only:
-            parts.append({'id':'strands','label':'Fine strands','selected':not body.get('parts')})
+            parts.append({'id':'strands','label':'Fine strands','selected':not body.get('parts') or 'strands' in body['parts']})
         route.fulfill(json={'ok':True, 'state':'fit-preview', 'fit_token':'trial-'+str(len(previews)),
                             'donor':body['donor'], 'game_rel':body['game_rel'],
                             'validation':{'hair_swap':True, 'lods':1 if lobby else 4,
@@ -213,7 +217,8 @@ def check_hair_forms(tab, report, checks):
         tab.wait_for_function("document.querySelector('#mesh-edit-overlay .mesh-edit-path').textContent.includes('Lobby')")
         confirm.wait_for()
         parts = ['hair-1'] if action == 'save' else None
-        assert previews[-2:] == [(target,donor,parts),(target+'_Lobby',donor+'_Lobby',parts)]
+        assert previews[-2:] == [(target,donor,parts),(target+'_Lobby',donor+'_Lobby',parts or ['hair-1','strands'])]
+        assert dialog.locator('#mesh-hair-donor option').count()==1
         assert accepted[-1] == 'trial-'+str(len(previews)-1)
         assert not confirm.is_checked() and use.is_disabled()
         assert not dialog.get_by_role('checkbox',name='Preview Gameplay after saving Lobby').count()
@@ -260,8 +265,16 @@ def check_hair_forms(tab, report, checks):
     confirm.wait_for()
     assert previews[-2:] == [(target,joined,['hair-1']),(target+'_Lobby',joined+'_Lobby',['hair-1'])]
     assert not confirm.is_checked() and use.is_disabled()
+    count = len(previews)
+    with tab.expect_response('**/api/hair_swap/choices') as full:
+        dialog.get_by_role('button', name='Try another style').click()
+    assert not full.value.request.post_data_json['match_first']
+    select.locator('option').nth(3).wait_for(state='attached')
+    assert select.is_enabled() and select.evaluate('el => el===document.activeElement')
+    assert len(previews)==count and use.is_hidden()
     tab.keyboard.press('Escape')
     dialog.wait_for(state='hidden')
+    checks.append('Lobby checks only the chosen layers first. Trying a different style restores all options without starting a preview.')
     checks.append('A donor with joined facial detail keeps the main cut selection through the separate Lobby review.')
     tab.evaluate('path => AtelierMeshEdit.open({game_rel:path},{preserveViewport:true,hairSwap:true})', cut)
     dialog.get_by_text('No compatible hairstyles found for Gameplay.', exact=True).wait_for()

@@ -814,7 +814,7 @@ def _fitted_choice(base, other, hidden, requested):
     return parts, layers, removes
 
 
-def choices(target, *, limit=None, preferred=None, selected=None):
+def choices(target, *, limit=None, preferred=None, selected=None, match_first=False):
     """Screen one form, retaining only the target and one donor at a time."""
     from atelier.handlers.meshvisibility import hidden_sections
     from atelier.handlers.texture import prefetch_exact
@@ -835,9 +835,18 @@ def choices(target, *, limit=None, preferred=None, selected=None):
     scalp = {index for index, _ in base.roles.values()}
     if selected is None and any(row.get('slot_index') in scalp for row in hidden):
         return dict(result, reason='Show the target hair sections before swapping them.')
+    # The second review follows one exact style. Screen that installed
+    # member first without fetching any other meshes. On refusal continue
+    # with the full list, keeping the reason and the other choices.
+    first = bool(match_first and preferred and selected and
+                 sum(row['game_rel'] == preferred for row in installed) == 1)
+    if first:
+        installed = sorted(installed, key=lambda row: row['game_rel'] != preferred)
     for i, row in enumerate(installed):
         jobs.checkpoint()
-        if i % 6 == 0:
+        if first and not i:
+            prefetch_exact([row['game_rel']])
+        elif (i - int(first)) % 6 == 0:
             prefetch_exact([item['game_rel'] for item in installed[i:i+6]])
         jobs.progress(f"Checking {row['label']} · {i+1} of {len(installed)}…", i+1, len(installed))
         result['checked'] += 1
@@ -855,6 +864,9 @@ def choices(target, *, limit=None, preferred=None, selected=None):
                 result['reason'] = reason
             continue
         result['candidates'].append(dict(row, parts=parts, layers=layers, removes_strands=removes))
+        if first and not i:
+            result['more_styles'] = len(installed) > 1
+            break
         if limit and len(result['candidates']) >= limit:
             break
     if not result['candidates'] and result['blocked'] and 'reason' not in result:
@@ -1075,8 +1087,9 @@ def prepare(target, donor, selected=None):
                    for ext, source in zip(suffixes, (preview, record))]
         jobs.checkpoint()
         del verified
-        partial = identity['parts'] if info.get('cut_only') or any(not part['selected'] for part in info['parts']) else None
-        other_form = _matching_form(target, donor, partial)
+        # A complete cut on one form may have fewer or different layers on
+        # the other. Forward the reviewed list even when every part was ticked.
+        other_form = _matching_form(target, donor, identity['parts'])
         token = remember(root, target, preview, None, changes, info)
         return {'ok':True, 'game_rel':target, 'donor':donor, 'state':'fit-preview', 'fit_token':token,
                 'validation':info, 'other_form':other_form}
