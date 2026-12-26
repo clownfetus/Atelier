@@ -3,6 +3,7 @@ import atexit
 import json
 import os
 from pathlib import Path
+import shutil
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -154,6 +155,20 @@ class Export(unittest.TestCase):
                                        dependency_check=review['dependency_check'])
         self.assertFalse(result['ok'], result)
         self.assertEqual(self.packs, [])
+
+    def test_same_path_and_identical_files_in_another_project_need_fresh_review(self):
+        review = self.review(OWNER, TARGET)
+        self.assertEqual(review['action'], 'allow')
+        original = self.root/'previous'
+        self.project.rename(original)
+        shutil.copytree(original, self.project)
+        result = self.build((TARGET,), dependency_check=review['dependency_check'])
+        self.assertFalse(result['ok'], result)
+        self.assertFalse(self.packs)
+        self.assertFalse(self.out.exists())
+        fresh = self.review(OWNER, TARGET)
+        self.assertEqual(fresh['action'], 'allow')
+        self.assertNotEqual(fresh['dependency_check'], review['dependency_check'])
 
     def test_resolved_link_reaches_the_packer_once_and_unticked_lobby_is_not_added(self):
         review = self.review(OWNER, TARGET)

@@ -18,6 +18,14 @@ _SUFFIXES = {'material': ('.json',), 'mesh': ('.mesh.json', '.blend', '.graft.js
              'texture': ('.png', '.dds'), 'audio': ('.audio.json', '.wav')}
 
 
+def _project_identity(root):
+    try:
+        info = os.stat(root)
+    except OSError as error:
+        raise ValueError(_STALE) from error
+    return info.st_dev, info.st_ino
+
+
 def _path(value):
     parts = config.validate_game_rel(value)
     if parts[0].casefold() in ('.atelier', '.atelier-trash') or '\\' in value:
@@ -86,6 +94,7 @@ class Selection:
         if len({p.casefold() for p in self.selected}) != len(items):
             raise ValueError('Choose each exact asset once in the Mod tray.')
         self.root = os.path.realpath(config.get_import_root())
+        directory = _project_identity(self.root)
         self.options = project_meta.get_asset_opts(self.root)
         self.files = {}
         self.file_owners = {}
@@ -128,7 +137,9 @@ class Selection:
             self.problem('stale', '', '', 'Game files changed during review.', 'Review the mod again.')
         # A blocked review must never become a valid receipt simply because
         # a collision, missing reader or other transient problem disappeared.
-        self.check = _identity((self.root, self.selected, self.kinds, self.files, generation,
+        if directory != _project_identity(self.root):
+            raise ValueError(_STALE)
+        self.check = _identity((self.root, directory, self.selected, self.kinds, self.files, generation,
                                 self.dependencies, self.stock, self.private, self.issues,
                                 {p: self.options.get(p) for p in self.kinds}))
 
