@@ -54,6 +54,24 @@ class Directory(unittest.TestCase):
         result = self.case.save(lambda *args: None)
         self.assertEqual(result['lobby_saved'], stock._DST)
 
+    def test_draft_review_revokes_preselection_when_another_lobby_importer_appears(self):
+        source, target = stock._SRC, stock._DST
+        opening = material_pairing.review(source, {}, {})
+        self.assertEqual(opening['action'], 'allow')
+        replacement = self.case.root / 'replacement.utoc'
+        stock._container(replacement, 200, {stock._OTHER: (target,)})
+        payload = self.toc.with_suffix('.ucas')
+        prior = payload.stat()
+        updated = replacement.with_suffix('.ucas').read_bytes()
+        self.assertEqual(len(updated), prior.st_size)
+        payload.write_bytes(updated)
+        os.utime(payload, ns=(prior.st_atime_ns, prior.st_mtime_ns))
+        users = asset_evidence.references(target, asset_evidence.generation())
+        self.assertIn(stock._OTHER, users.importers)
+        with self.assertRaises(ValueError):
+            material_pairing.review(source, self.case.colours, {}, previous=opening['review_id'])
+        self.assertEqual(material_pairing.review(source, self.case.colours, {})['action'], 'block')
+
 
 class Publication(unittest.TestCase):
     def setUp(self):
