@@ -15,6 +15,7 @@ from atelier.handlers import custom_texture, material, meshtextures
 
 
 _STALE = 'The selected edits or game files changed. Review the mod again.'
+_UNRESOLVED = object()
 _READ_ERRORS = (OSError, ValueError, TypeError, LookupError, AttributeError, RuntimeError, OverflowError)
 _SUFFIXES = {'material': ('.json',), 'mesh': ('.mesh.json', '.blend', '.graft.json'),
              'texture': ('.png', '.dds'), 'audio': ('.audio.json', '.wav')}
@@ -113,7 +114,7 @@ def _hair_parent(document, saved):
     return parent
 
 
-def _hair_slots(document, source, owner, saved, custom):
+def _hair_slots(document, source, owner, saved, custom, confirmed=None):
     """Mirror stage_material's precedence, including overrides of a retained diffuse."""
     from atelier.handlers import material_rebuild
     material._require_decoded(document, source)
@@ -131,6 +132,8 @@ def _hair_slots(document, source, owner, saved, custom):
     for name, slot in slots.items():
         _, _, association, index = material_rebuild._parameter_key('texture', slot['entry']['Value'])
         path = material.texture_slot_path(slot)
+        if not path and slot['class'] == 'Object' and confirmed and confirmed.get(name) == slot['game_rel']:
+            path = slot['game_rel']
         if (slot['entry'].get('IsZero') or slot['value'].get('IsZero') or
                 (not path and not (name in custom and slot['class'] == 'TextureCube'))):
             incomplete = True
@@ -537,7 +540,19 @@ class Selection:
                         origin = asset.container, asset.mount, asset.package_id, asset.digest
                     document = material.read_indexed_material_document(source, *origin[:2], expected=origin[2:])
                 slots, incomplete = _hair_slots(document, source or path, path, saved, custom)
-                cache[path] = slots, incomplete, document, saved
+                # A single-container read can miss a cross-container import's class.
+                # Keep existing notices, even if the independent check fails.
+                confirmed = _UNRESOLVED
+                if source and any(item.get('ClassName') == 'Object' for item in document['Imports']):
+                    from atelier.handlers import hair_layers
+                    try:
+                        maps, parent = hair_layers.advisory_links(store, source, document, origin)
+                        slots, incomplete = _hair_slots(document, source, path, saved, custom, maps)
+                        if not saved.get(material._PARENT_KEY):
+                            confirmed = parent
+                    except _READ_ERRORS + (StructError, SubprocessError):
+                        pass
+                cache[path] = slots, incomplete, document, saved, confirmed
             return cache[path]
 
         rows = {}
@@ -562,7 +577,7 @@ class Selection:
                     except _READ_ERRORS:
                         # An unreadable omitted edit does not shadow the installed material.
                         note(current, 'unknown')
-                    slots, incomplete, document, saved = inputs(current)
+                    slots, incomplete, document, saved, confirmed = inputs(current)
                     for slot, (target, custom) in slots.items():
                         if slot in overridden:
                             continue
@@ -578,7 +593,7 @@ class Selection:
                         note(current, 'unknown')
                         break
                     overridden.update(slots)
-                    current = _hair_parent(document, saved)
+                    current = _hair_parent(document, saved) if confirmed is _UNRESOLVED else confirmed
                 except _READ_ERRORS + (StructError, SubprocessError):
                     note(current, 'unknown')
                     break

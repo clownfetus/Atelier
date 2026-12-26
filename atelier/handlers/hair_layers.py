@@ -1,6 +1,6 @@
 """Confirm two independently drawn hair layers when their slot numbers disagree.
 
-Only the exceptional fit needs this read. Authored links come from indexed
+Used for exceptional fits and donor advisories. Authored links come from indexed
 packages. The mounted reader must independently resolve their classes, masks
 and parent paths. No project edit can supply a missing stock relationship.
 """
@@ -147,6 +147,30 @@ def _validate_links(store, records, path):
         _require(store.package(target)[0] in imported)
         if kind == 'Object':
             _require(records[target].kind == 'Texture2D')
+
+
+def advisory_links(store, path, document, origin):
+    """Resolve a numbered object for donor notices only. Never make a slot writable."""
+    jobs.checkpoint()
+    row = _decode(path, document, None)
+    _require(row.kind == _INSTANCE and store.directory_complete and not index.index_warnings()
+             and store.lookup is index.index_lookup())
+    placeholders = {name: target for name, target, kind in row.textures if kind == 'Object'}
+    _require(placeholders or row.parent_class == 'Object')
+    needed = set(placeholders.values()) | {row.parent}
+    _require(path not in needed and len(needed) <= 32)
+    stamp = material_owners.installation()
+    before = _assets(store, needed | {path})
+    source = before[path]
+    _require((source.container, source.mount, source.package_id, source.digest) == origin)
+    _mounted(path, row)
+    records = costume_components._Stock().batch(needed, 'hair_notice', _decode)
+    _require(records.keys() == needed)
+    _validate_links(store, {path: row, **records}, path)
+    jobs.checkpoint()
+    _require(before == _assets(store, before.keys()) and stamp == material_owners.installation()
+             and store.lookup is index.index_lookup())
+    return placeholders, row.parent if records[row.parent].kind == _INSTANCE else None
 
 
 def _surface(records, path):

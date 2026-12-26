@@ -858,6 +858,79 @@ class Export(unittest.TestCase):
                     self.assertEqual(notice['hair_edits'], [
                         dict(owner=MESH, donor=EXTERNAL, path=EXTERNAL, kind='unknown', selected=False)])
 
+    def numbered_donor(self, *, imports=(3, 4)):
+        """A single-container read of a cross-container noise map may omit its class."""
+        from atelier.handlers import costume_components
+        _utoc(self.toc, [(i, p, imports if p == EXTERNAL else refs) for i, p, refs in self.stock])
+        doc = donor_document(EXTERNAL, [('Noise', STOCK)], parent=LOBBY)
+        doc['Imports'][0].update(ClassName='Class', OuterIndex=-2)
+        doc['Imports'][1].update(ObjectName='/Script/Engine')
+        doc['Imports'][3].update(ClassPackage='/Script/CoreUObject', ClassName='Object', ObjectName='Export_9')
+        doc['Imports'][-1]['ClassName'] = 'Material'
+        props = doc['Exports'][0]['Data']
+        props.append(dict(Name='BasePropertyOverrides', Value=[dict(Name='BlendMode', Value='BLEND_Masked')]))
+        self.hair_swap({EXTERNAL: doc})
+        native = dict(textures=dict(Noise=STOCK), texture_classes=dict(Noise='Texture2D'),
+                      surface=dict(parent_path=LOBBY, parent='MI_Coat', blend_mode='BLEND_Masked'))
+        self.enterContext(patch.object(material, '_import_parameters', return_value=native))
+        classes = {STOCK: 'Texture2D', LOBBY: 'Material'}
+
+        def batch(paths, _, parse):
+            def unpack(path):
+                simple = document(path.rsplit('/', 1)[1], 'texture', path.rsplit('/', 1)[0])
+                simple['Imports'][0].update(ClassName='Class', OuterIndex=-2, ObjectName=classes[path])
+                simple['Imports'][1].update(ObjectName='/Script/Engine')
+                return parse(path, simple, None)
+            return {path: unpack(path) for path in paths}
+
+        self.enterContext(patch.object(costume_components._Stock, 'batch', side_effect=batch))
+        self.edit(STOCK+'.png', b'edited noise texture')
+        return doc, native, classes
+
+    def test_numbered_hair_texture_needs_exact_export_import_and_mounted_reader(self):
+        doc, native, classes = self.numbered_donor()
+        slot = material.unique_texture_slots(doc, EXTERNAL)['Noise']
+        for selected in ([], [STOCK]):
+            result = self.review(MESH, *selected)
+            self.assertEqual(result.get('hair_edits'), [
+                dict(owner=MESH, donor=EXTERNAL, path=STOCK, kind='texture', selected=bool(selected))])
+            self.assertEqual(result['required'], [])
+            self.assertIsNone(material.texture_slot_path(slot, unresolved=True))
+        for item, key, bad in ((classes, STOCK, 'Material'), (native['textures'], 'Noise', OTHER),
+                               (native['texture_classes'], 'Noise', 'TextureCube'),
+                               (doc['Imports'][3], 'ClassPackage', '/Script/Engine'),
+                               (doc['Imports'][3], 'ObjectName', 'Export_-1'),
+                               (doc['Imports'][2], 'OuterIndex', -1)):
+            with self.subTest(key=key, bad=bad), patch.dict(item, {key:bad}):
+                self.assertEqual(self.review(MESH, STOCK)['hair_edits'], [
+                    dict(owner=MESH, donor=EXTERNAL, path=EXTERNAL, kind='unknown', selected=False)])
+
+    def test_numbered_parent_class_and_slot_both_need_corroboration(self):
+        doc, native, classes = self.numbered_donor()
+        parent = doc['Imports'][-1]
+        parent.update(ClassPackage='/Script/CoreUObject', ClassName='Object', ObjectName='Export_0')
+        self.assertEqual(self.review(MESH)['hair_edits'], [
+            dict(owner=MESH, donor=EXTERNAL, path=STOCK, kind='texture', selected=False)])
+        for item, key, bad in ((classes, LOBBY, 'Texture2D'), (native['surface'], 'parent_path', OWNER),
+                               (parent, 'ObjectName', 'Export_1')):
+            with self.subTest(key=key), patch.dict(item, {key:bad}):
+                self.assertEqual(self.review(MESH)['hair_edits'], [
+                    dict(owner=MESH, donor=EXTERNAL, path=EXTERNAL, kind='unknown', selected=False)])
+
+    def test_numbered_primary_hair_maps_remain_unknown(self):
+        doc, native, _ = self.numbered_donor()
+        name = material.unique_texture_slots(doc, EXTERNAL)['Noise']['entry']['Value'][0]['Value'][0]
+        for key in ('BaseColor', 'OpacityMask'):
+            name['Value'] = key
+            native.update(textures={key: STOCK}, texture_classes={key: 'Texture2D'})
+            self.assertEqual(self.review(MESH)['hair_edits'], [
+                dict(owner=MESH, donor=EXTERNAL, path=EXTERNAL, kind='unknown', selected=False)])
+
+    def test_numbered_hair_texture_missing_from_direct_imports_stays_unknown(self):
+        self.numbered_donor(imports=(4,))
+        self.assertEqual(self.review(MESH, STOCK)['hair_edits'], [
+            dict(owner=MESH, donor=EXTERNAL, path=EXTERNAL, kind='unknown', selected=False)])
+
     def test_hair_unknown_is_advisory_and_does_not_disclose_untrusted_paths(self):
         docs = {}
         self.hair_swap(docs)
