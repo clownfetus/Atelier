@@ -13,6 +13,9 @@ const MAX_REGIONS = 6, DEFAULT_TOLERANCE = .35, DEFAULT_REGION_MODE = 'hue';
 const SVG = 'http://www.w3.org/2000/svg';
 const stillMedia = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)') : null;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// The server also accepts legacy requests with no review. This editor must
+// always return the identity of the preview or replacement it actually showed.
+const validReview = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const round = v => Math.round(v * 1000) / 1000;
 const isRegionSpec = spec => Array.isArray(spec?.regions) && spec.regions.length > 0;
 const cloneRegion = r => ({
@@ -422,6 +425,8 @@ export function createViewportRecolour(api) {
       const response = await api.fetch('/api/texture_recolour/preview', {method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({game_rel:textureOf(info), ...draft})});
       if (!response.ok) throw Error((await response.json().catch(() => ({}))).error || 'Preview unavailable');
+      const review = response.headers?.get?.('X-Atelier-Recolour');
+      if (!validReview(review)) throw Error('The preview could not be verified. Try again.');
       const url = URL.createObjectURL(await response.blob());
       let texture;
       try { texture = await api.loader.loadAsync(url); } finally { URL.revokeObjectURL(url); }
@@ -432,7 +437,7 @@ export function createViewportRecolour(api) {
       if (preview && preview.name !== name) restoreMap();
       for (const material of api.materials(name)) { material.map = texture; material.needsUpdate = true; }
       disposeTex(previous);
-      preview = {name, texture, draft, key, review:response.headers?.get?.('X-Atelier-Recolour')};
+      preview = {name, texture, draft, key, review};
       api.retint(name);
       refreshPreviewLabel();
       if (panel?.name === name && panel.apply && !panel.apply.disabled) panel.status.textContent = '';
@@ -476,6 +481,7 @@ export function createViewportRecolour(api) {
       if (!current() || drafts.get(name) !== draft) return;
       if (!displayed()) throw Error('Preview the current texture again before applying this recolour.');
       const review = replace ? confirmation : preview.review;
+      if (!validReview(review)) throw Error('The preview could not be verified. Try again.');
       if (!replace && api.confirmImpact) {
         const approved = await api.confirmImpact(textureOf(info));
         if (!approved || !current() || drafts.get(name) !== draft || stateKey(textureOf(info)) !== key) {
@@ -485,7 +491,7 @@ export function createViewportRecolour(api) {
       }
       if (!current() || drafts.get(name) !== draft || !displayed()) return;
       const result = await api.fetch('/api/texture_recolour', {method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({game_rel:textureOf(info), ...draft, replace, ...(review ? {review} : {})})}).then(r => r.json());
+        body: JSON.stringify({game_rel:textureOf(info), ...draft, replace, review})}).then(r => r.json());
       stopWorking(); stopWorking = () => {};
       if (result.stale) {
         if (!current() || drafts.get(name) !== draft) return;
@@ -497,7 +503,7 @@ export function createViewportRecolour(api) {
         return;
       }
       if (result.needs_replace) {
-        if (replace || (review && !result.review)) throw Error('The texture changed. Review the replacement again.');
+        if (replace || !validReview(result.review)) throw Error('The texture changed. Review the replacement again.');
         if (!current() || drafts.get(name) !== draft) return;
         const ok = await window.AtelierDialog.confirm({title:'Replace edited texture?', confirmLabel:'Replace', tone:'danger',
           body:'This texture has edits made another way, such as painting or a replacement. Recolouring replaces them with the game texture plus this colour.'});

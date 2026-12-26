@@ -239,7 +239,9 @@ def editing(context, url, report):
     page.route('**/api/texture_recolour?*', lambda r: r.fulfill(json={'ok': True, 'recipe': None, 'edited': False}))
     page.route('**/api/texture_recolour/detect', lambda r: r.fulfill(json={'ok': True, 'colours': ['#2050FF', '#1923AF']}))
     page.route('**/api/assembly_references', lambda r: r.fulfill(json={'ok': True, 'effects': []}))
-    for pattern in ('texture_recolour/preview', 'texture_png?*', 'assembly_thumbnail?*'):
+    page.route('**/api/texture_recolour/preview', lambda r: r.fulfill(
+        body=png(), content_type='image/png', headers={'X-Atelier-Recolour': 'a'*64}))
+    for pattern in ('texture_png?*', 'assembly_thumbnail?*'):
         page.route('**/api/' + pattern, lambda r: r.fulfill(body=png(), content_type='image/png'))
     page.route('**/api/dye_info?*', lambda r: r.fulfill(json={'dyeable': False}))
     page.route('**/api/material_original?*', lambda r: r.fulfill(json={'ok': True, 'colors': [],
@@ -256,7 +258,7 @@ def editing(context, url, report):
     assert not page.evaluate('__picks')
     page.locator('#viewport-recolour-part').select_option(index=1)
     page.wait_for_selector('.vp-recolour-region')
-    path = page.locator('.vp-recolour-file')
+    path = page.locator('.vp-recolour-path .vp-recolour-file')
     assert not path.is_visible(), 'Beginner inspector exposes mounted path'
     details = page.locator('.vp-recolour-path summary')
     expect(details).to_contain_text('10290')
@@ -332,6 +334,7 @@ def editing(context, url, report):
     expect(page.locator('#workspace-review')).to_be_disabled()
     expect(check).to_be_focused()
     assert len(writes) == 1 and writes[0]['strength'] == .55, writes
+    assert writes[0]['review'] == 'a'*64 and writes[0]['replace'] is False
     camera.press('c')
     split = page.locator('#viewport-wipe-range')
     expect(split).to_be_visible()

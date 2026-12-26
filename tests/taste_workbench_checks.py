@@ -67,13 +67,17 @@ def run_taste_workbench_checks(context, url, report, checks):
     tab.route('**/api/material_original?*', lambda route: route.fulfill(json={
         'ok': True, 'colors': [{'name': 'Tint', 'rgba': [.05, .1, .15, 1]}], 'scalars': [], 'textures': {}}))
     tab.route('**/api/imported*', lambda route: route.fulfill(json=saved))
-    tab.route('**/api/texture_recolour/preview', lambda route: route.fulfill(body=png, content_type='image/png'))
+    tab.route('**/api/texture_recolour/preview', lambda route: route.fulfill(
+        body=png, content_type='image/png', headers={'X-Atelier-Recolour': 'a'*64}))
     def save_texture(route):
+        recipe = dict(route.request.post_data_json)
+        review, path, replacing = recipe.pop('review'), recipe.pop('game_rel'), recipe.pop('replace')
+        assert review == 'a'*64 and path == texture and replacing is False
         if edits.count('/api/texture_recolour') == 1:
             route.fulfill(json={'ok':False, 'error':'Fixture write failed'})
         else:
             saved.append({'game_rel':texture, 'file_type':'texture', 'name':'T_Body', 'token':'body', 'selected':True})
-            route.fulfill(json={'ok':True, 'ver':'1', 'token':'body', 'recipe':route.request.post_data_json})
+            route.fulfill(json={'ok':True, 'ver':'1', 'token':'body', 'recipe':recipe})
     tab.route('**/api/texture_recolour', save_texture)
     tab.route('**/api/texture_recolour?*', lambda route: route.fulfill(json={'ok': True, 'edited': False, 'recipe': None}))
     tab.route('**/api/assembly_references', lambda route: route.fulfill(json={'ok': True, 'effects': [], 'warnings': []}))
@@ -182,8 +186,14 @@ def run_taste_workbench_checks(context, url, report, checks):
             target.fill(colour)
             target.press('Tab')
             expect(texture_state).to_have_text('Preview only')
+            before = len(edits)
             apply.click()
+            confirm = tab.get_by_role('button', name='Apply everywhere')
+            expect(confirm).to_be_visible()
+            assert len(edits) == before
+            confirm.click()
             expect(texture_state).to_have_text('Applied to project')
+            assert edits[before:] == ['/api/texture_recolour']
         assert tab.evaluate('__glints') == ['preview', 'saved']
         checks.append('Only a confirmed new save earns the Full glint. Reselection, Calm, Off and reduced motion stay still')
         assert not errors, errors

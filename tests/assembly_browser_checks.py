@@ -1050,7 +1050,8 @@ def run_library_roundtrip_checks(tab, report, checks, texture, binding, reply_ma
     tab.route('**/api/check_mod_conflict?*', lambda route: route.fulfill(json={'default':False,'mods':False}))
     tab.route('**/api/install_mod', dispatch)
     tab.route('**/api/texture_recolour?*', lambda route: route.fulfill(json={'ok': True, 'recipe':None}))
-    tab.route('**/api/texture_recolour/preview', lambda route: route.fulfill(body=authored_pixels, content_type='image/png'))
+    tab.route('**/api/texture_recolour/preview', lambda route: route.fulfill(
+        body=authored_pixels, content_type='image/png', headers={'X-Atelier-Recolour': 'a'*64}))
     tab.set_viewport_size({'width': 1024, 'height': 768})
     tab.emulate_media(reduced_motion='reduce')
     tab.evaluate('loadSidebar()')

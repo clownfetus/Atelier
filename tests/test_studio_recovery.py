@@ -24,7 +24,9 @@ class StudioRecovery(BrowserRecovery):
         if texture:
             pixels = BytesIO()
             Image.new('RGB', (16, 16), 'teal').save(pixels, 'PNG')
-            for path in ('texture_png?*', 'texture_recolour/preview', 'assembly_thumbnail?*'):
+            page.route('**/api/texture_recolour/preview', lambda r: r.fulfill(
+                body=pixels.getvalue(), content_type='image/png', headers={'X-Atelier-Recolour': 'a'*64}))
+            for path in ('texture_png?*', 'assembly_thumbnail?*'):
                 page.route('**/api/'+path, lambda r: r.fulfill(body=pixels.getvalue(), content_type='image/png'))
             page.route('**/api/texture_recolour?*', lambda r: r.fulfill(json={
                 'ok':True, 'recipe':None, 'edited':True, 'token':'saved-edit'}))

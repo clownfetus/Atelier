@@ -32,7 +32,8 @@ class ColourRegionsBrowserTest(unittest.TestCase):
           const {createViewportRecolour} = await import('/viewport-recolour.js');
           const info = {texture_roles:{basecolor:'Fixture/T_Body_D'}};
           const json = body => ({ok:true, json:async () => body});
-          const state = window.fixture = {reads:[], previews:[], writes:[], detected:[], samples:[], checks:[], version:0};
+          const state = window.fixture = {reads:[], previews:[], writes:[], detected:[], samples:[], checks:[],
+                                         previewReview:'a'.repeat(64), version:0};
           const api = {
             rebuild:() => {
               const section = state.closed ? null : editor.section('Body', info);
@@ -41,6 +42,7 @@ class ColourRegionsBrowserTest(unittest.TestCase):
             modelScope:() => state.version,
             sourceReady:(_name, texture) => state.ready === texture,
             materials:() => [], retint() {}, note() {}, applied() {},
+            confirmImpact:async () => {state.impacts = (state.impacts || 0) + 1; return true;},
             loader:{loadAsync:async () => ({dispose() {}})},
             async fetch(path, options = {}) {
               if (path.includes('?')) return new Promise(done => state.reads.push(body => done(json(body))));
@@ -290,34 +292,75 @@ class ColourRegionsBrowserTest(unittest.TestCase):
         self.assertEqual(page.evaluate('fixture.writes.length'), 0)
         expect(page.locator('[data-worklight]')).to_have_count(0)
 
+    def test_missing_preview_identity_keeps_the_draft_until_a_verified_retry(self):
+        self.load()
+        page = self.page
+        page.evaluate("fixture.previewReview = null")
+        page.get_by_role('tab', name='Whole texture').click()
+        page.get_by_label('Target colour', exact=True).fill('#558811')
+        status = page.locator('.vp-recolour-status')
+        expect(status).to_have_text('The preview could not be verified. Try again.')
+        for missing in (None, '', ' ', 'truncated'):
+            page.evaluate('value => fixture.previewReview = value', missing)
+            self.apply.click()
+            expect(status).to_have_text('Preview the current texture again before applying this recolour.')
+            self.assertEqual(page.evaluate('fixture.writes'), [])
+            self.assertTrue(page.evaluate('fixture.editor.pending() && !fixture.impacts'))
+            expect(page.get_by_text('Preview only', exact=True)).to_have_count(0)
+        page.evaluate("fixture.previewReview = 'b'.repeat(64)")
+        self.apply.click()
+        page.wait_for_function('fixture.writes.length === 1')
+        write = page.evaluate('fixture.writes[0]')
+        self.assertEqual((write['review'], write['colour']), ('b'*64, '#558811'))
+        self.assertFalse(write['replace'])
+        self.assertEqual(page.evaluate('fixture.impacts'), 1)
+
+    def test_invalid_replacement_identity_cannot_prompt_or_submit_a_replacement(self):
+        self.load()
+        page = self.page
+        page.evaluate("""() => {
+            fixture.holdSave = true;
+            fixture.confirms = 0;
+            window.AtelierDialog = {confirm:async () => {fixture.confirms++; return true;}};
+        }""")
+        self.draft()
+        for i, invalid in enumerate((None, '', '   ', 'short', 1), 1):
+            self.apply.click()
+            page.wait_for_function('n => fixture.writes.length === n', arg=i)
+            page.evaluate("value => fixture.releaseSave({needs_replace:true, review:value})", invalid)
+            expect(page.locator('.vp-recolour-status')).to_have_text('The texture changed. Review the replacement again.')
+            self.assertEqual(page.evaluate('fixture.confirms'), 0)
+            self.assertEqual(len(page.evaluate('fixture.writes')), i)
+            self.assertTrue(page.evaluate('fixture.writes.every(w => !w.replace) && fixture.editor.pending()'))
+
     def test_verified_preview_and_replacement_each_use_their_own_review(self):
         self.load()
         self.page.evaluate("""() => {
-            fixture.previewReview = 'shown';
+            fixture.previewReview = 'a'.repeat(64);
             fixture.holdSave = true;
             window.AtelierDialog = {confirm:async () => true};
         }""")
         self.draft()
         self.apply.click()
         self.page.wait_for_function('fixture.writes.length === 1')
-        self.assertEqual(self.page.evaluate('fixture.writes[0].review'), 'shown')
+        self.assertEqual(self.page.evaluate('fixture.writes[0].review'), 'a'*64)
         self.page.evaluate("""() => {
             fixture.holdSave = false;
-            fixture.releaseSave({ok:false, needs_replace:true, review:'confirmed'});
+            fixture.releaseSave({ok:false, needs_replace:true, review:'b'.repeat(64)});
         }""")
         self.page.wait_for_function('fixture.writes.length === 2')
-        self.assertEqual(self.page.evaluate('fixture.writes[1].review'), 'confirmed')
+        self.assertEqual(self.page.evaluate('fixture.writes[1].review'), 'b'*64)
         self.assertTrue(self.page.evaluate('fixture.writes[1].replace'))
 
     def test_stale_recolour_refreshes_preview_without_resubmitting(self):
         self.load()
-        self.page.evaluate("fixture.previewReview = 'before'; fixture.holdSave = true")
+        self.page.evaluate("fixture.previewReview = 'c'.repeat(64); fixture.holdSave = true")
         self.draft()
         self.apply.click()
         self.page.wait_for_function('fixture.writes.length === 1')
         self.page.evaluate("""() => {
             fixture.holdSave = false;
-            fixture.previewReview = 'after';
+            fixture.previewReview = 'd'.repeat(64);
             fixture.releaseSave({ok:false, stale:true, error:'The original texture changed.'});
         }""")
         self.page.wait_for_function('fixture.previews.length === 2', timeout=4000)
@@ -325,7 +368,7 @@ class ColourRegionsBrowserTest(unittest.TestCase):
         self.assertEqual(self.page.evaluate('fixture.writes.length'), 1)
         self.apply.click()
         self.page.wait_for_function('fixture.writes.length === 2')
-        self.assertEqual(self.page.evaluate('fixture.writes[1].review'), 'after')
+        self.assertEqual(self.page.evaluate('fixture.writes[1].review'), 'd'*64)
 
     def test_new_draft_in_same_panel_survives_in_flight_save(self):
         page = self.page
@@ -503,7 +546,8 @@ class ColourRegionsBrowserTest(unittest.TestCase):
         expect(self.page.locator('.vp-recolour-target')).to_have_count(3)
         self.apply.click()
         saved = self.page.evaluate('fixture.writes[0]')
-        saved.pop('replace')
+        self.assertFalse(saved.pop('replace'))
+        self.assertEqual(saved.pop('review'), 'a'*64)
         self.assertEqual(saved, self.page.evaluate('fixture.previews.at(-1)'))
 
 
