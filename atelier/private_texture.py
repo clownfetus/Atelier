@@ -1,12 +1,13 @@
 """Review and publish an independent Texture2D and its exact material link."""
 import copy
+from dataclasses import asdict
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
 
-from atelier import added_assets, asset_refs, config, jobs, material_owners
+from atelier import added_assets, asset_evidence, asset_refs, config, jobs, material_owners
 from atelier.handlers import custom_texture, material, meshstudio
 from atelier.storage import atomic_json
 
@@ -23,8 +24,11 @@ def _digest(path):
 def _source_file(game_rel, suffix):
     regular = Path(config.project_base(game_rel) + suffix)
     legacy = Path(config.project_base_legacy(game_rel) + suffix)
-    if not regular.exists() and legacy.exists():
+    if regular != legacy and os.path.lexists(legacy):
         raise ValueError('Move this older flat asset into its costume folder before linking a private texture.')
+    if regular.resolve() != regular or (os.path.lexists(regular) and
+                                        (not regular.is_file() or regular.stat().st_nlink != 1)):
+        raise ValueError('Use an ordinary project file without links for this private texture.')
     return regular
 
 
@@ -38,9 +42,16 @@ def _check_project_owners(owner):
         if path.removeprefix('game/marvel/') == owner.casefold():
             raise ValueError('Another project asset uses this material. Remove its link before making this texture private.')
 
+    def unreadable(error):
+        raise ValueError('Could not inspect the other project assets. Check the project folder and try again.') from error
+
     root = config.get_import_root()
-    for folder, dirs, files in os.walk(root):
+    for folder, dirs, files in os.walk(root, onerror=unreadable):
+        jobs.checkpoint()
         dirs[:] = [d for d in dirs if d not in ('.atelier', '.atelier-trash')]
+        if any(Path(folder, name).is_symlink() or Path(folder, name).is_junction()
+               for name in [*dirs, *files]):
+            raise ValueError('Check the linked files and folders in this project before making a private copy.')
         for name in files:
             if name.endswith(('.mesh.json', '.graft.json')):
                 record = json.loads(Path(folder, name).read_text('utf-8-sig'))
@@ -77,13 +88,32 @@ def _binding(mesh, owner, index, name):
     if len(matches) != 1:
         raise ValueError('This material is missing or used by several sections of the mesh.')
     slot = matches[0]
-    if (slot.get('slot_index') != index or slot.get('slot_name') != name
+    if (type(slot.get('slot_index')) is not int or slot['slot_index'] != index or not name
+            or slot.get('slot_name') != name
             or slot.get('mapping_via') != 'imports' or slot.get('mesh_game_rel') != mesh
             or any(slot.get(key) for key in ('mapping_error', 'shared_slots', 'material_set_override',
                                             'preview_game_rel', 'preview_hidden', 'hidden'))):
         raise ValueError('Select a visible, directly imported material on the original costume.')
     _check_project_owners(owner)
     return material_owners.verify(owner, mesh)
+
+
+def _sources(stamp, mesh, owner, source, *, publish):
+    """Check the actual mesh, material and texture even if the visible stamps match."""
+    try:
+        store = material_owners.stock(stamp)
+        if publish and not store.unchanged():
+            asset_evidence.invalidate()
+            raise ValueError(_CHANGED)
+        assets, issues = asset_evidence._read_assets(store, [mesh, owner, source])
+        users = asset_evidence.references_many((mesh, owner, source), asset_evidence.generation())
+        if (issues or len(assets) != 3 or material_owners.installation() != stamp
+                or any(asset.mount != 'Marvel/Content/Marvel/' or users[asset.path].outcome != 'complete'
+                       for asset in assets)):
+            raise ValueError(_CHANGED)
+        return {asset.path: dict(asdict(asset), importers=users[asset.path].importers) for asset in assets}
+    except (OSError, LookupError, RuntimeError) as error:
+        raise ValueError(_CHANGED) from error
 
 
 def _slot(document, owner, slot, path):
@@ -108,7 +138,7 @@ def _destination(source, mesh):
     raise ValueError('No free name was found in the private texture folder.')
 
 
-def _plan(data):
+def _plan(data, *, publish=False):
     mesh, owner, source = (data.get(key, '') for key in ('mesh', 'material', 'gameRel'))
     name, index, slot = (data.get(key) for key in ('slot', 'slotIndex', 'textureSlot'))
     if not isinstance(slot, str) or not slot or data.get('fileType') != 'texture':
@@ -120,16 +150,21 @@ def _plan(data):
     stamp = _binding(mesh, owner, index, name)
     if slot in custom_texture.assignments(owner):
         raise ValueError('This slot already has a custom texture.')
-    original = material._original_document(owner)
-    _slot(original, owner, slot, source)
+    sources = _sources(stamp, mesh, owner, source, publish=publish)
     file = _source_file(owner, '.json')
     existing = file.read_bytes() if file.is_file() else None
-    document = json.loads(existing) if existing is not None else copy.deepcopy(original)
-    if any(document.get(key) for key in (material._MOD_LAYOUT_KEY, material._SOURCE_KEY, material._PARENT_KEY)):
-        raise ValueError('This material already uses another shader or a replacement.')
-    if slot in document.get(material._MOD_TEXTURES_KEY, {}):
-        raise ValueError('This slot already has a linked texture.')
-    _slot(document, owner, slot, source)
+    # At commit the hashes bind both documents. Do not launch another native
+    # conversion under the project transaction.
+    document = None
+    if not publish:
+        original = material.read_indexed_material_document(owner, sources[owner]['container'], sources[owner]['mount'])
+        _slot(original, owner, slot, source)
+        document = json.loads(existing) if existing is not None else copy.deepcopy(original)
+        if any(document.get(key) for key in (material._MOD_LAYOUT_KEY, material._SOURCE_KEY, material._PARENT_KEY)):
+            raise ValueError('This material already uses another shader or a replacement.')
+        if slot in document.get(material._MOD_TEXTURES_KEY, {}):
+            raise ValueError('This slot already has a linked texture.')
+        _slot(document, owner, slot, source)
     if _source_file(source, '.dds').exists():
         raise ValueError('The texture uses authored DDS data. Use Safe Fork to preserve that edit separately.')
     image = _source_file(source, '.png')
@@ -137,7 +172,8 @@ def _plan(data):
     review = dict(mesh=mesh, material=owner, slot=name, slotIndex=index, textureSlot=slot, fileType='texture',
                   gameRel=source, target=target, copy_source='Saved PNG' if image.is_file() else 'Game original')
     material_before = hashlib.sha256(existing).hexdigest() if existing is not None else None
-    state = (review, stamp, os.path.realpath(config.get_import_root()), material_before, _digest(image))
+    state = (review, asset_evidence.generation(), sources, os.path.realpath(config.get_import_root()),
+             material_before, _digest(image))
     review['version'] = hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()
     return review, document, material_before, image
 
@@ -180,14 +216,16 @@ def create(data):
             'mesh':details['mesh'], 'index':details['slotIndex'], 'name':details['slot'],
             'original':source, 'target':target}
         _verify_link(document, owner, slot, target, work)
-        if _plan(data)[0]['version'] != details['version']:
-            raise ValueError(_CHANGED)
         path = work / 'linked.json'
         atomic_json(str(path), document, allow_nan=False)
         return [dict(path=owner+'.json', source=str(path), before=before)]
 
+    def verify():
+        if _plan(data, publish=True)[0]['version'] != details['version']:
+            raise ValueError(_CHANGED)
+
     asset = added_assets.add('texture', folder, name, source=source, files=[image] if image.is_file() else [],
-                             prepare_link=link)
+                             prepare_link=link, before_publish=verify)
     return {'ok': True, 'asset': asset, 'material': owner, 'slot': slot}
 
 
