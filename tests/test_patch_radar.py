@@ -11,6 +11,7 @@ from wsgiref.util import setup_testing_defaults
 
 data = tempfile.TemporaryDirectory(prefix="atelier-patch-radar-")
 os.environ["ATELIER_DATA_DIR"] = data.name
+Path(data.name, 'mr_config.json').write_text(json.dumps({'paks': str(Path(data.name, 'Paks'))}), encoding='utf-8')
 
 from atelier import asset_evidence, config, index, material_owners, patch_radar, project_meta
 from atelier.web import routes
@@ -168,6 +169,20 @@ class SimulatedPatch(unittest.TestCase):
         index._INDEX = None
         self.changed('input_changed', self.master)
 
+    def test_winner_change_does_not_conceal_a_partial_relationship_check(self):
+        _utoc(self.paks/'hotfix_P.utoc', [(2, self.owner, (77,))], identity=11)
+        index._INDEX = None
+        current = patch_radar.snapshot_targets(self.items)
+        self.assertEqual(current[self.owner]['evidence']['outcome'], 'partial')
+        result = patch_radar.scan_project(self.proj, self.items)
+        self.assertEqual(result['changed'][0]['code'], 'winner_changed')
+        self.assertEqual(result['outcome'], 'partial')
+        self.assertIn('could not be checked', result['summary'])
+        self.assertEqual(result['unchanged_count'], 1)
+        with self.assertRaises(ValueError):
+            patch_radar.record_baseline(self.proj, self.items)
+        self.assertEqual(patch_radar.load_baseline(self.proj), self.before)
+
     def test_removed_import_and_deleted_texture_have_distinct_explanations(self):
         _utoc(self.toc, [self.rows[0], (2, self.owner, (3,)), *self.rows[2:]])
         self.changed('imports_changed', self.texture)
@@ -195,11 +210,54 @@ class SimulatedPatch(unittest.TestCase):
         self.assertEqual(patch_radar.load_baseline(self.proj), self.before)
 
     def test_quiet_check_does_not_scan_headers_or_decode_packages(self):
+        self.rewrite(3)  # A changed material parent is invisible to a container metadata check.
         with patch.object(material_owners, 'stock', side_effect=AssertionError('header pass')), \
                 patch.object(asset_evidence, '_read_assets', side_effect=AssertionError('package read')):
             result = patch_radar.scan_project(self.proj, self.items, quiet=True)
         self.assertFalse(result['needs_attention'])
+        self.assertEqual(result['outcome'], 'unverified', result)
+        self.assertEqual(result['scope'], 'metadata')
+        self.assertEqual(result['metadata_match_count'], 2)
+        self.assertEqual(result['unchanged_count'], 0)
+        self.assertIn('linked packages', result['summary'].lower())
+        self.assertNotIn('All tracked', result['summary'])
         self.assertNotIn(str(self.root), json.dumps(self.before))
+        self.changed('input_changed', self.master)
+
+    def test_quiet_change_prompts_a_review_without_claiming_a_package_changed(self):
+        stamp = self.toc.stat()
+        os.utime(self.toc, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 2_000_000_000))
+        with patch.object(patch_radar, '_relationships', side_effect=AssertionError('relationship scan')):
+            result = patch_radar.scan_project(self.proj, self.items, quiet=True)
+        self.assertTrue(result['needs_attention'])
+        self.assertEqual(result['outcome'], 'unverified')
+        self.assertEqual(result['metadata_match_count'], 1)
+        self.assertEqual(result['tracked_count'], 2)
+        self.assertEqual(result['changed'][0]['code'], 'container_changed')
+        self.assertNotIn('rechecks', result['changed'][0])
+        self.assertIn('review', result['summary'].lower())
+        self.assertEqual(patch_radar.load_baseline(self.proj), self.before)
+
+    def test_a_failed_quiet_stat_is_not_a_metadata_match(self):
+        with patch.object(patch_radar, '_container_stat', return_value=(0, 0)):
+            report = patch_radar.scan_project(self.proj, self.items, quiet=True)
+        self.assertEqual(report['outcome'], 'partial')
+        self.assertEqual(report['metadata_match_count'], 0)
+        self.assertEqual(report['unchanged_count'], 0)
+        self.assertFalse(report['removed'])
+        self.assertEqual({item['code'] for item in report['changed']}, {'unknown_stock'})
+
+    def test_full_review_separates_a_material_recheck_from_a_texture_recheck(self):
+        self.items.append(self.texture)
+        patch_radar.record_baseline(self.proj, self.items)
+        _utoc(self.toc, [*self.rows[:-1], (5, self.other, ())])
+        report = patch_radar.scan_project(self.proj, self.items)
+        self.assertEqual(report['outcome'], 'complete', report)
+        self.assertEqual({item['game_rel']: item.get('rechecks') for item in report['changed']}, {
+            self.owner: ['form_coverage', 'material_pair'],
+            self.texture: ['texture_impact', 'form_coverage'],
+        })
+        self.assertEqual(report['unchanged_count'], 1)
 
     def test_changed_mount_or_path_spelling_is_not_a_verified_match(self):
         for new_name, mount, code in [(self.owner, 'Engine/Content/', 'mount_changed'),
@@ -289,6 +347,82 @@ class SimulatedPatch(unittest.TestCase):
         with self.assertRaises(ValueError):
             patch_radar.record_baseline(self.proj, self.items)
         self.assertEqual(json.loads(alias.read_text()), self.before)
+
+
+class PatchSlotReview(unittest.TestCase):
+    def test_simulated_slot_patch_rechecks_the_affected_pair_and_revokes_its_ticket(self):
+        """Real synthetic IoStore directory, package reads, stock cache, review and save.
+
+        The fake native reader returns the slot specified by the fixture mesh bytes.
+        Only the changed relationship schedules another pair and coverage review.
+        """
+        from dataclasses import replace
+        from atelier.handlers import costume_components, costume_textures, form_coverage, material, material_pairing
+        from atelier.web import browse
+        with patch.dict(os.environ):
+            from test_asset_integration_safety import PairedSave, stock
+
+        case = PairedSave()
+        self.addCleanup(case.doCleanups)
+        case.setUp()
+        stock._container(case.toc, 200, {stock._OTHER: ()})  # An independent control.
+        items = [stock._SRC, stock._OTHER]
+        original = patch_radar.record_baseline(case.project, items)
+        payload = case.root / 'Paks/pakchunkBase.ucas'
+        components = costume_components.stock_evidence
+        marker = b'Version2-slots'.ljust(len(stock._BODY), b' ')
+
+        def read_slots(*args):
+            evidence = components(*args)
+            if marker in payload.read_bytes():
+                rows = tuple(replace(row, slot='Changed_fabric') if row.mesh == stock._BODY else row
+                             for row in evidence.bindings)
+                return replace(evidence, bindings=rows)
+            return evidence
+
+        def read_side(skin, side, *, project_slots):
+            self.assertTrue(project_slots)
+            slots = [dict(kind=row.kind, mesh=row.mesh, slot=row.slot, slotIndex=row.slot_index,
+                          material=row.material, shape=row.shape, textures={})
+                     for row in read_slots(skin, (side,)).bindings]
+            return dict(slots=slots, partial=False)
+
+        self.enterContext(patch.object(costume_components, 'stock_evidence', read_slots))
+        self.enterContext(patch.object(costume_textures, 'find', read_side))
+        self.enterContext(patch.object(browse, 'all_imported', return_value=[
+            dict(game_rel=stock._SRC, file_type='material')]))
+        checks = {
+            'form_coverage': lambda: form_coverage.coverage(stock._SKIN)['rows'][0],
+            'material_pair': lambda: material_pairing.review(stock._SRC, case.colours, {}),
+        }
+        self.assertEqual(checks['form_coverage']()['pair_decision']['action'], 'allow')
+        ticket = checks['material_pair']()
+        self.assertEqual((ticket['action'], ticket['target']), ('allow', stock._DST))
+        self.assertEqual(patch_radar.scan_project(case.project, items)['changed'], [])
+
+        # Simulated v2 changes only the Gameplay mesh bytes, retaining all package IDs.
+        stamp = payload.stat()
+        payload.write_bytes(payload.read_bytes().replace(stock._BODY.encode(), marker, 1))
+        os.utime(payload, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 2_000_000_000))
+        with patch.object(asset_evidence, '_read_assets', wraps=asset_evidence._read_assets) as reads:
+            report = patch_radar.scan_project(case.project, items)
+        self.assertEqual(report['unchanged_count'], 1, report)
+        changed, = report['changed']
+        self.assertEqual((changed['game_rel'], changed['code'], changed['path']),
+                         (stock._SRC, 'importer_changed', stock._BODY))
+        reread = {path for call in reads.call_args_list for path in call.args[1]}
+        self.assertIn(stock._BODY, reread)
+        self.assertNotIn(stock._OTHER, reread)
+        with self.assertRaises(ValueError):
+            material.save_material(stock._SRC, case.colours, {}, sync_lobby=True, review_id=ticket['review_id'])
+        self.assertFalse(any((case.project / (path + '.json')).exists() for path in (stock._SRC, stock._DST)))
+        self.assertIn('slot', changed['advice'])
+        reviewed = {key: checks[key]() for key in changed['rechecks']}
+        self.assertEqual(reviewed['form_coverage']['status'], 'missing')
+        self.assertEqual(reviewed['form_coverage']['pair_decision']['action'], 'block')
+        self.assertEqual(reviewed['material_pair']['code'], 'counterpart')
+        self.assertFalse(reviewed['material_pair']['preselect'])
+        self.assertEqual(patch_radar.load_baseline(case.project), original)
 
 
 class PatchRadarRouteTests(unittest.TestCase):

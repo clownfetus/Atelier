@@ -29,6 +29,13 @@ _RISK_BY_TYPE = {
     "text": ("medium", "Verify StringTable entries still align and re-export."),
     "texture": ("low", "Preview side-by-side (Wipe) against the new original texture, then re-export."),
 }
+# These identify the affected checks on the next review, never an approval to
+# edit. Keep native work in the corresponding cancellable editor/review job.
+_RECHECKS = {
+    "material": ("form_coverage", "material_pair"),
+    "texture": ("texture_impact", "form_coverage"),
+    "mesh": ("form_coverage",),
+}
 
 
 def _baseline_path(project_dir: str | Path) -> Path:
@@ -216,6 +223,10 @@ def load_baseline(project_dir: str | Path) -> dict | None:
     return None
 
 
+def _partial_relationships(targets):
+    return any(row.get('evidence', {}).get('outcome') == 'partial' for row in targets.values())
+
+
 def record_baseline(
     project_dir: str | Path,
     items: list[str],
@@ -226,7 +237,7 @@ def record_baseline(
 ) -> dict:
     """A reviewed baseline replaces the set. An export updates only its built targets."""
     targets, _, incomplete = _snapshot(items, paks_dir, lookup, False)
-    if incomplete or any(row.get('evidence', {}).get('outcome') == 'partial' for row in targets.values()):
+    if incomplete or _partial_relationships(targets):
         raise ValueError('The game file check is incomplete. Refresh the game index and try again.')
     with project_transaction():
         previous = load_baseline(project_dir) if merge else None
@@ -285,6 +296,8 @@ def _impact(rel, old, now, lookup, *, quiet, incomplete):
         return 'winner_changed', rel, f"Overridden by a newer patch container ({now['container']})"
     if incomplete:
         return 'unknown_stock', rel, 'The installed links could not be checked completely'
+    if quiet and (old['size'] <= 0 or now['size'] <= 0):
+        return 'unknown_stock', rel, 'The game container details could not be compared'
     before = old.get('evidence') or {}
     after = now.get('evidence') or {}
     if not quiet and ('evidence' in old or 'evidence' in now):
@@ -329,6 +342,8 @@ def scan_project(
     """Compare current edited targets against the saved baseline to flag post-patch changes."""
     baseline = load_baseline(project_dir)
     clean_items = [str(g).replace("\\", "/").strip("/") for g in (items or []) if g]
+    metadata_only = quiet or paks_dir is not None or lookup is not None
+    scope = 'metadata' if metadata_only else 'relationships'
     if baseline is None:
         return {
             "ok": True,
@@ -338,7 +353,9 @@ def scan_project(
             "changed": [],
             "removed": [],
             "outcome": "unverified",
-            "unchanged_count": len(clean_items),
+            "scope": scope,
+            "metadata_match_count": 0,
+            "unchanged_count": 0 if quiet else len(clean_items),
             "tracked_count": 0,
             "untracked_count": len(clean_items),
             "summary": "No baseline recorded yet. Export once or click Record baseline to start tracking game updates.",
@@ -366,7 +383,7 @@ def scan_project(
                                 reason='The previous game file reading is incomplete.',
                                 advice='Check this edit against the installed files, then record a new baseline.'))
             continue
-        ft = old.get("file_type") or infer_file_type(rel)
+        ft = infer_file_type(rel)
         risk, advice = _RISK_BY_TYPE.get(ft, ("medium", "Inspect this asset and re-export."))
         name = rel.rsplit("/", 1)[-1]
         if now is None:
@@ -396,7 +413,10 @@ def scan_project(
             elif code == 'unknown_baseline':
                 unverified.append(rel)
                 advice = 'Check this edit against the installed files, then record a new baseline.'
-            changed.append({
+            elif ft == 'material' and code == 'importer_changed' and infer_file_type(path) == 'mesh':
+                advice = ('Check the material slot on this mesh in Model Studio. '
+                          'Review Gameplay and Lobby again before exporting.')
+            change = {
                 "game_rel": rel,
                 "code": code,
                 "path": path,
@@ -407,7 +427,10 @@ def scan_project(
                 "advice": advice,
                 "old_container": old.get("container", ""),
                 "new_container": now.get("container", ""),
-            })
+            }
+            if not metadata_only and code not in ('unknown_stock', 'unknown_baseline') and ft in _RECHECKS:
+                change['rechecks'] = list(_RECHECKS[ft])
+            changed.append(change)
         else:
             unchanged += 1
 
@@ -415,27 +438,38 @@ def scan_project(
     changed.sort(key=lambda item: (risk_rank.get(item["risk"], 9), item["name"].casefold()))
     removed.sort(key=lambda item: item["name"].casefold())
     affected = len(changed) + len(removed)
-    partial = incomplete or any(row['code'] == 'unknown_stock' for row in changed)
+    # A confirmed change of winner or mount may be the first issue for a
+    # package whose new imports are also unresolved. Preserve both facts.
+    partial = incomplete or _partial_relationships(current) or any(row['code'] == 'unknown_stock' for row in changed)
     if partial:
         summary = 'Some game files could not be checked. Refresh the game index and try again.'
     elif unverified:
         summary = 'Some links have no previous reading. Check the current files before marking this patch reviewed.'
+    elif metadata_only:
+        if affected:
+            summary = (f"{affected} edited asset{'s need' if affected != 1 else ' needs'} review. "
+                       'Open Patch Radar to check linked packages.')
+        else:
+            summary = 'Only container details were compared. Open Patch Radar to check linked packages.'
     elif affected:
         summary = f"Game update affected {affected} edited asset{'s' if affected != 1 else ''} in this project."
     elif untracked:
         summary = "Some edits have no recorded game file to compare."
     else:
         summary = "All tracked vanilla targets match your last baseline."
+    outcome = 'unverified' if metadata_only else 'complete'
     return {
         "ok": True,
         "has_baseline": True,
         "recorded_at": baseline.get("recorded_at", ""),
         "needs_attention": affected > 0,
-        "outcome": "partial" if partial or unverified else "complete",
+        "outcome": "partial" if partial or unverified else outcome,
+        "scope": scope,
+        "metadata_match_count": unchanged if metadata_only else 0,
         "unverified": unverified,
         "changed": changed,
         "removed": removed,
-        "unchanged_count": unchanged,
+        "unchanged_count": 0 if quiet else unchanged,
         "untracked_count": len(untracked),
         "untracked": untracked,
         "tracked_count": unchanged + affected,
