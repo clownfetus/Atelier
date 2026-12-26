@@ -378,6 +378,16 @@ def publication_scope(destination, *, mod_targets=None):
         yield
 
 
+def project_identity(root):
+    """Bind reviewed edits to an existing directory, even when the name is reused."""
+    info = os.lstat(root)
+    if (not stat.S_ISDIR(info.st_mode) or not info.st_ino
+            or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            or os.path.normcase(os.path.realpath(root)) != os.path.normcase(os.path.abspath(root))):
+        raise ValueError("Choose an ordinary project folder before saving.")
+    return info.st_dev, info.st_ino
+
+
 def _project_target(root, relative):
     from atelier.config import project_base
     path = project_base(relative, root)

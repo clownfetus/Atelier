@@ -20,6 +20,20 @@ class ProjectPublication(unittest.TestCase):
         self.first.write_bytes(b'original')
         self.before = hashlib.sha256(b'original').hexdigest()
 
+    def test_project_identity_tracks_the_directory_not_its_contents_or_name(self):
+        project = self.root / 'one'
+        project.mkdir()
+        identity = storage.project_identity(project)
+        (project / 'edit').touch()
+        self.assertEqual(storage.project_identity(project), identity)
+        project.rename(self.root / 'previous')
+        with self.assertRaises(OSError):
+            storage.project_identity(project)
+        project.mkdir()
+        self.assertNotEqual(storage.project_identity(project), identity)
+        with self.assertRaises(ValueError):
+            storage.project_identity(self.first)
+
     def batch(self, *, existing=False):
         return [{'path': p.name, 'before': self.before if p == self.first or existing else None,
                  'data': {'version': 2}} for p in (self.first, self.second)]
