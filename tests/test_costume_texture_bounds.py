@@ -237,6 +237,42 @@ class CostumeReads(unittest.TestCase):
         self.assertFalse(changed['slots'])
         self.assertEqual(changed['issues'][0]['path'], MESH)
 
+    def test_project_marks_only_the_added_hair_layer_outside_installed_slot_coverage(self):
+        from atelier.handlers import form_coverage
+
+        donor = 'Characters/1001/1001003/Meshes/SK_1001_1001003'
+        hair = 'Characters/1001/1001003/Materials/MI_1001003_Hair_02'
+        self.install(hair, donor)
+        added = 'MI_1001002_Hair_02_0'
+        base = config.project_base(MESH)
+        preview = Path(base + '.mesh.glb')
+        preview.parent.mkdir(parents=True)
+        header = json.dumps(dict(asset={'extras': {'atelierPreviewVersion': 2}},
+                                 materials=[dict(name=n) for n in ('Empty', 'Outer_1', added)],
+                                 meshes=[dict(primitives=[dict(material=1), dict(material=2)])])).encode()
+        header += b' ' * (-len(header) % 4)
+        preview.write_bytes(struct.pack('<4sIII4s', b'glTF', 2, 20 + len(header), len(header), b'JSON') + header)
+        record = dict(state='hair-swap', game_rel=MESH, donor=donor, bindings={added: hair}, strand_slot=added,
+                      preview_sha256=sha256(preview.read_bytes()).hexdigest())
+        Path(base + '.mesh.json').write_text(json.dumps(record), encoding='utf-8')
+        project = costume_textures.find(SKIN, 'gameplay', project_slots=True)
+        self.assertTrue(project['partial'])
+        self.assertEqual([(s['slotIndex'], s['material']) for s in project['slots']], [(1, MATERIAL)])
+        self.assertEqual(len(project['issues']), 1)
+        issue = project['issues'][0]
+        self.assertEqual((issue['code'], issue['path']), ('project_hair', MESH))
+        self.assertIn('strands', issue['reason'])
+        self.assertIn('Model Studio', issue['recovery'])
+        # A surface seen only in the opposite view cannot be declared missing here.
+        other = dict(project['slots'][0], mesh=MESH + '_Lobby', slot=added, material=hair, slotIndex=3)
+        comparison = form_coverage.compare(project, dict(slots=[other], partial=False), {hair})
+        self.assertEqual([row['status'] for row in comparison['rows']], ['unknown'])
+        original = costume_textures.find(SKIN, 'gameplay')
+        self.assertFalse(original['partial'], original)
+        self.assertEqual(original['textures'][0]['materials'], ['MI_Coat'])
+        self.assertEqual(self.request.call_count, 1)
+        self.broad.assert_not_called()
+
     def test_incomplete_parent_keeps_local_inputs_but_does_not_claim_completeness(self):
         child = dict(textures={'BaseColor': TEXTURE}, surface={'parent': 'MI_Lining', 'parent_path': OTHER})
         self.parameters.side_effect = [child, ValueError('unsupported')]

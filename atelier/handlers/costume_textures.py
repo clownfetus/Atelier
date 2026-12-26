@@ -388,7 +388,13 @@ def _find(skin_id, view, *, project_slots, body_only):
                 bindings = list(material_bindings(skin_id, [row], stock_slots=True, slot_reader=read_slots))
                 if project_slots:
                     from atelier.handlers.hair_swap import preview_bindings
-                    preview_bindings(bindings)
+                    added = preview_bindings(bindings)
+                    if added:
+                        # Form comparison and pairing require installed slot indices.
+                        # A preview-only index would identify a different surface.
+                        issue('project_hair', row['game_rel'],
+                              f'The saved hair swap adds {", ".join(added)} outside the installed slot table.',
+                              'Inspect the added hair layers in Model Studio for each form.')
             except jobs.Cancelled:
                 raise
             except _READ_ERRORS:

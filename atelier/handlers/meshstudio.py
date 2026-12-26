@@ -863,6 +863,7 @@ def preview_bindings(game_rel, requested):
     # label without relying on the order of primitives or the glTF material array.
     native_candidates, native_names = {}, {}
     name_counts = Counter(item['name'].casefold() for item in requested)
+    index_counts = Counter(item['material_index'] for item in requested if type(item.get('material_index')) is int)
     if native_slots:
         for name in name_counts:
             possible = {slot['index']: slot for slot in (*by_slot.get(name, ()), *by_asset.get(name, ()))}
@@ -915,13 +916,28 @@ def preview_bindings(game_rel, requested):
                         'visibility_warning': 'These parts share one preview material. Separate part visibility is unavailable.'})
             continue
         if len(candidates) != 1:
-            out.append({"key": item['key'], "slot_name": name, "mesh_game_rel":game_rel,
-                        "mapping_error": 'This section could not be matched uniquely to a cooked mesh slot.'})
+            unmatched = {"key": item['key'], "slot_name": name, "mesh_game_rel": game_rel,
+                         "mapping_error": 'This section could not be matched uniquely to a cooked mesh slot.'}
+            # A reviewed GLB can append a new FName beyond a complete stock table.
+            # Never promote a cooked identity mismatch, ambiguity or reader failure.
+            index = item.get('material_index')
+            if (slots and not candidates and name_counts[name.casefold()] == 1
+                    and ('material_index' not in item or
+                         (type(index) is int and index >= len(slots) and index_counts[index] == 1))):
+                unmatched['_missing_stock_slot'] = (len(slots), index)
+            out.append(unmatched)
             continue
         slot = candidates[0]
-        out.append({"key": item['key'], "mesh_game_rel": game_rel, "slot_index": slot['index'],
-                    "slot_name": slot['slot'], "game_rel": slot['mi'], "mapping_via": slot['via'],
-                    'gameplay_tags': list(slot.get('gameplay_tags', []))})
+        binding = {"key": item['key'], "mesh_game_rel": game_rel, "slot_index": slot['index'],
+                   "slot_name": slot['slot'], "game_rel": slot['mi'], "mapping_via": slot['via'],
+                   'gameplay_tags': list(slot.get('gameplay_tags', []))}
+        # Native GLBs may reorder or rename a slot. Atelier's own saved hair
+        # preview preserves both, so retain that distinction for its resolver.
+        index = item.get('material_index')
+        if name != slot['slot'] or ('material_index' in item and
+                (type(index) is not int or index != slot['index'] or index_counts[index] != 1)):
+            binding['_different_preview_slot'] = True
+        out.append(binding)
     return out
 
 

@@ -725,19 +725,217 @@ class Hair(unittest.TestCase):
         record = dict(game_rel=TARGET, donor=DONOR, cut_slot=cut,
                       bindings={names[i]: path for i, path in slots.items()})
         record['bindings']['Unrelated'] = material
-        face = dict(mesh_game_rel=TARGET, slot_name=names[0], slot_index=0, game_rel='original')
-        hair_slot = dict(mesh_game_rel=TARGET, slot_name=cut, mapping_error='Unknown slot')
-        unknown = dict(hair_slot, slot_name='Unrelated')
-        with patch.object(hair, 'saved', return_value=record), patch.object(hair, 'preview'):
-            hair.preview_bindings([face, hair_slot, unknown])
+        self._saved_preview(record, names)
+        cooked = [dict(index=i, slot=label, mi='original', via='imports') for i, label in enumerate(names[:-1])]
+        with patch('atelier.import_server.mesh_material_layout', return_value=(cooked, None)):
+            face, hair_slot, unknown = hair.meshstudio.preview_bindings(
+                TARGET, [dict(key=name, name=name) for name in (names[0], cut, 'Unrelated')])
+        self.assertIn('mapping_error', hair_slot)
+        hair.preview_bindings([face, hair_slot, unknown])
         self.assertEqual(face['game_rel'], 'original')
         self.assertEqual(hair_slot.get('game_rel'), material)
         self.assertTrue(hair_slot['hair_swap'])
         self.assertNotIn('mapping_error', hair_slot)
         self.assertNotIn('slot_index', hair_slot)
         self.assertNotIn('hair_strands', hair_slot)
+        self.assertEqual(hair_slot.get('hair_part'), 'cut')
         self.assertNotIn('game_rel', unknown)
         self.assertIn('mapping_error', unknown)
+
+    def _saved_preview(self, record, names, used=None):
+        """Write only the header and material table used by a reviewed GLB preview."""
+        target = config.project_base(record['game_rel'])
+        header = json.dumps(dict(
+            asset={'extras': {'atelierPreviewVersion': hair.mesh.PREVIEW_VERSION}},
+            materials=[{'name': name} for name in names],
+            meshes=[{'primitives': [{'material': i} for i in (range(len(names)) if used is None else used)]}],
+        )).encode()
+        header += b' ' * (-len(header) % 4)
+        path = Path(target + '.mesh.glb')
+        path.write_bytes(struct.pack('<4sIII4s', b'glTF', 2, 20 + len(header), len(header), b'JSON') + header)
+        Path(target + '.mesh.json').write_text(json.dumps(dict(
+            record, state='hair-swap', preview_sha256=meshreplace.digest(path))), encoding='utf-8')
+
+    def _strand_fixture(self, lobby=False):
+        target = TARGET + ('_Lobby' if lobby else '')
+        donor = DONOR + ('_Lobby' if lobby else '')
+        prefix = 'Characters/1015/1015502/Materials/' + ('Lobby/' if lobby else '')
+        cut, face = 'MI_1015502_Hair_01', 'MI_1015502_Hair_02'
+        names = ['MI_Part_' + str(i) for i in range(13 if lobby else 11)]
+        names[5 if lobby else 10] = cut
+        names[6 if lobby else 7] = face
+        slots = [dict(index=i, slot=name, mi=prefix+name, via='imports') for i, name in enumerate(names)]
+        names.append(face+'_0')
+        links = {key:(prefix+src).replace('1015502', '1015800') for key, src in ((cut, cut), (names[-1], face))}
+        record = dict(game_rel=target, donor=donor, bindings=links, strand_slot=names[-1])
+        self._saved_preview(record, names)
+        return record, names, slots
+
+    def test_saved_strands_keep_target_and_donor_identity_per_form(self):
+        for lobby in (False, True):
+            record, names, slots = self._strand_fixture(lobby)
+            target = record['game_rel']
+            cut, face, strands = (5, 6, 13) if lobby else (10, 7, 11)
+            request = [dict(key=f'{target}::{i}', name=names[i], material_index=i) for i in (strands, face, cut)]
+            with self.subTest(lobby=lobby), patch('atelier.import_server.mesh_material_layout', return_value=(slots, None)):
+                rows = hair.meshstudio.preview_bindings(target, request)
+                hair.preview_bindings(rows)
+                added, kept, replaced = rows
+                self.assertEqual(kept['game_rel'], slots[face]['mi'])
+                self.assertNotIn('hair_swap', kept)
+                self.assertNotIn('hair_part', kept)
+                self.assertEqual(replaced['game_rel'], record['bindings'][names[cut]])
+                self.assertEqual(replaced.get('hair_stock_game_rel'), slots[cut]['mi'])
+                self.assertEqual(replaced.get('hair_part'), 'cut')
+                self.assertNotIn('hair_added', replaced)
+                self.assertEqual(replaced['slot_index'], cut)
+                self.assertEqual(added.get('game_rel'), record['bindings'][names[strands]])
+                self.assertTrue(added.get('hair_added') and added.get('hair_strands'))
+                self.assertEqual(added.get('hair_part'), 'strands')
+                self.assertNotIn('slot_index', added)
+                self.assertNotIn('hair_stock_game_rel', added)
+                self.assertNotIn('mapping_error', added)
+                hair.preview_bindings(rows)
+                self.assertEqual(replaced['hair_stock_game_rel'], slots[cut]['mi'])
+
+    def test_reader_failure_and_stale_stock_table_cannot_claim_strands(self):
+        record, names, slots = self._strand_fixture()
+        request = [dict(key='strands', name=names[-1], material_index=11)]
+        with (patch('atelier.import_server.available', return_value=True),
+              patch('atelier.import_server.mesh_material_layout', side_effect=ValueError('reader unavailable')),
+              patch('atelier.paths.skin_entries', return_value=[]),
+              patch('atelier.handlers.costume_components.installed_components', return_value=[])):
+            rows = list(hair.meshstudio.material_bindings('1015502', [dict(game_rel=TARGET, slots=request)]))
+        self.assertIn('reader unavailable', rows[0]['mapping_error'])
+        hair.preview_bindings(rows)
+        self.assertIn('reader unavailable', rows[0]['mapping_error'])
+        self.assertNotIn('hair_swap', rows[0])
+        for table in (slots[:-1], slots + [dict(index=11, slot=names[-1], mi=slots[7]['mi'], via='imports')]):
+            with self.subTest(length=len(table)), patch('atelier.import_server.mesh_material_layout', return_value=(table, None)):
+                rows = hair.meshstudio.preview_bindings(TARGET, request)
+                hair.preview_bindings(rows)
+                self.assertIn('mapping_error', rows[0])
+                self.assertNotIn('hair_stock_game_rel', rows[0])
+                self.assertNotIn('hair_added', rows[0])
+
+    def test_added_layers_cannot_use_request_order_or_cross_project_boundaries(self):
+        record, names, slots = self._strand_fixture()
+        record['cut_slot'] = 'MI_1015502_Hair_01_0'
+        record['rim_slot'] = 'MI_Rim_0'
+        record['bindings'][record['cut_slot']] = record['bindings'].pop(names[10])
+        record['bindings'][record['rim_slot']] = 'Characters/1015/1015800/Materials/MI_1015800_Rim_HeroDetails'
+        names.insert(11, record['cut_slot'])
+        names.append(record['rim_slot'])
+        self._saved_preview(record, names)
+        requested = [dict(key=str(i), name=names[i], material_index=i) for i in (13, 12, 11)]
+        with patch('atelier.import_server.mesh_material_layout', return_value=(slots, None)):
+            rows = hair.meshstudio.preview_bindings(TARGET, requested)
+            elsewhere = hair.meshstudio.preview_bindings(TARGET, requested)
+        with tempfile.TemporaryDirectory() as project, config.project_context(project):
+            self.assertFalse(hair.preview_bindings(elsewhere))
+            self.assertTrue(all('mapping_error' in row and 'hair_swap' not in row for row in elsewhere))
+        layers = hair.preview_bindings(rows)
+        self.assertEqual(set(layers), {'main cut', 'loose strands', 'outline'})
+        self.assertEqual([row.get('hair_part') for row in rows], ['outline', 'strands', 'cut'])
+        for row in rows:
+            self.assertEqual(row.get('game_rel'), record['bindings'][row['slot_name']])
+            self.assertTrue(row.get('hair_added'))
+            self.assertNotIn('hair_stock_game_rel', row)
+            self.assertNotIn('slot_index', row)
+            self.assertNotIn('_missing_stock_slot', row)
+
+    def test_reused_strands_need_the_reviewed_part_and_exact_binding(self):
+        record, names, slots = self._strand_fixture()
+        added = names.pop()
+        # Only this reviewed standalone example uses the existing second hair slot.
+        record['strand_slot'] = None
+        record['bindings'][names[7]] = record['bindings'].pop(added)
+        record['parts'] = ['hair-1', 'strands']
+        record['validation'] = dict(
+            parts=[dict(id=key, selected=True) for key in record['parts']],
+            material_previews=[dict(slot=names[10]), dict(slot=names[7])], strand_triangles=[12])
+
+        def resolve():
+            self._saved_preview(record, names)
+            with patch('atelier.import_server.mesh_material_layout', return_value=(slots, None)):
+                rows = hair.meshstudio.preview_bindings(
+                    TARGET, [dict(key=str(i), name=names[i], material_index=i) for i in (7, 10)])
+            hair.preview_bindings(rows)
+            self.assertTrue(all('hair_added' not in row for row in rows))
+            self.assertEqual([row['hair_stock_game_rel'] for row in rows], [slots[7]['mi'], slots[10]['mi']])
+            return [row.get('hair_part') for row in rows]
+
+        self.assertEqual(resolve(), ['strands', 'cut'])
+        record['validation']['material_previews'][0]['slot'] = names[7]
+        self.assertEqual(resolve(), ['hair', 'hair'])
+        record['validation']['material_previews'][0]['slot'] = names[10]
+        record['validation']['parts'][1]['selected'] = False
+        self.assertEqual(resolve(), ['hair', 'hair'])
+
+    def test_saved_strands_cannot_override_failed_or_duplicate_identity(self):
+        record, names, slots = self._strand_fixture()
+        strand = dict(key='strands', name=names[-1], material_index=11)
+        for requested in ([dict(strand, cooked_slot_index=7)], [dict(strand, material_index=7)],
+                          [dict(strand, material_index=None)], [strand, dict(strand, key='copy')],
+                          [strand, dict(strand, name=names[7], material_index=7)],
+                          [strand, dict(strand, name=names[7], key='face')]):
+            with self.subTest(requested=requested), patch('atelier.import_server.mesh_material_layout', return_value=(slots, None)):
+                rows = hair.meshstudio.preview_bindings(TARGET, requested)
+                self.assertIn('mapping_error', rows[0])
+                hair.preview_bindings(rows)
+                self.assertIn('mapping_error', rows[0])
+                self.assertNotIn('game_rel', rows[0])
+                self.assertNotIn('hair_added', rows[0])
+
+    def test_saved_strands_require_a_unique_used_glb_name(self):
+        record, names, slots = self._strand_fixture()
+        for header, used in ((names + [names[-1]], None), (names, range(11)), (names[:-1] + ['Stale'], None)):
+            self._saved_preview(record, header, used)
+            with self.subTest(header=header, used=used), patch('atelier.import_server.mesh_material_layout', return_value=(slots, None)):
+                rows = hair.meshstudio.preview_bindings(TARGET, [dict(key='strand', name=names[-1])])
+                hair.preview_bindings(rows)
+                self.assertIn('mapping_error', rows[0])
+                self.assertNotIn('hair_swap', rows[0])
+
+    def test_saved_cut_refuses_a_stale_preview_identity_or_duplicate_row(self):
+        _, names, slots = self._strand_fixture()
+        cut = dict(key='cut', name=names[10], material_index=10)
+        face = dict(key='face', name=names[7], material_index=7)
+        for request in ([dict(cut, material_index=7)], [cut, dict(cut, key='copy')], [cut, dict(face, key='cut')]):
+            with self.subTest(request=request), patch('atelier.import_server.mesh_material_layout', return_value=(slots, None)):
+                rows = hair.meshstudio.preview_bindings(TARGET, request)
+                hair.preview_bindings(rows)
+                for row in rows:
+                    self.assertIn('mapping_error', row)
+                    self.assertNotIn('hair_stock_game_rel', row)
+                    self.assertNotIn('game_rel', row)
+                    self.assertNotIn('slot_index', row)
+        # Other preview exporters can reorder materials. Do not apply this check to them.
+        with tempfile.TemporaryDirectory() as project, config.project_context(project), \
+                patch('atelier.import_server.mesh_material_layout', return_value=(slots, None)):
+            rows = hair.meshstudio.preview_bindings(TARGET, [dict(cut, material_index=7)])
+            hair.preview_bindings(rows)
+            self.assertEqual(rows[0]['game_rel'], slots[10]['mi'])
+            self.assertNotIn('mapping_error', rows[0])
+
+    def test_saved_hair_does_not_upgrade_incomplete_or_overridden_links(self):
+        record, names, slots = self._strand_fixture()
+        for extra in (dict(preview_game_rel='Other/MI_Face'), dict(material_set_override=True),
+                      dict(shared_slots=[{}]), dict(mapping_via='ambiguous'), dict(mapping_via='name'),
+                      dict(mapping_via='empty'), dict(slot_index=True), dict(slot_index=-1),
+                      dict(material_warning='Unknown variant')):
+            binding = dict(mesh_game_rel=TARGET, slot_name=names[10], key='cut', slot_index=10,
+                           game_rel=slots[10]['mi'], mapping_via='imports')
+            binding.update(extra)
+            with self.subTest(extra=extra):
+                hair.preview_bindings([binding])
+                self.assertEqual(binding['game_rel'], slots[10]['mi'])
+                self.assertNotIn('hair_swap', binding)
+                self.assertNotIn('hair_stock_game_rel', binding)
+        failed = dict(mesh_game_rel=TARGET, slot_name=names[-1], key='added', mapping_error='Reader failed')
+        hair.preview_bindings([failed])
+        self.assertEqual(failed.get('mapping_error'), 'Reader failed')
+        self.assertNotIn('game_rel', failed)
 
     def test_shared_cut_keeps_the_face_slot_and_never_borrows_its_weights(self):
         base, donor = shared_body(), body(strands=True)

@@ -3,6 +3,7 @@
 The project stores a small recipe and its reviewed preview. Every export
 rebuilds from the original installed meshes and checks the cooked result.
 """
+from collections import Counter
 from dataclasses import dataclass
 import hashlib
 import json
@@ -863,35 +864,125 @@ def preview(target, record):
     return path
 
 
+def _appended_materials(path, added):
+    """Return only uniquely named, drawn materials appended in _layer_plan order."""
+    from atelier.handlers.mesh_gltf import _glb_document
+
+    document = _glb_document(path)
+    materials, meshes = document.get('materials'), document.get('meshes')
+    if (not isinstance(materials, list) or not isinstance(meshes, list)
+            or len(meshes) != 1 or not isinstance(meshes[0], dict)):
+        return {}
+    names = [m.get('name') if isinstance(m, dict) else None for m in materials]
+    first = len(names) - len(added)
+    primitives = meshes[0].get('primitives')
+    if first <= 0 or names[first:] != list(added) or not isinstance(primitives, list):
+        return {}
+    used = {p['material'] for p in primitives if isinstance(p, dict) and type(p.get('material')) is int}
+    counts = Counter(name.casefold() for name in names if isinstance(name, str))
+    return {name: (first, index) for index, name in enumerate(added, first)
+            if index in used and counts[name.casefold()] == 1}
+
+
+_ADDED_LAYERS = {'cut_slot': 'cut', 'strand_slot': 'strands', 'rim_slot': 'outline'}
+
+
+def _stock_hair_part(record, name):
+    """A reused slot can carry strands even when it has an ordinary hair name."""
+    if record.get('strand_slot'):
+        return 'cut'  # The only strand layer is already accounted for.
+    review = record.get('validation')
+    if not isinstance(review, dict) or not isinstance(review.get('parts'), list):
+        return 'hair'
+    selected = [p.get('id') for p in review['parts'] if isinstance(p, dict) and p.get('selected') is True]
+    if not selected or selected != record.get('parts') or len(selected) != len(record['bindings']):
+        return 'hair'
+    if 'strands' not in selected:
+        return 'cut'
+    # _layer_plan and donor_previews emit the selected cuts, strands and outline
+    # in that order. Require the complete reviewed list, independent of GLB order.
+    previews = review.get('material_previews')
+    if not isinstance(previews, list) or not review.get('strand_triangles'):
+        return 'hair'
+    slots = [p.get('slot') for p in previews if isinstance(p, dict)]
+    if (len(slots) != len(selected) or selected.count('strands') != 1
+            or any(slots.count(slot) != 1 for slot in record['bindings'])):
+        return 'hair'
+    return 'strands' if slots[selected.index('strands')] == name else 'cut'
+
+
+def _saved_bindings(path):
+    record = saved(path)
+    if not record:
+        return {}, {}, {}
+    glb = preview(path, record)
+    links = record.get('bindings')
+    if not isinstance(links, dict):
+        raise ValueError(_RETRY)
+    added = {}
+    for key, role in _ADDED_LAYERS.items():
+        slot = record.get(key)
+        if slot is not None:
+            if not isinstance(slot, str) or not slot or slot in added or slot not in links:
+                raise ValueError(_RETRY)
+            added[slot] = role
+    return record, added, _appended_materials(glb, added) if added else {}
+
+
+def _reject_preview_slot(binding):
+    binding.setdefault('mapping_error', 'The hair slot has changed. Preview the swap again.')
+    for key in ('game_rel', 'slot_index', 'mapping_via'):
+        binding.pop(key, None)
+
+
 def preview_bindings(bindings):
-    """Apply a reviewed donor only to its exact edited GLB slot. Stock queries stay original."""
+    """Apply saved donor links and report layers outside installed-slot coverage."""
     records = {}
+    keys = Counter(row['key'] for row in bindings if 'key' in row)
+    names = Counter((row.get('mesh_game_rel'), row.get('slot_name')) for row in bindings)
     for binding in bindings:
-        path = binding.get('mesh_game_rel')
-        if not path or binding.get('shared_slots') or binding.get('material_set_override'):
+        missing = binding.pop('_missing_stock_slot', None)
+        different = binding.pop('_different_preview_slot', False)
+        path, name = binding.get('mesh_game_rel'), binding.get('slot_name')
+        if not path or binding.get('hair_swap'):
             continue
         if path not in records:
-            records[path] = saved(path) or {}
-            if records[path]:
-                preview(path, records[path])
-        record = records[path]
-        donor = (record.get('bindings') or {}).get(binding.get('slot_name'))
-        if donor and record.get('game_rel') == path:
-            strands = binding.get('slot_name') == record.get('strand_slot')
-            outline = binding.get('slot_name') == record.get('rim_slot') and bool(record.get('rim_slot'))
-            cut = bool(record.get('cut_slot')) and binding.get('slot_name') == record['cut_slot']
-            if binding.get('mapping_error') and not (strands or outline or cut):
+            records[path] = _saved_bindings(path)
+        record, added, appended = records[path]
+        donor = record.get('bindings', {}).get(name)
+        if (record and keys[binding.get('key')] > 1) or (donor and (different or names[path, name] != 1)):
+            _reject_preview_slot(binding)
+            continue
+        if (not donor or binding.get('shared_slots') or binding.get('material_set_override')
+                or binding.get('preview_game_rel') or binding.get('material_warning')):
+            continue
+        if name in added:
+            # Only a missing stock name can be resolved from the reviewed GLB.
+            # A native caller may omit the index and rely on the unique FName.
+            if not missing or name not in appended or 'slot_index' in binding:
+                _reject_preview_slot(binding)
                 continue
-            config.validate_game_rel(donor)
-            _pair(path, record['donor'])
-            valid = _RIM.fullmatch(os.path.basename(donor)) if outline else _HAIR.search(os.path.basename(donor))
-            if not valid:
-                raise ValueError('The hair material reference has changed. Preview the swap again.')
-            if strands or outline:
-                binding.pop('mapping_error', None)
-                binding.update(hair_strands=True, visibility_warning='Loose strands follow the saved hair swap.')
-            elif cut:
-                # This added slot has no independently hideable section on the stock mesh.
-                binding.pop('mapping_error', None)
+            count, index = appended[name]
+            if missing not in ((count, index), (count, None)):
+                continue
+        elif (binding.get('mapping_error') or binding.get('mapping_via') != 'imports'
+              or type(binding.get('slot_index')) is not int or binding['slot_index'] < 0 or not binding.get('game_rel')):
+            continue
+        config.validate_game_rel(donor)
+        outline = added.get(name) == 'outline'
+        valid = _RIM.fullmatch(os.path.basename(donor)) if outline else _HAIR.search(os.path.basename(donor))
+        if not valid:
+            raise ValueError('The hair material reference has changed. Preview the swap again.')
+        if name in added:
+            binding.pop('mapping_error', None)
+            binding['hair_added'] = True
+            if added[name] == 'cut':
                 binding.update(visibility_warning='The main hair follows the saved hair swap.')
-            binding.update(game_rel=donor, mapping_via='imports', hair_swap=True)
+            else:
+                binding.update(hair_strands=True, visibility_warning='Loose strands follow the saved hair swap.')
+        else:
+            binding['hair_stock_game_rel'] = binding['game_rel']
+        binding.update(game_rel=donor, mapping_via='imports', hair_swap=True,
+                       hair_part=added.get(name) or _stock_hair_part(record, name))
+    labels = {'cut': 'main cut', 'strands': 'loose strands', 'outline': 'outline'}
+    return sorted({labels[part] for _, added, _ in records.values() for part in added.values()})
