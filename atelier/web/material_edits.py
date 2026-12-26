@@ -4,7 +4,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 
-from atelier import config, project_meta, storage
+from atelier import asset_evidence, config, project_meta, storage
 from atelier.handlers import material
 
 _CHANGED = "The saved material changed. Reopen it to see the latest values before saving."
@@ -18,13 +18,13 @@ class Revision:
     intensity: dict | None
     document_digest: str | None
 
-    def verify(self):
-        if revision(self.path).key != self.key:
+    def verify(self, *, stock=None):
+        if revision(self.path, stock=stock).key != self.key:
             raise ValueError(_CHANGED)
 
 
-def revision(game_rel):
-    """No stock lookup. The pairing service independently verifies installed packages."""
+def revision(game_rel, *, stock=None):
+    """Lightweight file stamps bind pristine drafts. Pairing also verifies package bytes."""
     if '/'.join(config.validate_game_rel(game_rel)) != game_rel:
         raise ValueError("Reopen the original material path before editing.")
     with storage.project_transaction():
@@ -38,7 +38,8 @@ def revision(game_rel):
         split = project_meta.get_asset_opts(root, game_rel).get('color_inten')
         if split is not None and not isinstance(split, dict):
             raise ValueError("Check this material's saved colour intensity settings.")
-    record = [str(root), identity, game_rel, str(path) if path else None, document, split]
+    source = (stock or asset_evidence.draft_revision()) if document is None else None
+    record = [str(root), identity, game_rel, str(path) if path else None, document, split, source]
     digest = sha256(json.dumps(record, sort_keys=True, allow_nan=False).encode()).hexdigest()
     return Revision(game_rel, digest, document is not None, split, document[-1] if document else None)
 
@@ -89,9 +90,9 @@ def checked(game_rel, body):
     return current
 
 
-def read(game_rel, reader):
-    """Reject a response that straddles two documents, including absent to present."""
-    before = revision(game_rel)
+def read(game_rel, reader, *, stock=None):
+    """The viewport can bracket its whole batch with one pair of stock stamps."""
+    before = revision(game_rel, stock=stock)
     result = reader(game_rel, cache_only=True)
-    before.verify()
+    before.verify(stock=stock)
     return {**result, 'edit_revision': before.key}

@@ -187,6 +187,8 @@ def register(app, R):
             from atelier.handlers.material_preview import standing_body_surface
             from atelier.handlers.meshstudio import material_bindings
             from atelier.handlers.texture import prefetch_exact
+            from atelier import asset_evidence
+            stock = asset_evidence.draft_revision()
             bindings = list(material_bindings(skin_id, body['meshes']))
             from atelier.handlers.hair_swap import preview_bindings
             preview_bindings(bindings)
@@ -204,7 +206,7 @@ def register(app, R):
                 try:
                     R.jobs.checkpoint()
                     from atelier.web import material_edits
-                    return _viewport_material_payload(gr, material_edits.read(gr, R.read_material))
+                    return _viewport_material_payload(gr, material_edits.read(gr, R.read_material, stock=stock))
                 except R.jobs.Cancelled:
                     raise
                 except Exception as exc:
@@ -215,6 +217,8 @@ def register(app, R):
             with ThreadPoolExecutor(max_workers=min(4, max(1, len(paths)))) as pool:
                 pending = {gr: pool.submit(copy_context().run, read, gr) for gr in paths}
                 materials = {gr: future.result() for gr, future in pending.items()}
+            if asset_evidence.draft_revision() != stock:
+                return json.dumps({'ok': False, 'error': 'The installed packages changed. Reopen the model.'})
             # The viewer needs only these channels. Extract them together before its
             # parallel PNG requests, avoiding a whole container scan per cold image.
             textures = []

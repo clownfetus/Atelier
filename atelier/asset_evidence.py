@@ -85,14 +85,38 @@ def _versions(path, digest):
     return {}
 
 
+def _reader_path(name):
+    path = Path(config.USMAP or '') if name == 'mapping' else Path(config.TOOLS)/name
+    return Path(hostos.installed_tool(path) or path) if name.endswith('.exe') else path
+
+
+def draft_revision() -> tuple[int, str]:
+    """Identify the stock that supplied an open colour draft without opening any package."""
+    jobs.checkpoint()
+    epoch = _epoch
+    try:
+        signature = index.stock_signature()
+    except FileNotFoundError:
+        # An offline cached preview has no live package source. Installing or
+        # refreshing the game must still retire its draft.
+        if os.path.isdir(index.PAKS):
+            raise ValueError("The installed packages changed. Reopen the material.") from None
+        signature = None
+    tools = []
+    for name in ('mapping', *_TOOLS):
+        path = _reader_path(name)
+        tools.append((str(path), index.file_stamp(path, path.stat()) if path.is_file() else None))
+    if _epoch != epoch:
+        raise ValueError("The installed packages changed. Reopen the material.")
+    return epoch, _digest((signature, tools))
+
+
 def _manifest(stamp, *, fresh=False):
     # No key fingerprints, user directories or project state in the manifest.
     _, ordered, containers = stamp
     inputs, versions = {}, {}
     for name in ('mapping', *_TOOLS):
-        path = Path(config.USMAP or '') if name == 'mapping' else Path(config.TOOLS)/name
-        if name.endswith('.exe'):
-            path = Path(hostos.installed_tool(path) or path)
+        path = _reader_path(name)
         if not path.is_file():
             inputs[name] = None
             continue
