@@ -189,7 +189,9 @@ def check_reopened(case, pair, original, selected, label):
     for path, asset in packages.items():
         proof = zen_package(toc, path)
         assert proof == original[path]['zen'], 'The cooked import map or object hashes changed.'
-        compiled = added_assets._read_package(str(asset.with_suffix('')), case.report / label / 'decoded')
+        decoded = case.report / label / 'decoded' / ('gameplay' if path == pair.source else 'lobby')
+        assert not decoded.exists()
+        compiled = added_assets._read_package(str(asset.with_suffix('')), decoded)
         actual = controls(compiled, path)
         # A single edit may have come from the fully resolved native cache.
         # Check that richer project graph against the isolated readback too.
@@ -264,7 +266,8 @@ def both_and_single(root, result, pair):
             pristine = material._original_document(path)
             native = controls(pristine, path)
             proof = original[path]['zen']
-            compiled = case.report / 'both' / 'decoded' / (Path(path).name + '.json')
+            form = 'gameplay' if path == pair.source else 'lobby'
+            compiled = case.report / 'both' / 'decoded' / form / (Path(path).name + '.json')
             isolated = controls(json.loads(compiled.read_bytes()), path)
             graph = checked_imports(native['imports'], isolated['imports'], proof)
             assert native == dict(original[path]['controls'], imports=graph)
