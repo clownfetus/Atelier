@@ -11,6 +11,10 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class StudioPbrTests(unittest.TestCase):
+    def test_studio_tracks_the_view_and_frames_only_visible_eyes(self):
+        result = subprocess.run(['node', 'tests/studio_portrait.mjs'], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_optional_surface_detail_is_scoped_to_the_display_material_and_source(self):
         result = subprocess.run(['node', 'tests/studio_surface_detail.mjs'], cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)

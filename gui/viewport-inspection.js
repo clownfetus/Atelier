@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createViewportPreparation } from './viewport-preparation.js';
 import { createSurfaceDetail } from './viewport-detail.js';
+import { createViewLights, portraitSubject, portraitBox } from './viewport-studio.js';
 import { createCaptureHandoff } from './viewport-capture-handoff.js';
 import { createSurfaceAnchorProbe, createViewportPicking } from './viewport-picking.js';
 import { createViewportEffects } from './viewport-effects.js';
@@ -19,6 +20,8 @@ const directions = {perspective:[.32,.10,1], front:[0,0,1], back:[0,0,-1], left:
 // Presentation owns disposable variants, never the model's editable materials or project files.
 export function createViewportInspection(api) {
   const {renderer, scene, camera, controls, grid, modelRoot, lights, invalidate} = api;
+  const withViewLights = createViewLights(lights, camera);
+  let followCamera = 0;
   const handoffs = createCaptureHandoff(api);
   const preparation = createViewportPreparation(renderer, scene, camera);
   renderer.domElement.addEventListener('webglcontextrestored', preparation.reset);
@@ -731,6 +734,9 @@ export function createViewportInspection(api) {
     }
   }
 
+  function portrait() {
+    return showcaseMode || !api.ready() ? null : portraitSubject(api.objects(), api.materials().data, api.meshPath);
+  }
   function refresh() {
     invalidate();
     syncGameStage();
@@ -754,6 +760,7 @@ export function createViewportInspection(api) {
       control.title = showcaseMode ? 'Turn off Showcase to use this control' : title;
     }
     if (meshQa && $('viewport-qa-section')?.open) syncMeshQaUI();
+    $('viewport-face').hidden = !portrait();
     $('viewport-show-all').disabled = objects.every(o => o.root.visible);
     syncComparisonChrome();
     api.comparisonChanged?.();
@@ -1078,7 +1085,9 @@ export function createViewportInspection(api) {
     // Side-by-side Showcase loads independent geometry. Avoid giving just
     // the editable figure additional relief, and keep mod-card art unchanged.
     const detail = canonical || showcaseDuo?.state().active ? null : original ? originalDetail : api.editedDetail;
+    const liveRig = canonical && lighting === 'studio' ? readLighting() : null;
     try {
+    if (liveRig) writeLightPreset(LIGHT_PRESETS['studio-fixed']);
     if(canonical)grid.visible=false;
     modelRoot.traverse(mesh => {
       if (!mesh.isMesh) return;
@@ -1096,7 +1105,7 @@ export function createViewportInspection(api) {
         if (!canonical && gameBackdrop() && gameStage.render(renderer)) renderer.autoClear = false;
         if (lighting === 'hero-gallery' && !canonical && !(regions && !showcase)) {
           effects.renderGallery(() => renderer.render(scene, camera), uvMarker);
-        } else renderer.render(scene, camera);
+        } else withViewLights(followCamera, () => renderer.render(scene, camera));
       } finally { renderer.autoClear = previousClear; }
       if (!canonical && lighting !== 'flat' && !(regions && !showcase)) effects.drawBloom();
       if (interactive && comic && showcaseMode && !showcasePresented) {
@@ -1105,6 +1114,7 @@ export function createViewportInspection(api) {
       }
     }
     finally {
+      if (liveRig) drawLighting(liveRig, liveRig, 1);
       if (interactive) preparation.finish();
       for (const [mesh, material] of restore) mesh.material = material;
       grid.visible = gridVisible;
@@ -1264,6 +1274,17 @@ export function createViewportInspection(api) {
   }
   $('viewport-view').addEventListener('change', event => chooseView(event.target.value));
   $('viewport-fit').addEventListener('click', () => frame(true,true));
+  $('viewport-face').addEventListener('click', () => {
+    if (capture) return;
+    api.resetModelArrival?.();
+    const box = portraitBox(portrait());
+    if (!box) {
+      api.notify('Show one body with visible eyes to frame the face.', 'warning');
+      return;
+    }
+    frame(true, true, box);
+    fitOnResize = false;
+  });
   $('viewport-wireframe').addEventListener('click', () => { wireframe = !wireframe; $('viewport-wireframe').setAttribute('aria-pressed', String(wireframe)); invalidate(); });
   $('viewport-grid').addEventListener('click', () => {
     if (gameBackdrop()) gameGrid = !gameGrid;
@@ -1279,9 +1300,10 @@ export function createViewportInspection(api) {
   new MutationObserver(() => { grid.userData.syncTheme?.(); invalidate(); }).observe(document.documentElement,
     { attributes: true, attributeFilter: ['data-theme', 'class', 'style'] });
   const LIGHT_PRESETS = {
-    // Lobby-inspired edge separation without Gallery's extra render passes or colour grading.
-    // A neutral key and IBL keep paint comparisons readable across costume families.
-    studio: { hemi: [0xffffff, 0x474a53, .44], key: [0xfffbf6, 1.58, .9, 1.65, 2.25],
+    // Keep the neutral key, cool fill and warm edge in the same place as the view turns.
+    studio: { camera:1, hemi:[0xffffff, 0x474a53, .47], key:[0xfff9f3, 1.70, 1.32, 1.55, 2.36],
+      fill:[0xdcebff, .45, -1.6, .72, .56], rim:[0xffdab8, .85, 1.2, .55, -1.45], env:.43 },
+    'studio-fixed': { hemi: [0xffffff, 0x474a53, .44], key: [0xfffbf6, 1.58, .9, 1.65, 2.25],
       fill: [0xd8ecff, .80, -1.45, .65, -1.85], rim: [0xffdfc2, .42, 1.35, .8, -1.7], env: .45 },
     'hero-gallery': { hemi: [0xfff4e6, 0x5d5669, .76], key: [0xffeedb, 2.05, -1, 1.8, 2.1], fill: [0xeaf0ff, .55, 1.4, .7, 1.0],
       rim: [0x90e9ff, 1.18, 1, .65, -1.6], env: .48, exposure: 1.14 },
@@ -1302,6 +1324,7 @@ export function createViewportInspection(api) {
       rim.intensity = preset.rim?.[1] ?? 0;
       if (preset.rim) { rim.color.setHex(preset.rim[0]); rim.position.set(...preset.rim.slice(2)); }
     }
+    followCamera = preset.camera ?? 0;
     scene.environmentIntensity = preset.env;
     renderer.toneMappingExposure = preset.exposure ?? 1;
   }
@@ -1312,7 +1335,7 @@ export function createViewportInspection(api) {
         colour:light.color.clone(), ground:light.groundColor?.clone(), position:light.position.clone(),
         intensity:light.intensity, visible:light.visible,
       })),
-      env:scene.environmentIntensity, exposure:renderer.toneMappingExposure,
+      camera:followCamera, env:scene.environmentIntensity, exposure:renderer.toneMappingExposure,
     };
   }
   const lerpLight = THREE.MathUtils.lerp;
@@ -1328,6 +1351,7 @@ export function createViewportInspection(api) {
       // invisible rim); only let it illuminate while its fade is nonzero.
       light.visible = t === 1 ? b.visible : a.visible || b.visible;
     });
+    followCamera = lerpLight(from.camera, to.camera, t);
     scene.environmentIntensity = lerpLight(from.env, to.env, t);
     renderer.toneMappingExposure = lerpLight(from.exposure, to.exposure, t);
   }
@@ -1355,7 +1379,7 @@ export function createViewportInspection(api) {
     if (mode === 'hero-gallery' && backdrops.value === 'gradient') backdrops.value = 'game';
     else if (lighting === 'hero-gallery' && mode !== 'hero-gallery' && backdrops.value === 'game') backdrops.value = 'gradient';
     lighting = mode;
-    writeLightPreset(LIGHT_PRESETS[mode] || LIGHT_PRESETS.studio);
+    writeLightPreset(LIGHT_PRESETS[mode] || LIGHT_PRESETS['studio-fixed']);
     if (from) {
       lightingMove = {from,to:readLighting(),start:performance.now()};
       drawLighting(from, from, 1);

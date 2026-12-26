@@ -35,6 +35,21 @@ window.__inspection = {
       directions:scene.children.filter(o=>o.isDirectionalLight).map(o=>[o.visible,o.intensity,...o.position.toArray()]),
       bloom:inspection.presentationState().targets};
   },
+  viewLights() {
+    const start=this.studioRig(), draw=renderer.render;
+    let dut;
+    renderer.render = function(world,view) {
+      if (world===scene) dut=world.children.filter(o=>o.isDirectionalLight)
+        .map(o=>o.position.clone().applyQuaternion(view.quaternion.clone().invert()).toArray());
+      return draw.call(this,world,view);
+    };
+    try {
+      inspection.render(true,false,false);
+      const rig=this.studioRig();
+      return {start, rig, dut, fixed:this.studioRig().directions.map(row=>row.slice(2)),
+        angle:camera.quaternion.angleTo(new THREE.Quaternion())};
+    } finally { renderer.render=draw; }
+  },
   clothFixture(on) {
     if (on) {
       this.previousBody = matData.MI_Body;
@@ -506,9 +521,23 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
         expect(tab.locator('#viewport-status')).to_have_text('Materials ready',timeout=15000)
         studio_rig = tab.evaluate('__inspection.studioRig()')
         assert studio_rig == {
-            'lighting':'studio','exposure':1,'environment':.45,'bloom':0,
-            'directions':[[True,1.58,.9,1.65,2.25],[True,.80,-1.45,.65,-1.85],[True,.42,1.35,.8,-1.7]]
+            'lighting':'studio','exposure':1,'environment':.43,'bloom':0,
+            'directions':[[True,1.7,1.32,1.55,2.36],[True,.45,-1.6,.72,.56],[True,.85,1.2,.55,-1.45]]
         }, studio_rig
+        def rig_difference(row):
+            return max(abs(a-b) for abc,xyz in zip(row['dut'], row['fixed']) for a,b in zip(abc,xyz))
+        sample = tab.evaluate('__inspection.viewLights()')
+        assert sample['angle'] > .1 and sample['start'] == sample['rig'] and rig_difference(sample) < 1e-6, sample
+        tab.locator('#viewport-lighting').select_option('studio-fixed',force=True)
+        fixed = tab.evaluate('__inspection.viewLights()')
+        assert fixed['rig'] == {
+            'lighting':'studio-fixed','exposure':1,'environment':.45,'bloom':0,
+            'directions':[[True,1.58,.9,1.65,2.25],[True,.80,-1.45,.65,-1.85],[True,.42,1.35,.8,-1.7]]
+        } and rig_difference(fixed) > .1, fixed
+        tab.locator('#viewport-lighting').select_option('studio',force=True)
+        assert tab.evaluate('__inspection.viewLights()').get('rig') == studio_rig
+        expect(tab.locator('#viewport-face')).to_have_attribute('hidden','')
+        checks.append('Studio follows the camera during the draw only. Fixed Studio keeps the prior world lights. A body without eyes has no face shortcut.')
         cosmic = tab.evaluate('__inspection.cosmicInputs()')
         assert cosmic['roles'] == {'basecolor':'Fabric', 'emissive':'Universe'}, cosmic
         assert abs(cosmic['opacity'] - .8075) < 1e-6 and not cosmic['depthWrite'] and cosmic['glow'] > 0, cosmic
