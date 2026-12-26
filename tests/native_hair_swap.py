@@ -21,7 +21,7 @@ def main():
     if not os.environ.get('ATELIER_DATA_DIR'):
         parser.error('Set ATELIER_DATA_DIR to configured disposable data.')
     from atelier import config, tools
-    from atelier.handlers import hair_swap as hair, hair_strands, mesh, meshfit_preview, meshreplace, texture
+    from atelier.handlers import hair_swap as hair, mesh, meshfit_preview, meshreplace, texture
     from atelier.handlers.meshgraft import verify_repoints
     from atelier.storage import atomic_json
     from atelier.web import routes
@@ -75,8 +75,6 @@ def main():
             assert proc.returncode == 0, 'Could not reopen the exported package'
             [uasset] = list(unpacked.rglob(Path(args.mesh).name+'.uasset'))
             cooked = mesh.Mesh(str(uasset.with_suffix('')))
-            assert cooked.bones == original.model.bones
-            assert len(cooked.lods) == len(original.model.lods)
             verify_repoints(str(uasset), fit['validation']['material_donors'])
             if original.scalp_masks and 'hair-1' in selected:
                 names = mesh.material_fnames(cooked.materials)
@@ -92,102 +90,7 @@ def main():
                 assert bindings[1]['game_rel'] == donor.roles[1][1] and bindings[1]['hair_swap']
                 assert 'mapping_error' not in bindings[1] and 'slot_index' not in bindings[1]
                 passed('Studio keeps the original face material and binds the separate cut to its donor')
-            for i, lod in enumerate(cooked.lods):
-                assert lod['hi_prec_tangent'] == original.model.lods[i]['hi_prec_tangent']
-                assert lod['num_tex_coords'] == original.model.lods[i]['num_tex_coords']
-                replacements = {original.levels[i].index(index): donor.levels[i].index(donor.roles[key][0])
-                                for key, (index, _) in original.roles.items() if f'hair-{key}' in selected}
-                target_parts, donor_parts = hair._sections(original.model, i), hair._sections(donor.model, i)
-                parts = hair._sections(cooked, i)
-                extra = {}
-                next_section = len(target_parts)
-                if original.scalp_masks or donor.scalp_masks:
-                    from scipy.spatial import cKDTree
-                    slot = original.roles[1][0]
-                    index = original.levels[i].index(slot)
-                    anchor = target_parts[index]
-                    if original.scalp_masks:
-                        mask = original.scalp_masks[i]
-                        anchor = hair_strands.portion(anchor, mask)
-                        assert cooked.materials[slot]['pkg_idx'] == original.model.materials[slot]['pkg_idx']
-                    if index in replacements:
-                        incoming = donor_parts[replacements[index]]
-                        if donor.scalp_masks:
-                            incoming = hair_strands.portion(incoming, donor.scalp_masks[i])
-                        if original.scalp_masks:
-                            del replacements[index]
-                            extra[index] = hair_strands.portion(target_parts[index], ~mask)
-                            index = next_section
-                            next_section += 1
-                            assert parts[index]['mat'] == len(original.model.materials)
-                        extra[index] = incoming
-                        nearest = cKDTree(anchor['positions']).query(incoming['positions'])[1]
-                        for field in ('global_idx', 'weight'):
-                            np.testing.assert_array_equal(parts[index][field], anchor[field][nearest])
-                        anchor = parts[index]
-                for key, outline, field in [('strands', False, 'strand'), ('outline', True, 'rim')]:
-                    if not any(part.startswith('hair-') for part in selected) and key not in selected:
-                        continue
-                    old_idx = original.detail_index(i, outline=outline)
-                    new_idx = donor.detail_index(i, outline=outline)
-                    detail = None
-                    if key in selected and new_idx is not None:
-                        whole = donor_parts[new_idx]
-                        if not outline and donor.standalone:
-                            detail = whole
-                        else:
-                            mask = (donor.rim_masks if outline else donor.masks)[i]
-                            if mask.any():
-                                detail = hair_strands.portion(whole, mask)
-                                assert len(detail['triangles']) == int(mask[whole['triangles'][:, 0]].sum())
-                    added = bool(detail and record.get(field + '_slot'))
-                    if old_idx is not None and (added or not detail):
-                        face = target_parts[old_idx]
-                        mask = original.rim_masks[i] if outline else None if original.standalone else original.masks[i]
-                        if mask is None or mask.all():
-                            extra[old_idx] = dict(face, triangles=np.zeros_like(face['triangles']))
-                        elif mask.any():
-                            extra[old_idx] = hair_strands.portion(face, ~mask)
-                        mat = (original.rim if outline else original.strands)[0]
-                        assert cooked.materials[mat]['pkg_idx'] == original.model.materials[mat]['pkg_idx']
-                    if detail:
-                        index = next_section if added else old_idx
-                        extra[index] = detail
-                        if added and original.scalp_masks:
-                            nearest = cKDTree(anchor['positions']).query(detail['positions'])[1]
-                            for attr in ('global_idx', 'weight'):
-                                np.testing.assert_array_equal(parts[index][attr], anchor[attr][nearest])
-                        count_key = 'outline_triangles' if outline else 'strand_triangles'
-                        assert len(parts[index]['triangles']) == fit['validation'][count_key][i]
-                        if added:
-                            next_section += 1
-                        else:
-                            replacements[index] = new_idx
-                assert len(parts) == next_section
-                for j, part in enumerate(parts):
-                    source = extra.get(j) or (donor_parts[replacements[j]] if j in replacements else target_parts[j])
-                    for field in ('positions', 'triangles', 'color'):
-                        np.testing.assert_array_equal(part[field], source[field])
-                    channels = source['uv'].shape[1]
-                    np.testing.assert_array_equal(part['uv'][:, :channels], source['uv'])
-                    if part['uv'].shape[1] != channels:
-                        assert (channels, part['uv'].shape[1]) == (3, 4)
-                        assert j in replacements or j >= len(target_parts)
-                        assert not part['uv'][:, 3].any()
-                    for field in ('normal', 'tangent', 'tan_w'):
-                        if ((j in replacements or j >= len(target_parts))
-                                and lod['hi_prec_tangent'] != donor.model.lods[i]['hi_prec_tangent']):
-                            tolerance = 0.5 / 32767 if lod['hi_prec_tangent'] else 1 / 255
-                            np.testing.assert_allclose(part[field], source[field], rtol=0, atol=tolerance + 1e-7)
-                        else:
-                            np.testing.assert_array_equal(part[field], source[field])
-                    assert part['seams'] == source['seams']
-                    if j >= len(target_parts):
-                        continue
-                    assert part['bonemap'] == target_parts[j]['bonemap']
-                    if j not in replacements:
-                        np.testing.assert_array_equal(part['weight'], source['weight'])
-                        np.testing.assert_array_equal(part['global_idx'], source['global_idx'])
+            compare_geometry(original, donor, cooked, selected, record, fit)
             if 'strands' in selected:
                 passed('Loose strands have the donor material. Facial geometry, weights, UVs and original material survive at every detail level.')
             passed('Reopened package has the donor hair, original non-hair geometry, verified materials and target skeleton at every detail level')
@@ -201,6 +104,110 @@ def main():
                                                     target=args.mesh, donor=args.donor, validation=fit['validation']))
     finally:
         routes.shutdown(5)
+
+
+def compare_geometry(original, donor, cooked, selected, record, fit):
+    """Match every reopened section to its original or selected donor geometry."""
+    from atelier.handlers import hair_swap as hair, hair_strands
+
+    assert cooked.bones == original.model.bones
+    assert len(cooked.lods) == len(original.model.lods)
+    for i, lod in enumerate(cooked.lods):
+        assert lod['hi_prec_tangent'] == original.model.lods[i]['hi_prec_tangent']
+        assert lod['num_tex_coords'] == original.model.lods[i]['num_tex_coords']
+        replacements = {original.levels[i].index(index): donor.levels[i].index(donor.roles[key][0])
+                        for key, (index, _) in original.roles.items() if f'hair-{key}' in selected}
+        target_parts, donor_parts = hair._sections(original.model, i), hair._sections(donor.model, i)
+        parts = hair._sections(cooked, i)
+        extra = {}
+        next_section = len(target_parts)
+        if original.scalp_masks or donor.scalp_masks:
+            from scipy.spatial import cKDTree
+            slot = original.roles[1][0]
+            index = original.levels[i].index(slot)
+            anchor = target_parts[index]
+            if original.scalp_masks:
+                mask = original.scalp_masks[i]
+                anchor = hair_strands.portion(anchor, mask)
+                assert cooked.materials[slot]['pkg_idx'] == original.model.materials[slot]['pkg_idx']
+            if index in replacements:
+                incoming = donor_parts[replacements[index]]
+                if donor.scalp_masks:
+                    incoming = hair_strands.portion(incoming, donor.scalp_masks[i])
+                if original.scalp_masks:
+                    del replacements[index]
+                    extra[index] = hair_strands.portion(target_parts[index], ~mask)
+                    index = next_section
+                    next_section += 1
+                    assert parts[index]['mat'] == len(original.model.materials)
+                extra[index] = incoming
+                nearest = cKDTree(anchor['positions']).query(incoming['positions'])[1]
+                for field in ('global_idx', 'weight'):
+                    np.testing.assert_array_equal(parts[index][field], anchor[field][nearest])
+                anchor = parts[index]
+        for key, outline, field in [('strands', False, 'strand'), ('outline', True, 'rim')]:
+            if not any(part.startswith('hair-') for part in selected) and key not in selected:
+                continue
+            old_idx = original.detail_index(i, outline=outline)
+            new_idx = donor.detail_index(i, outline=outline)
+            detail = None
+            if key in selected and new_idx is not None:
+                whole = donor_parts[new_idx]
+                if not outline and donor.standalone:
+                    detail = whole
+                else:
+                    mask = (donor.rim_masks if outline else donor.masks)[i]
+                    if mask.any():
+                        detail = hair_strands.portion(whole, mask)
+                        assert len(detail['triangles']) == int(mask[whole['triangles'][:, 0]].sum())
+            added = bool(detail and record.get(field + '_slot'))
+            if old_idx is not None and (added or not detail):
+                face = target_parts[old_idx]
+                mask = original.rim_masks[i] if outline else None if original.standalone else original.masks[i]
+                if mask is None or mask.all():
+                    extra[old_idx] = dict(face, triangles=np.zeros_like(face['triangles']))
+                elif mask.any():
+                    extra[old_idx] = hair_strands.portion(face, ~mask)
+                mat = (original.rim if outline else original.strands)[0]
+                assert cooked.materials[mat]['pkg_idx'] == original.model.materials[mat]['pkg_idx']
+            if detail:
+                index = next_section if added else old_idx
+                extra[index] = detail
+                if added and original.scalp_masks:
+                    nearest = cKDTree(anchor['positions']).query(detail['positions'])[1]
+                    for attr in ('global_idx', 'weight'):
+                        np.testing.assert_array_equal(parts[index][attr], anchor[attr][nearest])
+                count_key = 'outline_triangles' if outline else 'strand_triangles'
+                assert len(parts[index]['triangles']) == fit['validation'][count_key][i]
+                if added:
+                    next_section += 1
+                else:
+                    replacements[index] = new_idx
+        assert len(parts) == next_section
+        for j, part in enumerate(parts):
+            source = extra.get(j) or (donor_parts[replacements[j]] if j in replacements else target_parts[j])
+            for field in ('positions', 'triangles', 'color'):
+                np.testing.assert_array_equal(part[field], source[field])
+            channels = source['uv'].shape[1]
+            np.testing.assert_array_equal(part['uv'][:, :channels], source['uv'])
+            if part['uv'].shape[1] != channels:
+                assert (channels, part['uv'].shape[1]) == (3, 4)
+                assert j in replacements or j >= len(target_parts)
+                assert not part['uv'][:, 3].any()
+            for field in ('normal', 'tangent', 'tan_w'):
+                if ((j in replacements or j >= len(target_parts))
+                        and lod['hi_prec_tangent'] != donor.model.lods[i]['hi_prec_tangent']):
+                    tolerance = 0.5 / 32767 if lod['hi_prec_tangent'] else 1 / 255
+                    np.testing.assert_allclose(part[field], source[field], rtol=0, atol=tolerance + 1e-7)
+                else:
+                    np.testing.assert_array_equal(part[field], source[field])
+            assert part['seams'] == source['seams']
+            if j >= len(target_parts):
+                continue
+            assert part['bonemap'] == target_parts[j]['bonemap']
+            if j not in replacements:
+                np.testing.assert_array_equal(part['weight'], source['weight'])
+                np.testing.assert_array_equal(part['global_idx'], source['global_idx'])
 
 
 if __name__ == '__main__':
