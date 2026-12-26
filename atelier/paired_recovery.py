@@ -47,9 +47,23 @@ def _identity(root):
     return info.st_dev, info.st_ino
 
 
-def _splits(doc, paths):
+def _options(doc, paths):
     opts = (doc or {}).get("asset_opts") or {}
-    return {gr: opts.get(gr, {}).get("color_inten") for gr in paths}
+    if any(not isinstance(opts.get(gr, {}), dict) for gr in paths):
+        raise ValueError(_CHANGED)
+    return {gr: opts.get(gr, {}) for gr in paths}
+
+
+def _splits(doc, paths):
+    return {gr: opts.get("color_inten") for gr, opts in _options(doc, paths).items()}
+
+
+def _assignment_digest(doc, owners):
+    # Only a newly created owner would disappear on Undo. A later option on
+    # a material we restore in place can stay attached to its original file.
+    values = {gr: {k: v for k, v in opts.items() if k != "color_inten"}
+              for gr, opts in _options(doc, owners).items()}
+    return _hash(json.dumps(values, sort_keys=True, allow_nan=False).encode())
 
 
 def _trim():
@@ -93,7 +107,12 @@ class Receipt:
                     # publish_project_json uses these same JSON settings.
                     current = _hash(json.dumps(change["data"], allow_nan=False).encode())
                 self.expected[name] = current
-            self.before = _splits(project_meta.load(self.root), self.paths)
+            self.new_owners = [gr for gr in self.paths if any(
+                name in self.originals and self.originals[name] is None
+                for name in (gr + ".json", gr.rsplit("/", 1)[-1] + ".json"))]
+            doc = project_meta.load(self.root)
+            self.assignments = _assignment_digest(doc, self.new_owners)
+            self.before = _splits(doc, self.paths)
             self.after = self.before.copy()
 
     def expect_split(self, path, split):
@@ -102,16 +121,23 @@ class Receipt:
             raise ValueError(_CHANGED)
         self.after[path] = split or None
 
-    def check_splits(self):
-        if _splits(project_meta.load(self.root), self.paths) != self.after:
+    def _check_options(self, doc, *, restored=False):
+        if (_splits(doc, self.paths) != (self.before if restored else self.after)
+                or _assignment_digest(doc, self.new_owners) != self.assignments):
             raise ValueError(_CHANGED)
 
-    def check_documents(self):
-        if not self.originals or _identity(self.root) != self.identity:
+    def check_splits(self):
+        self._check_options(project_meta.load(self.root))
+
+    def check_documents(self, *, restored=False):
+        if (not self.originals or config.get_import_root() != self.root
+                or _identity(self.root) != self.identity):
             raise ValueError(_CHANGED)
-        if any(_hash(_read(self.root, name, _MAX_BYTES)) != expected
-               for name, expected in self.expected.items()):
-            raise ValueError(_CHANGED)
+        for name, expected in self.expected.items():
+            if restored and name in self.originals:
+                expected = _hash(self.originals[name])
+            if _hash(_read(self.root, name, _MAX_BYTES)) != expected:
+                raise ValueError(_CHANGED)
 
     def finish(self):
         """Issue an opaque key only after both material and metadata attempts."""
@@ -133,8 +159,9 @@ class Receipt:
         relative = ".atelier/project.json"
         raw = _read(self.root, relative)
         doc = project_meta._read_document(self.root)
-        if _splits(doc, self.paths) != self.after:
+        if doc != (json.loads(raw) if raw is not None else None):
             raise ValueError(_CHANGED)
+        self._check_options(doc)
         if self.after == self.before:
             return None
         # Merge into the latest options so a changed tray selection, palette
@@ -177,5 +204,15 @@ def restore(key):
                     staged.write_bytes(raw)
                     change["source"] = staged
                 changes.append(change)
-            storage.publish_project_files(root, changes)
+            # Ambient inputs such as an absent flat alias or an unchanged
+            # project.json have no transaction entry. Verify on both sides.
+            restored = False
+
+            def verify():
+                nonlocal restored
+                receipt.check_documents(restored=restored)
+                receipt._check_options(project_meta._read_document(root), restored=restored)
+                restored = True
+
+            storage.publish_project_files(root, changes, verify=verify)
         return {"game_rel": receipt.paths[0], "lobby": receipt.paths[1]}
