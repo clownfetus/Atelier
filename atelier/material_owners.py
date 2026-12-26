@@ -225,6 +225,18 @@ class _Store:
         self.names = {}       # package ID -> exact winning index tuple
         self.positions = {}   # winning virtual name -> (package ID, chunk index)
         self.edges = 0
+        self._unindexed = False
+
+    @property
+    def directory_complete(self):
+        """Absence needs the live directories and the lookup to agree in both directions.
+
+        Positions are unique indexed winners. A smaller set also detects a lost
+        winner when its entire container disappears. Individual identities and
+        indirect references still need their own checks.
+        """
+        return (bool(self.positions) and not self.failed and not self._unindexed
+                and len(self.positions) == len(self.lookup))
 
     def _directory(self, container, toc):
         # Borrow strings and tuples from the existing lookup. Resolve from
@@ -234,10 +246,16 @@ class _Store:
                 jobs.checkpoint()
             chunk = toc.chunk_ids[i]
             if chunk[-1] != 1:
+                if raw.lower().endswith('.uasset') and index._virtual_path(raw)[0]:
+                    self._unindexed = True
                 continue
             pid = int.from_bytes(chunk[:8], 'little')
             name, mount = index._virtual_path(raw)
             row = self.lookup.get(name.lower()) if name else None
+            if name and name.lower().endswith('.uasset') and (not row or row[0] in self.positions):
+                # An unknown path, a duplicate, or a later container shadowing
+                # the cached winner. Never infer a free path from that lookup.
+                self._unindexed = True
             if row and row[1] != container:
                 # Shadowed entries must agree on both package ID and full
                 # mount. Otherwise a reference to the loser could disappear.
@@ -269,8 +287,8 @@ class _Store:
         exports = ids['package'][ids['kind'] == 1]
         extents, signature = (), None
         heads = np.flatnonzero(ids['kind'] == 6)
+        self._directory(container, toc)
         if len(exports) or len(heads):
-            self._directory(container, toc)
             extents = _header_extents(path, toc, heads)
             signature = _packed_digest(path, extents)
             blob = _header(path, toc, heads)

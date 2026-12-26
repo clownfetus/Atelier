@@ -161,6 +161,27 @@ class Stock(unittest.TestCase):
         self.reader = asset_evidence
         self.addCleanup(asset_evidence.invalidate)
 
+    def test_complete_directory_detects_unindexed_added_and_removed_packages(self):
+        store = lambda: owners.stock(owners.installation())
+        self.assertTrue(store().directory_complete)
+        extra = self.root/'patch_P.utoc'
+        _utoc(extra, [(91, 'Other/Added', ())], identity=9)
+        # No refresh yet. A path absent from yesterday's lookup can now be in use.
+        self.assertFalse(store().directory_complete)
+        config.invalidate_index()
+        self.assertTrue(store().directory_complete)
+        extra.unlink()
+        self.assertFalse(store().directory_complete)
+        config.invalidate_index()
+        self.assertTrue(store().directory_complete)
+
+    def test_new_winner_invalidates_a_previously_complete_directory(self):
+        self.assertTrue(owners.stock(owners.installation()).directory_complete)
+        _utoc(self.root/'patch_P.utoc', [(1, _MESH, (2,))], identity=9)
+        self.assertFalse(owners.stock(owners.installation()).directory_complete)
+        config.invalidate_index()
+        self.assertTrue(owners.stock(owners.installation()).directory_complete)
+
     def test_union_counts_shadowed_importers_once_and_verifies_selected_mesh(self):
         _utoc(self.root/'patch_P.utoc', [(1, _MESH, (2,)), (2, _MAT, (7,)),
                                          (5, _OTHER, ())], identity=9)
