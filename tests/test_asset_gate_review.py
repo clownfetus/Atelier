@@ -10,8 +10,8 @@ import test_costume_components as components
 with patch.dict(os.environ):
     import test_texture_review_safety as direct
     import test_asset_publication_review as publication
-from atelier.handlers import material_pairing, texture_recolour
-from atelier import added_assets, asset_evidence, config, private_texture, storage
+from atelier.handlers import custom_texture, material, material_pairing, texture_recolour
+from atelier import added_assets, asset_evidence, config, private_texture, project_meta, storage
 
 
 class PrivatePublication(unittest.TestCase):
@@ -199,6 +199,70 @@ class DuplicateMaterial(unittest.TestCase):
 
     def test_dual_lobby_layout_cannot_offer_a_pair(self):
         self.check_ambiguous(publication._DST)
+
+
+class MaterialReset(unittest.TestCase):
+    def setUp(self):
+        self.case = publication.MaterialPublication()
+        self.addCleanup(self.case.doCleanups)
+        self.case.setUp()
+        self.root = self.case.case.project
+        self.owner = publication._SRC
+
+    def reset(self, draft):
+        return self.case.call('material_reset', dict(game_rel=self.owner, edit_revision=draft['edit_revision']))
+
+    def test_reset_cannot_delete_a_new_assignment_and_its_only_saved_image(self):
+        draft = self.case.open_saved()
+        custom_texture.assign(self.owner, 'BaseColor', 'New.png', fixture.image_bytes(), 'Test/Saved')
+        assigned = custom_texture.assignments(self.owner)
+        file = Path(custom_texture.store_dir(self.root)) / assigned['BaseColor']['file']
+        image = file.read_bytes()
+        response = self.reset(draft)
+        self.assertEqual(custom_texture.assignments(self.owner), assigned)
+        self.assertEqual(file.read_bytes(), image)
+        self.assertFalse(response.get('ok'))
+
+    def test_reset_cannot_clear_a_later_colour_id_change(self):
+        from atelier.handlers.dye import MASK_SLOT
+
+        stock = json.loads(json.dumps(publication.document(self.owner)).replace('"BaseColor"', json.dumps(MASK_SLOT)))
+        self.case.source.parent.mkdir(parents=True, exist_ok=True)
+        self.case.source.write_bytes(json.dumps(stock).encode())
+        draft = publication.api.call('material_params', project=self.root.name,
+                                     query={'game_rel': self.owner, 'inspect': '1'})
+        self.assertTrue(draft['ok'])
+        project_meta.set_asset_opts(self.root, self.owner, {'dye_off': True})
+        with patch.object(material, '_original_document', return_value=stock):
+            response = self.reset(draft)
+        self.assertTrue(project_meta.get_asset_opts(self.root, self.owner).get('dye_off'))
+        self.assertFalse(response.get('ok'))
+
+    def reset_across_change(self, change):
+        draft = self.case.open_saved()
+        original = publication.api.routes.reset_material
+
+        def intervene(*args, **kwargs):
+            change()
+            return original(*args, **kwargs)
+
+        with patch.object(publication.api.routes, 'reset_material', side_effect=intervene):
+            return self.reset(draft)
+
+    def test_reset_guard_survives_a_new_document_before_the_stock_read(self):
+        later = json.dumps(publication.document(self.owner, (.25, .8, 1, 0))).encode()
+        response = self.reset_across_change(lambda: self.case.source.write_bytes(later))
+        self.assertEqual(self.case.source.read_bytes(), later)
+        self.assertFalse(response.get('ok'))
+
+    def test_reset_guard_survives_a_project_recreated_before_the_stock_read(self):
+        def change():
+            self.root.rename(self.root.with_name('previous'))
+            self.root.mkdir()
+
+        response = self.reset_across_change(change)
+        self.assertFalse(self.case.source.exists())
+        self.assertFalse(response.get('ok'))
 
 
 if __name__ == '__main__':
