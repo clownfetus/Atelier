@@ -309,8 +309,10 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         checks.append('Material/viewport drafts and saves block export; material guards recheck confirmation/dispatch, retaining drafts and editor focus')
 
         review.locator('#install-btn').click()
+        # Finish the initial dependency review before testing the project switch.
+        expect(confirm).to_be_enabled()
         review.evaluate("_activeProjectName = 'Other project'")
-        review.locator('#export-review-confirm').click()
+        confirm.click()
         assert 'changed. Refresh the review' in overlay.inner_text()
         assert not installs and not conflicts
         review.evaluate("_activeProjectName = 'Review Ω'; sidebarData.texture.selected = false; sidebarData.audio.selected = false")
@@ -440,6 +442,64 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         assert review.locator('#export-review-reveal').is_visible()
         assert overlay.evaluate("""el => Number(getComputedStyle(el).zIndex) >
           Number(getComputedStyle(document.getElementById('toast-area')).zIndex)"""), 'A toast can cover the retry controls'
+        # Cancelling a retry returns to an editable review. The earlier receipt
+        # must still track its own attempt if the user opens and retries it.
+        previous = installs[-1]
+        before = len(installs)
+        retry = review.locator('#export-review-retry')
+        # A draft can stop Retry before the destination request even starts.
+        conflict_count = len(conflicts)
+        review.evaluate('seedExportDraft()')
+        retry.click()
+        expect(overlay).to_be_hidden()
+        expect(review.locator('#mat-save')).to_be_focused()
+        assert len(installs) == before and len(conflicts) == conflict_count
+        assert review.evaluate('materialDirtyCount()') == 1
+        review.evaluate('clearExportDraft()')
+        receipt.click()
+        expect(overlay).to_contain_text('Fixture copy denied')
+        conflict_response.update(default=True)
+        retry.click()
+        review.wait_for_selector('#confirm-overwrite-overlay.active')
+        wait_links.append(True)
+        review.locator('#confirm-overwrite-cancel').click()
+        wait_for_request(held_links, 'retry dependencies')
+        expect(confirm).to_be_disabled()
+        assert len(installs) == before
+        route, links = held_links.pop()
+        route.fulfill(json=dict(links, dependency_check='e'*64))
+        expect(confirm).to_be_enabled()
+        review.keyboard.press('Escape')
+        receipt.click()
+        expect(overlay).to_contain_text('Fixture copy denied')
+        conflict_response.update(default=False)
+        retry.click()
+        wait_for_request(pending, 'retry from the prior receipt')
+        tracking = review.evaluate('AtelierExportReview.isBusy()')
+        pending.pop().fulfill(json={'ok': False, 'built': True, 'pak_path': 'D:/Fixture/exported/Review.pak',
+                                    'applied': ['mat MI_Body'], 'error': 'Retry copy denied'})
+        assert len(installs) == before + 1 and installs[-1]['body'] == previous['body']
+        assert tracking, 'Reopened receipt submitted a build without tracking its result'
+        expect(overlay).to_contain_text('Retry copy denied')
+        # Keep both changes only the editable filename. The prior receipt
+        # continues to describe the file that was actually built.
+        conflict_response.update(default=True, suggested_name='Review copy')
+        retry.click()
+        review.locator('#confirm-overwrite-both').click()
+        expect(filename).to_have_value('Review copy')
+        expect(confirm).to_be_enabled()
+        review.keyboard.press('Escape')
+        receipt.click()
+        expect(overlay).to_contain_text('Retry copy denied')
+        expect(overlay.locator('.export-review-meta')).to_contain_text('Review renamed')
+        expect(overlay.locator('.export-review-meta')).not_to_contain_text('Review copy')
+        retry.click()
+        expect(overlay).to_contain_text('changed. Refresh the review')
+        assert len(installs) == before + 1
+        review.evaluate("document.getElementById('mod-name-input').value = 'Review renamed'")
+        conflict_response.pop('suggested_name')
+        checks.append('Cancelling a retry preserves the original filename and tracks the next reviewed attempt')
+
         before = len(installs)
         review.evaluate("_activeProjectName = 'Other project'")
         review.locator('#export-review-retry').click()
@@ -456,9 +516,17 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         review.locator('#export-review-refresh').click()
         review.locator('#export-review-confirm').click()
         review.wait_for_selector('#confirm-overwrite-overlay.active')
+        conflict_count = len(conflicts)
+        wait_links.append(True)
         review.locator('#confirm-overwrite-cancel').click()
-        assert overlay.is_visible()
-        assert review.locator('#export-review-confirm').is_enabled()
+        expect(overlay).to_be_visible()
+        wait_for_request(held_links, 'rechecked dependencies after cancelling overwrite')
+        expect(confirm).to_be_disabled()
+        assert len(installs) == before and len(conflicts) == conflict_count
+        route, links = held_links.pop()
+        route.fulfill(json=links)
+        expect(notice).to_have_attribute('data-outcome', 'complete')
+        expect(confirm).to_be_enabled()
         checks.append('Partial installation exposes built files; retry and overwrite revalidate the original project/settings and cancellation restores review')
 
         hold_check['value'] = True
@@ -592,6 +660,7 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         expect(warning).to_have_count(0)
         expect(primary).to_have_text('Export mod')
         expect(include).to_have_count(0)
+        expect(confirm).to_be_enabled()
         review.keyboard.press('Shift+Tab')
         expect(confirm).to_be_focused()
         expect(filename).to_have_value('Linked fixture')

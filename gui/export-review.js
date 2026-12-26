@@ -1617,6 +1617,8 @@
     },
     checking(snapshot) {
       if (current?.snapshot !== snapshot) return;
+      // A cancelled retry must leave the original receipt and its job intact.
+      if (current === lastResult) current = {...current, result:null};
       current.jobId = null;
       busy = true; reset('Checking export destinations…', 'busy'); metadata(snapshot);
       updateReceipt('View export progress');
@@ -1652,8 +1654,13 @@
     },
     cancelCheck(snapshot) {
       if (current?.snapshot !== snapshot) return;
+      // A draft can also stop a retry before checking(). Give the returned
+      // review its own identity before a filename edit or dependency reply.
+      const {callbacks, format, swapper} = current;
+      const selection = {...snapshot};
+      delete selection.dependency_check;
+      current = {snapshot:Object.freeze(selection), callbacks, format, swapper:swapper && {...swapper}};
       busy = false;
-      current.resume = null;
       updateReceipt(resultLabel(lastResult?.result));
       renderReview();
       if (!hiddenByUser) show();
