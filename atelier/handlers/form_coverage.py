@@ -86,7 +86,7 @@ def _material_decisions(skin, rows):
     from atelier import asset_evidence
     from atelier.handlers import material_pairing
 
-    stock = None
+    pending = []
     for row in rows:
         if row['parameter'] is not None:
             continue
@@ -95,15 +95,7 @@ def _material_decisions(skin, rows):
         if status == 'separate':
             a, b = row['gameplay'][0], row['lobby'][0]
             if a['slot'] == b['slot'] and material_pairing.eligible(a['gameRel']):
-                if stock is None:
-                    forms = ('gameplay', 'lobby')
-                    stock = asset_evidence.recent_snapshot(skin, forms)
-                    if stock is None:
-                        stock = asset_evidence.snapshot(skin, forms, generation=asset_evidence.generation())
-                result = material_pairing.check(a['gameRel'], stock=stock, cells=(a, b))
-                row['pair_decision'] = result
-                if not result['inspectable']:
-                    row['status'] = 'unknown'
+                pending.append((row, (a, b)))
                 continue
             row['status'] = status = 'unknown'
         reason = {'shared': 'One material affects both forms.',
@@ -111,6 +103,17 @@ def _material_decisions(skin, rows):
                   'unknown': 'A named surface could not be verified in both forms.'}[status]
         row['pair_decision'] = dict(action='block', code=status, reason=reason, target=None,
                                     inspectable=False, recovery='Check the visible sections in Model Studio.')
+
+    if pending:
+        forms = ('gameplay', 'lobby')
+        stock = asset_evidence.recent_snapshot(skin, forms)
+        if stock is None:
+            stock = asset_evidence.snapshot(skin, forms, generation=asset_evidence.generation())
+        decisions = material_pairing.check_coverage(stock, [cells for _, cells in pending])
+        for (row, _), result in zip(pending, decisions, strict=True):
+            row['pair_decision'] = result
+            if not result['inspectable']:
+                row['status'] = 'unknown'
 
 
 def coverage(skin):

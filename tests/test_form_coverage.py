@@ -122,11 +122,12 @@ class PairCoverage(unittest.TestCase):
         edits = [dict(game_rel=slot['material'], file_type='material') for slot in self.sides[0]['slots']]
         with (patch('atelier.web.browse.all_imported', return_value=edits),
               patch('atelier.asset_evidence.recent_snapshot', return_value=self.pair.stock) as recent,
-              patch.object(material_pairing, 'check', wraps=material_pairing.check) as checks):
+              patch.object(material_pairing, '_bindings', wraps=material_pairing._bindings) as checks):
             result = coverage(self.skin)
             recent.assert_called_once_with(self.skin, ('gameplay', 'lobby'))
             self.pair.snapshot.assert_not_called()
-            self.assertEqual(checks.call_count, 2)
+            self.assertCountEqual([call.args[1] for call in checks.call_args_list],
+                                  [edit['game_rel'] for edit in edits])
             self.assertEqual({r['slot']: r['pair_decision']['action'] for r in result['rows']},
                              {'Outer_fabric': 'allow', 'Other': 'block'})
             self.assertEqual(self.pair.owners.call_count, 2)
@@ -135,6 +136,188 @@ class PairCoverage(unittest.TestCase):
             self.pair.snapshot.assert_called_once_with(self.skin, ('gameplay', 'lobby'),
                                                        generation=self.pair.stock.generation)
             self.assertEqual(self.pair.owners.call_count, 4)
+
+    def two_surfaces(self, *, unsupported=False):
+        from dataclasses import replace
+        from material_pair_fixture import document
+        from test_asset_contract import _MASTER, _TEXTURE
+        stock = self.pair.stock
+        assets = list(stock.assets)
+        refs = list(stock.references)
+        extra = []
+        for n, (row, side) in enumerate(zip(stock.bindings, self.sides)):
+            other = row.material + '_Trim'
+            position = row.slot_index + 1
+            extra.append(replace(row, material=other, default=other, slot='Trim', slot_index=position,
+                                 sections=((0, position, position, position),)))
+            assets.append(replace(next(a for a in stock.assets if a.path == row.material),
+                                  path=other, package_id=f'{100+n:016x}', digest=str(n+1)*64))
+            refs.append(replace(next(r for r in stock.references if r.path == row.material), path=other))
+            self.pair.documents[other] = document(other, master='Other/M_Trim' if unsupported else _MASTER)
+            side['slots'].append(dict(side['slots'][0], slot='Trim', slotIndex=position, material=other))
+        refs = tuple(replace(r, importers=r.importers + tuple(b.material for b in extra))
+                     if r.path in (_MASTER, _TEXTURE) else r for r in refs)
+        stock = replace(stock, bindings=(*stock.bindings, *extra), assets=tuple(assets), references=refs)
+        self.pair.stock = self.pair.snapshot.return_value = stock
+        self.enterContext(patch('atelier.web.browse.all_imported', return_value=[
+            dict(game_rel=row.material, file_type='material') for row in stock.bindings if row.form == 'gameplay']))
+        self.trim = self.root / (extra[0].material + '.json')
+        self.trim.write_text(json.dumps(self.pair.documents[extra[0].material]), encoding='utf-8')
+        return stock
+
+    def test_read_only_batch_rechecks_one_union_and_every_owner(self):
+        from atelier.handlers import costume_components, material_pairing
+        stock = self.two_surfaces()
+        before = self.file.read_bytes(), self.trim.read_bytes()
+        with (patch.object(costume_components, 'project_issues', wraps=costume_components.project_issues) as layouts,
+              patch.object(material_pairing, '_revision', wraps=material_pairing._revision) as revisions,
+              patch.object(material_pairing, '_project_users', wraps=material_pairing._project_users) as users):
+            rows = coverage(self.skin)['rows']
+            self.assertEqual(len(rows), 2)
+            self.assertEqual([r['pair_decision']['action'] for r in rows], ['allow', 'allow'])
+            self.assertEqual(layouts.call_count, 1)
+            self.assertCountEqual(layouts.call_args.args[1], stock.bindings)
+            for calls in revisions, users:
+                self.assertEqual(calls.call_count, 2)
+                for call in calls.call_args_list:
+                    self.assertCountEqual(call.args[0], stock.bindings)
+            self.assertCountEqual([call.args for call in self.pair.owners.call_args_list],
+                                  [(b.material, b.mesh) for b in stock.bindings])
+        for row in rows:
+            self.assertNotIn('review_id', row['pair_decision'])
+            cells = row['gameplay'][0], row['lobby'][0]
+            expected = material_pairing.check(cells[0]['gameRel'], stock=stock, cells=cells)
+            self.assertEqual(row['pair_decision'], expected)
+        self.assertFalse(material_pairing._reviews)
+        self.assertEqual(before, (self.file.read_bytes(), self.trim.read_bytes()))
+
+    def test_a_failed_surface_check_is_not_retried_inside_the_same_review(self):
+        from atelier.handlers import material_pairing
+        self.two_surfaces()
+        real = material_pairing._bindings
+        seen = []
+        def read(stock, source, hint, cells):
+            seen.append(source)
+            if seen == [self.game]:
+                raise OSError('first read failed')
+            return real(stock, source, hint, cells)
+        with patch.object(material_pairing, '_bindings', side_effect=read):
+            rows = coverage(self.skin)['rows']
+        self.assertEqual([r['pair_decision']['code'] for r in rows], ['unavailable', 'verified'])
+        self.assertEqual(seen, [self.game, self.game + '_Trim'])
+        self.assertFalse(rows[0]['pair_decision']['target'])
+
+    def test_unreadable_project_keeps_the_reason_and_no_target(self):
+        self.two_surfaces()
+        (self.root / 'MI_Extra.json').write_text('{bad json')
+        decisions = [r['pair_decision'] for r in coverage(self.skin)['rows']]
+        self.assertEqual([d['code'] for d in decisions], ['project_unreadable'] * 2)
+        self.assertTrue(all(d['action'] == 'block' and d['recovery'] and not d['target'] for d in decisions))
+
+    def test_batch_rechecks_the_first_pair_after_the_second_material_read(self):
+        self.two_surfaces(unsupported=True)
+        def change(path, *args):
+            if path == self.lobby + '_Trim':
+                self.file.write_text(json.dumps(self.pair.documents[self.game], indent=2), encoding='utf-8')
+            return self.pair.original(path, *args)
+        self.pair.read.side_effect = change
+        decisions = [r['pair_decision'] for r in coverage(self.skin)['rows']]
+        self.assertEqual(len(decisions), 2)
+        self.assertTrue(all(d['action'] == 'block' and not d['target'] and d['recovery'] for d in decisions))
+
+    def test_batch_checks_new_mesh_or_material_users_outside_the_selected_scope(self):
+        from atelier.handlers import material
+        self.two_surfaces()
+        def link(path, *args):
+            if path == self.lobby + '_Trim':
+                (self.root / 'MI_Extra.json').write_text(json.dumps({material._SOURCE_KEY: self.game}))
+            return self.pair.original(path, *args)
+        self.pair.read.side_effect = link
+        rows = coverage(self.skin)['rows']
+        self.assertTrue((self.root / 'MI_Extra.json').exists())
+        self.assertEqual(len(rows), 2)
+        self.assertTrue(all(r['pair_decision']['action'] == 'block' and not r['pair_decision']['target']
+                            for r in rows))
+
+    def test_one_hidden_slot_does_not_reassign_or_hide_a_verified_neighbour(self):
+        self.two_surfaces()
+        def hidden(mesh):
+            return [] if mesh.endswith('_Lobby') else [dict(slot_index=4, slot_name='Trim')]
+        with patch('atelier.handlers.meshvisibility.hidden_sections', side_effect=hidden):
+            rows = coverage(self.skin)['rows']
+            self.assertEqual([r['pair_decision']['code'] for r in rows], ['verified', 'project_hidden'])
+            self.assertFalse(rows[1]['pair_decision']['inspectable'])
+
+    def test_blocked_trim_does_not_hide_valid_colour_or_gain_a_write_ticket(self):
+        from atelier.handlers import material_pairing
+        self.two_surfaces(unsupported=True)
+        rows = coverage(self.skin)['rows']
+        self.assertEqual([r['pair_decision']['code'] for r in rows], ['verified', 'master'])
+        self.assertEqual([r['pair_decision']['target'] for r in rows], [self.lobby, self.lobby + '_Trim'])
+        self.assertFalse(material_pairing._reviews)
+
+    def test_cancellation_during_batch_cannot_return_earlier_decisions(self):
+        from atelier import jobs
+        from atelier.handlers import material_pairing
+        self.two_surfaces()
+        def cancel(path, *args):
+            if path == self.lobby + '_Trim':
+                raise jobs.Cancelled
+            return self.pair.original(path, *args)
+        self.pair.read.side_effect = cancel
+        with self.assertRaises(jobs.Cancelled):
+            coverage(self.skin)
+        self.assertFalse(material_pairing._reviews)
+
+    def test_a_bad_slot_cannot_bypass_final_validation_for_other_pairs(self):
+        self.two_surfaces()
+        for side in self.sides:
+            first = side['slots'][0]
+            side['slots'].append(dict(first, slot='Orphan', slotIndex=9,
+                                      material=first['material'] + '_Orphan'))
+        edits = [dict(game_rel=x['material'], file_type='material') for x in self.sides[0]['slots']]
+        def edit(path, *args):
+            if path == self.lobby + '_Trim':
+                self.file.write_bytes(self.file.read_bytes() + b' ')
+            return self.pair.original(path, *args)
+        self.pair.read.side_effect = edit
+        with patch('atelier.web.browse.all_imported', return_value=edits):
+            rows = coverage(self.skin)['rows']
+        self.assertEqual(len(rows), 3)
+        self.assertTrue(all(r['pair_decision']['action'] == 'block' for r in rows))
+
+    def test_owner_failure_cannot_be_dismissed_by_a_different_slots_visibility_issue(self):
+        self.two_surfaces()
+        self.pair.owners.side_effect = [True, None] + [True] * 10
+        def hidden(mesh):
+            return [] if mesh.endswith('_Lobby') else [dict(slot_index=4, slot_name='Trim')]
+        with patch('atelier.handlers.meshvisibility.hidden_sections', side_effect=hidden):
+            rows = coverage(self.skin)['rows']
+        self.assertEqual([r['pair_decision']['code'] for r in rows], ['ownership', 'project_hidden'])
+        self.assertTrue(all(r['pair_decision']['target'] is None for r in rows))
+
+    def test_mixed_shared_project_use_does_not_bypass_the_final_input_check(self):
+        from atelier.handlers import material
+        self.two_surfaces()
+        (self.root / 'MI_Extra.json').write_text(json.dumps({material._SOURCE_KEY: self.game + '_Trim'}))
+        def change(path, *args):
+            if path == self.lobby + '_Trim':
+                self.file.write_bytes(self.file.read_bytes() + b' ')
+            return self.pair.original(path, *args)
+        self.pair.read.side_effect = change
+        self.assertTrue(all(r['pair_decision']['action'] == 'block' for r in coverage(self.skin)['rows']))
+
+    def test_a_new_reader_revokes_inspectable_and_eligible_targets_together(self):
+        from atelier.handlers import material_pairing
+        self.two_surfaces(unsupported=True)
+        def invalidate(path, *args):
+            if path == self.lobby + '_Trim':
+                material_pairing.invalidate()
+            return self.pair.original(path, *args)
+        self.pair.read.side_effect = invalidate
+        rows = coverage(self.skin)['rows']
+        self.assertEqual([r['status'] for r in rows], ['unknown', 'unknown'])
+        self.assertTrue(all(not r['pair_decision']['target'] for r in rows))
 
     def test_stale_or_positional_row_never_identifies_a_write_partner(self):
         slot = self.sides[1]['slots'][0]

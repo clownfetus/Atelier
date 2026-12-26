@@ -407,7 +407,12 @@ def _added_links(path, kind, reviewed):
     return stamp, links
 
 
-def _project_users(rows, *, reviewed=None):
+def _project_use_error(path):
+    return _Blocked('project_users', f'Another project asset uses {path}.',
+                    'Check the linked assets in Review mod before editing either form.')
+
+
+def _project_users(rows, *, reviewed=None, consumers=None):
     """Check for extra consumers on discovery and publication, never while typing.
 
     Re-read project links so new uses matter but unrelated edits do not.
@@ -423,8 +428,9 @@ def _project_users(rows, *, reviewed=None):
         package = link.strip().replace('\\', '/').casefold().removeprefix('/game/marvel/')
         folder, sep, name = package.rpartition('/')
         if match := wanted.get(folder + sep + name.partition('.')[0]):
-            raise _Blocked('project_users', f'Another project asset uses {match}.',
-                           'Check the linked assets in Review mod before editing either form.')
+            if consumers is None:
+                raise _project_use_error(match)
+            consumers.add(match)
 
     def unreadable(error):
         raise error
@@ -558,19 +564,23 @@ def _selection(source, selection):
     return PairContext((), (), selection['mesh'], selection.get('shape', ''), selection['slot_index'])
 
 
+def _verified_owners(rows):
+    owners = []
+    for row in rows:
+        jobs.checkpoint()
+        try:
+            if not material_owners.verify(row.material, row.mesh):
+                raise ValueError(_INVALID)
+        except ValueError as error:
+            raise _Blocked('ownership', 'The material or its mesh has unverified users.', _REFRESH) from error
+        owners.append((row.material, row.mesh))
+    return tuple(owners)
+
+
 def _authority(stock, rows, hint, inputs=()):
     issues = costume_components.project_issues(stock.skin_id, rows, stock=stock)
-    owners = []
-    if not issues:
-        for row in rows:
-            jobs.checkpoint()
-            try:
-                if not material_owners.verify(row.material, row.mesh):
-                    raise ValueError(_INVALID)
-            except ValueError as error:
-                raise _Blocked('ownership', 'The material or its mesh has unverified users.', _REFRESH) from error
-            owners.append((row.material, row.mesh))
-    return PairContext(inputs, tuple(owners), hint.mesh, hint.shape, hint.slot_index, issues)
+    owners = () if issues else _verified_owners(rows)
+    return PairContext(inputs, owners, hint.mesh, hint.shape, hint.slot_index, issues)
 
 
 @dataclass(frozen=True)
@@ -595,6 +605,14 @@ def _matches_coverage(binding, cell):
             and binding.material == cell['gameRel'] and cell.get('shape') in (None, binding.shape))
 
 
+def _bindings(stock, source, hint, cells):
+    rows = _surface(stock, source, hint)
+    if cells and not all(_matches_coverage(row, cell) for row, cell in zip(rows, cells, strict=True)):
+        raise _Blocked('stale_slot', 'The project slots differ from the installed surfaces.',
+                       'Reopen the original model and check the visible sections.')
+    return rows
+
+
 def _inspect(source, hint, *, stock=None, cells=None):
     epoch = _epoch
     skin = _costume(source)
@@ -603,15 +621,18 @@ def _inspect(source, hint, *, stock=None, cells=None):
         stock = asset_evidence.snapshot(skin, _FORMS, generation=generation)
     if stock.generation != generation or stock.skin_id != skin:
         raise _Blocked('stale', _STALE, _REFRESH)
-    rows = _surface(stock, source, hint)
-    if cells and not all(_matches_coverage(row, cell) for row, cell in zip(rows, cells, strict=True)):
-        raise _Blocked('stale_slot', 'The project slots differ from the installed surfaces.',
-                       'Reopen the original model and check the visible sections.')
+    rows = _bindings(stock, source, hint, cells)
     revision = _revision(rows)
     context = _authority(stock, rows, hint)
     if context.issues:
         issue = context.issues[0]
         raise _Blocked(issue.code, issue.reason, issue.recovery)
+    proof, flags = _read_pair(epoch, stock, rows, hint, context.owners, revision)
+    _fresh(proof)
+    return _resolve_inputs(proof, flags)
+
+
+def _read_pair(epoch, stock, rows, hint, owners, revision, *, added_packages=None):
     originals = tuple(_original(stock, row.material, epoch) for row in rows)
     changes = _changes(rows, originals)
     inputs, flags, saved, initial = [], [], [], []
@@ -624,7 +645,7 @@ def _inspect(source, hint, *, stock=None, cells=None):
         flags.append(original.flags)
         saved.append(current.values)
         initial.append(original.values)
-    context = PairContext(tuple(inputs), context.owners, hint.mesh, hint.shape, hint.slot_index)
+    context = PairContext(tuple(inputs), owners, hint.mesh, hint.shape, hint.slot_index)
     # The split is a per-form display preference outside the RGB edit. Keep
     # any existing target setting, including one on a still-absent document.
     settings = json.loads(revision[-1]).get(rows[1].material) or {}
@@ -634,22 +655,30 @@ def _inspect(source, hint, *, stock=None, cells=None):
     intensity = split.get('BaseTint')
     if 'BaseTint' in split and (type(intensity) not in (float, int) or not 0 < intensity <= 3.4028234663852886e38):
         raise _Blocked('metadata', 'The saved Lobby BaseTint intensity could not be verified.')
-    added_packages = _project_users(rows)
-    proof = _Proof(epoch, stock, hint, context, rows, originals, revision, added_packages, *saved, initial[1], intensity)
-    _fresh(proof)
-    decision = resolve_pair(stock, source, context, ())
+    if added_packages is None:
+        added_packages = _project_users(rows)
+    return _Proof(epoch, stock, hint, context, rows, originals, revision, added_packages, *saved,
+                  initial[1], intensity), flags
+
+
+def _resolve_inputs(proof, flags):
+    decision = resolve_pair(proof.stock, proof.rows[0].material, proof.context, ())
     if decision.action != 'allow':
         raise _Blocked(decision.code, decision.reason, decision.recovery, decision.target)
     if flags[0] != flags[1]:
-        raise _Blocked('switches', 'The materials use different shader settings.', target=rows[1].material)
+        raise _Blocked('switches', 'The materials use different shader settings.', target=proof.rows[1].material)
     return proof
 
 
-def _fresh(proof, *, published=None):
+def _require_current(epoch, stock, rows, revision, *, published=None):
     jobs.checkpoint()
-    if (proof.epoch != _epoch or not asset_evidence.review_current(proof.stock)
-            or proof.revision != _revision(proof.rows, published=published)):
+    if (epoch != _epoch or not asset_evidence.review_current(stock)
+            or revision != _revision(rows, published=published) or epoch != _epoch):
         raise ValueError(_STALE)
+
+
+def _fresh(proof, *, published=None):
+    _require_current(proof.epoch, proof.stock, proof.rows, proof.revision, published=published)
 
 
 @dataclass(frozen=True)
@@ -848,17 +877,93 @@ def _saved_fields(proof):
                             proof.rows[1].material, 'Check the saved colours or keep the forms separate.')
 
 
+def _summary(outcome):
+    return {k: outcome[k] for k in ('action', 'code', 'reason', 'recovery', 'target', 'inspectable')}
+
+
+def _inspection(proof, coverage):
+    saved = _saved_fields(proof) if coverage else None
+    return _summary(_public(saved) if saved else _describe(proof, _proposal(proof, {}, {})))
+
+
+def _unavailable():
+    return _summary(_public(PairDecision('block', 'unavailable', _INVALID, recovery=_REFRESH)))
+
+
 def check(game_rel, *, stock=None, cells=None):
     """Describe a surface for inspection or coverage without granting write access."""
     try:
         proof = _inspect(game_rel, _selection(game_rel, None), stock=stock, cells=cells)
-        saved = _saved_fields(proof) if cells else None
-        outcome = _public(saved) if saved else _describe(proof, _proposal(proof, {}, {}))
+        return _inspection(proof, cells)
     except _Blocked as error:
-        outcome = _public(error.decision)
+        return _summary(_public(error.decision))
     except _READ_ERRORS:
-        outcome = _public(PairDecision('block', 'unavailable', _INVALID, recovery=_REFRESH))
-    return {k: outcome[k] for k in ('action', 'code', 'reason', 'recovery', 'target', 'inspectable')}
+        return _unavailable()
+
+
+def check_coverage(stock, pairs):
+    """Read the project once per mesh for related rows. Never issue an editor ticket."""
+    if len(pairs) < 2:
+        return [check(pair[0]['gameRel'], stock=stock, cells=pair) for pair in pairs]
+
+    hint = PairContext((), ())
+    epoch = _epoch
+    groups = {}
+    results = [None] * len(pairs)
+    for i, pair in enumerate(pairs):
+        jobs.checkpoint()
+        try:
+            groups[i] = _bindings(stock, pair[0]['gameRel'], hint, pair)
+        except _Blocked as error:
+            results[i] = _summary(_public(error.decision))
+        except _READ_ERRORS:
+            results[i] = _unavailable()
+    if not groups:
+        return results
+
+    rows = tuple(binding for group in groups.values() for binding in group)
+    try:
+        revision = _revision(rows)
+        consumers = set()
+        added = _project_users(rows, consumers=consumers)
+        for i, group in groups.items():
+            jobs.checkpoint()
+            try:
+                proof, flags = _read_pair(epoch, stock, group, hint, _verified_owners(group),
+                                          revision, added_packages=added)
+                for row in group:
+                    if row.material in consumers:
+                        raise _project_use_error(row.material)
+                results[i] = _inspection(_resolve_inputs(proof, flags), True)
+            except _Blocked as error:
+                results[i] = _summary(_public(error.decision))
+            except _READ_ERRORS:
+                results[i] = _unavailable()
+
+        # Resolve the final project layouts together, after the document reads.
+        # Attribute an issue by binding, never by a shared mesh path.
+        failed = {}
+        issues = costume_components.project_issues(stock.skin_id, rows, stock=stock, by_binding=failed)
+        if set(issues) != set(failed.values()):
+            raise ValueError(_STALE)
+        for i, group in groups.items():
+            if issue := next((failed[b] for b in group if b in failed), None):
+                results[i] = _summary(_public(PairDecision('block', issue.code, issue.reason, recovery=issue.recovery)))
+
+        # An unrelated mesh can become an importer without changing a
+        # selected document. Hold all targets until both checks finish.
+        current = set()
+        if added != _project_users(rows, reviewed=added, consumers=current) or consumers != current:
+            raise ValueError(_STALE)
+        _require_current(epoch, stock, rows, revision)
+    except _Blocked as error:
+        for i in groups:
+            results[i] = _summary(_public(error.decision))
+    except _READ_ERRORS:
+        stale = PairDecision('block', 'stale', _STALE, recovery=_REFRESH)
+        for i in groups:
+            results[i] = _summary(_public(stale))
+    return results
 
 
 def _consume(source, colors, scalars, review_id, replace_lobby):

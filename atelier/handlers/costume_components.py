@@ -948,7 +948,7 @@ def _cooked_defaults(stock, selected):
     return tuple(defaults) if _current_winners(stock, paths) else ()
 
 
-def project_issues(skin_id, bindings, *, stock: Snapshot | None = None) -> tuple[Issue, ...]:
+def project_issues(skin_id, bindings, *, stock: Snapshot | None = None, by_binding=None) -> tuple[Issue, ...]:
     """Recheck only the selected occurrences in the caller's pinned project. Never cache the result."""
     from atelier.handlers import meshstudio, meshvisibility
     issues = []
@@ -965,23 +965,31 @@ def project_issues(skin_id, bindings, *, stock: Snapshot | None = None) -> tuple
                 or any(row.form not in stock.forms or not any(row is item for item in stock.bindings)
                        for row in bindings)):
             return (Issue('project_stale', skin_id, 'The installed slots have changed.', _RETRY),)
+
+    def record_issue(binding, issue):
+        # An issue may name the mesh even when only one slot is affected.
+        # Keep exact attribution for this request without caching any overlay.
+        if by_binding is not None:
+            by_binding[binding] = issue
+        issues.append(issue)
+
     for binding in bindings:
         jobs.checkpoint()
         path, mesh = binding.material, binding.mesh
         if (binding.confidence != 'verified' or binding.via != 'imports' or not path
                 or binding.default != path or binding.form not in _TABLES):
-            issues.append(Issue('project_unverified', path or mesh, 'The installed slot is unverified.', recovery))
+            record_issue(binding, Issue('project_unverified', path or mesh, 'The installed slot is unverified.', recovery))
             continue
         try:
             if mesh not in meshes:
                 meshes[mesh] = _mesh_change(mesh)
             if meshes[mesh]:
-                issues.append(Issue('project_mesh', mesh, meshes[mesh], recovery))
+                record_issue(binding, Issue('project_mesh', mesh, meshes[mesh], recovery))
                 continue
             if path not in materials:
                 materials[path] = _material_change(path)
             if materials[path]:
-                issues.append(Issue('project_material', path, materials[path], recovery))
+                record_issue(binding, Issue('project_material', path, materials[path], recovery))
                 continue
             key = mesh, binding.form, binding.shape
             if key not in layouts:
@@ -999,15 +1007,15 @@ def project_issues(skin_id, bindings, *, stock: Snapshot | None = None) -> tuple
             hidden, slots = layouts[key]
             if any(type(row.get('slot_index')) is not int or row['slot_index'] < 0
                    or not isinstance(row.get('slot_name'), str) or not row['slot_name'].strip() for row in hidden):
-                issues.append(Issue('project_visibility', mesh, 'The saved section visibility is unreadable.',
+                record_issue(binding, Issue('project_visibility', mesh, 'The saved section visibility is unreadable.',
                                     'Review hidden sections and reopen the original model.'))
             elif any(row.get('slot_index') == binding.slot_index for row in hidden):
-                issues.append(Issue('project_hidden', mesh, f'{binding.slot} is hidden or its visibility is stale.',
+                record_issue(binding, Issue('project_hidden', mesh, f'{binding.slot} is hidden or its visibility is stale.',
                                     'Show this section and reopen the model.'))
             elif not _same_slot(binding, slots):
-                issues.append(Issue('project_slot', path, f'{binding.slot} does not match one visible imported slot.',
+                record_issue(binding, Issue('project_slot', path, f'{binding.slot} does not match one visible imported slot.',
                                     'Reopen the original costume and check the selected section.'))
         except (AttributeError, IndexError, KeyError, OSError, RuntimeError, TypeError, ValueError):
-            issues.append(Issue('project_unreadable', path, 'The project binding could not be checked.',
+            record_issue(binding, Issue('project_unreadable', path, 'The project binding could not be checked.',
                                 'Check the project files and reopen the model.'))
     return tuple(dict.fromkeys(issues))
