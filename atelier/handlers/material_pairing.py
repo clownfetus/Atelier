@@ -493,7 +493,7 @@ def _inspect(source, hint, *, stock=None, cells=None):
 
 def _fresh(proof):
     jobs.checkpoint()
-    if (proof.epoch != _epoch or proof.stock.generation != asset_evidence.generation()
+    if (proof.epoch != _epoch or not asset_evidence.review_current(proof.stock)
             or proof.revision != _revision(proof.rows)):
         raise ValueError(_STALE)
 

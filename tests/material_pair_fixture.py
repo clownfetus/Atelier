@@ -45,6 +45,8 @@ class StockPair(ExitStack):
         self.documents = {_SRC: document(_SRC), _DST: document(_DST, (1, 1, 1, .13794598))}
         self.generation = self.enter_context(patch('atelier.asset_evidence.generation', return_value=self.stock.generation))
         self.snapshot = self.enter_context(patch('atelier.asset_evidence.snapshot', return_value=self.stock))
+        self.enter_context(patch('atelier.asset_evidence.review_current',
+                                 side_effect=lambda snapshot: snapshot.generation == self.generation()))
         self.revalidate = self.enter_context(patch('atelier.asset_evidence.revalidate', return_value=True))
         self.owners = self.enter_context(patch('atelier.material_owners.verify', return_value=('fixture',)))
         self.bindings = self.enter_context(patch('atelier.handlers.meshstudio.material_bindings', side_effect=self.layout))

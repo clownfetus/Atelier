@@ -471,6 +471,28 @@ def _cached(path, stamp):
     return None
 
 
+def review_current(snapshot: Snapshot) -> bool:
+    """Check a draft against the private source identity, including re-timed writes."""
+    jobs.checkpoint()
+    if not isinstance(snapshot, Snapshot) or snapshot.outcome != 'complete':
+        return False
+    try:
+        stamp = material_owners.installation()
+        if any(row[3] is None for row in stamp[2]):
+            return revalidate(snapshot)
+        if _digest(_manifest(stamp)) != snapshot.generation:
+            return False
+        path = _scope(snapshot.generation, snapshot.skin_id, snapshot.forms)
+        key = _cache_key(path, stamp)
+        with _lock:
+            recent = _recent.get(key)
+            if recent and recent[0] is snapshot:
+                return True
+        return _cached(path, stamp) == snapshot
+    except _READ_ERRORS:
+        return False
+
+
 def _owned(path):
     try:
         if not _contained(path) or path.stat().st_size > _MAX_RECORD:
@@ -563,7 +585,23 @@ def _publish(path, stamp, manifest, result, epoch, store):
                             return 'stale'
                     jobs.checkpoint()
                     if on_disk:
+                        written = (stage/path.name).stat()
                         os.replace(stage/path.name, path)
+                        # The rename can wait for the filesystem. Neither a
+                        # cancellation nor a patch during it earns a receipt.
+                        accepted = False
+                        try:
+                            accepted = _current(result.generation, epoch, stamp)
+                        finally:
+                            if not accepted:
+                                _trusted.pop(key, None)
+                                _recent.pop(key, None)
+                                if (_contained(path) and path.is_file()
+                                        and os.path.samestat(written, path.stat())):
+                                    path.unlink()
+                        if not accepted:
+                            _drop_empty(path.parent)
+                            return 'stale'
                         _trusted[key] = digest
                         while len(_trusted) > 64:
                             _trusted.popitem(last=False)
@@ -608,7 +646,10 @@ def snapshot(skin_id, forms, *, generation) -> Snapshot:
             if epoch != _epoch or generation != _digest(manifest):
                 return failure('stale')
             hit = _cached(path, stamp)
+            weak = any(row[3] is None for row in stamp[2])
             if hit is not None:
+                if weak and not revalidate(hit):
+                    return failure('stale')
                 return hit if _current(generation, epoch, stamp) else failure('stale')
             store = material_owners.stock(stamp)
             result = _collect(skin_id, forms, generation, store)
@@ -618,6 +659,13 @@ def snapshot(skin_id, forms, *, generation) -> Snapshot:
             if result.outcome == 'complete':
                 if any(i.code == 'bytes' for i in result.issues):
                     return replace(result, outcome='partial')
+                if weak:
+                    # A file without a change counter can change after its
+                    # component decode but before we hash it. Confirm the
+                    # same immutable facts and consumed bytes on both sides.
+                    if (not store.unchanged() or _collect(skin_id, forms, generation, store) != result
+                            or not store.unchanged() or not _current(generation, epoch, stamp)):
+                        return failure('stale')
                 error = _publish(path, stamp, manifest, result, epoch, store)
                 if error == 'stale':
                     return failure('stale')
