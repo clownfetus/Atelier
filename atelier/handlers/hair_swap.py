@@ -357,6 +357,12 @@ def _prepare_details(body, *, donor):
         body.cut_only = True
 
 
+def _check_detail_seams(part, mask, level):
+    owners, links, _ = hair_strands._seam_links(part['seams'], len(mask))
+    if (mask[owners] != mask[links]).any():
+        raise hair_strands.JoinedGeometry(f'The hair crosses a protected seam at LOD {level}.')
+
+
 def _strand_masks(body, *, outline=False):
     masks = []
     for level, mapping in enumerate(body.levels):
@@ -370,6 +376,7 @@ def _strand_masks(body, *, outline=False):
             main = body.scalp(level, parts, min(body.roles))
             reference = hair_strands.references(main, parts[idx], body.model.bones)
         mask = hair_strands.strand_mask(parts[idx], body.model.bones, reference)
+        _check_detail_seams(parts[idx], mask, level)
         if level == 0 and (not mask.any() or mask.all()):
             raise ValueError('The fine hair cannot be separated from the face or costume.')
         if level == 0 and body.scalp_masks and not outline:
@@ -642,9 +649,7 @@ def _check_donor_layers(other, levels):
                 part = parts[index]
                 if mask is None or mask.shape != (len(part['positions']),) or (not level and mask.all()):
                     raise ValueError(f'The donor has an incomplete detail mask at LOD {level}.')
-                owners, links, _ = hair_strands._seam_links(part['seams'], len(mask))
-                if (mask[owners] != mask[links]).any():
-                    raise ValueError(f'The donor hair crosses a protected seam at LOD {level}.')
+                _check_detail_seams(part, mask, level)
             detail = _lines(other, level, parts, outline=outline)
             if detail is not None:
                 _layer_weights(other, detail, 'donor outline' if outline else 'donor strands', level, whole=whole)

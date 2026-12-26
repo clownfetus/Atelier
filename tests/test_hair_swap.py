@@ -1116,6 +1116,25 @@ class Hair(unittest.TestCase):
                     self.assertRaisesRegex(ValueError,'Bad seams'):
                 hair._prepare_details(donor,donor=True)
 
+    def test_joined_face_seams_preclude_mixed_detail_on_both_sides(self):
+        for outline in (False, True):
+            donor = layered_donor(outline_offset=100)
+            part, donor.model.bones = islands()
+            for bone in donor.model.bones:
+                bone.update(translation=[0]*3, rotation=[0,0,0,1], scale=[1]*3, parent=-1)
+            donor.standalone = outline
+            slot = 2 if outline else 1
+            seam = bytearray(part['seams'])
+            struct.pack_into('<I', seam, 4, 3)
+            donor.model.parts[0][slot] = part
+            donor.model.parts[1][slot] = dict(part, seams=bytes(seam))
+            with self.subTest(outline=outline), patch.object(hair, '_sections', lambda m, i: list(m.parts[i])):
+                with self.assertRaisesRegex(hair_strands.JoinedGeometry, 'seam.*LOD 1'):
+                    hair._prepare_details(donor, donor=False)
+                hair._prepare_details(donor, donor=True)
+                self.assertTrue(donor.cut_only)
+                self.assertEqual(hair._suggest_parts(body(strands=True), donor, []), ['hair-1'])
+
     def test_shared_strand_size_is_checked_after_excluding_face_triangles(self):
         base = shared_body()
         base.strands = (1,'ink')
