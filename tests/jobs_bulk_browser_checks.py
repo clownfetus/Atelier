@@ -1,4 +1,5 @@
 """Real HTTP/browser checks of reviewed bulk saves and managed-job cancellation."""
+from contextlib import contextmanager, ExitStack
 import json
 from pathlib import Path
 import threading
@@ -201,6 +202,38 @@ def run_job_bulk_checks(page, context, url, report, checks):
         check_export_history(context, url, report, checks, Path(folder))
 
 
+@contextmanager
+def _history_stock(items):
+    """Keep HTTP dependency checks real, including the read of each original."""
+    from atelier import asset_evidence, config, index, texture_history
+    from stock_fixtures import _utoc
+
+    with TemporaryDirectory(prefix='history-stock-') as tmp, ExitStack() as stack:
+        root = Path(tmp)
+        paks = root / 'paks'
+        paks.mkdir()
+        mapping = root / 'game.usmap'
+        mapping.write_bytes(b'synthetic mapping')
+        _utoc(paks / 'base.utoc', [(2, items['B'], ())])
+        for module, key, value in ((config, 'PAKS', str(paks)), (index, 'PAKS', str(paks)),
+                                   (config, 'USMAP', str(mapping)), (config, 'TOOLS', str(root / 'tools')),
+                                   (index, '_CACHE_FILE', str(root / 'index.json')), (index, '_INDEX', None),
+                                   (index, '_PROGRESS', index.index_progress()), (texture_history, '_comparison', 0),
+                                   (index, '_FAILED', []), (index, '_OPT_MIPS', set()),
+                                   (index, '_LOOKUP', None), (index, '_LOOKUP_FOR', None)):
+            stack.enter_context(patch.object(module, key, value))
+        stack.enter_context(patch.object(texture_history, '_path', return_value=root / 'history.sqlite3'))
+        stack.enter_context(patch.object(index, 'warm_views'))
+        stack.callback(asset_evidence.invalidate)
+
+        def add_original():
+            _utoc(paks / 'second.utoc', [(1, items['A'], ())], identity=8)
+            index._INDEX = None
+            asset_evidence.invalidate()
+
+        yield add_original
+
+
 def check_export_history(context, url, report, checks, folder):
     """Use the real HTTP job manager. Only the package writer and fixture edits are substituted."""
     from playwright.sync_api import expect
@@ -234,7 +267,7 @@ def check_export_history(context, url, report, checks, folder):
         return action
 
     try:
-        with patch.object(R,'_install_mod_payload',side_effect=export):
+        with _history_stock(items) as add_original, patch.object(R,'_install_mod_payload',side_effect=export):
             tab.goto(url)
             tab.wait_for_selector('#grid-area .card')
             pane = tab.locator('.export-review-modal')
@@ -258,6 +291,16 @@ def check_export_history(context, url, report, checks, folder):
                 name = 'MI_' + variant
                 (folder / (name + '.json')).write_text(
                     json.dumps(document(name, 'material', folder.name)), encoding='utf-8')
+                if variant == 'A':
+                    with tab.expect_response('**/api/project/export_dependencies') as absent:
+                        tab.locator('#export-review-refresh').click()
+                    missing_stock = absent.value.json()
+                    assert missing_stock['action'] == 'block', missing_stock
+                    assert any(i['path'] == item and i['code'] == 'missing_stock' for i in missing_stock['issues']), missing_stock
+                    expect(pane.locator('#export-review-dependencies')).to_contain_text('original material is missing')
+                    expect(pane.locator('#export-review-confirm')).to_be_disabled()
+                    assert not submissions
+                    add_original()
                 with tab.expect_response('**/api/project/export_dependencies') as verified:
                     tab.locator('#export-review-refresh' if variant == 'A' else '#install-btn').click()
                 approval = verified.value.json()
@@ -293,7 +336,7 @@ def check_export_history(context, url, report, checks, folder):
             assert [s['items'] for s in submissions] == [[items['A']], [items['B']]]
             assert approvals[0] != approvals[1] and all(len(value) == 64 for value in approvals)
             assert [s['dependency_check'] for s in submissions] == approvals
-            checks.append('A missing tray file blocks export until refresh verifies its saved material. Each worker receives its own review.')
+            checks.append('Missing edits and absent originals block export. Refresh verifies both files before each worker receives its own review.')
             assert not any(s['copy_to_mods'] for s in submissions)
             assert not errors, errors
             checks.append('Export A, change edits, export B, read A and review B, reload and read A: exactly two HTTP workers, no install or replay')

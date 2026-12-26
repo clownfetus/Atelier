@@ -15,8 +15,7 @@ Path(data.name, 'mr_config.json').write_text(json.dumps({'paks': str(Path(data.n
 
 from atelier import asset_evidence, config, index, material_owners, patch_radar, project_meta
 from atelier.web import routes
-with patch.dict(os.environ):
-    from test_asset_evidence import _utoc
+from stock_fixtures import _utoc
 
 
 @atexit.register

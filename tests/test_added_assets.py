@@ -20,8 +20,7 @@ from atelier import added_assets as A, asset_evidence, config as C, index, proje
 from atelier.handlers import custom_texture as CT, material as M, texture as T, meshreplace, projectedit
 from atelier.web import browse as B
 from added_asset_fixtures import AssetTool, decode_png, image_bytes, package, mesh_probe
-with patch.dict(os.environ):
-    from test_asset_evidence import _utoc
+from stock_fixtures import _utoc
 
 
 class AddedAssets(unittest.TestCase):

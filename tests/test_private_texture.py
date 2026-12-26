@@ -20,8 +20,7 @@ from atelier.asset_records import Binding, Components, Issue
 from atelier.handlers import costume_components, custom_texture, material, meshstudio, texture
 from atelier.web import browse
 from added_asset_fixtures import AssetTool, decode_png, image_bytes, package
-with patch.dict(os.environ):
-    from test_asset_evidence import _utoc
+from stock_fixtures import _utoc
 
 MESH = 'Characters/1234/1234001/Meshes/SK_1234_1234001'
 MI = 'Characters/1234/1234001/Materials/MI_Coat'

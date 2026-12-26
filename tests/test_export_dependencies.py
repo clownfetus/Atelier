@@ -18,8 +18,7 @@ os.environ['ATELIER_DATA_DIR'] = _data.name
 from atelier import asset_cache, asset_evidence, config, index, material_owners, project_meta
 from atelier.handlers import audio, curve, material, meshedit, meshtextures, texture, vfx
 from added_asset_fixtures import document
-with patch.dict(os.environ):
-    from test_asset_evidence import _utoc
+from stock_fixtures import _utoc
 
 MOUNT = 'Marvel/Content/Marvel/'
 BASE = 'Characters/1234/1234001/'
