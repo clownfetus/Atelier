@@ -415,6 +415,10 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
                     [.85,.8,.7,.8], [.5,.4,.4,.6], [.2,.2,.3,.2]])])
     edge = dict(surface={'parent':'M_Common_Translucent_Lobby','blend_mode':'BLEND_TranslucentGreyTransmittance'},
                 textures={'BaseColor':'FixtureHairBase','OpacityMask':'FixtureHairMask'})
+    # Match meshstudio's explicit slot bindings. Original and Edited may
+    # share a UV1 shadow only when both hair sections belong to this mesh.
+    for slot in ('MI_Hair_01', 'MI_Hair_02'):
+        materials[slot].update(mesh_game_rel='Characters/1029/1029001/Meshes/Body', slot_name=slot)
     materials['MI_Hair_01'].update(hair)
     hair['textures'].update(AnisotropyBrightness='FixtureHairShine', AnisotropyNoise='FixtureHairNoise', SpecularShift='FixtureHairShift')
     materials['MI_Hair_02'].update(edge)

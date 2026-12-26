@@ -186,6 +186,10 @@ for (const abort of [true,false]) {
   assert.equal(shadows.has('anotherColour'),false,'do not match dyed hair by its uncoloured source');
   assert.equal(shadows.has('retainedFace'),false,'do not paint retained target surfaces with donor shadow');
   assert.equal(shadows.get('edge').path,maps.ShadowColorUV1);
+  const unknown = hairShadowSources({
+    solid: {...solid, mesh_game_rel:undefined}, edge: {...edge, mesh_game_rel:undefined}
+  });
+  assert.equal(unknown.has('edge'),false,'unknown meshes cannot share a shadow just because both are missing');
   const other = binding(cut,maps);
   const wrong = '/api/material_custom_texture/preview?game_rel=MI_Other&slot=AOMap&v=sibling.png';
   other.texture_roles.ao = other.textures.AOMap = texture('Unrelated');
