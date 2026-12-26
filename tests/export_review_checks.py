@@ -134,6 +134,8 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         slip = overlay.get_by_role('region', name='Package contents')
         expect(slip).to_be_visible()
         expect(overlay.get_by_role('group', name='Mod composition:', exact=False)).to_be_visible()
+        expect(overlay.locator('#export-review-dependencies')).to_have_attribute('data-outcome', 'complete', timeout=3000)
+        expect(confirm).to_be_enabled()
         if audit_only:
             from scoped_a11y_checks import run_scoped_a11y_audit
             for theme in ('dark', 'light'):
@@ -175,8 +177,6 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         assert 'Password' not in overlay.inner_text()  # exports can no longer be locked
         assert overlay.locator('img').count() == 0
         assert not installs and not conflicts
-        expect(overlay.locator('#export-review-dependencies')).to_have_attribute('data-outcome', 'complete', timeout=3000)
-        expect(confirm).to_be_enabled()
         review.keyboard.press('Shift+Tab')
         assert review.locator('#export-review-confirm').evaluate('el => el === document.activeElement')
         review.keyboard.press('Escape')
