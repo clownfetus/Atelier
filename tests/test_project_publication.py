@@ -74,6 +74,18 @@ class ProjectPublication(unittest.TestCase):
         self.assertEqual(self.second.read_bytes(), b'independent')
         self.assertFalse(list((self.root / '.atelier/transactions').iterdir()))
 
+    def test_json_guard_rejects_a_new_override_at_commit(self):
+        calls = []
+        def check():
+            calls.append(self.second.exists())
+            if self.second.exists():
+                raise RuntimeError('Overlay changed')
+        with self.assertRaisesRegex(RuntimeError, 'Overlay changed'):
+            storage.publish_project_json(self.root, self.batch(), verify=check)
+        self.assertEqual(calls, [False, True])
+        self.assertEqual(self.first.read_bytes(), b'original')
+        self.assertFalse(self.second.exists())
+
     def test_source_guard_runs_at_first_write_and_before_commit(self):
         source = self.root / 'source'
         source.write_bytes(b'new image')

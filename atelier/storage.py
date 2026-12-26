@@ -469,14 +469,15 @@ def _atomic_bytes(path, payload, *, _publish=None):
             os.remove(temporary)
 
 
-def publish_project_json(root, changes):
+def publish_project_json(root, changes, *, verify=None):
     """Compare all previews first, then persist JSON as one recoverable batch.
 
     changes: [{path: project-relative path, before: SHA256 or None, data: JSON}].
+    Verify independent inputs before the first replacement and before commit.
     A failure restores our writes without reverting an independent later edit.
     """
     return _publish_project_changes(root, changes, lambda target, change, publish:
-                                    atomic_json(target, change["data"], allow_nan=False, _publish=publish))
+                                    atomic_json(target, change["data"], allow_nan=False, _publish=publish), verify=verify)
 
 
 def publish_project_files(root, changes, *, verify=None):
