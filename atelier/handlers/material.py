@@ -918,9 +918,20 @@ def import_mod_material(game_rel, document, links, *, complete):
     _publish_replacement(game_rel, current)
 
 
+def _saved_material_path(game_rel):
+    """Prefer the current layout and reject aliases before reading a document."""
+    for base in (project_base(game_rel), project_base_legacy(game_rel)):
+        path = Path(base + ".json")
+        saved = path.is_file()
+        if path.is_symlink() or path.resolve() != path or (saved and path.stat().st_nlink != 1):
+            raise ValueError("The material has another name or an unexpected location.")
+        if saved:
+            return path
+
+
 def first_edit_document(game_rel):
     """Prepare a preview's first edit without adding the material to the project yet."""
-    if any(os.path.isfile(base + ".json") for base in (project_base(game_rel), project_base_legacy(game_rel))):
+    if _saved_material_path(game_rel) is not None:
         return None
     return _original_document(game_rel)
 
@@ -939,8 +950,7 @@ def _material_change(game_rel, *, original=None):
         # A pairing review has already decoded the exact winning package.
         return json.loads(original) if original is not None else _original_document(game_rel)
 
-    path = next((Path(base + ".json") for base in (project_base(game_rel), project_base_legacy(game_rel))
-                 if os.path.isfile(base + ".json")), None)
+    path = _saved_material_path(game_rel)
     if path is None:
         return {"path": game_rel + ".json", "before": None, "data": pristine()}
     raw = path.read_bytes()
@@ -960,19 +970,20 @@ def save_material(game_rel, colors, scalars, *, sync_lobby=False, review_id=None
         from atelier.handlers import material_pairing
         return material_pairing.save(game_rel, colors, scalars, review_id=review_id,
                                      replace_lobby=replace_lobby, before_publish=before_publish)
-    d = first_edit_document(game_rel)
-    if d is None:
-        jp = mat_json(game_rel)
-        with open(jp, encoding="utf-8-sig") as stream:
-            d = _require_decoded(json.load(stream), game_rel)
-    else:
-        jp = None
-    _apply_mat_edits(d, colors or {}, scalars or {}, from_editor=True)
-    cols, scals = _mat_params(d)
-    if jp is None:
-        publish_project_json(get_import_root(), [{"path": game_rel + ".json", "before": None, "data": d}])
-    else:
-        atomic_json(jp, d)
+    from atelier import operations, storage
+    root = get_import_root()
+    with operations.project_use(root, write=True):
+        change = _material_change(game_rel)
+        _apply_mat_edits(change["data"], colors or {}, scalars or {}, from_editor=True)
+        cols, scals = _mat_params(change["data"])
+        with storage.project_transaction():
+            # The publisher compares the selected file's bytes. A new file
+            # in the other layout can also change which document wins.
+            expected = Path(root) / change["path"] if change["before"] is not None else None
+            if get_import_root() != root or _saved_material_path(game_rel) != expected:
+                raise RuntimeError("The material changed. Reopen it before saving.")
+            jobs.checkpoint()
+            publish_project_json(root, [change])
     return {"colors": cols, "scalars": scals}
 
 def reset_material(game_rel):

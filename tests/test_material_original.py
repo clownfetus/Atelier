@@ -225,6 +225,49 @@ class MaterialOriginal(unittest.TestCase):
         vector["Value"][0]["Value"][1]["IsZero"] = False
         self.assertEqual(json.loads((project / (self.game_rel + ".json")).read_bytes()), stock)
 
+    def test_individual_save_does_not_overwrite_an_intervening_edit_or_changed_layout(self):
+        apply = M._apply_mat_edits
+        for name, existing, changed in (("new", None, "MI_Body.json"),
+                                        ("legacy", "MI_Body.json", self.game_rel + ".json"),
+                                        ("current", self.game_rel + ".json", self.game_rel + ".json")):
+            project = self.root / name
+            project.mkdir()
+            if existing:
+                self.write_json(project / existing, material(.1))
+
+            def edit(*args, **kwargs):
+                apply(*args, **kwargs)
+                self.write_json(project / changed, material(.87))
+
+            with self.subTest(layout=name), C.project_context(project), patch.object(M, "_apply_mat_edits", edit):
+                with self.assertRaisesRegex(RuntimeError, "changed"):
+                    M.save_material(self.game_rel, {}, {"Roughness": .7})
+                self.assertEqual(json.loads((project / changed).read_bytes()), material(.87))
+                if existing is None:
+                    self.assertFalse((project / (self.game_rel + ".json")).exists())
+                elif existing != changed:
+                    self.assertEqual(json.loads((project / existing).read_bytes()), material(.1))
+
+    def test_individual_save_still_edits_the_existing_legacy_file(self):
+        project = self.root / "legacy"
+        path = project / "MI_Body.json"
+        self.write_json(path, material(.91))
+        with C.project_context(project):
+            M.save_material(self.game_rel, {}, {"Roughness": .7})
+            self.assertEqual(M.read_material(self.game_rel)["scalars"][0]["value"], .7)
+        self.assertEqual(list(project.rglob("*.json")), [path])
+
+    def test_individual_save_rejects_a_material_with_another_file_name(self):
+        project = self.root / "aliases"
+        path = project / (self.game_rel + ".json")
+        self.write_json(path, material(.3))
+        legacy = project / "MI_Body.json"
+        os.link(path, legacy)
+        with C.project_context(project), self.assertRaises(ValueError):
+            M.save_material(self.game_rel, {}, {"Roughness": .7})
+        self.assertTrue(path.samefile(legacy))
+        self.assertEqual(json.loads(path.read_bytes()), material(.3))
+
     def test_missing_cache_decodes_once_and_publishes_complete_json(self):
         result = M.read_material_original(self.game_rel)
         self.assertEqual(result["colors"][0]["rgba"][0], .1)
