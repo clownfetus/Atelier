@@ -10,7 +10,7 @@ from pathlib import Path
 from struct import error as StructError
 from subprocess import SubprocessError
 
-from atelier import added_assets, asset_evidence, config, index, jobs, material_owners, project_meta
+from atelier import added_assets, asset_cache, asset_evidence, config, index, jobs, material_owners, project_meta
 from atelier.handlers import custom_texture, material, meshtextures
 
 
@@ -481,18 +481,31 @@ class Selection:
         if path in self.kinds:
             return self.kinds[path] == kind and path in self.file_owners.values()
         base = config.project_base(path)
-        for suffix in _SUFFIXES[kind]:
-            file = Path(base + suffix)
-            if not file.is_file():
-                continue
-            if str(file.resolve()) != str(file) or file.lstat().st_nlink != 1:
-                raise ValueError('Invalid donor edit')
-            if kind == 'material':
-                saved = json.loads(file.read_bytes())
-                material._require_material_owner(saved, path)
-                return not material._holds_nothing(saved)
-            return True
-        return False
+        legacy = config.project_base_legacy(path)
+        location = None
+        for stem in dict.fromkeys((base, legacy)):
+            for suffix in _SUFFIXES[kind]:
+                file = Path(stem + suffix)
+                if not material._ordinary_file(file):
+                    continue
+                if location and location != stem:
+                    raise ValueError('Ambiguous donor edit')
+                location = stem
+        if not location:
+            return False
+        # Match the tray's ownership check for flat files. The basename
+        # fallback used by older previews is insufficient on its own.
+        name = path.rsplit('/', 1)[-1]
+        if location != base and asset_cache.by_name(name) != path:
+            raise ValueError('Unknown donor edit')
+        if kind == 'material':
+            saved = json.loads(Path(location + '.json').read_bytes())
+            material._require_material_owner(saved, path)
+            if location != base and (saved.get('FolderName') in (None, '', 'None')
+                                     or saved['Exports'][0].get('ObjectName') != name):
+                raise ValueError('Unverified donor document')
+            return not material._holds_nothing(saved)
+        return True
 
     def hair_notices(self, store):
         """Observe only these donors and their exact MI parents. Never select another edit."""

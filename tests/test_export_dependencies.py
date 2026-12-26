@@ -821,6 +821,43 @@ class Export(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'changed'):
             texture.verify_review([MESH], reviewed['dependency_check'])
 
+    def test_legacy_hair_material_and_image_require_the_exact_tray_owner(self):
+        self.hair_swap({EXTERNAL: donor_document(EXTERNAL, [('BaseColor', STOCK)])})
+        mapping = {'MI_External': EXTERNAL, 'T_Original': STOCK}
+        with patch.object(asset_cache, 'by_name', side_effect=mapping.get):
+            prior = self.review(MESH)
+            self.edit('MI_External.json', donor_document(EXTERNAL))
+            self.edit('T_Original.png', b'flat colour')
+            omitted = self.review(MESH)
+            self.assertEqual(omitted['action'], 'allow')
+            self.assertCountEqual(omitted['hair_edits'], [
+                dict(owner=MESH, donor=EXTERNAL, path=EXTERNAL, kind='material', selected=False),
+                dict(owner=MESH, donor=EXTERNAL, path=STOCK, kind='texture', selected=False)])
+            self.assertNotEqual(omitted['dependency_check'], prior['dependency_check'])
+            with self.assertRaisesRegex(ValueError, 'changed'):
+                texture.verify_review([MESH], prior['dependency_check'])
+            mapping.update(MI_External='Elsewhere/MI_External', T_Original='Elsewhere/T_Original')
+            self.assertFalse(self.review(MESH).get('hair_edits'))
+
+    def test_ambiguous_legacy_hair_edits_stay_unknown(self):
+        self.hair_swap({EXTERNAL: donor_document(EXTERNAL)})
+        with patch.object(asset_cache, 'by_name') as owner:
+            for label, legacy, claim in [
+                    ('no catalogue owner', donor_document(EXTERNAL), None),
+                    ('case alias', donor_document(EXTERNAL), EXTERNAL.swapcase()),
+                    ('missing package identity', {}, EXTERNAL),
+                    ('different package', donor_document(OWNER), EXTERNAL),
+                    ('two copies', donor_document(EXTERNAL), EXTERNAL)]:
+                with self.subTest(label=label):
+                    owner.return_value = claim
+                    self.edit('MI_External.json', legacy)
+                    if label == 'two copies':
+                        self.edit(EXTERNAL+'.json', donor_document(EXTERNAL))
+                    notice = self.review(MESH)
+                    self.assertEqual(notice['action'], 'allow')
+                    self.assertEqual(notice['hair_edits'], [
+                        dict(owner=MESH, donor=EXTERNAL, path=EXTERNAL, kind='unknown', selected=False)])
+
     def test_hair_unknown_is_advisory_and_does_not_disclose_untrusted_paths(self):
         docs = {}
         self.hair_swap(docs)
