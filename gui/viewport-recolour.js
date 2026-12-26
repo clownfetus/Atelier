@@ -191,6 +191,7 @@ export function createViewportRecolour(api) {
   const regionRows = new Map();   // material -> [{source, colour, mode, strength, tolerance}, ...]
   let stateRequest = null;        // read shared by all rebuilds for the current texture
   let preview = null;             // the texture currently displayed on the model
+  let previewRequest = null;
   let panel = null;
   let pickingTarget = null;       // {name, info, texture} when 3D/diffuse pick mode is active
   let savePulse = null;          // one fresh, verified save in the current panel session
@@ -397,8 +398,20 @@ export function createViewportRecolour(api) {
     if (!keep || !drafts.has(keep)) { clearTimeout(timer); revision++; }
   }
 
-  async function showPreview(name, info, draft, ticket) {
-    if (ticket !== revision || !drafts.has(name)) return;
+  function showPreview(name, info, draft, ticket) {
+    const key = stateKey(textureOf(info));
+    if (previewRequest?.ticket === ticket && previewRequest.key === key &&
+        previewRequest.name === name && previewRequest.draft === draft) return previewRequest.promise;
+    const task = previewRequest = {name, key, draft, ticket};
+    task.promise = loadPreview(name, info, draft, ticket, key).finally(() => {
+      if (previewRequest === task) previewRequest = null;
+    });
+    return task.promise;
+  }
+
+  async function loadPreview(name, info, draft, ticket, key) {
+    const current = () => ticket === revision && drafts.get(name) === draft && stateKey(textureOf(info)) === key;
+    if (!current()) return;
     if (panel?.name === name && panel.apply && !panel.apply.disabled) panel.status.textContent = 'Preparing preview…';
     const targetHex = isRegionSpec(draft) ? (draft.regions[draft.regions.length - 1]?.colour || '') : (draft.colour || '');
     if (panel?.name === name && panel.feedback) {
@@ -412,14 +425,14 @@ export function createViewportRecolour(api) {
       const url = URL.createObjectURL(await response.blob());
       let texture;
       try { texture = await api.loader.loadAsync(url); } finally { URL.revokeObjectURL(url); }
-      if (ticket !== revision || !drafts.has(name)) { texture.dispose(); return; }
+      if (!current()) { texture.dispose(); return; }
       texture.colorSpace = THREE.SRGBColorSpace; texture.flipY = false;
       texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
       const previous = preview?.name === name ? preview.texture : null;
       if (preview && preview.name !== name) restoreMap();
       for (const material of api.materials(name)) { material.map = texture; material.needsUpdate = true; }
       disposeTex(previous);
-      preview = {name, texture, draft};
+      preview = {name, texture, draft, key, review:response.headers?.get?.('X-Atelier-Recolour')};
       api.retint(name);
       refreshPreviewLabel();
       if (panel?.name === name && panel.apply && !panel.apply.disabled) panel.status.textContent = '';
@@ -436,14 +449,17 @@ export function createViewportRecolour(api) {
     catch (_) { return () => {}; }
   }
 
-  async function apply(name, info, controls, replace = false) {
+  async function apply(name, info, controls, replace = false, confirmation = null) {
     const draft = drafts.get(name);
-    const key = controls.key, startedIn = session;
+    const key = controls.key, startedIn = session, scope = api.modelScope?.();
     if (!draft || savingKeys.has(key)) return;
-    const current = () => session === startedIn && panel?.key === key && panel.name === name;
+    const current = () => session === startedIn && panel?.key === key && panel.name === name &&
+      stateKey(textureOf(info)) === key && api.modelScope?.() === scope;
+    const displayed = () => preview?.name === name && preview.key === key && preview.draft === draft;
+    if (!current()) return;
     savingKeys.set(key, draft); gesture = null;
     cancelPick();
-    clearTimeout(timer); revision++;
+    clearTimeout(timer);
     saveFailure = null;
     controls.apply.disabled = true; controls.status.textContent = '';
     refreshPreviewLabel();
@@ -455,6 +471,11 @@ export function createViewportRecolour(api) {
     })();
     let saved = false, completed = false;
     try {
+      // Ctrl+S can arrive inside the preview debounce or while the image is loading.
+      if (!displayed()) await showPreview(name, info, draft, revision);
+      if (!current() || drafts.get(name) !== draft) return;
+      if (!displayed()) throw Error('Preview the current texture again before applying this recolour.');
+      const review = replace ? confirmation : preview.review;
       if (!replace && api.confirmImpact) {
         const approved = await api.confirmImpact(textureOf(info));
         if (!approved || !current() || drafts.get(name) !== draft || stateKey(textureOf(info)) !== key) {
@@ -462,16 +483,27 @@ export function createViewportRecolour(api) {
           return;
         }
       }
+      if (!current() || drafts.get(name) !== draft || !displayed()) return;
       const result = await api.fetch('/api/texture_recolour', {method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({game_rel:textureOf(info), ...draft, replace})}).then(r => r.json());
+        body: JSON.stringify({game_rel:textureOf(info), ...draft, replace, ...(review ? {review} : {})})}).then(r => r.json());
       stopWorking(); stopWorking = () => {};
+      if (result.stale) {
+        if (!current() || drafts.get(name) !== draft) return;
+        restoreMap();
+        await showPreview(name, info, draft, ++revision);
+        if (current() && drafts.get(name) === draft) {
+          panel.status.textContent = result.error || 'The texture changed. Check the preview before applying it again.';
+        }
+        return;
+      }
       if (result.needs_replace) {
+        if (replace || (review && !result.review)) throw Error('The texture changed. Review the replacement again.');
         if (!current() || drafts.get(name) !== draft) return;
         const ok = await window.AtelierDialog.confirm({title:'Replace edited texture?', confirmLabel:'Replace', tone:'danger',
           body:'This texture has edits made another way, such as painting or a replacement. Recolouring replaces them with the game texture plus this colour.'});
         if (ok && current() && drafts.get(name) === draft) {
           savingKeys.delete(key);
-          return await apply(name, info, controls, true);
+          return await apply(name, info, controls, true, result.review);
         }
         if (current()) panel.status.textContent = 'Recolour not applied.';
         return;

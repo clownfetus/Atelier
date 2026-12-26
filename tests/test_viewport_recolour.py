@@ -55,7 +55,9 @@ class ColourRegionsBrowserTest(unittest.TestCase):
               if (path.endsWith('/preview')) {
                 state.previews.push(recipe);
                 if (state.holdPreview) await new Promise(done => state.releasePreview = done);
-                return {ok:true, blob:async () => new Blob()};
+                const review = state.previewReview;
+                return {ok:true, blob:async () => new Blob(),
+                  headers:{get:name => name === 'X-Atelier-Recolour' ? review : null}};
               }
               state.writes.push(recipe);
               if (state.holdSave) return new Promise(done => state.releaseSave = body => done(json(body)));
@@ -287,6 +289,43 @@ class ColourRegionsBrowserTest(unittest.TestCase):
         self.assertEqual(page.evaluate('fixture.previews.at(-1).strength'), 1)
         self.assertEqual(page.evaluate('fixture.writes.length'), 0)
         expect(page.locator('[data-worklight]')).to_have_count(0)
+
+    def test_verified_preview_and_replacement_each_use_their_own_review(self):
+        self.load()
+        self.page.evaluate("""() => {
+            fixture.previewReview = 'shown';
+            fixture.holdSave = true;
+            window.AtelierDialog = {confirm:async () => true};
+        }""")
+        self.draft()
+        self.apply.click()
+        self.page.wait_for_function('fixture.writes.length === 1')
+        self.assertEqual(self.page.evaluate('fixture.writes[0].review'), 'shown')
+        self.page.evaluate("""() => {
+            fixture.holdSave = false;
+            fixture.releaseSave({ok:false, needs_replace:true, review:'confirmed'});
+        }""")
+        self.page.wait_for_function('fixture.writes.length === 2')
+        self.assertEqual(self.page.evaluate('fixture.writes[1].review'), 'confirmed')
+        self.assertTrue(self.page.evaluate('fixture.writes[1].replace'))
+
+    def test_stale_recolour_refreshes_preview_without_resubmitting(self):
+        self.load()
+        self.page.evaluate("fixture.previewReview = 'before'; fixture.holdSave = true")
+        self.draft()
+        self.apply.click()
+        self.page.wait_for_function('fixture.writes.length === 1')
+        self.page.evaluate("""() => {
+            fixture.holdSave = false;
+            fixture.previewReview = 'after';
+            fixture.releaseSave({ok:false, stale:true, error:'The original texture changed.'});
+        }""")
+        self.page.wait_for_function('fixture.previews.length === 2', timeout=4000)
+        expect(self.page.get_by_text('The original texture changed.', exact=False).first).to_be_visible()
+        self.assertEqual(self.page.evaluate('fixture.writes.length'), 1)
+        self.apply.click()
+        self.page.wait_for_function('fixture.writes.length === 2')
+        self.assertEqual(self.page.evaluate('fixture.writes[1].review'), 'after')
 
     def test_new_draft_in_same_panel_survives_in_flight_save(self):
         page = self.page
