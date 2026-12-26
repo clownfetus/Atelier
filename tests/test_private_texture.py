@@ -262,6 +262,96 @@ class Private(unittest.TestCase):
             self.plan()
         self.assertFalse(self.owner.exists())
 
+    def test_competing_metadata_at_commit_restores_material_and_keeps_later_work(self):
+        self.owner.parent.mkdir(parents=True)
+        before = json.dumps(material_doc()).encode()
+        self.owner.write_bytes(before)
+        review = self.plan()
+        metadata = self.project / '.atelier/project.json'
+        incoming = json.dumps({'asset_opts': {MESH: {'hidden_sections': [
+            {'slot_index': 3, 'slot_name': 'MI_Coat'}]}}}).encode()
+        replace = storage._replace_reviewed
+
+        def edit(*args, **options):
+            result = replace(*args, **options)
+            if args[2] == str(self.owner):
+                metadata.write_bytes(incoming)
+            return result
+
+        with patch.object(storage, '_replace_reviewed', side_effect=edit), self.assertRaises(ValueError):
+            private.create(review)
+        self.assertEqual(metadata.read_bytes(), incoming)
+        self.assertEqual(self.owner.read_bytes(), before)
+        self.assertEqual(added_assets.added_items(), [])
+        self.assertFalse((self.project / (review['target'] + '.png')).exists())
+
+    def test_another_material_cannot_inherit_the_proposed_private_target(self):
+        review = self.plan()
+        other = self.owner.with_name('MI_Borrower.json')
+        other.parent.mkdir(parents=True)
+        other.write_text(json.dumps({material._MOD_TEXTURES_KEY: {'BaseColor': review['target']}}))
+        with self.assertRaisesRegex(ValueError, 'Another project'):
+            private.create(review)
+        self.assertTrue(other.is_file())
+        self.assertFalse(self.owner.exists())
+        self.assertEqual(added_assets.added_items(), [])
+
+    def test_new_authored_dds_cannot_override_private_image_at_commit(self):
+        review = self.plan()
+        dds = self.project / (review['target'] + '.dds')
+        replace = storage._replace_reviewed
+
+        def edit(*args, **options):
+            result = replace(*args, **options)
+            if args[1] == 0:
+                dds.parent.mkdir(parents=True, exist_ok=True)
+                dds.write_bytes(b'independent edit')
+            return result
+
+        with patch.object(storage, '_replace_reviewed', side_effect=edit), self.assertRaises(ValueError):
+            private.create(review)
+        self.assertEqual(dds.read_bytes(), b'independent edit')
+        self.assertFalse(self.owner.exists())
+        self.assertEqual(added_assets.added_items(), [])
+
+    def test_private_review_and_creation_do_not_extract_inside_publication(self):
+        review = self.plan()
+        entered = False
+
+        def publish(*_):
+            nonlocal entered
+            entered = True
+
+        def slots(*args, **kwargs):
+            self.assertFalse(entered)
+            return [self.slot]
+
+        with patch.object(private.jobs, 'begin_publication', publish), \
+                patch.object(meshstudio, 'material_bindings', side_effect=slots):
+            private.create(review)
+        self.assertTrue(entered)
+        self.assertTrue(self.owner.is_file())
+
+    def test_recreated_project_is_rejected_before_opening_its_transaction(self):
+        review = self.plan()
+
+        def replace_root(*_):
+            self.project.rename(self.root / 'previous')
+            self.project.mkdir()
+
+        with patch.object(private.jobs, 'begin_publication', replace_root), self.assertRaises(ValueError):
+            private.create(review)
+        self.assertFalse(list(self.project.iterdir()))
+
+    def test_original_marker_cannot_identify_another_mesh_or_repoint_a_slot(self):
+        marker = Path(config.project_base(MESH) + '.mesh.json')
+        marker.parent.mkdir(parents=True)
+        for change in (dict(game_rel=MESH + '_Lobby'), dict(bindings={'Coat': MI + '_Other'})):
+            marker.write_text(json.dumps({'game_rel': MESH, 'state': 'original', **change}))
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.plan()
+        self.assertFalse(self.owner.exists())
+
     def test_different_texture_users_require_another_private_review(self):
         review = self.plan()
         # Simulated remap preserves the portable generation. The source texture

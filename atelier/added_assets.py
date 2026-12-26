@@ -240,7 +240,7 @@ def _available(target):
 
 
 def add(file_type, folder, name, source='', files=(), *, exact_name=False, prepare_link=None,
-        before_publish=None):
+        before_publish=None, verify=None):
     """Prepare and verify privately; publish the package, editor files and record together."""
     from atelier.handlers import texture, custom_texture
     from atelier.web.browse import token
@@ -384,5 +384,5 @@ def add(file_type, folder, name, source='', files=(), *, exact_name=False, prepa
         with project_transaction():
             if before_publish is not None:
                 before_publish()
-            publish_project_files(root, changes)
+            publish_project_files(root, changes, verify=verify)
     return {'ok': True, 'game_rel': target, 'file_type': file_type, 'name': target.rsplit('/', 1)[-1], 'token': token(target)}
