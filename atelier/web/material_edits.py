@@ -17,6 +17,7 @@ class Revision:
     saved: bool
     intensity: dict | None
     document_digest: str | None
+    project: tuple
 
     def verify(self, *, stock=None):
         if revision(self.path, stock=stock).key != self.key:
@@ -41,7 +42,8 @@ def revision(game_rel, *, stock=None):
     source = (stock or asset_evidence.draft_revision()) if document is None else None
     record = [str(root), identity, game_rel, str(path) if path else None, document, split, source]
     digest = sha256(json.dumps(record, sort_keys=True, allow_nan=False).encode()).hexdigest()
-    return Revision(game_rel, digest, document is not None, split, document[-1] if document else None)
+    return Revision(game_rel, digest, document is not None, split, document[-1] if document else None,
+                    (root, identity))
 
 
 def after_import(opening, document):
@@ -51,7 +53,8 @@ def after_import(opening, document):
     try:
         current = revision(opening.path)
         expected = sha256(json.dumps(document, allow_nan=False).encode()).hexdigest()
-        if not opening.saved and current.document_digest == expected and current.intensity == opening.intensity:
+        if (not opening.saved and current.project == opening.project
+                and current.document_digest == expected and current.intensity == opening.intensity):
             return {"edit_revision": current.key}
     except (OSError, ValueError, RuntimeError):
         pass
@@ -64,7 +67,7 @@ class SingleSave:
     def __init__(self, opening):
         self.path = opening.path
         self.expected = opening.document_digest
-        self.root = config.get_import_root()
+        self.project = opening.project
 
     def capture(self, game_rel, lobby, changes):
         change, = changes
@@ -73,7 +76,9 @@ class SingleSave:
         self.expected = sha256(json.dumps(change["data"], allow_nan=False).encode()).hexdigest()
 
     def check_documents(self):
-        if self.root != config.get_import_root():
+        root = Path(config.get_import_root())
+        current_root = root.stat()
+        if (root, (current_root.st_dev, current_root.st_ino)) != self.project:
             raise ValueError(_CHANGED)
         path = material._saved_material_path(self.path)
         current = storage._revision(path) if path else None

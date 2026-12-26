@@ -304,7 +304,7 @@ def register(app, R):
                         updated.pop(name, None)
                 if updated != (previous or {}):
                     R._project_meta.set_asset_opts(root, gr, {"color_inten": updated or None},
-                                                   expected_intensity=previous)
+                                                   expected_intensity=previous, verify=published.check_documents)
                     persisted = R._project_meta.get_asset_opts(root, gr).get("color_inten")
                     if persisted != (updated or None):
                         return _get_inten(gr), False
