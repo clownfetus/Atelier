@@ -91,6 +91,18 @@ class PersistentImports(unittest.TestCase):
         self.stack.enter_context(patch.object(S,'_asset',side_effect=asset))
         self.addCleanup(S.shutdown)
 
+    def test_reset_retires_any_loaded_asset_proofs_without_starting_a_reader(self):
+        from types import SimpleNamespace
+        events = []
+        loaded = {name: SimpleNamespace(invalidate=lambda n=name: events.append(n))
+                  for name in ('atelier.asset_evidence', 'atelier.handlers.material_pairing')}
+        with patch.dict(sys.modules, loaded):
+            for reset in (config.invalidate_index, S.reset):
+                events.clear()
+                reset()
+                self.assertCountEqual(events, loaded)
+        self.assertFalse(self.children)
+
     def spawn(self, args, **kwargs):
         child = subprocess.Popen([sys._base_executable,'-u','-c',FIXTURE],**kwargs)
         self.children.append(child)
