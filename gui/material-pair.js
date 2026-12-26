@@ -24,6 +24,9 @@
       _matIsChanged(kind, i) ? [[entry.name, read(entry)]] : []));
     return {colors:changes('colors', c => c.rgba.slice()), scalars:changes('scalars', s => s.value)};
   }
+  function signature(editor) {
+    return JSON.stringify([draft(editor), editor.colors.map(colour => colour.inten)]);
+  }
   function paired(state) {
     const reply = state.reply;
     if (!reply?.review_id || !reply.target || state.pending || state.choice === 'single') return false;
@@ -133,7 +136,9 @@
 
   async function check(state) {
     if (!current(state) || state.request || !sectionCurrent(state)) return;
-    const edit = draft(state.editor);
+    // A retry can start with a dirty draft. First get a reusable discovery
+    // handle, then request a one-use decision for the latest fields.
+    const edit = state.previous ? draft(state.editor) : {colors:{}, scalars:{}};
     const revision = state.revision;
     const body = {game_rel:state.editor.game_rel, ...edit};
     if (state.selection) body.selection = state.selection;
@@ -168,7 +173,7 @@
     state.previous ||= reply.review_id;
     // Only the newest draft may display a choice. Finish the single stock
     // read first, then send just the last proposal for that proof.
-    if (state.revision !== revision && state.previous) {
+    if (state.previous && (state.revision !== revision || (!body.previous && materialDirtyCount()))) {
       schedule(state);
       return;
     }
@@ -187,7 +192,7 @@
   function open(editor, item, project) {
     close();
     const state = active = {editor, selection:item.pairSelection, project, choice:'auto',
-      pending:true, revision:0, signature:JSON.stringify(draft(editor)),
+      pending:true, revision:0, signature:signature(editor),
       unverified:item.pairUnverified, pairCurrent:item.pairCurrent};
     if (state.unverified) {
       refuse(state, 'This model section is unverified. Choose a visible section with an exact material link.');
@@ -202,9 +207,9 @@
     const state = active;
     if (!state) return true;
     if (!current(state) || state.editor !== editor || !sectionCurrent(state)) return false;
-    const signature = JSON.stringify(draft(editor));
-    if (signature !== state.signature) {
-      state.signature = signature;
+    const latest = signature(editor);
+    if (latest !== state.signature) {
+      state.signature = latest;
       state.revision++;
       if (state.choice === 'replace') state.choice = 'ask';
       if (state.previous && !state.request) schedule(state);

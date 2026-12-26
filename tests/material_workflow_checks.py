@@ -223,7 +223,7 @@ def _check_pair_actions(context, url, report, checks):
             held.append(route)
             return
         reply = dict(normal, review_id='r-' + str(len(visits)))
-        if behavior['answer'] == 'conflict':
+        if behavior['answer'] == 'conflict' and body['colors']:
             reply.update(action='review', preselect=False,
                          conflicts=[{'field': 'BaseTint.R', 'current': .1, 'proposed': body['colors']['BaseTint'][0]}])
         if behavior['answer'] == 'unsupported':
@@ -321,6 +321,8 @@ def _check_pair_actions(context, url, report, checks):
         assert tab.evaluate('materialDirtyCount()') == 1
         tab.locator('#mat-pair-retry').click()
         expect(tab.locator('#mat-pair-single')).to_have_text('Keep Lobby')
+        assert not visits[-2]['colors'] and 'previous' not in visits[-2]
+        assert visits[-1]['previous'] == 'r-' + str(len(visits) - 1)
         tab.locator('#mat-pair-single').click()
         behavior['save'] = 'ok'
         tab.keyboard.press('Control+s')
