@@ -211,6 +211,38 @@ class Cases(unittest.TestCase):
         done = self.wait(self.submit(work, "bulk-preview"))
         self.assertEqual(done["state"], "succeeded", done.get("error"))
 
+    def test_a_cancelled_queue_entry_cannot_restart_or_enter_the_review(self):
+        checked, resume = threading.Event(), threading.Event()
+        calls, states = [], []
+        checkpoint = J.Job.checkpoint
+        persist = self.manager.save
+
+        def pause(job):
+            checkpoint(job)
+            if job.record["state"] == "queued" and not checked.is_set():
+                checked.set()
+                self.assertTrue(resume.wait(5))
+
+        def work(job):
+            calls.append(job.record["state"])
+            return {"ok": True}
+
+        def save(record):
+            states.append(record["state"])
+            persist(record)
+
+        with (patch.object(J.Job, "checkpoint", pause), patch.object(self.manager, "save", side_effect=save)):
+            record = self.submit(work, "bulk-preview")
+            try:
+                self.assertTrue(checked.wait(5))
+                self.assertTrue(self.manager.cancel(record["id"], "A"))
+            finally:
+                resume.set()
+            done = self.wait(record)
+        self.assertEqual(done["state"], "cancelled")
+        self.assertFalse(calls)
+        self.assertEqual(states, ["queued", "cancelling", "cancelled"])
+
     def test_late_progress_cannot_replace_stopping_while_waiting_for_the_manager(self):
         for live_only in (True, False):
             ready, start, checked = (threading.Event() for _ in range(3))

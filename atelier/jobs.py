@@ -316,6 +316,8 @@ class JobManager:
             with operations.project_use(job.root, write=True), config.project_context(job.root):
                 job.checkpoint()
                 with self.lock:
+                    # Never restart an entry cancelled while waiting to start.
+                    job.checkpoint()
                     job.record.update(state="running", stage="Starting…")
                     self.save(job.record)
                 result = work(job)
