@@ -1,4 +1,4 @@
-import {assetKey, verifiedBinding, bindingNotice, boundTextures, libraryBinding, relatedMaterials, textureUsers, modelSections, hitSection, isolatedMaterialSection} from './assembly-data.js';
+import {assetKey, verifiedBinding, bindingNotice, boundTextures, libraryBinding, reviewedBinding, relatedMaterials, textureUsers, modelSections, hitSection, isolatedMaterialSection} from './assembly-data.js';
 import {drawWorklight, worklightTarget} from './assembly-worklight.js';
 import {createCostumeEffects} from './assembly-effects.js';
 
@@ -125,8 +125,9 @@ export function createAssemblyView(api) {
 
   function syncIsolation() {
     const section = api.previewIsolation?.active();
+    const draft = section && Object.keys(api.state().edited[section.name] || {}).length;
     const text = section ? 'Preview only · ' + (section.object.name || section.owner.name || api.label(section.name)) +
-      ' · Group ' + (section.groupIndex + 1) : '';
+      ' · Group ' + (section.groupIndex + 1) + (draft ? ' · Unsaved model changes' : ' · Saved values') : '';
     isolationStatus.hidden = restorePreview.hidden = !section;
     selectionRoute.hidden = !!section;
     stage.toggleAttribute('data-surface-isolated', !!section);
@@ -577,16 +578,7 @@ export function createAssemblyView(api) {
 
   function resolveReviewedSlot(target) {
     const {objects, metadata, data} = api.state();
-    for (const section of modelSections(objects, metadata)) {
-      if (section.mesh_game_rel !== target.mesh) continue;
-      const info = data[section.name];
-      if (info?.slot_name !== target.slot || info.slot_index !== target.slotIndex) continue;
-      const match = resolveLibraryBinding({sectionId:section.id, mesh:target.mesh, slot:target.slot,
-        slotIndex:target.slotIndex, material:target.material, textureSlot:target.textureSlot,
-        gameRel:target.gameRel, fileType:target.fileType});
-      if (match) return match;
-    }
-    return null;
+    return reviewedBinding(modelSections(objects, metadata), data, target);
   }
 
   function sameLibraryBinding(actual, target) {
@@ -1041,9 +1033,16 @@ export function createAssemblyView(api) {
     schedule();
   },
     invalidateReferences() {costumeEffects.clear();effectsRequest?.abort();effectsRequest=null;effectResults.clear();schedule();},
+    clearPickedSurface() {
+      surface = cueSurface = null;
+      returnedBinding = null;
+      clearLink(); clearSurfaceLabel();
+      schedule();
+    },
     materialPreviewSection(name, info) {
-      const {objects, metadata} = api.state();
-      return isolatedMaterialSection(modelSections(objects, metadata), name, info, surface);
+      const {objects, metadata, data, selected} = api.state();
+      if (!active || data[name] !== info || selected !== name) return null;
+      return isolatedMaterialSection(modelSections(objects, metadata), name, info, surface?.name === name ? surface : null);
     },
     isolateMaterialPreview(name, info) {
       const target = this.materialPreviewSection(name, info);

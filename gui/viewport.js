@@ -31,7 +31,8 @@ import { createArtwork } from './viewport-artwork.js';
 import { createNativeRegions } from './viewport-native-regions.js';
 import { createSkinVfxEditor } from './skin-vfx.js';
 import { skinVfxTarget } from './skin-vfx-data.js';
-import { assetKey, boundTextures, verifiedBinding } from './assembly-data.js';
+import { assetKey, boundTextures, libraryBinding, verifiedBinding } from './assembly-data.js';
+import { ringPreviewNote, ringMaster } from './viewport-materials.js';
 
 const $ = id => document.getElementById(id);
 // The server says why a model is unavailable in the JSON body; three.js only reports the status
@@ -748,7 +749,7 @@ function init(roomPixels) {
     replaceTexture:source=>replaceAssemblyTexture(source),
     privateTexture:makePrivateTexture,
     revealAsset:revealAssemblyAsset,
-    restoreSurface:surface=>{inspection.selectSurface(surface);pickMaterial(surface.name,false);},
+    restoreSurface:surface=>{inspection.selectSurface(surface);pickMaterial(surface.name,false,null,null,true);},
     blender:gameRel=>{if(!hasPendingEdits())window.meshBlendExtract?.(gameRel,gameRel.split('/').pop());else focusPendingEdits();},
     replaceMesh:editAssemblyMesh, canSwapHair,
     effect:effect=>openConnectedEditor('vfx-overlay',()=>window.openVfxEditor?.(effect), false),
@@ -1644,7 +1645,7 @@ function retint(name) {
     paramRgb(name, d.baseIdx) || d.inherited_colors?.[previewBaseIdx(d, d.inherited_colors || [])]?.rgba);
   const emiRgb  = paramRgb(name, d.emiIdx);
   const shade = galleryShade(d, edited[name]);
-  const warlock = (matsByName[name] || []).find(material => material.translucency?.kind === 'warlockRing');
+  const warlock = ringMaster(d);
   const effect = warlock && previewEffects(d, edited[name]);
   for (const m of (matsByName[name] || [])) {
     // albedo tint (base colour param, else white over the map / grey placeholder)
@@ -1654,7 +1655,7 @@ function retint(name) {
     applyEyeOverlay(m, d);
     m.userData ||= {};
     m.userData.galleryShade = shade;
-    if (effect) m.translucency = effect;
+    if (warlock) m.translucency = effect;
   }
   invalidateFrame();
 }
@@ -1732,9 +1733,13 @@ function canSelectMaterial(name) {
   return false;
 }
 
-function pickMaterial(name, openEditor = true, surface = null, textureSlot = null) {
+function pickMaterial(name, openEditor = true, surface = null, textureSlot = null, restoring = false) {
   if (matData[name]?.preview_game_rel || !canSelectMaterial(name)) return false;
   const isolated = surfaceIsolation.active();
+  if (!surface && !openEditor && !restoring) {
+    surfaceIsolation.clear();
+    assembly?.clearPickedSurface();
+  }
   if (isolated && (isolated.name !== name || surface && (isolated.object !== surface.object ||
       (surface.faceIndex ?? -1) * 3 < isolated.start || (surface.faceIndex ?? -1) * 3 >= isolated.end))) surfaceIsolation.clear();
   if (surface) assembly?.surfacePicked(surface);
@@ -1777,8 +1782,42 @@ function pickMaterial(name, openEditor = true, surface = null, textureSlot = nul
       lobbyShape === null && matData[name] === info && (currentSkin || meshSkin) === skin &&
       viewportProject === window.atelierProject();
   } else item.pairUnverified = true;
-  openConnectedEditor('material-overlay',()=>window.AtelierAssetEditors?.material(item,textureSlot)
-    || window.openMaterialEditor(item));
+  const target = libraryBinding(assembly?.materialPreviewSection(name, info), info);
+  const scene = generation, project = viewportProject;
+  let isolate = false, stamp;
+  if (target) {
+    const current = () => scene === generation && stamp === materialGeneration &&
+      project === viewportProject && project === window.atelierProject?.() &&
+      matData[name] === info && selectedMaterial === name && assembly.active() &&
+      assembly.materialPreviewSection(name, info)?.id === target.sectionId;
+    item.savedSurface = {current, open:close => {
+      if (!current()) return;
+      isolate = true;
+      return close();
+    }};
+  }
+  openConnectedEditor('material-overlay', () => {
+    // Pausing the viewer cancels outstanding map loads and advances the
+    // material generation. Bind the action to the now suspended scene.
+    stamp = materialGeneration;
+    return window.AtelierAssetEditors?.material(item, textureSlot) || window.openMaterialEditor(item);
+  }, async () => {
+      assembly?.invalidateReferences();
+      const loaded = await loadMaterials(chromaSkin || meshSkin);
+      if (!isolate || scene !== generation || project !== viewportProject ||
+          project !== window.atelierProject?.() || selectedMaterial !== name) return;
+      if (loaded === false || !isolateSavedSurface(target)) {
+        note('The saved surface could not be verified. Select the visible part on the model again.', 'warning');
+      }
+    });
+}
+
+function isolateSavedSurface(target) {
+  const binding = assembly?.resolveLibraryBinding(target);
+  if (!binding || !assembly.active() || !surfaceIsolation.canSet(binding.section)) return false;
+  const name = binding.section.name;
+  if (selectedMaterial !== name || assembly.materialPreviewSection(name, matData[name])?.id !== target.sectionId) return false;
+  return assembly.isolateMaterialPreview(name, matData[name]);
 }
 
 function preserveOrbit() {
@@ -1848,20 +1887,36 @@ function canShowOnModel(item) {
 
 function resumeLibraryHandoff(handoff, binding, returnedFromLibrary = false) {
   libraryHandoff = null;
-  inspection.show();
+  inspection.show({focusCanvas:false});
   const focus = assembly.restoreLibraryBinding(binding, returnedFromLibrary);
   requestAnimationFrame(() => {
     if (generation !== handoff.generation || lobbyShape !== handoff.form
         || viewportProject !== handoff.project || window.atelierProject?.() !== handoff.project
         || !$('viewport-overlay').classList.contains('active')) return;
     onResize();
-    focus().focus({preventScroll:true});
+    if (!surfaceIsolation.active()) focus().focus({preventScroll:true});
   });
   invalidateFrame();
   animation.resume(handoff.playing);
 }
 
-async function showLibraryAsset(item, currentVisit) {
+function libraryMaterialSurface(item, currentVisit) {
+  if (item.file_type !== 'material' || !canShowOnModel(item)) return null;
+  const handoff = libraryHandoff;
+  const current = () => currentLibraryHandoff(handoff) && !handoff.busy &&
+    !!assembly.resolveLibraryBinding(handoff.target);
+  if (!current()) return null;
+  return {current, open:async close => {
+    if (!current() || !await close() || !current()) return;
+    if (!currentVisit()) {
+      window.toast?.('Return to the exact Library material to inspect this surface.', 'warning');
+      return;
+    }
+    await showLibraryAsset(item, currentVisit, true);
+  }};
+}
+
+async function showLibraryAsset(item, currentVisit, isolate = false) {
   if (!canShowOnModel(item) || !currentVisit()) return;
   const handoff = libraryHandoff;
   handoff.busy = true;
@@ -1875,7 +1930,13 @@ async function showLibraryAsset(item, currentVisit) {
     // A readable material set that no longer matches invalidates the link.
     if (loaded === false && !Object.keys(matData).length) return;
     const binding = assembly.resolveLibraryBinding(handoff.target);
-    if (binding) { resumeLibraryHandoff(handoff, binding, true); return; }
+    if (binding) {
+      resumeLibraryHandoff(handoff, binding, true);
+      if (isolate && !isolateSavedSurface(handoff.target)) {
+        note('Select a visible surface to isolate this material.', 'warning');
+      }
+      return;
+    }
     throw Error('The file no longer matches the verified model slot. Reopen the model to inspect it.');
   } catch (error) {
     if (currentLibraryHandoff(handoff) && currentVisit()) {
@@ -2489,7 +2550,11 @@ function buildPanel() {
       lining.dataset.search = `Cape lining ${slot}`;
       const open = document.createElement('button'); open.type = 'button'; open.className = 'vp-material-select';
       open.textContent = 'Cape lining';
-      open.addEventListener('click',()=>pickMaterial(part,true,null,slot));
+      open.addEventListener('click',()=>{
+        surfaceIsolation.clear();
+        assembly?.clearPickedSurface();
+        pickMaterial(part,true,null,slot);
+      });
       lining.append(open); list.append(lining);
     }
   }
@@ -2683,17 +2748,21 @@ function buildMaterialInspector(names = Object.keys(matData)) {
   if (textureDriven && assembly?.active()) {
     const hint = document.createElement('p');
     hint.className = 'vp-inspector-hint';
-    hint.textContent = modelPreview && surfaceIsolation.canSet(modelPreview)
-      ? 'Preview this texture on its actual model surface.'
+    const canIsolate = modelPreview && surfaceIsolation.canSet(modelPreview);
+    const limit = canIsolate && ringPreviewNote(info, modelPreview.material, edited[name]);
+    hint.textContent = canIsolate
+      ? (limit || 'Preview this texture on its actual model surface.')
       : 'This material uses textures. Select a verified model surface to isolate it.';
     editor.append(hint);
-    if (modelPreview && surfaceIsolation.canSet(modelPreview)) {
+    if (canIsolate) {
       const isolate = document.createElement('button');
       isolate.type = 'button'; isolate.className = 'btn btn-small';
       isolate.textContent = 'Isolate material preview';
       isolate.addEventListener('click', () => {
-        if (generation !== stamp || selectedMaterial !== name || viewportProject !== project) return;
-        assembly.isolateMaterialPreview(name, matData[name]);
+        if (generation !== stamp || selectedMaterial !== name || viewportProject !== project ||
+            project !== window.atelierProject?.() || matData[name] !== info ||
+            assembly.materialPreviewSection(name, info)?.id !== modelPreview.id) return;
+        assembly.isolateMaterialPreview(name, info);
       });
       editor.append(isolate);
     }
@@ -3783,7 +3852,7 @@ function workspaceSkinId() {
   return meshSkin || '';
 }
 
-window.AtelierViewport = { open, openMesh, openReviewedSlot, close, mount,
+window.AtelierViewport = { open, openMesh, openReviewedSlot, close, mount, libraryMaterialSurface,
   sessionSelection:selection.sessionSelection, restoreSelection:selection.restoreSelection, canShowOnModel, showLibraryAsset, hasPendingEdits, focusPendingEdits,captureModPoster, reloadMaterials, hotReloadTexture, workspaceSkinId, label:materialLabel };
 
 // Expressive presets, comparison and captures show the complete costume.

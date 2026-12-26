@@ -2090,6 +2090,8 @@ async function openMaterialEditor(item, prepared = null) {
   _syncBulkEditorAction();
   const revision = ++_materialOpenRevision, project = _activeProjectName;
   const current = () => revision === _materialOpenRevision && project === _activeProjectName;
+  const surface = item.savedSurface || (item.file_type === 'material' &&
+    window.AtelierViewport?.libraryMaterialSurface?.(item, libraryAssetVisit(item)));
   window.AtelierMaterialPair.close();
   matEditor = null;
   window.AtelierAssetRefs?.clearMaterialBanner();
@@ -2126,6 +2128,11 @@ async function openMaterialEditor(item, prepared = null) {
   if (res.pair_available) window.AtelierMaterialPair.open(matEditor, item, project);
   const openedEditor = matEditor;
   window.AtelierMaterialBallUI?.hero(document.getElementById('mat-stage'), {gameRel:item.game_rel, project,
+    savedSurface:surface && Object.values(res.textures || {}).some(Boolean) ? {
+      current:() => current() && surface.current() && !_materialSaving.has(openedEditor),
+      inspect:() => surface.open(() => current() && matEditor === openedEditor &&
+        !_materialSaving.has(openedEditor) && !materialDirtyCount() && closeMaterialEditor())
+    } : null,
     draft:() => ({colors:openedEditor.colors, scalars:openedEditor.scalars}),
     current:() => matEditor === openedEditor && ov.classList.contains('active')});
   renderMatEditor();

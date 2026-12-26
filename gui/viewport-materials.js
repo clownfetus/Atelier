@@ -623,17 +623,29 @@ export function previewPaintTint(info, rgba) {
   return rgba && (!paintedCrystalDiffuse(info) || rgba.slice(0, 3).some(channel => channel > 0)) ? rgba : null;
 }
 
+export const ringMaster = info => (info.surface?.shader_master_path || info.surface?.parent_path)
+  === 'Characters/1046/1046CommonMaterial/302/M_1046302_Body';
+
 function warlockRing(info, edits) {
-  const shader = info.surface?.shader_master_path || info.surface?.parent_path;
-  if (shader?.toLowerCase() !== 'characters/1046/1046commonmaterial/302/m_1046302_body') return null;
+  if (!ringMaster(info)) return null;
   const colour = name => {
-    const field = info.colors?.find(row => canonical(row.name) === name);
-    return edits?.[field?.name] || surfaceColour(info, name);
+    for (const rows of [info.colors, info.inherited_colors]) {
+      const fields = rows?.filter(row => canonical(row.name) === name);
+      if (!fields?.length) continue;
+      if (fields.length !== 1) return null;
+      const field = fields[0];
+      const rgba = rows === info.colors && edits?.[field.name] || field.rgba;
+      return Array.isArray(rgba) && rgba.length === 4 && rgba.every(Number.isFinite) ? rgba : null;
+    }
+    return null;
   };
   const placement = colour('blackholeos');
   const {GalaxyMask: mask, BaseTexture1: trail} = info.textures || {};
   const dark = colour('blackholecolor'), blue = colour('step2color'), cyan = colour('step3color');
-  if (!placement || !(placement[3] > 0) || !mask || !trail || !dark || !blue || !cyan) return null;
+  const keys = Object.keys(info.textures || {}).map(canonical);
+  if (!placement || !(placement[3] > 0) || !dark || !blue || !cyan ||
+      ![mask, trail].every(path => typeof path === 'string' && path.trim()) ||
+      ['galaxymask', 'basetexture1'].some(key => keys.filter(name => name === key).length !== 1)) return null;
   const motion = colour('uvspeedoffsetbase01');
   return {
     kind: 'warlockRing',
@@ -644,6 +656,16 @@ function warlockRing(info, edits) {
       atelierWarlockRing: [placement[3], motion?.[0] ?? 0, surfaceScalar(info, 'base01strength') ?? 1],
     },
   };
+}
+
+export function ringPreviewNote(info, material, edits) {
+  if (!ringMaster(info)) return '';
+  if (!info.textures?.BaseTexture1) return 'This section has no BaseTexture1 trail. The ring is omitted.';
+  if (!info.textures?.GalaxyMask) return 'This section has no GalaxyMask. The ring is omitted.';
+  if (!warlockRing(info, edits)) return 'The ring needs a positive BlackHole_OS W and unambiguous colour inputs.';
+  if (!material?.translucentMaps?.warlockMask) return 'The ring mask did not load. Reload the model to try again.';
+  if (!material?.translucentMaps?.warlockTrail) return 'The ring trail did not load. Reload the model to try again.';
+  return 'The ring uses the material’s mask and trail. Lighting and motion are approximate.';
 }
 
 function yggrootRunePreview(info) {

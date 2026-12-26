@@ -980,6 +980,17 @@ assert.equal(ring.uniforms.atelierWarlockRing[0],.13);
 assert.deepEqual(previewEffects(warlockInfo,{Step3Color:[1,0,.5,1]}).uniforms.atelierWarlockCyan,[1,0,.5]);
 assert.equal(previewEffects({...warlockInfo,textures:{GalaxyMask:'mask'}}),null);
 assert.equal(previewEffects({...warlockInfo,surface:{parent_path:'Other/M_1046302_Body'}}),null);
+assert.equal(previewEffects({...warlockInfo,surface:{parent_path:warlockInfo.surface.parent_path.toLowerCase()}}),null);
+assert.equal(previewEffects({...warlockInfo,colors:[...warlockInfo.colors,warlockInfo.colors[0]]}),null);
+assert.equal(previewEffects(warlockInfo,{BlackHole_OS:[0,0,0,Infinity]}),null);
+assert.equal(previewEffects(warlockInfo,{BlackHole_OS:[0,0,0,0]}),null);
+assert.equal(previewEffects({...warlockInfo,textures:{...warlockInfo.textures,galaxy_mask:'duplicate'}}),null);
+assert.equal(surfaceTools.cosmicSurface(warlockInfo),null);
+assert.match(surfaceTools.ringPreviewNote({...warlockInfo,textures:{GalaxyMask:'mask'}},{}), /BaseTexture1/);
+assert.match(surfaceTools.ringPreviewNote(warlockInfo,{translucentMaps:{warlockMask:{}}}), /trail.*load/i);
+assert.match(surfaceTools.ringPreviewNote(warlockInfo,{translucentMaps:{warlockTrail:{}}}), /mask.*load/i);
+assert.match(surfaceTools.ringPreviewNote(warlockInfo,{translucentMaps:{warlockMask:{},warlockTrail:{}}}), /approximate/i);
+assert.equal(surfaceTools.ringPreviewNote({...warlockInfo,surface:{parent_path:'Other/M_1046302_Body'}},{}),'');
 const astralGunOverlay = {
   game_rel: 'Characters/1066/1066300/Weapons/Gun_L/Materials/MI_WP_1066300_03',
   surface: {parent: 'M_1036301_Glass', blend_mode: 'BLEND_Additive'},

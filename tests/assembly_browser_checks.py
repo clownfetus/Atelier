@@ -35,7 +35,10 @@ window.__assembly.watchDraw = () => {
     modelRoot.traverseVisible(node => {
       if (node.isMesh && node.layers.test(camera.layers)) {
         names.push(node.name);
+        const material = Array.isArray(node.material) ? node.material : [node.material];
         geometry[node.name] = {mesh:node.uuid, geometry:node.geometry.uuid,
+          pose:node.matrixWorld.toArray(), groups:node.geometry.groups.map(g=>[g.start,g.count,g.materialIndex]),
+          bindings:material.map(m=>[m.uuid,m.map?.uuid,m.normalMap?.uuid,m.visible]),
           uv:Array.from(node.geometry.attributes.uv?.array || [])};
       }
     });
@@ -87,6 +90,15 @@ def check_surface_isolation(tab, report, checks, material_saves):
     tab.keyboard.press('Enter')
     tab.wait_for_function("__assembly.state().surface === 'Torso fixture'")
     before = tab.evaluate('__assembly.state()')
+    expect(tab.get_by_role('button', name='Isolate material preview', exact=True)).to_be_visible()
+    if browse.get_attribute('aria-expanded') != 'true':
+        browse.click()
+    body.click()
+    expect(tab.get_by_role('button', name='Isolate material preview', exact=True)).to_have_count(0)
+    if browse.get_attribute('aria-expanded') == 'true':
+        browse.click()
+    torso.press('Enter')
+    expect(tab.get_by_role('button', name='Isolate material preview', exact=True)).to_be_visible()
     toggle = tab.get_by_role('button', name='Isolate surface in preview', exact=True)
     expect(toggle).to_be_enabled(timeout=4000)
     toggle.focus()
@@ -103,6 +115,7 @@ def check_surface_isolation(tab, report, checks, material_saves):
     expect(restore).to_be_hidden()
     expect(torso).to_be_focused()
     tab.wait_for_function("__assembly.drawn?.includes('Arm fixture 1')")
+    assert tab.evaluate("__assembly.geometry['Torso fixture']") == geometry
     assert tab.locator('#viewport-overlay').evaluate("node => node.classList.contains('active')")
     tab.emulate_media(reduced_motion='reduce')
     material_preview = tab.get_by_role('button', name='Isolate material preview', exact=True)
@@ -242,7 +255,7 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False, isola
         material_saves.append(route.request.post_data_json)
         route.fulfill(json={'ok':True})
     tab.route('**/api/material_save', save_material)
-    tab.route('**/api/material_params?*', lambda route: route.fulfill(json={'ok':True,'colors':[{'name':'BaseTint','rgba':[.1,.3,.65,1]}],'scalars':[],'textures':{'Normal':'Textures/T_Normal'},'texture_classes':{'Normal':'Texture2D'}}))
+    tab.route('**/api/material_params?*', lambda route: route.fulfill(json={'ok':True,'inspect':True,'colors':[{'name':'BaseTint','rgba':[.1,.3,.65,1]}],'scalars':[],'textures':{'Normal':'Textures/T_Normal'},'texture_classes':{'Normal':'Texture2D'}}))
     tab.route('**/api/texture_recolour?*', lambda route: route.fulfill(json={'ok':True,'recipe':None,'edited':False}))
     tab.route('**/api/texture_recolour/detect', lambda route: route.fulfill(json={'ok':True,'colours':['#2D67A3']}))
     tab.route('**/api/dye_info?*', lambda route: route.fulfill(json={'dyeable':False}))
@@ -597,9 +610,23 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False, isola
             material_editor.screenshot(path=str(report/f'assembly-material-edge-{theme}.png'), animations='disabled')
         assert gradients[0] != gradients[1]
         checks.append('The material editor renders a different three-pixel copper-to-peach edge in light and dark')
-        tab.locator('#mat-close').click()
+        inspect_saved = material_editor.get_by_role('button', name='Inspect saved surface', exact=True)
+        expect(inspect_saved).to_be_visible()
+        colour = material_editor.locator('.mat-hex').first
+        colour.fill('#996655')
+        colour.press('Tab')
+        expect(inspect_saved).to_be_disabled()
+        expect(material_editor.locator('.material-ball-caption')).to_contain_text('Unsaved colour edits')
+        expect(colour).to_have_value('#996655')
+        material_editor.get_by_role('button', name='Undo', exact=True).click()
+        expect(inspect_saved).to_be_enabled()
+        inspect_saved.press('Enter')
         tab.wait_for_selector('#viewport-overlay.active')
         tab.wait_for_function("document.getElementById('viewport-canvas').getAttribute('aria-busy')==='false'")
+        restore = tab.get_by_role('button', name='Restore view', exact=True)
+        expect(restore).to_be_visible()
+        expect(tab.locator('#assembly-isolation-status')).to_contain_text('Saved')
+        restore.press('Enter')
         after = tab.evaluate('__assembly.state()')
         assert before['selected'] == after['selected'] and before['surface'] == after['surface']
         assert before['decodes'] == after['decodes']
@@ -1096,6 +1123,25 @@ def run_library_roundtrip_checks(tab, report, checks, texture, binding, reply_ma
     reveal_material.press('Enter')
     material_card = tab.locator(f'#grid-area .card[data-library-path="{material}"]')
     expect(material_card).to_be_focused()
+    parked = tab.evaluate('__assembly.state()')
+    material_card.press('Enter')
+    model = tab.locator('#material-overlay.active').get_by_role('button', name='Inspect saved surface', exact=True)
+    expect(model).to_be_enabled()
+    model.press('Enter')
+    restore = tab.get_by_role('button', name='Restore view', exact=True)
+    expect(restore).to_be_visible()
+    tab.evaluate('() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
+    expect(restore).to_be_focused()
+    resumed = tab.evaluate('__assembly.state()')
+    for key in ('instance', 'surface', 'mesh', 'form', 'selected', 'camera', 'target', 'draft', 'visible'):
+        assert parked[key] == resumed[key], (key, parked[key], resumed[key])
+    restore.press('Enter')
+    details = tab.locator('.assembly-material-details')
+    if not details.evaluate('el=>el.open'):
+        details.locator('summary').press('Enter')
+    reveal_material.press('Enter')
+    expect(material_card).to_be_focused()
+    checks.append('Library opens the saved material on the parked draw group and preserves the exact instance, draft and camera')
     material_card.press('Shift+F10')
     tab.emulate_media(reduced_motion='no-preference')
     show.press('Enter')

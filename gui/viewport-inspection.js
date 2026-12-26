@@ -2015,10 +2015,12 @@ export function createViewportInspection(api) {
     fitOnResize = true; $('viewport-capture-name').value = $('mod-name-input')?.value.trim() || $('viewport-title').textContent;
     $('viewport-capture-menu').open = false; refresh();
   }
-  function show() {
+  function show({focusCanvas = true} = {}) {
     if (!$('viewport-overlay').classList.contains('active')) opener = document.activeElement;
     $('viewport-overlay').classList.add('active');
-    requestAnimationFrame(() => { if ($('viewport-overlay').classList.contains('active')) renderer.domElement.focus({preventScroll:true}); });
+    if (focusCanvas) requestAnimationFrame(() => {
+      if ($('viewport-overlay').classList.contains('active')) renderer.domElement.focus({preventScroll:true});
+    });
   }
   function closed() { captureProof.clear(); clearPoseGuide(); savedLooks?.close(); pinnedProof = null; syncComparisonChrome(); gameStage.use(''); if (uvOpen) void openUV(); clearUV(); meshQa?.clearAll(); showcaseDuo?.clear(); capture?.abort(); handoffs.reset(); finishCamera(false); finishLighting(); if (opener?.isConnected) opener.focus({preventScroll:true}); }
   function keydown(event) {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from '../gui/vendor/three/three.module.min.js';
 import {modelSections} from '../gui/assembly-data.js';
 
-async function fixture(t) {
+async function fixture(t, skinned = false) {
   const isolationModule = await import('../gui/viewport-isolation.js').catch(error => {
     assert.fail('Model Studio has no render-only surface isolation: ' + error.code);
   });
@@ -25,7 +25,24 @@ async function fixture(t) {
     0,0, .5,0, 0,.5, .5,.5, 1,.5, .5,1, 1,0, 1,1, .75,.75
   ], 2));
   geometry.addGroup(0, 3, 0); geometry.addGroup(3, 3, 0); geometry.addGroup(6, 3, 0);
-  const target = new THREE.Mesh(geometry, [shared]);
+  const target = skinned ? new THREE.SkinnedMesh(geometry, [shared]) : new THREE.Mesh(geometry, [shared]);
+  if (skinned) {
+    const parent = new THREE.Bone(), child = new THREE.Bone();
+    child.position.x = .25;
+    target.add(parent); parent.add(child);
+    const indices = [], weights = [];
+    for (let n = 0; n < 9; n++) {
+      indices.push(0, 1, 0, 0);
+      weights.push(1 - n/8, n/8, 0, 0);
+    }
+    geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(indices, 4));
+    geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4));
+    target.updateMatrixWorld(true);
+    target.bind(new THREE.Skeleton([parent, child]));
+    child.rotation.z = .4;
+    target.updateMatrixWorld(true);
+    target.skeleton.update();
+  }
   const neighbour = new THREE.Mesh(geometry, [shared]); neighbour.layers.enable(3);
   const hidden = new THREE.Mesh(geometry, shared); hidden.visible = false;
   root.add(target, neighbour, hidden);
@@ -42,6 +59,33 @@ async function fixture(t) {
   t.after(() => isolation.clear());
   return {isolation, scene, root, scope, current, target, neighbour, geometry, hidden, shared, revisions:() => revisions};
 }
+
+test('isolation preserves a posed skinned draw group, vertex weights, UVs and live texture identity', async t => {
+  const {isolation, current, target, geometry, shared, neighbour} = await fixture(t, true);
+  const groups = geometry.groups, skeleton = target.skeleton, map = shared.map;
+  const matrices = Array.from(skeleton.boneMatrices);
+  const position = () => target.getVertexPosition(4, new THREE.Vector3()).toArray();
+  const pose = position();
+  assert.notDeepEqual(pose, new THREE.Vector3().fromBufferAttribute(geometry.attributes.position, 4).toArray());
+  const attributes = {...geometry.attributes};
+  function verify() {
+    assert.strictEqual(target.geometry, geometry);
+    assert.strictEqual(target.skeleton, skeleton);
+    assert.deepEqual(Array.from(skeleton.boneMatrices), matrices);
+    assert.deepEqual(position(), pose);
+    assert.strictEqual(target.material[0].map, map);
+    for (const [key, attr] of Object.entries(attributes)) assert.strictEqual(geometry.attributes[key], attr);
+  }
+  assert.equal(isolation.set(current), true);
+  isolation.run(() => {
+    assert.deepEqual(geometry.groups, [groups[1]]);
+    assert.equal(neighbour.layers.mask, 0);
+    verify();
+  });
+  assert.equal(isolation.clear(), true);
+  assert.strictEqual(geometry.groups, groups);
+  verify();
+});
 
 test('isolates one exact group only while rendering or picking, even when primitives share material and geometry', async t => {
   const {isolation, current, target, neighbour, geometry, hidden, shared, revisions} = await fixture(t);
