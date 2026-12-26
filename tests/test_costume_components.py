@@ -1014,7 +1014,7 @@ class StockEvidence(unittest.TestCase):
         with (patch('atelier.asset_evidence.recent_snapshot', create=True, return_value=stock) as recent,
               patch.object(meshstudio, 'skin_meshes', return_value=[]),
               patch.object(costume_textures, '_costume_layouts', return_value=layouts),
-              patch('atelier.handlers.hair_swap.preview_bindings'),
+              patch('atelier.handlers.hair_swap.preview_bindings', return_value=[]) as fitted,
               patch('atelier.handlers.material.read_material', return_value={'textures': {}}),
               patch('atelier.handlers.custom_texture.assignments', return_value={}),
               patch('atelier.handlers.material_preview.preview_inputs', side_effect=lambda params, *_: params)):
@@ -1023,6 +1023,13 @@ class StockEvidence(unittest.TestCase):
                 self.assertFalse(side['partial'], side)
                 self.assertEqual([slot['material'] for slot in side['slots']], [binding.material])
                 recent.assert_called_with(stock.skin_id, ('gameplay', 'lobby'), revision=self.revision.return_value)
+                fitted.return_value = ['loose strands']
+                swapped = costume_textures.find(stock.skin_id, binding.form, project_slots=True)
+                self.assertTrue(swapped['partial'])
+                self.assertEqual([(v['code'], v['path']) for v in swapped['issues']], [('project_hair', binding.mesh)])
+                self.assertIn('loose strands', swapped['issues'][0]['reason'])
+                self.assertEqual(swapped['slots'], side['slots'])
+                fitted.return_value = []
             with patch.object(meshstudio, '_preview_material_override', return_value=self.paint):
                 side = costume_textures.find(stock.skin_id, 'gameplay', project_slots=True)
                 self.assertTrue(side['partial'])
