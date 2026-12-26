@@ -3120,6 +3120,7 @@ async function saveMaterial() {
       else if (res.lobby_unchanged) message += "\nLobby already matched.";
       else if (submitted.sync_lobby === false) message += "\nLobby left unchanged.";
       if (res.lobby_skipped) message += "\nLobby has no match for " + res.lobby_skipped + (res.lobby_skipped === 1 ? " change." : " changes.");
+      if (res.keep_lobby_intensity != null) message += "\nKept the saved Lobby intensity of " + res.keep_lobby_intensity + ".";
       if (res.lobby_inten_saved === false) message += "\nLobby colours saved, but their intensity settings could not be stored.";
       if (intenLost) message += "\nThe colour values were saved. Their intensity settings could not be updated.";
       if (res.partial && submitted.sync_lobby && !res.undo_id) message += "\nUndo is unavailable. Review both files.";

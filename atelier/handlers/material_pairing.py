@@ -458,6 +458,7 @@ class _Proof:
     gameplay: dict
     lobby: dict
     stock_lobby: dict
+    lobby_intensity: float | None
 
 
 def _matches_coverage(binding, cell):
@@ -496,7 +497,16 @@ def _inspect(source, hint, *, stock=None, cells=None):
         saved.append(current.values)
         initial.append(original.values)
     context = PairContext(tuple(inputs), context.owners, hint.mesh, hint.shape, hint.slot_index)
-    proof = _Proof(epoch, stock, hint, context, rows, originals, revision, *saved, initial[1])
+    # The split is a per-form display preference outside the RGB edit. Keep
+    # any existing target setting, including one on a still-absent document.
+    settings = json.loads(revision[-1]).get(rows[1].material) or {}
+    split = settings.get('color_inten', {})
+    if not isinstance(split, dict):
+        raise _Blocked('metadata', 'The saved Lobby intensity settings could not be verified.')
+    intensity = split.get('BaseTint')
+    if 'BaseTint' in split and (type(intensity) not in (float, int) or not 0 < intensity <= 3.4028234663852886e38):
+        raise _Blocked('metadata', 'The saved Lobby BaseTint intensity could not be verified.')
+    proof = _Proof(epoch, stock, hint, context, rows, originals, revision, *saved, initial[1], intensity)
     _fresh(proof)
     decision = resolve_pair(stock, source, context, ())
     if decision.action != 'allow':
@@ -620,6 +630,8 @@ def _describe(proof, proposal):
     result['texture_impact'] = dict(path=texture, **costume_textures.texture_impact(
         texture, ref, proof.stock.generation, limit=32))
     if decision.action == 'allow':
+        if proof.lobby_intensity is not None:
+            result['keep_lobby_intensity'] = proof.lobby_intensity
         if proposal.conflicts:
             result.update(action='review', code='conflict',
                           reason='These fields already have different saved Lobby values.',
@@ -760,6 +772,8 @@ def save(game_rel, colors, scalars, *, review_id, replace_lobby, before_publish)
                 changes.append(target)
                 result.update(lobby_saved=lobby, lobby_colours=['BaseTint'],
                               lobby_swatches=material._mat_params(target['data'])[0])
+                if proof.lobby_intensity is not None:
+                    result.update(lobby_colours=[], keep_lobby_intensity=proof.lobby_intensity)
             if before_publish is not None:
                 before_publish(game_rel, lobby, changes)
             try:

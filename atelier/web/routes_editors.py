@@ -232,7 +232,8 @@ def register(app, R):
             return json.dumps({"ok": False, "error": str(e)})
 
     def _material_request(body, extra):
-        if (not body.get("game_rel") or body.keys() - {"game_rel", "colors", "scalars"} - extra
+        if (not isinstance(body, dict) or not isinstance(body.get("game_rel"), str) or not body["game_rel"]
+                or body.keys() - {"game_rel", "colors", "scalars"} - extra
                 or not all(isinstance(body.get(key, {}), dict) for key in ("colors", "scalars"))):
             raise ValueError("Invalid material request. Reopen the material and try again.")
         return body["game_rel"], body.get("colors", {}), body.get("scalars", {})
@@ -264,23 +265,33 @@ def register(app, R):
         except (ValueError, RuntimeError, OSError) as error:
             return json.dumps({"ok": False, "error": str(error), "refresh_pair": True})
 
-    def _material_intensity(gr, requested, names):
+    def _material_intensity(gr, requested, names, receipt=None):
+        from atelier.storage import project_transaction
         # Intensity splits live outside the material transaction. An empty
         # split after a failed removal is different from a successful removal.
         try:
             root = R.get_import_root()
-            previous = R._project_meta.get_asset_opts(root, gr).get("color_inten") or {}
-            if not isinstance(previous, dict):
-                return {}, False
-            updated = previous.copy()
-            for name in names:
-                if name in requested:
-                    updated[name] = requested[name]
-                else:
-                    updated.pop(name, None)
-            if updated != previous:
-                R._project_meta.set_asset_opts(root, gr, {"color_inten": updated or None})
-            return updated, True
+            with project_transaction():
+                if receipt is not None:
+                    receipt.check_splits()
+                previous = R._project_meta.get_asset_opts(root, gr).get("color_inten")
+                if previous is not None and not isinstance(previous, dict):
+                    return {}, False
+                updated = dict(previous or {})
+                for name in names:
+                    if name in requested:
+                        updated[name] = requested[name]
+                    else:
+                        updated.pop(name, None)
+                if updated != (previous or {}):
+                    R._project_meta.set_asset_opts(root, gr, {"color_inten": updated or None},
+                                                   expected_intensity=previous)
+                    persisted = R._project_meta.get_asset_opts(root, gr).get("color_inten")
+                    if persisted != (updated or None):
+                        return _get_inten(gr), False
+                    if receipt is not None:
+                        receipt.expect_split(gr, updated)
+                return updated, True
         except Exception:
             return _get_inten(gr), False
 
@@ -291,7 +302,8 @@ def register(app, R):
         body = request.json or {}
         response.content_type = "application/json"
         response.set_header("Cache-Control", "no-store")
-        sync = body.get("sync_lobby", False)
+        sync = isinstance(body, dict) and body.get("sync_lobby", False)
+        undo = None
         try:
             allowed = {"inten", "sync_lobby"}
             options = {}
@@ -305,15 +317,20 @@ def register(app, R):
                 undo = paired_recovery.Receipt()
                 options = dict(sync_lobby=True, review_id=key, replace_lobby=replace, before_publish=undo.capture)
             gr, colours, numbers = _material_request(body, allowed)
-            requested = _clean_inten(body.get("inten"))
+            raw = body.get("inten", {})
+            if (not isinstance(raw, dict) or any(not name or len(name) > 256
+                    or type(value) not in (int, float) or not 0 < value <= 3.4028234663852886e38
+                    or round(value, 5) <= 0 for name, value in raw.items())):
+                raise ValueError("Set a positive, finite colour intensity and try again.")
+            requested = _clean_inten(raw)
             p = R.save_material(gr, colours, numbers, **options)
         except Exception as e:
             return json.dumps({"ok": False, "error": str(e), "refresh_pair": sync is True})
 
-        inten, saved = _material_intensity(gr, requested, colours)
+        inten, saved = _material_intensity(gr, requested, colours, undo)
         copied = p.pop("lobby_colours", ())
         if copied:
-            _, p["lobby_inten_saved"] = _material_intensity(p["lobby_saved"], requested, copied)
+            _, p["lobby_inten_saved"] = _material_intensity(p["lobby_saved"], requested, copied, undo)
         if sync:
             p["undo_id"] = undo.finish()
         partial = not saved or not p.get("lobby_inten_saved", True) or (sync and not p["undo_id"])
@@ -326,7 +343,7 @@ def register(app, R):
 
         body = request.json or {}
         response.content_type = "application/json"
-        if body.keys() != {"undo_id"}:
+        if not isinstance(body, dict) or body.keys() != {"undo_id"}:
             return json.dumps({"ok": False, "error": "Choose a recent paired save."})
         try:
             return json.dumps({"ok": True, **paired_recovery.restore(body["undo_id"])})

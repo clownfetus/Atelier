@@ -116,6 +116,9 @@
     } else {
       text = [target, reply.reason, keep ? 'Saving Gameplay only.' : reply.recovery].filter(Boolean).join(' ');
     }
+    if (selected && reply.keep_lobby_intensity != null) {
+      text += ' Lobby will keep its saved intensity of ' + reply.keep_lobby_intensity + '.';
+    }
     if (message.textContent !== text) message.textContent = text;
     const status = byId('mat-status');
     if (status.textContent === 'Check Lobby or choose to save Gameplay only.' &&

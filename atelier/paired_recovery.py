@@ -94,6 +94,17 @@ class Receipt:
                     current = _hash(json.dumps(change["data"], allow_nan=False).encode())
                 self.expected[name] = current
             self.before = _splits(project_meta.load(self.root), self.paths)
+            self.after = self.before.copy()
+
+    def expect_split(self, path, split):
+        """Record only a split this request wrote and read back successfully."""
+        if path not in self.paths or self.expires is not None:
+            raise ValueError(_CHANGED)
+        self.after[path] = split or None
+
+    def check_splits(self):
+        if _splits(project_meta.load(self.root), self.paths) != self.after:
+            raise ValueError(_CHANGED)
 
     def _check(self):
         if not self.originals or _identity(self.root) != self.identity:
@@ -109,7 +120,7 @@ class Receipt:
                 return None
             try:
                 self._check()
-                self.after = _splits(project_meta.load(self.root), self.paths)
+                self.check_splits()
             except (ValueError, OSError):
                 return None
             key = secrets.token_urlsafe(24)

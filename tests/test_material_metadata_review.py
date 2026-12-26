@@ -68,6 +68,28 @@ class MetadataSafety(unittest.TestCase):
             self.assertGreater(stored.get('BaseTint', 0), 0)
         self.assertNotEqual(stored.get('BaseTint'), 0)
 
+    def test_existing_lobby_split_stays_independent_and_is_shown_during_review(self):
+        original = {'BaseTint': 2.75, 'Glow': 3}
+        project_meta.set_asset_opts(self.case.project, _DST, {'color_inten': original})
+        review = self.call('material_pair', self.edit)
+        self.assertEqual(review.get('keep_lobby_intensity'), 2.75)
+        saved = self.call('material_save', dict(self.edit, sync_lobby=True, review_id=review['review_id'],
+                                               inten={'BaseTint': 1.25}))
+        self.assertTrue(saved.get('ok') and not saved.get('partial'), saved)
+        self.assertEqual(saved['keep_lobby_intensity'], 2.75)
+        self.assertEqual(project_meta.get_asset_opts(self.case.project, _DST)['color_inten'], original)
+        self.assertEqual(project_meta.get_asset_opts(self.case.project, _SRC)['color_inten'], {'BaseTint': 1.25})
+        self.assertTrue(self.call('material_pair_undo', {'undo_id': saved['undo_id']})['ok'])
+        self.assertEqual(project_meta.get_asset_opts(self.case.project, _DST)['color_inten'], original)
+
+    def test_invalid_metadata_and_bad_request_shape_leave_both_documents_absent(self):
+        for bad in ([], ['bad'], True, 'wrong', dict(self.edit, inten={'BaseTint': True}),
+                    dict(self.edit, inten={'BaseTint': 1e-10}), dict(self.edit, inten='bad')):
+            with self.subTest(bad=bad):
+                self.assertFalse(self.call('material_save', bad)['ok'])
+        self.assertFalse((self.case.project / (_SRC + '.json')).exists())
+        self.assertFalse((self.case.project / (_DST + '.json')).exists())
+
 
 if __name__ == '__main__':
     unittest.main()

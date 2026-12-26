@@ -153,10 +153,10 @@ class ReviewRoutes(unittest.TestCase):
     def test_failed_gameplay_metadata_does_not_clear_the_lobby_split(self):
         write = project_meta.set_asset_opts
 
-        def fail_source(root, gr, opts):
+        def fail_source(root, gr, opts, **kwargs):
             if gr == SOURCE:
                 raise OSError("busy")
-            return write(root, gr, opts)
+            return write(root, gr, opts, **kwargs)
 
         with patch.object(project_meta, "set_asset_opts", side_effect=fail_source):
             result = call("material_save", dict(PAIRED, inten={"BaseTint": 3}))

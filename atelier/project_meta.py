@@ -152,19 +152,22 @@ def _edit(project_dir):
         yield
 
 
-def _write(project_dir, data, *, new_asset=None):
+_UNREVIEWED = object()
+
+
+def _write(project_dir, data, *, new_asset=None, reviewed=_UNREVIEWED):
     _, path = _paths(project_dir)
     data["version"] = _VERSION
     data["last_version"] = current_version() or data.get("last_version") or _UNKNOWN
     try:
-        if new_asset is not None:
+        if new_asset is not None or reviewed is not _UNREVIEWED:
             # The first instant edit must publish both the tray entry and its options or neither.
             from atelier.storage import _digest, publish_project_json
-            return publish_project_json(project_dir, [
-                new_asset,
-                {"path": _SUBDIR + "/" + _FILE, "before": _digest(path) if os.path.isfile(path) else None,
-                 "data": data},
-            ])
+            if reviewed is _UNREVIEWED:
+                reviewed = _digest(path) if os.path.isfile(path) else None
+            changes = [] if new_asset is None else [new_asset]
+            changes.append({"path": _SUBDIR + "/" + _FILE, "before": reviewed, "data": data})
+            return publish_project_json(project_dir, changes)
         _retry_sharing_lock(lambda: atomic_json(path, data, indent=1, allow_nan=False))
     except (OSError, ValueError) as error:
         raise ProjectMetadataError(
@@ -317,7 +320,7 @@ def effective_asset_opts(opts, game_rel=None):
     return {**asset_opt_defaults(game_rel), **(opts or {})}
 
 
-def set_asset_opts(project_dir, game_rel, opts, *, new_material=None):
+def set_asset_opts(project_dir, game_rel, opts, *, new_material=None, expected_intensity=_UNREVIEWED):
     """Merge `opts` into one asset's options. A key set to its default (None/False/"" unless
     ASSET_OPT_DEFAULTS says otherwise) is REMOVED rather than stored: "not in the file" and "the
     default" must stay the same state, or a later default change would silently not reach
@@ -325,8 +328,15 @@ def set_asset_opts(project_dir, game_rel, opts, *, new_material=None):
     if not game_rel:
         return {}
     with _edit(project_dir):
+        revision = _UNREVIEWED
+        if expected_intensity is not _UNREVIEWED:
+            from atelier.storage import _digest
+            _, path = _paths(project_dir)
+            revision = _digest(path) if os.path.isfile(path) else None
         d   = load(project_dir)
         cur = dict(d["asset_opts"].get(game_rel) or {})
+        if expected_intensity is not _UNREVIEWED and cur.get("color_inten") != expected_intensity:
+            raise ProjectMetadataError("Colour intensity changed. Reopen the material.")
         for k, v in (opts or {}).items():
             if v in (None, "") or v == asset_opt_defaults(game_rel).get(k, False):
                 cur.pop(k, None)
@@ -337,7 +347,7 @@ def set_asset_opts(project_dir, game_rel, opts, *, new_material=None):
         else:
             d["asset_opts"].pop(game_rel, None)
         new_asset = None if new_material is None else {"path": game_rel + ".json", "before": None, "data": new_material}
-        _write(project_dir, d, new_asset=new_asset)
+        _write(project_dir, d, new_asset=new_asset, reviewed=revision)
         return cur
 
 

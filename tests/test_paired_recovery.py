@@ -39,6 +39,8 @@ class PairedRecovery(unittest.TestCase):
         storage.publish_project_json(self.root, self.changes)
         project_meta.set_asset_opts(self.root, GAME, {"color_inten": None})
         project_meta.set_asset_opts(self.root, LOBBY, {"color_inten": {"BaseTint": 3}})
+        self.undo.expect_split(GAME, None)
+        self.undo.expect_split(LOBBY, {"BaseTint": 3})
         return self.undo.finish()
 
     def test_original_bytes_absent_target_and_splits_restored_without_clobbering_other_options(self):
