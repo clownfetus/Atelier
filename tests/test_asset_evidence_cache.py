@@ -249,6 +249,39 @@ class StockCache(unittest.TestCase):
             index.file_stamp(self.base, info)
         target.rename(self.base)
 
+    @unittest.skipUnless(os.name == "nt", "Windows file identity")
+    def test_windows_handle_errors_close_the_same_descriptor_and_reject_failed_info(self):
+        import ctypes
+        import msvcrt
+
+        def failed_read(handle, kind, output, size):
+            # Ignore even a populated output buffer on a failed API call.
+            output._obj.changed = 123
+            return False
+
+        info = self.base.stat()
+        # Construct an isolated reader without replacing the cached kernel function.
+        with patch.object(ctypes, "WinDLL") as library:
+            read = library.return_value.GetFileInformationByHandleEx
+            read.side_effect = failed_read
+            identity = index._windows_basic_info.__wrapped__()
+        with (patch.object(index, "_windows_basic_info", return_value=identity),
+              patch.object(os, "fstat", wraps=os.fstat) as stat,
+              patch.object(os, "close", wraps=os.close) as closed):
+            with (patch.object(msvcrt, "get_osfhandle", side_effect=OSError("no handle")) as handle,
+                  self.assertRaisesRegex(OSError, "no handle")):
+                index.file_stamp(self.base, info)
+            stat.assert_called_once()
+            handle.assert_called_once_with(*stat.call_args.args)
+            closed.assert_called_once_with(*stat.call_args.args)
+            read.assert_not_called()
+            stat.reset_mock()
+            closed.reset_mock()
+            self.assertEqual(index.file_stamp(self.base, info), (info.st_size, info.st_mtime_ns, None))
+            stat.assert_called_once()
+            read.assert_called_once()
+            closed.assert_called_once_with(*stat.call_args.args)
+
     def test_compact_reader_cache_key_tracks_refresh_and_same_stamp_replacement(self):
         first = self.reader.reader_revision()
         self.assertEqual(first, self.reader.reader_revision())
@@ -343,6 +376,40 @@ class StockCache(unittest.TestCase):
             self.assertIsNone(recent(_SKIN, _FORMS))
             self.assertIsNone(recent(_SKIN, _FORMS))
         self.assertFalse(sum(counts.values()), counts)
+
+    def test_preview_reads_components_again_if_the_receipt_changes_after_the_live_check(self):
+        proof = self.complete()
+        revision = self.reader.reader_revision()
+        current = self.reader._current
+        gallery = costume_components.gallery_scene
+        preview = costume_components._Preview(revision, proof.bindings[0], (_BODY,), b'[{"game_rel":"preview"}]')
+        lookup = {**index.index_lookup(), costume_components._GAMEPLAY_TABLE.casefold(): ()}
+
+        with (patch.dict(costume_components._PREVIEW_ROWS, {(_SKIN, "gameplay"): preview}),
+              patch.object(index, "index_lookup", return_value=lookup),
+              patch.object(gallery, "_cache_root", return_value=self.root / "gallery"),
+              patch.object(gallery, "_cached", return_value=[{"game_rel": "ordinary"}]) as ordinary):
+            with costume_components.review_components(_SKIN, "gameplay", stock=proof):
+                self.assertEqual(costume_components.installed_components(_SKIN), [{"game_rel": "preview"}])
+            ordinary.assert_not_called()
+            for event in ("evict", "replace"):
+                def change(*args, **kwargs):
+                    self.assertTrue(current(*args, **kwargs))
+                    with self.reader._lock:
+                        key, (item, size) = self.reader._recent.popitem()
+                        self.assertIs(item, proof)
+                        if event == "replace":
+                            self.reader._recent[key] = (replace(item), size)
+                    return True
+
+                with (self.subTest(event=event), patch.dict(self.reader._recent),
+                      patch.object(self.reader, "_current", side_effect=change) as checked):
+                    ordinary.reset_mock()
+                    with costume_components.review_components(_SKIN, "gameplay", stock=proof):
+                        self.assertEqual(costume_components.installed_components(_SKIN), ordinary.return_value)
+                    checked.assert_called_once()
+                    ordinary.assert_called_once()
+                    self.assertEqual(self.reader.reader_revision(), revision)
 
     def test_parallel_then_warm_reads_only_build_once(self):
         with read_counts() as cold:
