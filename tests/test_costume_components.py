@@ -545,6 +545,15 @@ class StockEvidence(unittest.TestCase):
         self.assertTrue(any(i.code == 'actor_shared' and i.path == self.show and '1046101' in i.reason
                             for i in result.issues))
 
+    def test_prefixed_lobby_item_is_only_a_veto_when_it_disagrees_with_the_gallery_id(self):
+        self.gallery[0]['Value'].append(field('SkinItemID', 'ps1046100'))
+        self.assertEqual(self.read(('lobby',)).bindings[0].confidence, 'verified')
+        self.gallery[0]['Value'][-1] = field('SkinItemID', 'ps1046101')
+        result = self.read(('lobby',))
+        self.assertFalse(any(row.confidence == 'verified' for row in result.bindings))
+        self.assertTrue(any(i.code == 'actor_unverified' and i.path == self.show and '1046101' in i.reason
+                            for i in result.issues))
+
     def test_uncertain_foreign_soft_references_do_not_prove_actor_exclusivity(self):
         for spelling, name in ((self.show.lower(), None), (self.show, 'OtherClass_C')):
             with self.subTest(spelling=spelling, name=name):
@@ -570,6 +579,7 @@ class StockEvidence(unittest.TestCase):
         self.assertFalse(any(r.confidence == 'verified' for r in result.bindings))
         self.assertEqual({i.path for i in result.issues if i.code == 'actor_unverified'},
                          {self.child, self.show})
+        self.assertTrue(any(i.path == self.show and '1046101' in i.reason for i in result.issues))
 
     def test_windows_batches_only_the_named_winner_with_metadata_and_no_game_sweep(self):
         for ext in ('utoc', 'ucas'):

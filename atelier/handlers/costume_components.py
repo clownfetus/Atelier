@@ -53,20 +53,21 @@ def _gameplay_sculpts(document, *, evidence=False):
                 skin = gallery_scene._properties(spec.get('Value'))
                 raw_id = skin.get('SkinItemID')
                 item = re.fullmatch(r'(?:ps)?([0-9]{7})', raw_id, re.I) if isinstance(raw_id, str) else None
-                if not item:
+                if not item and not evidence:
                     continue
                 # The studio catalogue uses numeric IDs. True colour variants
-                # keep a ps-prefixed item ID in the gameplay table.
-                item = item[1]
+                # keep a ps-prefixed item ID in the gameplay table. An unknown
+                # item can still contradict exclusive use of an actor.
+                item = item[1] if item else None
                 for shape, sculpt in enumerate(skin.get('SculptSpecs', ())):
-                    actor = _actor_path(sculpt.get('Value'), 'ChildActor', exact=evidence)
-                    yield item, str(shape), actor, (e, h, s, raw_id)
+                    yield item, str(shape), sculpt.get('Value'), (e, h, s, raw_id)
 
 
 def gameplay_actors(document):
     """Each sculpt declares its own gameplay ChildActor, independently of the lobby actor."""
     result = {}
-    for item, shape, actor, _ in _gameplay_sculpts(document):
+    for item, shape, fields, _ in _gameplay_sculpts(document):
+        actor = _actor_path(fields, 'ChildActor', exact=False)
         if actor and actor.startswith('Characters/' + item[:4] + '/'):
             result.setdefault(item, []).append({'actor': actor, 'shape': shape})
     return result
@@ -397,21 +398,56 @@ class _Occurrence:
     ambiguous: bool
 
 
-def _table_shapes(path, document, skin_id):
-    """Keep every matching row. Flattening to a dictionary can hide a second actor."""
-    if path == _TABLES['gameplay']:
-        for item, shape, actor, (e, h, s, raw_id) in _gameplay_sculpts(document, evidence=True):
+def _lobby_item_hints(fields):
+    """A prefixed item or a row without a gallery level can veto ownership only."""
+    for field in fields or ():
+        if field.get('Name') == 'SkinItemID':
+            raw = str(field.get('Value'))
+        elif field.get('Name') == 'Identifier':
+            values = gallery_scene._properties(field.get('Value'))
+            raw = str(values.get('HeroID', '')) + str(values.get('SkinID', ''))
+        else:
+            continue
+        if match := re.fullmatch(r'(?:ps)?([0-9]{7})', raw, re.I):
+            yield match[1]
+
+
+def _table_shapes(path, document, skin_id, *, foreign=None):
+    """Keep matching rows and optionally index other soft uses in the same read."""
+    def observe(keys, fields, prop, proof):
+        items = {item for item, _ in keys}
+        if foreign is None and skin_id not in items:
+            return
+        actor = _actor_path(fields, prop)
+        for item, shape in keys:
             if item == skin_id:
-                yield shape, actor, (f'{path}:Exports[{e}].Table.Data[{h}].SkinSpecs[{s}]'
-                                     f'({raw_id}).SculptSpecs[{shape}].ChildActor')
+                yield shape, actor, proof
+        if foreign is None:
+            return
+        users = [(item, actor) for item, _ in keys if item != skin_id]
+        if prop == 'ShowActorClass':
+            users.extend((item, None) for item in _lobby_item_hints(fields) if item not in items)
+        if not keys and not users:
+            users.append((None, None))
+        # A missing ID, mismatched object or duplicate field cannot identify
+        # a binding. Its package can still veto ownership.
+        for field in fields or ():
+            if users and field.get('Name') == prop:
+                package = _soft_path(field.get('Value'), exact=False)
+                if package:
+                    foreign[package.casefold()].extend((item, exact, proof) for item, exact in users)
+
+    if path == _TABLES['gameplay']:
+        for item, shape, fields, (e, h, s, raw_id) in _gameplay_sculpts(document, evidence=True):
+            proof = (f'{path}:Exports[{e}].Table.Data[{h}].SkinSpecs[{s}]'
+                     f'({raw_id if item else "unknown"}).SculptSpecs[{shape}].ChildActor')
+            yield from observe(((item, shape),), fields, 'ChildActor', proof)
     else:
         for e, export in enumerate(document.get('Exports', ())):
             for n, row in enumerate((export.get('Table') or {}).get('Data', ())):
                 single = {'Exports': [{'Table': {'Data': [row]}}]}
-                for item, shape in gallery_scene.skin_scenes(single):
-                    if item == skin_id:
-                        actor = _actor_path(row.get('Value'), 'ShowActorClass')
-                        yield shape, actor, f'{path}:Exports[{e}].Table.Data[{n}].ShowActorClass'
+                proof = f'{path}:Exports[{e}].Table.Data[{n}].ShowActorClass'
+                yield from observe(gallery_scene.skin_scenes(single), row.get('Value'), 'ShowActorClass', proof)
 
 
 def _unpack_stock(container, paths, output):
@@ -519,8 +555,9 @@ class _Stock:
         return result
 
     def occurrences(self, skin_id, forms):
+        foreign = defaultdict(list)
         tables = self.batch((_TABLES[f] for f in forms), 'table_unreadable',
-                            lambda path, doc, _: list(_table_shapes(path, doc, skin_id)))
+                            lambda path, doc, _: list(_table_shapes(path, doc, skin_id, foreign=foreign)))
         selected = []
         for form in forms:
             table = _TABLES[form]
@@ -537,7 +574,17 @@ class _Stock:
                     continue
                 if counts[shape] != 1:
                     self.issue('form_ambiguous', table, f'Several rows declare {form} shape {shape}.')
-                selected.append((form, shape, actor, proof, counts[shape] != 1))
+                users = foreign.get(actor.casefold(), ())
+                for item, other, location in users:
+                    if item and other == actor:
+                        self.issues.append(Issue('actor_shared', actor,
+                            f'Costume {item} also references {actor} in {location}.',
+                            'Review both costumes before editing a material on this actor.'))
+                    else:
+                        user = f'Costume {item}' if item else 'An unidentified costume'
+                        self.issue('actor_unverified', actor,
+                                   f'{user} may also use {actor}. Check the reference in {location}.')
+                selected.append((form, shape, actor, proof, counts[shape] != 1 or bool(users)))
 
         records = {}
         pending = {(actor, form) for form, _, actor, _, _ in selected}
