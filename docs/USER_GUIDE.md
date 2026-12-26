@@ -527,6 +527,14 @@ when available, switch between **Original** and **Edited**, or drag the
 **Assembly View**’s panels (toggleable via **Hide panels**) to inspect the
 selected surface’s material and texture slots.
 
+Choose **Frame face** when the eyes are visible to centre the current pose.
+Press **F** to fit the whole model again. **Studio** keeps the lights with
+the camera as you turn. Choose **Studio (fixed)** to see how reflections
+change under stationary lights. **Surface detail (PBR)** adds supported
+normal and packed surface maps up to 1024 px to **Original** and **Edited**.
+It skips ambiguous maps and the side-by-side Showcase view. These lighting
+controls only change the preview.
+
 Select an exact surface in **Assembly → Geometry** and choose **Isolate
 surface in preview** to inspect it without reframing the camera. Choose **Restore
 view** or press **Escape** to return to the previous view. Isolation
@@ -593,6 +601,16 @@ Some Lobby models share a material between the cut and facial features.
 Atelier checks that it can separate them before offering the swap. Inspect
 the eyebrows, hairline and accessories in each preview. Check the movement
 and clipping in the game before sharing.
+
+For coloured tips or streaks, keep **Fine strands** ticked when available.
+If the strands alone do not fit, try them with the matching **Main hair**.
+Blue shows the shape where colour is unavailable. Teal marks parts that stay
+in place. In Model Studio, select **Hair strands** to check the saved result.
+A tint can change the donor costume and other swaps that use that material.
+A shared image can also affect other materials, including brows. Check
+**Review mod** and leave out any donor edits you do not want to ship.
+**Original** and the **Compare** wipe keep the fitted cut when comparing
+textures. Use the side-by-side **Showcase** view to compare cuts.
 
 Use the section eye controls to save which parts are hidden in the exported
 mesh. In **Replace model**, choose the body or a separate weapon, then drop in
