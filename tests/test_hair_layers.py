@@ -172,6 +172,26 @@ class Evidence(unittest.TestCase):
             self.assertEqual(review(LOOSE), [(LOOSE,'unknown')])
             self.assertIn(LOOSE,[call.args[0] for call in reader.call_args_list])
 
+    def test_stale_donor_review_still_names_a_separate_typed_image(self):
+        from atelier.handlers import export_dependencies
+        from types import SimpleNamespace
+        origin = ('stock.utoc', MOUNT, f'{self.store.ids[LOOSE]:016x}', self.versions[LOOSE])
+        state = SimpleNamespace(hair_donors={('Target', LOOSE)}, stock={LOOSE: origin}, selected=set(),
+                                hair_materials={}, material_inputs={}, bundled=set(), dependencies=[],
+                                hair_edit=lambda p, k: p in (BASE, DETAIL) and k == 'texture')
+        self.verify()
+        with patch.dict(self.native[LOOSE]['texture_classes'], Normal='TextureCube'), \
+                patch.object(material, 'read_indexed_material_document', return_value=self.docs[LOOSE]) as reader:
+            for warm in (True, False):
+                if not warm:
+                    layers.invalidate()
+                export_dependencies.Selection.hair_notices(state, self.store)
+                with self.subTest(warm=warm):
+                    self.assertCountEqual([(r['path'], r['kind']) for r in state.hair_edits],
+                                          [(BASE, 'texture'), (LOOSE, 'unknown')])
+            self.assertEqual(reader.call_count, 2)
+            reader.assert_called_with(LOOSE, *origin[:2], expected=origin[2:])
+
     def test_donor_notice_invalidated_mid_read_cannot_be_reused(self):
         path = LOOSE
         origin = ('stock.utoc', MOUNT, f'{self.store.ids[path]:016x}', self.versions[path])

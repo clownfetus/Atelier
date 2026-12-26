@@ -542,7 +542,14 @@ class Selection:
                     asset, = assets
                     origin = asset.container, asset.mount, asset.package_id, asset.digest
                 if path == source and not saved and not custom:
-                    verified = hair_layers.fitted_inputs(store, source, origin)
+                    try:
+                        verified = hair_layers.fitted_inputs(store, source, origin)
+                    except _READ_ERRORS + (StructError, SubprocessError):
+                        # A stale placeholder must not hide a separate, explicitly
+                        # typed texture. Trust no cached links or inherited slots.
+                        document = material.read_indexed_material_document(source, *origin[:2], expected=origin[2:])
+                        direct, _ = _hair_slots(document, source, path, saved, custom)
+                        return direct, True, None
                     if verified is not None:
                         textures, parent = verified
                         slots = {(name.casefold(), 'GlobalParameter', -1): (_path(target), False)
