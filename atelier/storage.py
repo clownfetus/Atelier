@@ -78,8 +78,13 @@ def _plain_name(name):
             and not any(c in name for c in '/\\:'))
 
 
-def _rollback(folder, destination, entries):
-    # Backups are copied, not consumed: an interrupted rollback can be retried.
+def _rollback(folder, destination, entries, *, guarded=False):
+    if guarded:
+        for i, entry in reversed(list(enumerate(entries))):
+            target = _filesystem_path(os.path.join(destination, entry["name"]))
+            _recover_entry(folder, i, target, entry)
+        return
+    # Keep legacy copy-based journals recoverable after an interrupted rollback.
     for entry in entries:
         name = entry["name"]
         if not _plain_name(name):
@@ -154,8 +159,11 @@ def recover_publications(destination, *, mod_targets=None):
             if target_keys is not None and target_keys.isdisjoint(
                     _mod_publication_keys(entry["name"] for entry in entries)):
                 continue
-            # Check every required backup before changing even the first file.
-            for entry in entries:
+            # A guarded journal moves each original only after writing its own receipt.
+            guarded = data.get("version") == 2
+            if guarded and any("before" not in entry for entry in entries):
+                raise PublicationRecoveryError("Invalid reviewed publication journal.")
+            for entry in (() if guarded else entries):
                 if entry["had_old"]:
                     backup = os.path.join(folder, "backup", entry["name"])
                     if not os.path.isfile(backup) or os.path.islink(backup):
@@ -163,7 +171,7 @@ def recover_publications(destination, *, mod_targets=None):
                             f"Missing publication backup: {entry['name']}. "
                             "Use a clean mods folder for this export until the earlier install is recovered.")
             try:
-                _rollback(folder, destination, entries)
+                _rollback(folder, destination, entries, guarded=guarded)
                 # If cleanup is interrupted, its journal must never request a second rollback.
                 atomic_json(journal, {**data, "state": "committed"})
             except OSError as error:
@@ -232,7 +240,7 @@ def recover_recorded_publications(directory, should_recover):
 
 
 def publish_files(sources, destination, *, remove_names=(), before_replace=None, recovery_directory=None,
-                  recover_mod_only=False, published_digests=None):
+                  recover_mod_only=False, published_digests=None, verify_output=None):
     """Copy, verify, back up, then replace. Restore previous files on any failure.
 
     A multi-file mod is not an atomic filesystem object. A durable journal and
@@ -243,7 +251,12 @@ def publish_files(sources, destination, *, remove_names=(), before_replace=None,
     recovery_directory records the transaction in app-owned state.
     recover_mod_only scopes legacy recovery to this install's bundle families.
     published_digests, if supplied, receives the verified hashes only after commit.
+    verify_output guards a reviewed bundle against competing writes up to commit.
     """
+    from atelier.jobs import Cancelled
+    guarded = verify_output is not None
+    if guarded and recovery_directory:
+        raise ValueError("Reviewed bundles use their own publication journal.")
     sources = [_filesystem_path(os.path.abspath(p)) for p in sources]
     names = [os.path.basename(p) for p in sources]
     remove_names = list(remove_names)
@@ -277,6 +290,8 @@ def publish_files(sources, destination, *, remove_names=(), before_replace=None,
 
         def record(state):
             value = {"state": state, "entries": entries}
+            if guarded:
+                value["version"] = 2
             if receipt:
                 value.update(destination=public_destination, names=targets)
             atomic_json(receipt or os.path.join(folder, "journal.json"), value)
@@ -294,6 +309,10 @@ def publish_files(sources, destination, *, remove_names=(), before_replace=None,
                     raise RuntimeError("Artifact copy failed verification: " + name)
             for name in targets:
                 target = _filesystem_path(os.path.join(destination, name))
+                if guarded:
+                    before = _revision(target)
+                    entries.append({"name": name, "had_old": before is not None, "before": before})
+                    continue
                 had_old = os.path.exists(target)
                 backup = os.path.join(folder, "backup", name)
                 if had_old:
@@ -306,18 +325,32 @@ def publish_files(sources, destination, *, remove_names=(), before_replace=None,
                 before_replace()
             record("publishing")
             publishing = True
-            for name in names:
-                os.replace(os.path.join(folder, "new", name), _filesystem_path(os.path.join(destination, name)))
-            for name in remove_names:
-                try:
-                    os.remove(_filesystem_path(os.path.join(destination, name)))
-                except FileNotFoundError:
-                    pass
+            if guarded:
+                outputs = {}
+                for i, entry in enumerate(entries):
+                    name = entry["name"]
+                    target = _filesystem_path(os.path.join(destination, name))
+                    staged = os.path.join(folder, "new", name) if name in digests else None
+                    outputs[target] = _replace_reviewed(folder, i, target, staged, entry,
+                                                        error="The export changed. Review the filename again.")
+                    if staged is not None and outputs[target][-1] != digests[name]:
+                        raise ValueError("A staged export changed. Rebuild the mod.")
+                verify_output()
+                if any(_revision(path) != after for path, after in outputs.items()):
+                    raise ValueError("The exported files changed. Review the filename again.")
+            else:
+                for name in names:
+                    os.replace(os.path.join(folder, "new", name), _filesystem_path(os.path.join(destination, name)))
+                for name in remove_names:
+                    try:
+                        os.remove(_filesystem_path(os.path.join(destination, name)))
+                    except FileNotFoundError:
+                        pass
             record("committed")
-        except Exception as error:
+        except (Exception, Cancelled) as error:
             if publishing:
                 try:
-                    _rollback(folder, destination, entries)
+                    _rollback(folder, destination, entries, guarded=guarded)
                     record("committed")  # Nothing needs recovery if cleanup is interrupted.
                 except Exception as rollback_error:
                     raise PublicationRecoveryError(
@@ -381,6 +414,27 @@ def _place(source, target):
             os.unlink(source)
     except FileExistsError:
         raise RuntimeError(_STALE) from None
+
+
+def _replace_reviewed(folder, i, target, staged, entry, *, check=None, error=_STALE):
+    """Claim the actual old file, then publish into the vacant slot without replacing a late edit."""
+    after = _revision(staged) if staged is not None else None
+    if staged is not None and after is None:
+        raise RuntimeError(error)
+    base = os.path.join(folder, str(i))
+    atomic_json(base + ".pending", {"after": after})
+    if check is not None:
+        check()
+    if _revision(target) != entry["before"]:
+        raise RuntimeError(error)
+    if entry["before"] is not None:
+        os.rename(target, base + ".bak")
+        if _revision(base + ".bak") != entry["before"]:
+            raise RuntimeError(error)
+    if staged is not None:
+        _place(staged, target)
+    os.rename(base + ".pending", base + ".applied")
+    return after
 
 
 def _recover_entry(folder, i, target, entry):
@@ -513,26 +567,14 @@ def _publish_project_changes(root, changes, write, verify=None):
         try:
             atomic_json(journal, {"version": 2, "state": "publishing", "entries": entries})
             for i, (target, change, entry) in enumerate(zip(targets, changes, entries)):
-                def publish(staged):
-                    # Validate at the point of replacement, after serialisation.
-                    # Move the actual old file to the journal and verify it again
-                    # there. Never replace an intervening writer at the target.
-                    after = _revision(staged) if staged is not None else None
-                    base = os.path.join(folder, str(i))
-                    atomic_json(base + ".pending", {"after": after})
+                def check():
                     if verify is not None and not completed:
                         verify()
-                    if (_project_target(root, entry["path"]) != target or
-                            _revision(target) != entry["before"]):
+                    if _project_target(root, entry["path"]) != target:
                         raise RuntimeError(_STALE)
-                    if entry["before"] is not None:
-                        os.rename(target, base + ".bak")
-                        if _revision(base + ".bak") != entry["before"]:
-                            raise RuntimeError(_STALE)
-                    if staged is not None:
-                        _place(staged, target)
-                    os.rename(base + ".pending", base + ".applied")
-                    completed.append(after)
+
+                def publish(staged):
+                    completed.append(_replace_reviewed(folder, i, target, staged, entry, check=check))
                 write(target, change, publish)
             if verify is not None:
                 verify()

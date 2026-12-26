@@ -455,17 +455,60 @@ class Install(unittest.TestCase):
         self.assertEqual(existing[2].read_bytes(), b'later changes')
         self.assertTrue(existing[1].exists())
 
+    def test_unexpected_companion_during_publish_rolls_back_the_output(self):
+        from atelier import storage
+        from atelier.mod_inputs import publish_mod
+        pak = self.files[0]
+        self.mods.mkdir(exist_ok=True)
+        other = self.mods / (pak.stem + '_s2.ucas')
+        def inject(move):
+            def publish(source, target):
+                result = move(source, target)
+                if Path(target) == self.mods / pak.name:
+                    other.write_bytes(b'late')
+                return result
+            return publish
+        with (patch.object(storage.os, 'replace', inject(os.replace)),
+              patch.object(storage.os, 'rename', inject(os.rename)),
+              patch.object(storage.os, 'link', inject(os.link))):
+            with self.assertRaisesRegex(ValueError, 'companion'):
+                publish_mod(self.files, self.mods)
+        self.assertEqual(other.read_bytes(), b'late')
+        self.assertFalse(any((self.mods / path.name).exists() for path in self.files))
+
+    def test_recover_reviewed_output_after_an_interrupted_replacement(self):
+        from atelier import storage
+        from atelier.mod_inputs import publish_mod
+        class Interrupted(BaseException):
+            pass
+
+        old = write_iostore(self.mods / self.files[0].stem, ['Old.uasset'])
+        before = {path: path.read_bytes() for path in old}
+        place = storage._place
+        def stop_after_first(staged, target):
+            place(staged, target)
+            raise Interrupted()
+        with patch.object(storage, '_place', stop_after_first), self.assertRaises(Interrupted):
+            publish_mod(self.files, self.mods, before_replace=lambda: None)
+        self.assertEqual(old[0].read_bytes(), self.files[0].read_bytes())
+        old[1].write_bytes(b'changed independently')
+        storage.recover_publications(self.mods)
+        self.assertEqual(old[0].read_bytes(), before[old[0]])
+        self.assertEqual(old[1].read_bytes(), b'changed independently')
+        self.assertEqual(old[2].read_bytes(), before[old[2]])
+        self.assertFalse(list(self.mods.glob('.atelier-publish-*')))
+
     def test_audio_replacement_rolls_back_all_old_files_on_a_locked_payload(self):
         from atelier.mod_inputs import publish_mod
         pak = self.files[0]
         old = write_iostore(self.mods/pak.stem, ['Old.uasset'])
         before = {path: path.read_bytes() for path in old}
-        remove = os.remove
+        rename = os.rename
         def locked(path, *args, **kwargs):
             if Path(path) == old[2]:
                 raise PermissionError('locked')
-            return remove(path, *args, **kwargs)
-        with patch.object(os, 'remove', locked), self.assertRaisesRegex(PermissionError, 'locked'):
+            return rename(path, *args, **kwargs)
+        with patch.object(os, 'rename', locked), self.assertRaisesRegex(PermissionError, 'locked'):
             publish_mod([pak], self.mods, before_replace=lambda: None)
         self.assertEqual(before, {path: path.read_bytes() for path in old})
 

@@ -133,8 +133,12 @@ def publish_mod(artifacts, destination, *, before_replace=None, install=False):
             if set(replacement_names(destination, names)) != set(names + obsolete):
                 raise ValueError('The companion files changed. Review the filename again.')
 
+        def verify_output():
+            if set(replacement_names(destination, names)) != set(names):
+                raise ValueError('The companion files changed. Review the filename again.')
+
         return publish_files(artifacts, destination, remove_names=obsolete, before_replace=verify,
-                             recover_mod_only=install)
+                             recover_mod_only=install, verify_output=verify_output)
 
 
 def _packages(items, archive=None, prefix=''):
