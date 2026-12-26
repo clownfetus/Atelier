@@ -508,9 +508,7 @@ class _Proposal:
 
 
 def _number(value):
-    if type(value) not in (int, float):
-        raise ValueError('Choose finite colour values.')
-    return material_rebuild._number(value, _TINT)
+    return material_rebuild.editor_number(value, _TINT)
 
 
 def _same(left, right):

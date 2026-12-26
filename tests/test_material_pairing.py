@@ -431,7 +431,7 @@ class PairReview(unittest.TestCase):
                 self.assertFalse((self.root / (_DST + '.json')).exists())
 
     def test_non_finite_or_non_numeric_drafts_never_produce_a_ticket(self):
-        for number in (True, '1', None, 1e300, float('inf'), float('nan')):
+        for number in (True, '1', None, 1e300, 1e-100, float('inf'), float('nan')):
             with self.subTest(number=number):
                 result = self.review(_SRC, {'BaseTint': [number, 1, 1, 0]}, {})
                 self.assertEqual(result['action'], 'block')

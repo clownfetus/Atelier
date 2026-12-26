@@ -236,8 +236,9 @@ class MaterialOriginal(unittest.TestCase):
                 self.write_json(project / existing, material(.1))
 
             def edit(*args, **kwargs):
-                apply(*args, **kwargs)
+                changed_values = apply(*args, **kwargs)
                 self.write_json(project / changed, material(.87))
+                return changed_values
 
             with self.subTest(layout=name), C.project_context(project), patch.object(M, "_apply_mat_edits", edit):
                 with self.assertRaisesRegex(RuntimeError, "changed"):
@@ -308,6 +309,64 @@ class MaterialOriginal(unittest.TestCase):
             M.save_material(self.game_rel, {}, {"Roughness": .7})
         self.assertTrue(path.samefile(legacy))
         self.assertEqual(json.loads(path.read_bytes()), material(.3))
+
+    def test_rejected_scalar_or_colour_leaves_the_whole_material_untouched(self):
+        project = self.root / "checked"
+        path = project / (self.game_rel + ".json")
+        good = {"Tint": [.1, .2, .3, 1]}
+        invalid = [(good, {"roughness": .1}), (good, {"Roughness": "1"}),
+                   ({"tint": [.3, .4, .5, 1]}, {}), ({"Tint": "1234"}, {}),
+                   ({"Tint": [1, 2, 3]}, {}), ([], {}), ({}, False)]
+        for bad in (True, None, 1e-100, 1e100, float("inf"), float("nan")):
+            invalid.extend(((good, {"Roughness": bad}), ({"Tint": [1, 2, 3, bad]}, {})))
+        for colors, scalars in invalid:
+            with self.subTest(colors=colors, scalars=scalars), C.project_context(project):
+                self.write_json(path, material(.9))
+                before = path.read_bytes()
+                with self.assertRaises(ValueError):
+                    M.save_material(self.game_rel, colors, scalars)
+                self.assertEqual(path.read_bytes(), before)
+
+    def test_ambiguous_or_unreadable_controls_cannot_claim_a_successful_edit(self):
+        project = self.root / "ambiguous"
+        path = project / (self.game_rel + ".json")
+        for issue in ("case", "missing", "zero", "duplicate", "malformed"):
+            with self.subTest(issue=issue), C.project_context(project):
+                data = material(.9)
+                array = data["Exports"][0]["Data"][0]
+                value = array["Value"][0]["Value"]
+                if issue == "case":
+                    other = material(.7)["Exports"][0]["Data"][0]["Value"][0]
+                    other["Value"][0]["Value"][0]["Value"] = "TINT"
+                    array["Value"].append(other)
+                elif issue == "missing":
+                    value.pop()
+                elif issue == "zero":
+                    value[1]["IsZero"] = True
+                elif issue == "duplicate":
+                    value.append(value[1])
+                else:
+                    value[1]["Value"][0]["Value"]["A"] = False
+                self.write_json(path, data)
+                with self.assertRaises(ValueError):
+                    M.save_material(self.game_rel, {"Tint": [.1, .2, .3, 1]}, {"Roughness": .5})
+                self.assertEqual(json.loads(path.read_bytes()), data)
+
+    def test_unchanged_editor_values_preserve_existing_file_bytes_and_first_empty_import(self):
+        project = self.root / "unchanged"
+        project.mkdir()
+        path = project / (self.game_rel + ".json")
+        with C.project_context(project):
+            M.save_material(self.game_rel, {}, {})
+            self.assertEqual(json.loads(path.read_bytes()), material(.1))
+            before = json.dumps(material(.31234567), indent=2).encode("utf-8-sig")
+            path.write_bytes(before)
+            with patch.object(M, "publish_project_json") as publish:
+                for controls in ({}, {"Tint": [.31235, .2, .3, 1]}):
+                    result = M.save_material(self.game_rel, controls, {})
+                    self.assertTrue(result["unchanged"])
+                publish.assert_not_called()
+            self.assertEqual(path.read_bytes(), before)
 
     def test_missing_cache_decodes_once_and_publishes_complete_json(self):
         result = M.read_material_original(self.game_rel)

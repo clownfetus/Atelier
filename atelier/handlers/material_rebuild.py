@@ -149,6 +149,49 @@ def _float_bytes(value):
     return struct.pack("<f", value)
 
 
+def editor_number(value, key):
+    """Submitted controls must survive conversion to a cooked float."""
+    if type(value) not in (int, float):
+        raise ValueError(f"Choose a finite number for {key[1]}.")
+    number = _number(value, key)
+    if number and struct.unpack("<f", _float_bytes(number))[0] == 0:
+        raise ValueError(f"The value for {key[1]} is too small to store.")
+    return number
+
+
+def validate_named_edits(export, colors, scalars):
+    """A name can select one editable parameter, never all matching layers."""
+    if not isinstance(colors, dict) or not isinstance(scalars, dict):
+        raise ValueError("Choose valid material controls.")
+    if not colors and not scalars:
+        return
+    named = {}
+    for key, rows in _parameters(export).items():
+        group = named.setdefault((key[0], key[1].casefold()), [])
+        group.extend((key, entry, node) for entry, node, _ in rows)
+    for kind, edits in (("vector", colors), ("scalar", scalars)):
+        for name, value in edits.items():
+            if not isinstance(name, str) or not name:
+                raise ValueError("Choose a named material control.")
+            matches = named.get((kind, name.casefold()), ())
+            if len(matches) > 1:
+                raise ValueError(f"The material has ambiguous parameters named {name}. "
+                                 "Check the material layers before editing.")
+            if not matches or matches[0][0][1] != name:
+                raise ValueError(f"The material has no matching parameter named {name}. Reopen it and try again.")
+            key, entry, node = matches[0]
+            if (not node or entry.get("IsZero") or _field(entry["Value"], "ParameterInfo").get("IsZero")
+                    or (kind == "vector" and (node.get("IsZero") or not material._mat_color(entry)))):
+                raise ValueError(f"The material has no editable value for {name}.")
+            if kind == "vector":
+                if not isinstance(value, (list, tuple)) or len(value) != 4:
+                    raise ValueError(f"Choose four colour components for {name}.")
+                for channel in value:
+                    editor_number(channel, key)
+            else:
+                editor_number(value, key)
+
+
 def _write_value(entry, node, value):
     is_vector = isinstance(value, tuple)
     if node is None:

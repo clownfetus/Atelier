@@ -257,6 +257,21 @@ class ReplacementTests(unittest.TestCase):
             M.stage_material(str(self.stage), PLAY, {}, {})
         self.assertFalse(self.calls)
 
+    def test_explicit_export_parameters_are_subject_to_editor_validation(self):
+        for issue in ("case", "range", "type"):
+            self.docs[TARGET] = document(TARGET)
+            value = .4
+            if issue == "case":
+                rows = self.docs[TARGET]["Exports"][0]["Data"][3]["Value"]
+                other = deepcopy(rows[0])
+                other["Value"][0]["Value"][0]["Value"] = "SPEED"
+                rows.append(other)
+            else:
+                value = 1e100 if issue == "range" else False
+            with self.subTest(issue=issue), self.assertRaises(ValueError):
+                M.stage_material(str(self.stage), TARGET, {}, {"Speed": value}, use_project=False)
+        self.assertFalse(list(self.stage.rglob("*.uasset")))
+
     def test_export_uses_current_donor_and_retains_saved_edits(self):
         M.replace_material(TARGET, SOURCE)
         M.save_material(TARGET, {"Tint": [.8, .1, .2, 1]}, {"Speed": 0})

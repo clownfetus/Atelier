@@ -239,6 +239,7 @@ def _mat_texture_classes(d):
 
 def _apply_mat_edits(d, colors, scalars, *, from_editor=False):
     from atelier.properties import mark_changed
+    from atelier.handlers import material_rebuild
 
     def changed(previous, submitted):
         # Both the native inspector and _mat_params show five decimal places.
@@ -246,9 +247,13 @@ def _apply_mat_edits(d, colors, scalars, *, from_editor=False):
         if not from_editor:
             return True
         original = _f(previous)
-        return submitted not in (original, round(original, 5))
+        return (submitted != round(original, 5)
+                and material_rebuild._float_bytes(original) != material_rebuild._float_bytes(submitted))
 
     ex = d["Exports"][0]
+    if from_editor:
+        material_rebuild.validate_named_edits(ex, colors, scalars)
+    applied = False
     vp = _gn(_ex_props(ex), "VectorParameterValues")
     sp = _gn(_ex_props(ex), "ScalarParameterValues")
     for e in (vp or {}).get("Value") or ():
@@ -261,6 +266,7 @@ def _apply_mat_edits(d, colors, scalars, *, from_editor=False):
                 if edits:
                     mark_changed(e, _gn(e["Value"], "ParameterValue"))
                     lc.update(edits)
+                    applied = True
     for e in (sp or {}).get("Value") or ():
         nm = _mat_pname(e)
         if nm in scalars:
@@ -268,6 +274,8 @@ def _apply_mat_edits(d, colors, scalars, *, from_editor=False):
             if pv is not None and changed(pv.get("Value"), float(scalars[nm])):
                 mark_changed(e, pv)
                 pv["Value"] = float(scalars[nm])
+                applied = True
+    return applied
 
 def mat_json(game_rel, out_dir=None, prefer_exact=False):
     """Read project material JSON or publish one validated conversion per asset."""
@@ -993,7 +1001,7 @@ def save_material(game_rel, colors, scalars, *, sync_lobby=False, review_id=None
     root = get_import_root()
     with operations.project_use(root, write=True):
         change = _material_change(game_rel)
-        _apply_mat_edits(change["data"], colors or {}, scalars or {}, from_editor=True)
+        applied = _apply_mat_edits(change["data"], colors, scalars, from_editor=True)
         cols, scals = _mat_params(change["data"])
         with storage.project_transaction():
             # The publisher compares the selected file's bytes. A new file
@@ -1002,6 +1010,12 @@ def save_material(game_rel, colors, scalars, *, sync_lobby=False, review_id=None
             if get_import_root() != root or _saved_material_path(game_rel) != expected:
                 raise RuntimeError("The material changed. Reopen it before saving.")
             jobs.checkpoint()
+            if expected is not None and not applied:
+                raw = expected.read_bytes()
+                if hashlib.sha256(raw).hexdigest() != change["before"]:
+                    raise RuntimeError("The material changed. Reopen it before saving.")
+                if not _holds_nothing(json.loads(raw)):
+                    return {"colors": cols, "scalars": scals, "unchanged": True}
             publish_project_json(root, [change])
     return {"colors": cols, "scalars": scals}
 
@@ -1035,7 +1049,7 @@ def stage_material(stage, game_rel, colors, scalars, *, use_project=True, depend
     """
     from atelier.handlers.texture import ensure_work_base, missing_reason
     from atelier.handlers import custom_texture
-    from atelier.handlers.material_rebuild import parameter_values, transfer_parameters
+    from atelier.handlers.material_rebuild import parameter_values, transfer_parameters, validate_named_edits
 
     custom = custom_texture.assignments(game_rel) if use_project else {}
     colors, scalars = colors or {}, scalars or {}
@@ -1111,6 +1125,7 @@ def stage_material(stage, game_rel, colors, scalars, *, use_project=True, depend
                          (scalars.keys() - {s["name"] for s in current_scalars}))
         if missing:
             raise RuntimeError("Current material no longer has saved parameters: " + ", ".join(missing))
+        validate_named_edits(d["Exports"][0], colors, scalars)
         _apply_mat_edits(d, colors, scalars)
         if private:
             from atelier.private_texture import verify_export
