@@ -16,10 +16,12 @@ _data = tempfile.TemporaryDirectory(prefix='atelier-added-assets-tests-')
 os.environ['ATELIER_DATA_DIR'] = _data.name
 atexit.register(_data.cleanup)
 
-from atelier import added_assets as A, config as C, project_trash, storage
+from atelier import added_assets as A, asset_evidence, config as C, index, project_trash, storage
 from atelier.handlers import custom_texture as CT, material as M, texture as T, meshreplace, projectedit
 from atelier.web import browse as B
 from added_asset_fixtures import AssetTool, decode_png, image_bytes, package, mesh_probe
+with patch.dict(os.environ):
+    from test_asset_evidence import _utoc
 
 
 class AddedAssets(unittest.TestCase):
@@ -29,6 +31,7 @@ class AddedAssets(unittest.TestCase):
         self.stack = ExitStack(); self.addCleanup(self.stack.close)
         self.stack.enter_context(C.project_context(str(self.project)))
         self.entries = []
+        self.index_reader = index.ensure_index
         self.stack.enter_context(patch('atelier.index.ensure_index', side_effect=lambda: list(self.entries)))
         self.stack.enter_context(patch.object(A, 'ensure_index', side_effect=lambda: self.entries))
         self.stack.enter_context(patch.object(B, 'ensure_index', side_effect=lambda: self.entries))
@@ -42,6 +45,19 @@ class AddedAssets(unittest.TestCase):
 
     def source(self, kind, name=None):
         return package(self.root / 'input' / ((name or A.PREFIXES[kind] + 'Source') + '.uasset'), kind)
+
+    def export_stock(self):
+        """The exporter needs a verified directory before it can use a free package name."""
+        paks = self.root/'paks'
+        paks.mkdir()
+        _utoc(paks/'base.utoc', [(1, 'Fixtures/T_Source', ())])
+        (self.root/'mapping.usmap').write_bytes(b'synthetic')
+        self.stack.enter_context(patch.multiple(index, ensure_index=self.index_reader, PAKS=str(paks),
+                                                _INDEX=None, _CACHE_FILE=str(self.root/'index.json')))
+        self.stack.enter_context(patch.multiple(C, PAKS=str(paks), USMAP=str(self.root/'mapping.usmap'),
+                                                TOOLS=str(self.root/'tools')))
+        self.stack.enter_context(patch.object(index, 'warm_views'))
+        self.addCleanup(asset_evidence.invalidate)
 
     def add(self, kind='texture', name='Custom', folder='MyAssets', source=None, *, exact_name=False):
         source = source or self.source(kind)
@@ -170,6 +186,7 @@ class AddedAssets(unittest.TestCase):
 
     def test_skipped_texture_and_its_lq_copy_never_reach_the_packer(self):
         failed, good = (self.add(name=name)['game_rel'] for name in ('Failed', 'Good'))
+        self.export_stock()
         def validate(args):
             if args[0] == 'to_json' and Path(args[1]).name == 'T_Failed.uasset':
                 return SimpleNamespace(returncode=1, stderr='Invalid tail', stdout='')
@@ -204,6 +221,7 @@ class AddedAssets(unittest.TestCase):
 
     def test_native_failure_after_writing_does_not_publish(self):
         gr = self.add()['game_rel']
+        self.export_stock()
         def broken(args):
             self.tool(args)
             return SimpleNamespace(returncode=1, stderr='Injection failed', stdout='')

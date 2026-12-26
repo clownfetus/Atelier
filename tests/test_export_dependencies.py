@@ -14,7 +14,7 @@ _data = tempfile.TemporaryDirectory(prefix='atelier-dependencies-')
 atexit.register(_data.cleanup)
 os.environ['ATELIER_DATA_DIR'] = _data.name
 
-from atelier import asset_cache, asset_evidence, config, index, project_meta
+from atelier import asset_cache, asset_evidence, config, index, material_owners, project_meta
 from atelier.handlers import audio, curve, material, meshedit, meshtextures, texture, vfx
 from added_asset_fixtures import document
 with patch.dict(os.environ):
@@ -213,6 +213,128 @@ class Export(unittest.TestCase):
         self.assertNotIn(TARGET, review['required'])
         self.assertTrue(any(dep['target'].endswith('/T_Replacement') for dep in review['dependencies']))
 
+    def custom(self, owner, slot, target):
+        folder, name = target.rsplit('/', 1)
+        image = 'c'*20 + '.png'
+        self.edit('.atelier/custom_textures/'+image, b'custom image')
+        opts = project_meta.get_asset_opts(str(self.project), owner)
+        custom = opts.setdefault('custom_textures', {})
+        custom[slot] = {'file': image, 'name': name, 'folder': folder}
+        project_meta.set_asset_opts(str(self.project), owner, opts)
+
+    def test_two_custom_slots_cannot_claim_the_same_case_insensitive_package(self):
+        target = 'New/Custom/T_Extra'
+        self.custom(OWNER, 'BaseColor', target)
+        self.custom(OWNER, 'Mask', target.lower())
+        review = self.review(OWNER)
+        self.assertEqual(review['action'], 'block', review)
+        self.assertIn(target, [row['path'] for row in review['issues']])
+        self.assertTrue(review['issues'][0]['recovery'])
+
+    def test_unselected_custom_assignment_blocks_both_new_and_added_names(self):
+        target = 'New/Custom/T_Extra'
+        self.custom(OWNER, 'BaseColor', target)
+        self.assertEqual(self.review(OWNER)['action'], 'allow')
+        self.custom(LOBBY, 'BaseColor', target)
+        self.assertEqual(self.review(OWNER)['action'], 'block')
+        self.custom(LOBBY, 'BaseColor', TARGET.lower())
+        self.assertEqual(self.review(TARGET)['action'], 'block')
+
+    def test_a_blocked_review_cannot_be_reused_after_the_collision_is_resolved(self):
+        target = 'New/Custom/T_Extra'
+        self.custom(OWNER, 'BaseColor', target)
+        self.custom(LOBBY, 'BaseColor', target)
+        blocked = self.review(OWNER)
+        self.assertEqual(blocked['action'], 'block')
+        project_meta.set_asset_opts(str(self.project), LOBBY, {'custom_textures': None})
+        fresh = self.review(OWNER)
+        self.assertEqual(fresh['action'], 'allow')
+        with self.assertRaises(ValueError):
+            texture.verify_review([OWNER], blocked['dependency_check'])
+        texture.verify_review([OWNER], fresh['dependency_check'])
+
+    def test_a_late_project_edit_cannot_occupy_a_reviewed_custom_destination(self):
+        target = 'New/Custom/T_Extra'
+        self.custom(OWNER, 'BaseColor', target)
+        self.extra = target
+        review = self.review(OWNER)
+        self.assertEqual(review['action'], 'allow')
+        result = self.build((), dependency_check=review['dependency_check'],
+                            asset_opts=project_meta.get_asset_opts(str(self.project)),
+                            before_replace=lambda: self.edit(target.lower()+'.png', b'other edit'))
+        self.assertEqual(self.packs, [sorted([OWNER, target])])
+        self.assertFalse(result['ok'], result)
+        self.assertFalse(list(self.out.glob('*.pak')))
+
+    def test_no_installed_directory_cannot_prove_an_added_name_is_free(self):
+        self.toc.unlink()
+        review = self.review(TARGET)
+        self.assertEqual((review['action'], review['outcome']), ('block', 'partial'), review)
+        self.assertIn(TARGET, [issue['path'] for issue in review['issues']])
+        build = texture.build_mod(MAGIC, [TARGET], [], str(self.out))
+        self.assertFalse(build['ok'])
+        self.assertEqual(build['error'].count(TARGET), 1)
+
+    def test_an_installed_map_reserves_its_stem_for_added_and_custom_textures(self):
+        other = 'Atelier/Custom/T_Mask'
+        self.custom(OWNER, 'BaseColor', other)
+        toc = self.toc.parent/'maps.utoc'
+        targets = [TARGET.lower(), other.lower()]
+        # Keep each synthetic directory string the same encoded length.
+        _utoc(toc, [(10+i, path[:-2], ()) for i, path in enumerate(targets)], identity=71)
+        data = toc.read_bytes()
+        for path in targets:
+            data = data.replace((path[:-2]+'.uasset').encode(), (path+'.umap').encode())
+        toc.write_bytes(data)
+        review = self.review(OWNER, TARGET)
+        self.assertEqual(review['action'], 'block', review)
+        self.assertEqual({i['path'] for i in review['issues'] if i['code'] == 'collision'}, {TARGET, other})
+
+    def test_unavailable_generation_cannot_borrow_the_last_open_directory(self):
+        self.assertEqual(self.review(TARGET)['action'], 'allow')
+        with patch.object(config, 'PAKS', None):
+            result = self.review(TARGET)
+        self.assertEqual((result['action'], result['outcome']), ('block', 'partial'), result)
+
+    def test_new_directory_winner_revokes_publication_even_under_frozen_file_metadata(self):
+        with patch.object(index, 'stock_signature', return_value=index.stock_signature()):
+            review = self.review(OWNER, TARGET)
+            self.assertEqual(review['action'], 'allow')
+            def change():
+                _utoc(self.toc, [*self.stock, (8, TARGET, ())])
+            build = self.build((TARGET,), dependency_check=review['dependency_check'], before_replace=change)
+        self.assertFalse(build['ok'], build)
+        self.assertTrue(self.packs)
+        self.assertFalse(list(self.out.glob('*.pak')))
+
+    def test_external_package_bytes_are_rechecked_even_if_local_change_ids_are_stale(self):
+        self.edit(OWNER+'.json', {material._PARENT_KEY: EXTERNAL})
+        ucas = self.toc.with_suffix('.ucas')
+        saved_stamp = index.file_stamp(ucas, ucas.stat())
+        real_stamp = index.file_stamp
+        def frozen(path, stat):
+            return saved_stamp if Path(path) == ucas else real_stamp(path, stat)
+        with patch.object(index, 'file_stamp', frozen):
+            proof = self.review(OWNER)
+            self.assertEqual(proof['action'], 'allow')
+            before = ucas.read_bytes()
+            ucas.write_bytes(before.replace(b'base:5', b'edit:5'))
+            self.assertNotEqual(before, ucas.read_bytes())
+            with self.assertRaises(ValueError):
+                texture.verify_review([OWNER], proof['dependency_check'])
+
+    def test_fresh_addition_review_reuses_the_warm_store_without_scanning_project_or_catalogue(self):
+        with patch.object(material_owners._Store, 'add', autospec=True,
+                          side_effect=material_owners._Store.add) as add, \
+             patch.object(os, 'walk', side_effect=AssertionError('project scan')):
+            for _ in range(2):
+                self.assertEqual(self.review(OWNER, TARGET)['action'], 'allow')
+            self.assertEqual(add.call_count, 1)
+
+    def test_ordinary_edit_never_requires_the_package_store(self):
+        with patch.object(material_owners, 'stock', side_effect=AssertionError('global scan')):
+            self.assertEqual(self.review(OTHER)['action'], 'allow')
+
     def test_bundled_material_closure_includes_its_link_even_if_the_owner_is_unticked(self):
         self.edit(MESH+'.mesh.json', {'bundle': {'material': OWNER}})
         self.assertEqual(meshtextures.dependencies(MESH), [OWNER])
@@ -291,14 +413,17 @@ class Export(unittest.TestCase):
         self.edit(OWNER+'.json', self.doc)
         self.edit(EXTERNAL+'.asset.json', dict(RECORD, file_type='material'))
         source = self.edit('.atelier/added-assets/' + RECORD['id'] + '/MI_External.uasset', b'new')
-        # A project addition has no installed package at this exact path.
+        # Dropping one entry from the lookup cannot erase its live directory winner.
         with patch.dict(index.index_lookup()):
             index.index_lookup().pop(EXTERNAL.lower()+'.uasset')
-            review = self.review(OWNER)
-            self.assertEqual(review['action'], 'allow', review)
-            source.write_bytes(b'changed')
-            with self.assertRaisesRegex(ValueError, 'changed'):
-                texture.verify_review([OWNER], review['dependency_check'])
+            self.assertEqual(self.review(OWNER)['action'], 'block')
+        _utoc(self.toc, [row for row in self.stock if row[1] != EXTERNAL])
+        index._INDEX = None
+        review = self.review(OWNER)
+        self.assertEqual(review['action'], 'allow', review)
+        source.write_bytes(b'changed')
+        with self.assertRaisesRegex(ValueError, 'changed'):
+            texture.verify_review([OWNER], review['dependency_check'])
 
     def test_last_moment_dds_addition_refuses_publication_and_preserves_existing_files(self):
         self.out.mkdir()
@@ -477,10 +602,10 @@ class Export(unittest.TestCase):
         self.edit(EXTERNAL+'.json', document('MI_External', 'material'))
         self.edit(EXTERNAL+'.asset.json', dict(RECORD, file_type='material'))
         self.edit('.atelier/added-assets/' + RECORD['id'] + '/MI_External.uasset', b'added')
-        with patch.dict(index.index_lookup()):
-            index.index_lookup().pop(EXTERNAL.lower()+'.uasset')
-            self.assertEqual(self.review(OWNER)['action'], 'block')
-            self.assertEqual(self.review(OWNER, EXTERNAL)['action'], 'allow')
+        _utoc(self.toc, [row for row in self.stock if row[1] != EXTERNAL])
+        index._INDEX = None
+        self.assertEqual(self.review(OWNER)['action'], 'block')
+        self.assertEqual(self.review(OWNER, EXTERNAL)['action'], 'allow')
 
     def test_added_source_companions_and_new_files_revoke_saved_review(self):
         for ext in ['.uexp', '.ubulk', '.uptnl']:

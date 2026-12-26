@@ -110,6 +110,8 @@ def _sources(stamp, mesh, owner, source, *, publish):
     """Check the actual mesh, material and texture even if the visible stamps match."""
     try:
         store = material_owners.stock(stamp)
+        if not store.directory_complete:
+            raise ValueError('Refresh the game index before choosing a private texture path.')
         if publish and not store.unchanged():
             asset_evidence.invalidate()
             raise ValueError(_CHANGED)
@@ -131,12 +133,15 @@ def _slot(document, owner, slot, path):
     return record
 
 
-def _destination(source, mesh):
+def _destination(source, mesh, stamp):
+    store = material_owners.stock(stamp)
     folder = 'Atelier/Private/' + mesh.split('/')[2]
     stem = asset_refs.suggest_fork_target(source, 'texture')['name']
     for i in range(1, 21):
         name = stem if i == 1 else f'{stem}_{i}'
         target = added_assets.asset_path('texture', folder, name)
+        if store.map_conflict(target):
+            continue
         try:
             added_assets._available(target)
             custom_texture.check_slot_collision(target, config.get_import_root())
@@ -176,7 +181,7 @@ def _plan(data, *, publish=False):
     if _source_file(source, '.dds').exists():
         raise ValueError('The texture uses authored DDS data. Use Safe Fork to preserve that edit separately.')
     image = _source_file(source, '.png')
-    target = _destination(source, mesh)
+    target = _destination(source, mesh, stamp)
     review = dict(mesh=mesh, material=owner, slot=name, slotIndex=index, textureSlot=slot, fileType='texture',
                   gameRel=source, target=target, copy_source='Saved PNG' if image.is_file() else 'Game original')
     material_before = hashlib.sha256(existing).hexdigest() if existing is not None else None

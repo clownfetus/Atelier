@@ -8,12 +8,12 @@ import json
 import os
 from pathlib import Path
 
-from atelier import added_assets, asset_evidence, config, index, jobs, project_meta
+from atelier import added_assets, asset_evidence, config, index, jobs, material_owners, project_meta
 from atelier.handlers import custom_texture, material, meshtextures
 
 
 _STALE = 'The selected edits or game files changed. Review the mod again.'
-_READ_ERRORS = (OSError, ValueError, TypeError, LookupError, AttributeError, RuntimeError, RecursionError)
+_READ_ERRORS = (OSError, ValueError, TypeError, LookupError, AttributeError, RuntimeError, OverflowError)
 _SUFFIXES = {'material': ('.json',), 'mesh': ('.mesh.json', '.blend', '.graft.json'),
              'texture': ('.png', '.dds'), 'audio': ('.audio.json', '.wav')}
 
@@ -41,6 +41,42 @@ def _generation():
         return None
 
 
+def _occupied(root, target):
+    """Check only the destination's ancestors and siblings, including case aliases."""
+    directory = Path(root)
+    *parents, name = target.casefold().split('/')
+    for parent in parents:
+        matches = [p for p in directory.iterdir() if p.name.casefold() == parent]
+        if not matches:
+            return False
+        if len(matches) != 1:
+            return True
+        directory = matches[0]
+        if directory.is_symlink() or directory.is_junction() or not directory.is_dir():
+            return True
+    extensions = ('.mesh.json', '.asset.json', '.json', '.blend', '.png', '.dds', *added_assets.PACKAGE_EXTS)
+    filenames = {name + ext for ext in extensions}
+    return any(p.name.casefold() in filenames for p in directory.iterdir())
+
+
+def _custom_claims(options):
+    """Find owners of reserved package names in the same metadata snapshot."""
+    claims = {}
+    for owner, opts in options.items():
+        raw = opts.get('custom_textures') if isinstance(opts, dict) else None
+        if not isinstance(raw, dict):
+            continue
+        for slot, info in raw.items():
+            if not isinstance(info, dict):
+                continue
+            try:
+                target = custom_texture.package_game_rel(owner, slot, info.get('name'), info.get('folder'))
+            except ValueError:
+                continue
+            claims.setdefault(target.casefold(), set()).add((owner, slot))
+    return claims
+
+
 class Selection:
     def __init__(self, items, *, imported=None, kinds=None, publish=False):
         if not isinstance(items, (list, tuple)) or not items:
@@ -54,6 +90,8 @@ class Selection:
         self.files = {}
         self.file_owners = {}
         self.stock = {}
+        self.externals = []
+        self.destinations = set()
         self.private = {}
         self.issues = []
         self.dependencies = []
@@ -85,10 +123,13 @@ class Selection:
             kind = self.kinds.setdefault(path, 'material')
             if kind != 'mesh':
                 self.inspect(path, kind, mandatory=kinds is None or path in self.bundled)
+        self.check_packages(generation)
         if generation != _generation():
             self.problem('stale', '', '', 'Game files changed during review.', 'Review the mod again.')
+        # A blocked review must never become a valid receipt simply because
+        # a collision, missing reader or other transient problem disappeared.
         self.check = _identity((self.root, self.selected, self.kinds, self.files, generation,
-                                self.dependencies, self.stock, self.private,
+                                self.dependencies, self.stock, self.private, self.issues,
                                 {p: self.options.get(p) for p in self.kinds}))
 
     def problem(self, code, owner, path, reason, recovery):
@@ -130,9 +171,7 @@ class Selection:
             return False
         if added_assets.record(path)['file_type'] != kind:
             raise ValueError('Invalid added package')
-        if path.lower()+'.uasset' in index.index_lookup():
-            self.problem('collision', path, path, 'An installed package now uses this added path.',
-                         'Choose a free path for the added asset and relink it.')
+        self.destinations.add((path, path, ''))
         source = added_assets.source_base(path)
         for suffix in added_assets.PACKAGE_EXTS:
             self.file(source + suffix)
@@ -213,11 +252,62 @@ class Selection:
                          'Tick the required edit in the Mod tray, then review the mod again.')
 
     def external(self, owner, target):
-        _path(target)
-        hit = index.index_lookup().get(target.lower()+'.uasset')
-        self.stock[target] = hit
-        installed = bool(hit and hit[0] == target+'.uasset' and hit[2] == 'Marvel/Content/Marvel/')
-        self.link(owner, target, 'stock', None if index.index_warnings() else installed)
+        self.externals.append((owner, _path(target)))
+
+    def check_packages(self, generation):
+        """Resolve all mandatory stock links and newly claimed names in one directory."""
+        if not self.externals and not self.destinations:
+            return
+        try:
+            if generation is None:
+                raise ValueError('Unavailable game directory')
+            stamp = material_owners.installation()
+            store = material_owners.stock(stamp)
+            if not store.directory_complete or index.index_warnings():
+                raise ValueError('Incomplete directory')
+            if self.publish and not store.unchanged():
+                asset_evidence.invalidate()
+                raise ValueError('Changed directory')
+            lookup = store.lookup
+            if self.externals:
+                paths = sorted({path for _, path in self.externals})
+                refs = asset_evidence.references_many(paths, asset_evidence.generation())
+                exact = [p for p in paths if refs[p].outcome == 'complete' and not store.map_conflict(p)]
+                assets, _ = asset_evidence._read_assets(store, exact)
+                self.stock = {a.path: (a.container, a.package_id, a.digest)
+                              for a in assets if a.mount == 'Marvel/Content/Marvel/'}
+            if stamp != material_owners.installation() or lookup is not index.index_lookup():
+                raise ValueError('Changed directory')
+        except _READ_ERRORS:
+            lookup = None
+        for owner, target in self.externals:
+            available = None
+            if lookup is not None:
+                if target in self.stock:
+                    available = True
+                elif target.lower()+'.uasset' not in lookup:
+                    available = False
+            self.link(owner, target, 'stock', available)
+        if not self.destinations:
+            return
+        claims = _custom_claims(self.options)
+        for owner, target, slot in sorted(self.destinations):
+            if lookup is None:
+                self.problem('unknown_stock', owner, target, 'The installed package check is incomplete.',
+                             'Refresh the game index, then review the mod again.')
+                continue
+            try:
+                occupied = (target.lower()+'.uasset' in lookup or store.map_conflict(target)
+                            or claims.get(target.casefold(), set()) - {(owner, slot)}
+                            or (slot and _occupied(self.root, target)))
+            except _READ_ERRORS:
+                self.problem('unreadable', owner, target, 'The destination folder could not be checked.',
+                             'Check the folder or choose a new location, then review the mod again.')
+                continue
+            if occupied:
+                self.problem('collision', owner, target, 'An installed or project asset already uses this path.',
+                             'Choose a free path for the custom texture in Material Editor.' if slot else
+                             'Choose a free path for the added asset and relink it.')
 
     def material(self, owner, saved):
         custom = custom_texture.assignments(owner, self.root)
@@ -240,6 +330,7 @@ class Selection:
             self.link(owner, target, 'texture', available)
         for slot, info in sorted(custom.items()):
             target = custom_texture.package_game_rel(owner, slot, info['name'], info.get('folder'))
+            self.destinations.add((owner, _path(target), slot))
             file = Path(custom_texture.store_dir(self.root)) / (info.get('hdr_file') or info['file'])
             self.link(owner, target, 'custom', bool(self.file(file)))
         if private:
@@ -282,7 +373,8 @@ class Selection:
     def require(self, check):
         if self.issues:
             issue = self.issues[0]
-            raise ValueError(' '.join(filter(None, [issue['owner'], issue['path'], issue['reason'], issue['recovery']])))
+            paths = dict.fromkeys(filter(None, (issue['owner'], issue['path'])))
+            raise ValueError(' '.join([*paths, issue['reason'], issue['recovery']]))
         if check != self.check:
             raise ValueError(_STALE)
 

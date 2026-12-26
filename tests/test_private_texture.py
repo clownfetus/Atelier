@@ -112,6 +112,21 @@ class Private(unittest.TestCase):
     def plan(self):
         return private.review(PAYLOAD)['review']
 
+    def test_a_warm_index_cannot_choose_a_destination_already_claimed_by_a_new_patch(self):
+        target = self.plan()['target']
+        _utoc(self.paks/'late_P.utoc', [(20, target, ())], identity=17)
+        with self.assertRaises(ValueError):
+            self.plan()
+        self.assertFalse(list(self.project.rglob('*')))
+
+    def test_private_names_skip_installed_maps_with_the_same_stem(self):
+        target = self.plan()['target'].lower()
+        toc = self.paks/'maps.utoc'
+        _utoc(toc, [(12, target[:-2], ())], identity=17)
+        toc.write_bytes(toc.read_bytes().replace((target[:-2]+'.uasset').encode(), (target+'.umap').encode()))
+        self.assertNotEqual(self.plan()['target'].lower(), target)
+        self.assertFalse(list(self.project.rglob('*')))
+
     def test_review_is_read_only_and_changes_only_one_texture_reference_on_confirm(self):
         review = self.plan()
         self.assertFalse(list(self.project.rglob('*')))
