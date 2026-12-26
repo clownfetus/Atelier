@@ -50,12 +50,28 @@ def _holds_nothing(d):
     """An undecoded copy carries no edits, only vanilla bytes, unless it records a replacement."""
     return _undecoded(d) and not d.get(_SOURCE_KEY) and not d.get(_PARENT_KEY)
 
-def _stale_copy(path):
+def _require_legacy_owner(document, game_rel):
+    """Never use a basename fallback against the document's own identity."""
+    folder = document.get("FolderName")
+    exports = document.get("Exports") or [{}]
+    name = exports[0].get("ObjectName")
+    # Early projects may have neither identity. A donor snapshot is retargeted
+    # to the edited package, so its source marker is independent of this check.
+    if ((folder and folder != "None" and folder != "/Game/Marvel/" + game_rel)
+            or (name and name != game_rel.rsplit("/", 1)[-1])):
+        raise ValueError("This older material file belongs to a different package. "
+                         "Check its original path before editing.")
+
+
+def _stale_copy(path, *, legacy_for=None):
     try:
         with open(path, encoding="utf-8-sig") as stream:
-            return _holds_nothing(json.load(stream))
+            document = json.load(stream)
     except (OSError, ValueError):
         return False  # Unreadable copies keep reporting their own error to the caller.
+    if legacy_for is not None:
+        _require_legacy_owner(document, legacy_for)
+    return _holds_nothing(document)
 
 def _require_decoded(d, game_rel):
     """Refuse a material UAssetTool could not decode, instead of editing or shipping nothing."""
@@ -272,10 +288,11 @@ def _mat_json(game_rel, out_dir=None, prefer_exact=False):
     # layout so pre-existing projects still load. A copy written while the mapping was out of date
     # holds no edits. Only an explicit import or edit should repair it in place.
     stale = None
-    for path in (project_base(game_rel, import_root) + ".json",
-                 project_base_legacy(game_rel, import_root) + ".json"):
+    primary = project_base(game_rel, import_root) + ".json"
+    for path in (primary, project_base_legacy(game_rel, import_root) + ".json"):
         if os.path.exists(path):
-            if not _stale_copy(path): return path
+            if not _stale_copy(path, legacy_for=game_rel if path != primary else None):
+                return path
             stale = path
             break
     cache_only = out_dir is not None and Path(out_dir) == Path(CACHE_3DVIEW)
@@ -955,6 +972,8 @@ def _material_change(game_rel, *, original=None):
         return {"path": game_rel + ".json", "before": None, "data": pristine()}
     raw = path.read_bytes()
     document = json.loads(raw)
+    if path.parent == Path(root) and len(validate_game_rel(game_rel)) > 1:
+        _require_legacy_owner(document, game_rel)
     if original is None and _holds_nothing(document):
         document = pristine()
     return {"path": os.path.relpath(path, root).replace("\\", "/"),
@@ -1029,6 +1048,8 @@ def stage_material(stage, game_rel, colors, scalars, *, use_project=True, depend
         if os.path.isfile(base + ".json"):
             with open(base + ".json", encoding="utf-8-sig") as stream:
                 saved = json.load(stream)
+            if base != project_bases[0]:
+                _require_legacy_owner(saved, game_rel)
             if not _holds_nothing(saved):
                 _require_decoded(saved, game_rel)
                 mod_textures = saved.pop(_MOD_TEXTURES_KEY, {})

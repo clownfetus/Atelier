@@ -257,6 +257,47 @@ class MaterialOriginal(unittest.TestCase):
             self.assertEqual(M.read_material(self.game_rel)["scalars"][0]["value"], .7)
         self.assertEqual(list(project.rglob("*.json")), [path])
 
+    def test_stale_foreign_flat_document_is_not_repaired_during_import_or_save(self):
+        project = self.root / "foreign"
+        flat = project / "MI_Body.json"
+        self.write_json(flat, {"FolderName": "/Game/Marvel/Elsewhere/MI_Body",
+                               "Exports": [{"$type": "RawExport"}]})
+        before = flat.read_bytes()
+        with C.project_context(project), patch("atelier.asset_cache.by_name", return_value=None):
+            for action in (lambda: M.mat_json(self.game_rel),
+                           lambda: M.save_material(self.game_rel, {}, {"Roughness": .8})):
+                with self.subTest(action=action), self.assertRaises(ValueError):
+                    action()
+                self.assertEqual(flat.read_bytes(), before)
+                self.assertFalse((project / (self.game_rel + ".json")).exists())
+        self.extract.assert_not_called()
+
+    def test_flat_material_identity_uses_exact_spelling_and_export_name(self):
+        project = self.root / "legacy"
+        flat = project / "MI_Body.json"
+        for package, name in ((self.game_rel.lower(), "MI_Body"), (self.game_rel, "MI_Other")):
+            data = dict(material(.3), FolderName="/Game/Marvel/" + package)
+            data["Exports"][0]["ObjectName"] = name
+            self.write_json(flat, data)
+            with self.subTest(package=package, name=name), C.project_context(project), self.assertRaises(ValueError):
+                M.save_material(self.game_rel, {}, {"Roughness": .8})
+            self.assertEqual(json.loads(flat.read_bytes()), data)
+
+    def test_matching_legacy_donor_keeps_its_source_and_project_links(self):
+        project = self.root / "legacy"
+        flat = project / "MI_Body.json"
+        data = dict(material(.3), FolderName="/Game/Marvel/" + self.game_rel)
+        data["Exports"][0]["ObjectName"] = "MI_Body"
+        data[M._SOURCE_KEY] = "Characters/Other/MI_Donor"
+        data[M._MOD_TEXTURES_KEY] = {"BaseColor": "Textures/T_Other"}
+        self.write_json(flat, data)
+        with C.project_context(project):
+            M.save_material(self.game_rel, {}, {"Roughness": .8})
+        saved = json.loads(flat.read_bytes())
+        self.assertEqual(saved[M._SOURCE_KEY], data[M._SOURCE_KEY])
+        self.assertEqual(saved[M._MOD_TEXTURES_KEY], data[M._MOD_TEXTURES_KEY])
+        self.assertEqual(M._mat_params(saved)[1][0]["value"], .8)
+
     def test_individual_save_rejects_a_material_with_another_file_name(self):
         project = self.root / "aliases"
         path = project / (self.game_rel + ".json")

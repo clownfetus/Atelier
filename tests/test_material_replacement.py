@@ -250,6 +250,13 @@ class ReplacementTests(unittest.TestCase):
         self.assertEqual(result["textures"], {"BaseColor": TEX})
         self.assertEqual(result["material_source"], SOURCE)
 
+    def test_legacy_snapshot_for_another_form_never_supplies_export_parameters(self):
+        self.write_project(Path(PLAY).name, document(SIBLING, .9))
+        self.docs[PLAY] = document(PLAY, .2)
+        with patch("atelier.asset_cache.by_name", return_value=None), self.assertRaisesRegex(ValueError, "package"):
+            M.stage_material(str(self.stage), PLAY, {}, {})
+        self.assertFalse(self.calls)
+
     def test_export_uses_current_donor_and_retains_saved_edits(self):
         M.replace_material(TARGET, SOURCE)
         M.save_material(TARGET, {"Tint": [.8, .1, .2, 1]}, {"Speed": 0})
