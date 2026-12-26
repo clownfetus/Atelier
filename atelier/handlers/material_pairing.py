@@ -417,7 +417,7 @@ def _selection(source, selection):
 
 
 def _authority(stock, rows, hint, inputs=()):
-    issues = costume_components.project_issues(stock.skin_id, rows)
+    issues = costume_components.project_issues(stock.skin_id, rows, stock=stock)
     owners = []
     if not issues:
         for row in rows:

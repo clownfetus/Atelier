@@ -158,6 +158,14 @@ class PairReview(unittest.TestCase):
     def read(self, path):
         return json.loads((self.root / (path + '.json')).read_bytes())
 
+    def test_project_check_receives_the_same_verified_snapshot_as_review_and_save(self):
+        from atelier.handlers import costume_components
+        with patch.object(costume_components, 'project_issues', wraps=costume_components.project_issues) as call:
+            self.save(self.review(_SRC, self.colors, {}))
+        self.assertGreaterEqual(call.call_count, 2)
+        for attempt in call.call_args_list:
+            self.assertIs(attempt.kwargs.get('stock'), self.fixture.stock)
+
     def test_first_edit_preserves_untouched_raw_components_and_unrelated_properties(self):
         self.fixture.documents[_SRC] = document(_SRC, (1, 1, .82654139, 0))
         self.fixture.documents[_DST] = document(_DST, (.91, 1, .188291, .129813))
