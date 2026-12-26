@@ -720,6 +720,20 @@ class Export(unittest.TestCase):
         return self.enterContext(patch.object(material, 'read_indexed_material_document',
                                   side_effect=lambda path, *a, **kw: documents[path]))
 
+    def test_hair_swap_review_requires_saved_preview_and_valid_layer_identity(self):
+        self.hair_swap({EXTERNAL: donor_document(EXTERNAL)})
+        preview = self.project/(MESH+'.mesh.glb')
+        preview.unlink()
+        self.assertEqual(self.review(MESH)['action'], 'block')
+        preview.write_bytes(b'glb')
+        self.assertEqual(self.review(MESH)['action'], 'allow')
+        saved = json.loads((self.project/(MESH+'.mesh.json')).read_bytes())
+        for bad in ({'strand_fit':3}, {'validation':{'layer_stamp':'a'*64}},
+                    {'hair_layers':[], 'strand_fit':3, 'validation':{'layer_slots':[]}}):
+            with self.subTest(bad=bad):
+                self.edit(MESH+'.mesh.json', dict(saved, **bad))
+                self.assertEqual(self.review(MESH)['action'], 'block')
+
     def test_hair_swap_rejects_a_modified_preview_or_added_graft(self):
         self.hair_swap({EXTERNAL: donor_document(EXTERNAL)})
         preview = self.project/(MESH+'.mesh.glb')

@@ -295,8 +295,12 @@ class Selection:
                                  'Restore its Blender file or choose the replacement again in Model Studio.')
                 if record.get('state') == 'hair-swap':
                     from atelier.handlers import hair_swap
-                    self.file(base + '.mesh.glb')
+                    if self.file(base + '.mesh.glb') is None:
+                        self.problem('missing_model', path, path, 'The saved hairstyle preview is missing.',
+                                     'Preview and save the hairstyle again in Hair Swapper.')
+                        return
                     hair_swap._check_project(path)
+                    hair_swap._reviewed_layers(record)
                     bindings = record.get('bindings', {})
                     self.hair_donors.update({(path, _path(v)) for v in bindings.values()})
                 bundled, external = meshtextures.export_links(record, saved.get('.graft.json', {}))
