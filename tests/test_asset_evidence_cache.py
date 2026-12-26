@@ -720,6 +720,26 @@ class IndexWarmupTests(unittest.TestCase):
             self.assertIs(view, index.index_lookup())
             self.assertIs(index._LOOKUP_FOR, replacement)
 
+    def test_refresh_just_after_index_read_invalidates_both_hot_and_cold_results(self):
+        for warm in (False, True):
+            with self.subTest(warm=warm), patch.multiple(index, _INDEX=[("Old.uasset", "base", "mount")],
+                                                         _LOOKUP=None, _LOOKUP_FOR=None):
+                if warm:
+                    index.index_lookup()
+                original = index.ensure_index
+                replacement = [("New.uasset", "patch", "mount")]
+
+                def read():
+                    prior = original()
+                    index._INDEX = replacement
+                    return prior
+
+                with patch.object(index, "ensure_index", read):
+                    view = index.index_lookup()
+                self.assertEqual(set(view), {"new.uasset"})
+                self.assertIs(view, index.index_lookup())
+                self.assertIs(index._LOOKUP_FOR, replacement)
+
     def test_continuous_churn_stops_without_publishing(self):
         class Rows(list):
             def __iter__(self):

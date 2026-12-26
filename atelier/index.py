@@ -250,10 +250,12 @@ def index_lookup():
         for _ in range(2):
             idx = ensure_index()
             if _LOOKUP is not None and _LOOKUP_FOR is idx:
-                return _LOOKUP
-            generation = _INDEX
-            lookup = {vp.lower(): (vp, cont, pfx) for vp, cont, pfx in idx}   # later entries win
-            if _INDEX is generation:
+                lookup = _LOOKUP
+            else:
+                lookup = {vp.lower(): (vp, cont, pfx) for vp, cont, pfx in idx}   # later entries win
+            # Compare with the list that supplied the paths, including on a
+            # cache hit. A refresh may complete just after the first read.
+            if ensure_index() is idx:
                 _LOOKUP, _LOOKUP_FOR = lookup, idx
                 return lookup
             del lookup  # a refresh won during the scan
