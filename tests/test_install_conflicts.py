@@ -23,6 +23,7 @@ from atelier import config, legacy_pak
 from fake_paks import serialize_dir_index
 from atelier.web import routes
 from fake_paks import write as write_toc
+from stock_fixtures import original_packages
 
 
 def cleanup():
@@ -549,6 +550,7 @@ class Install(unittest.TestCase):
             late.write_bytes(b'appeared during build')
             return {'ok': True, 'pak': str(built[0])}
 
+        self.enterContext(original_packages('Characters/MI_Chest'))
         with patch.object(routes, 'build_mod', texture.build_mod), patch.object(texture, '_build_mod_staged', staged):
             result = self.build_request(mod_name='Demo_2', export_check=preflight['export_check'])
         self.assertFalse(result['ok'])
@@ -569,6 +571,7 @@ class Install(unittest.TestCase):
             built = write_iostore(Path(out) / (stem + '_9999999_P'), self.entries)
             return {'ok': True, 'pak': str(built[0])}
 
+        self.enterContext(original_packages('Characters/MI_Chest'))
         with patch.object(routes, 'build_mod', texture.build_mod), patch.object(texture, '_build_mod_staged', staged):
             result = self.build_request(mod_name=name, copy_to_mods=False, export_check=preflight['export_check'])
         self.assertTrue(result['ok'], result)
@@ -624,6 +627,7 @@ class Install(unittest.TestCase):
             built = write_iostore(Path(out) / (stem + '_9999999_P'), self.entries)
             return {'ok': True, 'pak': str(built[0])}
 
+        self.enterContext(original_packages('Characters/MI_Chest'))
         with patch.object(routes, 'build_mod', texture.build_mod), patch.object(texture, '_build_mod_staged', staged):
             result = self.build_request(mod_name=name, copy_to_mods=False, release_kit=True,
                                         export_check=preflight['export_check'])

@@ -1,5 +1,9 @@
 """Small synthetic IoStore containers. Importing this module creates no application state."""
+from contextlib import contextmanager, ExitStack
+from pathlib import Path
 import struct
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 
 def _utoc(path, rows, *, mount='Marvel/Content/Marvel/', identity=7, extra=None, **kwargs):
@@ -50,3 +54,34 @@ def _header(dependencies, *, identity=7, redirects=(), localised=()):
     tail += struct.pack('<I', len(redirects))
     tail += b''.join(struct.pack('<QQQ', *pair, 0) for pair in redirects)
     return prefix + ids + struct.pack('<I', len(data)) + data + tail
+
+
+@contextmanager
+def original_packages(*paths):
+    """Use real dependency checks against a temporary stock index and original bytes."""
+    from atelier import asset_evidence, config, index, texture_history
+
+    with TemporaryDirectory(prefix='originals-') as tmp, ExitStack() as stack:
+        root = Path(tmp)
+        paks = root / 'paks'
+        paks.mkdir()
+        mapping = root / 'game.usmap'
+        mapping.write_bytes(b'synthetic mapping')
+        _utoc(paks / 'base.utoc', [(i, path, ()) for i, path in enumerate(paths, 2)])
+        for module, key, value in ((config, 'PAKS', str(paks)), (index, 'PAKS', str(paks)),
+                                   (config, 'USMAP', str(mapping)), (config, 'TOOLS', str(root / 'tools')),
+                                   (index, '_CACHE_FILE', str(root / 'index.json')), (index, '_INDEX', None),
+                                   (index, '_PROGRESS', index.index_progress()), (texture_history, '_comparison', 0),
+                                   (index, '_FAILED', []), (index, '_OPT_MIPS', set()),
+                                   (index, '_LOOKUP', None), (index, '_LOOKUP_FOR', None)):
+            stack.enter_context(patch.object(module, key, value))
+        stack.enter_context(patch.object(texture_history, '_path', return_value=root / 'history.sqlite3'))
+        stack.enter_context(patch.object(index, 'warm_views'))
+        stack.callback(asset_evidence.invalidate)
+
+        def add_original(path):
+            _utoc(paks / 'second.utoc', [(1, path, ())], identity=8)
+            index._INDEX = None
+            asset_evidence.invalidate()
+
+        yield add_original
