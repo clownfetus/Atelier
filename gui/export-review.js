@@ -276,6 +276,7 @@
   const keyOf = job => JSON.stringify([job.project, job.id]);
   const working = new Set(['queued', 'running', 'cancelling']);
   let returnToActivity, context;
+  let dependencyRequest;
 
   function el(tag, text, className) {
     const node = document.createElement(tag);
@@ -504,6 +505,7 @@
   }
   function closeDialog(restoreFocus = true) {
     if (!overlay.classList.contains('active')) return;
+    dependencyRequest?.abort();
     window.AtelierConflictCompare?.close();
     settleNorthStar(); clearRelay();
     if (busy && current) current.relayAfter = Date.now() / 1000;
@@ -576,6 +578,7 @@
     body.append(details);
   }
   function reset(heading, state, {stageState = state, result = false, complete = false} = {}) {
+    dependencyRequest?.abort();
     settleNorthStar();
     const preserveRelay = complete && current?.fresh && canRelay() && relayLayer &&
       (relayFlight || relayLayer.querySelector('[data-docked]'));
@@ -1031,6 +1034,61 @@
     if (current?.snapshot.project === project && window.atelierProject() === project) syncBatchExport(count);
   });
 
+  async function reviewDependencies(review, build) {
+    const {snapshot, callbacks} = review;
+    if (!callbacks.dependencies || !snapshot.included.length || snapshot.missingLinks?.length) return;
+    // Compare the actual checkboxes. A bundled material is a dependency of
+    // the model, even when the packing slip shows it beside selected edits.
+    const items = snapshot.included.filter(item => !item.includedWithModel).map(item => item.game_rel);
+    const request = dependencyRequest = new AbortController();
+    const status = el('div', 'Checking selected files and linked assets…', 'export-review-summary');
+    status.id = 'export-review-dependencies';
+    status.setAttribute('role', 'status');
+    body.append(status);
+    build.disabled = true;
+    let result;
+    try { result = await callbacks.dependencies(items, request.signal); }
+    catch { /* Keep Export unavailable until this exact selection has been checked. */ }
+    if (request.signal.aborted || request !== dependencyRequest || current !== review ||
+        !status.isConnected || !overlay.classList.contains('active')) return;
+    dependencyRequest = null;
+    const valid = callbacks.reviewCurrent(review.snapshot);
+    const paths = new Set(items);
+    const exact = result?.ok === true && Array.isArray(result.selected) &&
+      result.selected.length === paths.size && result.selected.every(path => paths.delete(path));
+    if (!valid || !exact || result.action !== 'allow' || result.outcome !== 'complete' ||
+        !Array.isArray(result.issues) || result.issues.length || !Array.isArray(result.dependencies) ||
+        !/^[0-9a-f]{64}$/.test(result.dependency_check)) {
+      status.className = 'export-review-notice';
+      status.dataset.outcome = 'blocked';
+      status.textContent = valid ? 'Check the selected files, then choose Refresh review.'
+        : 'The project or selection changed. Choose Refresh review.';
+      if (!valid) return;
+      if (result?.error) status.append(el('p', result.error));
+      if (exact && Array.isArray(result.issues)) for (const issue of result.issues) {
+        const line = el('p', [issue.reason, issue.recovery].filter(Boolean).join(' '));
+        line.append(el('small', [issue.owner, issue.path].filter(Boolean).join(' → ')));
+        status.append(line);
+      }
+      return;
+    }
+    review.snapshot = Object.freeze({...review.snapshot, dependency_check: result.dependency_check});
+    status.dataset.outcome = 'complete';
+    if (result.dependencies.length) {
+      const details = el('details', undefined, 'review-table');
+      details.append(el('summary', 'Linked assets checked · ' + result.dependencies.length));
+      for (const edge of result.dependencies) {
+        const state = edge.kind === 'stock' ? 'Installed' : edge.selected ? 'Selected' :
+          edge.kind === 'custom' ? 'Custom texture' : 'Included with model';
+        const line = el('p', state);
+        line.append(el('small', edge.owner + ' → ' + edge.target));
+        details.append(line);
+      }
+      status.replaceChildren(details);
+    } else status.hidden = true;
+    build.disabled = false;
+  }
+
   function renderReview(note, linked) {
     const { snapshot, callbacks } = current; busy = false;
     const offer = callbacks.skinSwapper, swapper = !!offer && current.format === 'skin-swapper';
@@ -1097,6 +1155,7 @@
     }
     actions.prepend(scope);
     syncBatchExport(window.AtelierTrayFilters?.profileCount(snapshot.project) ?? snapshot.profileCount ?? 0);
+    void reviewDependencies(current, build);
   }
 
   function resultMessage(text) {
@@ -1522,7 +1581,11 @@
     },
     projectChanged(project) {
       if (!overlay) return;
-      if (current?.snapshot.project !== project) clearRelay();
+      if (current?.snapshot.project !== project) {
+        clearRelay();
+        dependencyRequest?.abort();
+        if (panel.dataset.state === 'review') closeDialog(false);
+      }
       updateReceipt(busy && current?.snapshot.project === project ? 'View export progress'
         : lastResult?.snapshot.project === project ? resultLabel(lastResult.result) : '');
     },

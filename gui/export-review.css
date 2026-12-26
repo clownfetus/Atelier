@@ -83,6 +83,8 @@ body:has(.export-review-overlay.active) #toast-area [data-review-feedback] { dis
 .export-review-destination select { width: auto; max-width: 100%; font-weight: 600; }
 .export-review-destination small { flex-basis: 100%; }
 .export-review-summary { color: var(--text) !important; }
+#export-review-dependencies { overflow-wrap: anywhere; }
+#export-review-dependencies small { display: block; margin-top: 4px; }
 .export-review-list { border: 1px solid var(--border); border-radius: var(--studio-shape-small); background: var(--bg); }
 .export-review-list summary { padding: 10px 12px; cursor: pointer; color: var(--text); font-size: var(--studio-text-label); font-weight: 600; }
 .export-review-list ul { list-style: none; padding: 0 12px; margin: 0; max-height: 240px; overflow: auto; }

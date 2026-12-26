@@ -4,6 +4,19 @@ from urllib.parse import quote
 from playwright.sync_api import expect
 
 
+def synthetic_dependencies(page, handle=None):
+    """Use only in fixtures that replace Mod tray entries with invented paths."""
+    def answer(route):
+        body = route.request.post_data_json
+        assert set(body) == {'items'} and body['items']
+        assert route.request.headers.get('x-atelier-project')
+        data = dict(ok=True, selected=sorted(body['items']), required=[], dependencies=[], issues=[],
+                    action='allow', outcome='complete', dependency_check='d'*64)
+        if not handle or not handle(route, data):
+            route.fulfill(json=data)
+    page.route('**/api/project/export_dependencies', answer)
+
+
 def run_export_review_checks(page, context, url, report, checks, *, audit_only=False):
     review = context.new_page()
     errors, installs, pending, conflicts, reveals, decisions = [], [], [], [], [], []
@@ -11,6 +24,14 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
     hold_check = {'value': False}
     conflict_response = {'default': False, 'mods': False}
     review.on('pageerror', lambda error: errors.append(str(error)))
+    wait_links, held_links = [], []
+
+    def dependencies(route, data):
+        if wait_links:
+            wait_links.pop()
+            held_links.append((route, data))
+            return True
+    synthetic_dependencies(review, dependencies)
 
     def conflict(route):
         conflicts.append(route.request.headers)
@@ -154,6 +175,8 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         assert 'Password' not in overlay.inner_text()  # exports can no longer be locked
         assert overlay.locator('img').count() == 0
         assert not installs and not conflicts
+        expect(overlay.locator('#export-review-dependencies')).to_have_attribute('data-outcome', 'complete', timeout=3000)
+        expect(confirm).to_be_enabled()
         review.keyboard.press('Shift+Tab')
         assert review.locator('#export-review-confirm').evaluate('el => el === document.activeElement')
         review.keyboard.press('Escape')
@@ -161,6 +184,47 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         assert not overlay.is_visible()
         assert review.locator('#install-btn').evaluate('el => el === document.activeElement')
         checks.append('Export review lists included/excluded types and paths, keeps credentials private and supports keyboard cancellation')
+
+        wait_links.append(True)
+        review.evaluate('doInstallMod()')
+        expect(confirm).to_be_disabled()
+        wait_for_request(held_links, 'selected dependencies')
+        delayed, before = held_links.pop()
+        assert before['selected'] == sorted(expected_included)
+        assert delayed.request.headers['x-atelier-project'] == quote('Review Ω')
+        review.locator('#export-review-kit').check()
+        destination.select_option('export')
+        wait_links.append(True)
+        review.locator('#export-review-refresh').click()
+        wait_for_request(held_links, 'new dependencies')
+        current, data = held_links.pop()
+        issue = dict(code='missing_texture', owner=expected_included[0], path='Fixture/T_Gone',
+                     reason='A required package is missing.', recovery='Restore the texture and review again.')
+        current.fulfill(json=dict(data, action='block', issues=[issue]))
+        notice = overlay.locator('#export-review-dependencies')
+        expect(notice).to_contain_text('Fixture/T_Gone')
+        expect(notice).to_contain_text(issue['owner'])
+        expect(notice).to_contain_text(issue['recovery'])
+        delayed.fulfill(json=before)
+        review.wait_for_timeout(80)
+        expect(confirm).to_be_disabled()
+        expect(notice).to_contain_text('Fixture/T_Gone')
+        assert review.locator('#export-review-kit').is_checked() and destination.input_value() == 'export'
+        for malformed in (dict(outcome='partial'), dict(dependency_check=''), dict(selected=['Other/Asset'])):
+            wait_links.append(True)
+            review.locator('#export-review-refresh').click()
+            wait_for_request(held_links, 'incomplete dependencies')
+            current, data = held_links.pop()
+            current.fulfill(json=dict(data, **malformed))
+            expect(notice).to_contain_text('Refresh review')
+            expect(confirm).to_be_disabled()
+        review.locator('#export-review-refresh').click()
+        expect(confirm).to_be_enabled()
+        review.locator('#export-review-kit').uncheck()
+        destination.select_option('install')
+        review.keyboard.press('Escape')
+        assert not installs and not conflicts and not errors, errors
+        checks.append('Review checks the exact selection, explains missing links and rejects incomplete or superseded replies')
 
         # Folder search only changes which rows are visible. Package review
         # and dispatch must still use the project-wide inclusion selection.
@@ -302,7 +366,7 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         assert conflicts[-1]['x-atelier-project'] == quote('Review Ω', safe='')
         assert request['body'] == {
             'mod_name': 'Review renamed', 'items': ['Characters/Fixture/MI_Body'],
-            'copy_to_mods': True, 'background': True,
+            'copy_to_mods': True, 'background': True, 'dependency_check': 'd'*64,
         }
         pending.pop(0).fulfill(json={'ok': True, 'pak_path': 'D:/Fixture/exported/Review.pak',
                                    'installed_dir': 'D:/Fixture/mods', 'applied': ['mat MI_Body'],
@@ -638,6 +702,7 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
 
 def run_linked_texture_feedback_checks(context, url, report, checks):
     tab = context.new_page()
+    synthetic_dependencies(tab)
     errors, held = [], []
     tab.on('pageerror', lambda error: errors.append(str(error)))
     tab.route('**/api/skin_swapper/status*', lambda route: held.append(route))

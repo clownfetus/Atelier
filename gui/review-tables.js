@@ -129,6 +129,21 @@
         const surface = el('div',row.slot);
         const names = {shared:'Shared', separate:'Separate', missing:'Missing binding', unknown:'Unknown'};
         surface.append(el('small',(row.parameter || 'Material')+' · '+names[row.status]));
+        const decision = row.pair_decision;
+        if (decision) {
+          const paired = decision.action === 'allow' && row.status === 'separate' &&
+            row.lobby.length === 1 && row.lobby[0].gameRel === decision.target;
+          const verdict = paired ? 'Verified BaseTint pair' : decision.action === 'review'
+            ? 'Review both materials' : row.status === 'shared' ? 'One file affects both forms' : 'No paired save';
+          surface.append(el('small', verdict));
+          if (decision.reason) surface.append(el('small', decision.reason));
+          if (!paired && decision.recovery) surface.append(el('small', decision.recovery));
+          if (paired && row.gameplay.some(link => included.has(link.gameRel)) && !included.has(decision.target)) {
+            surface.append(el('small', row.lobby[0].edited
+              ? 'The saved Lobby edit is excluded from this export.'
+              : 'Gameplay only. Lobby is unchanged.'));
+          }
+        }
         surface.title = row.mesh;
         grid.add(surface, ['gameplay', 'lobby'].map(view => {
           const group = el('div');

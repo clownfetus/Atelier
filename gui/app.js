@@ -4613,6 +4613,12 @@ function _blockExportForDrafts(snapshot = null) {
 async function _confirmExportReview(snapshot, extra = null) {
   if (_exportReviewChecking || _exportRunningCount) return;
   if (_blockExportForDrafts(snapshot)) return;
+  if (!extra && !snapshot.dependency_check) {
+    const message = 'Refresh review to check the selected files before exporting.';
+    if (window.AtelierExportReview) window.AtelierExportReview.notice(message);
+    else toast(message, 'warning');
+    return;
+  }
   if (!extra && snapshot.missingLinks?.length) {
     const message = "Include the linked textures or untick the affected material before exporting.";
     if (window.AtelierExportReview) window.AtelierExportReview.notice(message);
@@ -4637,6 +4643,7 @@ async function _confirmExportReview(snapshot, extra = null) {
     _exportReviewChecking = false;
     const mergedExtra = {...extra, body: {
       ...extra?.body,
+      ...(!extra ? {dependency_check: snapshot.dependency_check} : {}),
       ...(snapshot.releaseKit && !extra ? {release_kit: true} : {}),
       ...(conflict.export_check ? {export_check: conflict.export_check} : {}),
     }};
@@ -4788,7 +4795,7 @@ async function doInstallMod({linkedFrom, returnToActivity} = {}) {
   if (_blockExportForDrafts()) return;
   const snapshot = _captureExportReview();
   if (!window.AtelierExportReview) {
-    if (snapshot.included.length) await _confirmExportReview(snapshot);
+    toast('Review mod could not open. Reopen Atelier to check the selected files.', 'error');
     return;
   }
   const profileCount = window.AtelierTrayFilters?.profileCount(snapshot.project) || 0;
@@ -4814,6 +4821,14 @@ async function doInstallMod({linkedFrom, returnToActivity} = {}) {
     returnToActivity,
     confirm: reviewed => _confirmExportReview(reviewed),
     includeLinkedTextures: _includeLinkedTextures,
+    dependencies: async (items, signal) => {
+      const result = await api('/api/project/export_dependencies', {
+        method: 'POST', project: snapshot.project, signal,
+        headers: {'Content-Type': 'application/json'}, body: JSON.stringify({items}),
+      });
+      if (result?.ok && _sidebarRequest !== _sidebarSettled) await _sidebarRefresh;
+      return result;
+    },
     batchExport: reviewed => _runBatchProfileExport(reviewed),
     compareProfiles: _compareProfiles,
     coverage: async (skin, onUpdate) => {
