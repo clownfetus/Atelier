@@ -506,22 +506,35 @@ def _material_container_stamp(source):
                  for info in (path.stat() for path in paths))
 
 
-def _indexed_material_source(source, game_rel, mount):
+def _indexed_material_source(source, game_rel, mount, expected=None):
     """Check the exact directory entry in the selected TOC and fingerprint its payload."""
     import io_lib
     from atelier.index import _virtual_path
 
     try:
         stamp = _material_container_stamp(source)
-        entries = io_lib.parse_dir_index(io_lib.parse_toc(source))
+        toc = io_lib.parse_toc(source)
+        entries = io_lib.parse_dir_index(toc)
     except (OSError, IndexError, ValueError, StructError) as error:
         raise ValueError(f'Indexed source container {source.name} is unavailable or unreadable. '
                          'Check the scratch Paks and key, then restart the scratch server.') from error
-    matches = [path for path, _ in entries if _virtual_path(path) == (game_rel + '.uasset', mount)]
+    matches = [(path, i) for path, i in entries if _virtual_path(path) == (game_rel + '.uasset', mount)]
     if len(matches) != 1:
         raise ValueError(f'Indexed source container {source.name} lacks a unique exact mounted material '
                          f'entry for {game_rel}. Restart the scratch server with the matching Paks.')
-    return matches[0], stamp
+    path, i = matches[0]
+    if expected is not None:
+        # The source can change between the review and conversion, even
+        # when the directory and selected package ID stay the same.
+        chunk = toc.chunk_ids[i]
+        size = toc.offlen[i][1]
+        if (chunk[-1] != 1 or not 0 < size <= 128 << 20
+                or int.from_bytes(chunk[:8], 'little') != int(expected[0], 16)):
+            raise ValueError('The reviewed material package changed.')
+        raw = io_lib.read_chunk(toc, str(source.with_suffix('.ucas')), i)
+        if len(raw) != size or hashlib.sha256(raw).hexdigest() != expected[1]:
+            raise ValueError('The reviewed material contents changed.')
+    return path, stamp
 
 
 def _extract_indexed_material(source, raw_path, game_rel, mount, temporary):
@@ -583,7 +596,7 @@ def _extract_indexed_material(source, raw_path, game_rel, mount, temporary):
                      'Check the pinned native tools and matching source files.')
 
 
-def _indexed_material(game_rel, container, mount):
+def _indexed_material(game_rel, container, mount, expected=None):
     """Decode exactly one indexed package, bypassing project and viewport caches."""
     from atelier.added_assets import _read_package
     from atelier.tools import tex_semaphore
@@ -597,7 +610,7 @@ def _indexed_material(game_rel, container, mount):
     with jobs.cancellable_lock(tex_semaphore), tempfile.TemporaryDirectory(
             prefix='.indexed-material-', dir=CACHE_3DVIEW) as directory:
         temporary = Path(directory)
-        raw_path, stamp = _indexed_material_source(source, game_rel, mount)
+        raw_path, stamp = _indexed_material_source(source, game_rel, mount, expected)
         jobs.checkpoint()
         base = _extract_indexed_material(source, raw_path, game_rel, mount, temporary)
         jobs.checkpoint()
@@ -618,9 +631,9 @@ def _indexed_material(game_rel, container, mount):
     return document, export
 
 
-def read_indexed_material_document(game_rel, container, mount):
+def read_indexed_material_document(game_rel, container, mount, *, expected=None):
     """Return the full document only if the editor addresses the selected export."""
-    document, export = _indexed_material(game_rel, container, mount)
+    document, export = _indexed_material(game_rel, container, mount, expected)
     if export is not document["Exports"][0]:
         raise ValueError("The first export is not the selected material.")
     return document
@@ -1182,7 +1195,8 @@ def _publish_material(compiled, destination):
     publish_files(sources, destination)
 
 
-def stage_material(stage, game_rel, colors, scalars, *, use_project=True, dependency_stage=None):
+def stage_material(stage, game_rel, colors, scalars, *, use_project=True, dependency_stage=None,
+                   reviewed_origin=None):
     """Rebase saved values onto current vanilla or validate an imported custom layout.
 
     Custom textures assigned to the material's slots are built and staged alongside it.
@@ -1228,10 +1242,24 @@ def stage_material(stage, game_rel, colors, scalars, *, use_project=True, depend
     os.makedirs(_CACHE, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".material-export-", dir=_CACHE) as temporary:
         jp = os.path.join(temporary, os.path.basename(source) + ".json")
+        origin = reviewed_origin(game_rel, None if layout is not None else source) if reviewed_origin else None
         if layout is not None:
             d = layout
+        elif origin is not None:
+            # Work copies serve previews and may outlive their original winner.
+            # Rebase the saved fields on exactly the package checked by Review mod.
+            try:
+                d = read_indexed_material_document(source, *origin[:2], expected=origin[2:])
+                _require_material_owner(d, source)
+            except (OSError, ValueError, RuntimeError, LookupError, StructError) as error:
+                raise ValueError(f'Could not verify the reviewed material {source}. '
+                                 'Refresh the game index and review the mod again.') from error
         else:
-            work_base = ensure_work_base(source)
+            if reviewed_origin is not None:
+                from atelier.added_assets import source_base
+                work_base = source_base(source)
+            else:
+                work_base = ensure_work_base(source)
             if not work_base or not os.path.isfile(work_base + ".uasset"):
                 raise RuntimeError(missing_reason(source, "material"))
             result = uat(["to_json", os.path.abspath(work_base + ".uasset"), USMAP, temporary])

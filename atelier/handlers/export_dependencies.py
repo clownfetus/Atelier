@@ -99,6 +99,8 @@ class Selection:
         self.files = {}
         self.file_owners = {}
         self.stock = {}
+        self.material_bases = set()
+        self.material_inputs = {}
         self.externals = []
         self.destinations = set()
         self.private = {}
@@ -217,7 +219,7 @@ class Selection:
             if mandatory and kind == 'audio' and (not saved.get('.audio.json') or '.wav' not in saved):
                 self.problem('audio_source', path, path, 'The saved audio needs both a WAV file and its edit details.',
                              'Save the replacement in Audio & Voice Studio, then review the mod again.')
-            self.added_source(path, kind)
+            added = self.added_source(path, kind)
             if kind == 'mesh':
                 record = saved.get('.mesh.json', {})
                 if record.get('state') == 'replacement' and '.blend' not in saved:
@@ -234,6 +236,11 @@ class Selection:
                 for target in external:
                     self.external(path, target)
             if kind == 'material':
+                # A normal edit replaces an existing package, even if a donor
+                # supplies its layout. A mirrored project path is not proof.
+                if not added:
+                    self.material_bases.add(path)
+                self.critical.add(path)
                 self.material(path, saved.get('.json', {}))
         except _READ_ERRORS:
             self.problem('unreadable', path, path, 'The saved edit or its links could not be verified.',
@@ -267,7 +274,8 @@ class Selection:
 
     def check_packages(self, generation):
         """Resolve all mandatory stock links and newly claimed names in one directory."""
-        if not self.externals and not self.destinations:
+        paths = sorted(self.material_bases | {path for _, path in self.externals})
+        if not paths and not self.destinations:
             return
         try:
             if generation is None:
@@ -280,21 +288,33 @@ class Selection:
                 asset_evidence.invalidate()
                 raise ValueError('Changed directory')
             lookup = store.lookup
-            if self.externals:
-                paths = sorted({path for _, path in self.externals})
+            if paths:
                 refs = asset_evidence.references_many(paths, asset_evidence.generation())
                 exact = [p for p in paths if refs[p].outcome == 'complete' and not store.map_conflict(p)]
                 assets, _ = asset_evidence._read_assets(store, exact)
-                self.stock = {a.path: (a.container, a.package_id, a.digest)
-                              for a in assets if a.mount == 'Marvel/Content/Marvel/'}
+                self.stock = {a.path: (a.container, a.mount, a.package_id, a.digest) for a in assets
+                              if a.mount == 'Marvel/Content/Marvel/' or
+                              (a.path in self.material_bases and index.virtual_root(a.mount)
+                               and a.path.startswith(index.virtual_root(a.mount) + '/'))}
             if stamp != material_owners.installation() or lookup is not index.index_lookup():
                 raise ValueError('Changed directory')
         except _READ_ERRORS:
             lookup = None
+        # These are the selected destinations themselves. Do not invent
+        # self-dependencies or put an extra material into the Mod tray.
+        for path in sorted(self.material_bases):
+            if lookup is not None and path in self.stock:
+                continue
+            if lookup is not None and path.lower()+'.uasset' not in lookup:
+                self.problem('missing_stock', path, path, 'The original material is missing from the game.',
+                             'Refresh the game index and check this material in Library before exporting.')
+            else:
+                self.problem('unknown_stock', path, path, 'The original material could not be verified.',
+                             'Check the exact installed path, refresh the index and review the mod again.')
         for owner, target in self.externals:
             available = None
             if lookup is not None:
-                if target in self.stock:
+                if target in self.stock and self.stock[target][1] == 'Marvel/Content/Marvel/':
                     available = True
                 elif target.lower()+'.uasset' not in lookup:
                     available = False
@@ -357,9 +377,12 @@ class Selection:
             except _READ_ERRORS:
                 self.problem('private_owner', owner, owner, 'The private texture link or its ownership changed.',
                              'Check the original surface and private texture in Assembly, then review the mod again.')
+        source = owner
         for key in (material._PARENT_KEY, material._SOURCE_KEY):
             if saved.get(key):
                 target = material._material_path(saved[key], allow_base=key == material._PARENT_KEY)
+                if key == material._SOURCE_KEY:
+                    source = target
                 if not self.added_source(target, 'material'):
                     self.external(owner, target)
                 elif key == material._PARENT_KEY:
@@ -370,6 +393,7 @@ class Selection:
                 self.link(owner, target, 'texture', added_assets.recorded_file_type(target) == 'texture')
             else:
                 self.external(owner, target)
+        self.material_inputs[owner] = None if saved.get(material._MOD_LAYOUT_KEY) else source
         if saved.get(material._MOD_LAYOUT_KEY):
             for row in saved['Imports']:
                 package = row['ObjectName']
@@ -378,6 +402,16 @@ class Selection:
                 target = package.removeprefix('/Game/Marvel/')
                 if target not in links.values():
                     self.external(owner, target)
+
+    def material_origin(self, owner, source):
+        """Bind staging to the reviewed layout, added source or exact stock winner."""
+        if owner not in self.material_inputs or self.material_inputs[owner] != source:
+            raise ValueError(_STALE)
+        if source is None or (source, source, '') in self.destinations:
+            return None
+        if source not in self.stock:
+            raise ValueError(_STALE)
+        return self.stock[source]
 
     def report(self):
         codes = {p['code'] for p in self.issues}

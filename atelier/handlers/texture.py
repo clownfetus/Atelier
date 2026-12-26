@@ -1478,7 +1478,7 @@ def _build_mod_staged(mod_name, tex_items, mat_items, out_dir, force=True, curve
         # Validate texture links against the successfully promoted packages.
         # All new material files stay isolated until their own readback passes.
         if not stage_one(gr, 'mat', stage_material, m.get("colors", {}), m.get("scalars", {}),
-                         dependency_stage=stage):
+                         dependency_stage=stage, reviewed_origin=selection.material_origin):
             continue
         if (asset_opts.get(gr) or {}).get("dye_off"):
             from atelier.handlers.dye import stage_dye_off

@@ -66,6 +66,7 @@ class Export(unittest.TestCase):
         self.packs = []
         self.failed_path = None
         self.extra = None
+        self.real_stage = material.stage_material
         self.enterContext(patch.object(material, 'stage_material', self.stage))
         self.enterContext(patch.object(texture, 'stage_inject', self.stage))
         self.enterContext(patch.object(texture, 'uat', self.pack))
@@ -321,6 +322,107 @@ class Export(unittest.TestCase):
         self.assertFalse(build['ok'], build)
         self.assertTrue(self.packs)
         self.assertFalse(list(self.out.glob('*.pak')))
+
+    def test_deleted_stock_owner_cannot_get_a_fresh_review_or_use_the_old_work_copy(self):
+        self.edit(OWNER + '.json', document('MI_Coat', 'material', OWNER.rsplit('/', 1)[0]))
+        proof = self.review(OWNER)
+        self.assertEqual(proof['action'], 'allow')
+        _utoc(self.toc, [row for row in self.stock if row[1] != OWNER])
+        index._INDEX = None
+        with self.assertRaises(ValueError):
+            texture.verify_review([OWNER], proof['dependency_check'])
+        for replacement in ({}, {material._SOURCE_KEY: EXTERNAL}):
+            with self.subTest(replacement=replacement):
+                self.edit(OWNER+'.json', {**self.doc, material._MOD_TEXTURES_KEY: {}, **replacement})
+                fresh = self.review(OWNER)
+                self.assertEqual(fresh['action'], 'block', fresh)
+                self.assertIn(('missing_stock', OWNER, OWNER),
+                              [(i['code'], i['owner'], i['path']) for i in fresh['issues']])
+                for args in ({}, {'dependency_check': fresh['dependency_check']}):
+                    result = self.build((), **args)
+                    self.assertFalse(result['ok'], result)
+                    self.assertFalse(self.packs)
+
+    def test_stock_owner_must_match_spelling_and_bytes_even_under_unchanged_stamps(self):
+        proof = self.review(LOBBY)
+        self.assertEqual(proof['action'], 'allow')
+        self.assertEqual(proof['required'], [])
+        self.assertEqual(proof['dependencies'], [])
+        ucas = self.toc.with_suffix('.ucas')
+        stamp = index.file_stamp(ucas, ucas.stat())
+        real_stamp = index.file_stamp
+        with patch.object(index, 'file_stamp', lambda p, st: stamp if Path(p) == ucas else real_stamp(p, st)):
+            before = ucas.read_bytes()
+            ucas.write_bytes(before.replace(b'base:4', b'edit:4'))
+            self.assertNotEqual(ucas.read_bytes(), before)
+            with self.assertRaises(ValueError):
+                texture.verify_review([LOBBY], proof['dependency_check'])
+        _utoc(self.toc, [(i, p.lower() if p == LOBBY else p, imports) for i, p, imports in self.stock])
+        index._INDEX = None
+        stale = self.review(LOBBY)
+        self.assertEqual((stale['action'], stale['outcome']), ('block', 'partial'))
+
+    def test_changed_source_at_decode_refuses_even_if_restored_before_publication(self):
+        from atelier.handlers.export_dependencies import Selection
+        selection = Selection([LOBBY])
+        self.assertEqual(selection.report()['action'], 'allow')
+        ucas = self.toc.with_suffix('.ucas')
+        before = ucas.read_bytes()
+        with (patch.object(material, 'PAKS', str(self.toc.parent)),
+              patch.object(material, '_extract_indexed_material', side_effect=AssertionError('unexpected read')),
+              patch.object(texture, 'ensure_work_base', side_effect=AssertionError('old work copy'))):
+            try:
+                ucas.write_bytes(before.replace(b'base:4', b'edit:4'))
+                with self.assertRaisesRegex(ValueError, 'review'):
+                    self.real_stage(str(self.root/'stage'), LOBBY, {}, {}, reviewed_origin=selection.material_origin)
+            finally:
+                ucas.write_bytes(before)
+        self.assertFalse(list((self.root/'stage').rglob('*.uasset')))
+
+    def test_review_does_not_follow_a_switched_donor_or_layout(self):
+        from atelier.handlers.export_dependencies import Selection
+        self.edit(OWNER+'.json', {material._SOURCE_KEY: EXTERNAL})
+        selection = Selection([OWNER])
+        self.assertEqual(selection.report()['action'], 'allow')
+        self.assertEqual(selection.material_origin(OWNER, EXTERNAL)[:2], ('base.utoc', MOUNT))
+        for path in (OWNER, LOBBY, None):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                selection.material_origin(OWNER, path)
+
+    def test_build_decodes_the_reviewed_winner_even_with_corrupt_work_bytes(self):
+        from added_asset_fixtures import AssetTool
+        folder = OWNER.rsplit('/', 1)[0]
+        self.edit(OWNER+'.json', document('MI_Coat', 'material', folder))
+        stale = self.root/'MI_Coat.uasset'
+        stale.write_text(json.dumps({**document('MI_Coat', 'material', folder), 'marker': 'work copy'}))
+        proof = self.review(OWNER)
+        self.assertEqual(proof['action'], 'allow', proof)
+        seen = []
+        def pack(args):
+            seen.append(json.loads((Path(args[2])/(MOUNT+OWNER+'.uasset')).read_bytes())['marker'])
+            return self.pack(args)
+        actual = {**document('MI_Coat', 'material', folder), 'marker': 'current package'}
+        original = self.root/'current'/'MI_Coat.uasset'
+        original.parent.mkdir()
+        original.write_text(json.dumps(actual))
+        with (patch.object(material, 'stage_material', self.real_stage),
+              patch.object(material, 'PAKS', str(self.toc.parent)),
+              patch.object(material, 'uat', AssetTool()),
+              patch('atelier.added_assets.uat', AssetTool()),
+              patch.object(texture, 'uat', pack),
+              patch.object(texture, 'ensure_work_base', return_value=str(stale.with_suffix(''))) as work,
+              patch.object(material, '_extract_indexed_material', return_value=str(original.with_suffix(''))) as read):
+            result = self.build((), dependency_check=proof['dependency_check'])
+            self.assertTrue(result['ok'], result)
+            self.assertEqual(seen, ['current package'])
+            self.assertEqual(read.call_count, 1)
+            self.assertEqual(read.call_args.args[0], self.toc)
+            self.assertEqual(read.call_args.args[2:4], (OWNER, MOUNT))
+            read.side_effect = ValueError('unavailable reader')
+            failed = self.build((), dependency_check=proof['dependency_check'])
+            self.assertFalse(failed['ok'], failed)
+            self.assertEqual(seen, ['current package'])
+            work.assert_not_called()
 
     def test_external_package_bytes_are_rechecked_even_if_local_change_ids_are_stale(self):
         self.edit(OWNER+'.json', {material._PARENT_KEY: EXTERNAL})
