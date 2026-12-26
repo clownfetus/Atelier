@@ -8,10 +8,12 @@ from collections import OrderedDict
 from dataclasses import asdict, dataclass
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import re
 import secrets
 import stat
+import tempfile
 import threading
 from time import monotonic
 
@@ -337,7 +339,7 @@ def _inputs(path, document, *, stock=None):
     return _MaterialFacts(identity, flags, links, values, placeholder)
 
 
-def _file(path):
+def _file(path, *, document=False):
     try:
         info = path.lstat()
     except FileNotFoundError:
@@ -345,13 +347,15 @@ def _file(path):
     if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or str(path.resolve()) != str(path)
             or getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
         raise _Blocked('alias', 'A project file has another name or an unexpected location.')
-    if path.suffix == '.json':
+    if path.suffix.casefold() == '.json':
         if info.st_size > _REVISION_LIMIT:
             raise _Blocked('size', 'A project document is too large for paired review.')
         with path.open('rb') as stream:
-            return sha256(stream.read(_REVISION_LIMIT + 1)).digest()
-    # The component reader validates the Blender digest. Detect subsequent
-    # changes even when the editor restores the visible modification time.
+            raw = stream.read(_REVISION_LIMIT + 1)
+        if len(raw) > _REVISION_LIMIT:
+            raise _Blocked('size', 'A project document is too large for paired review.')
+        return json.loads(raw) if document else sha256(raw).digest()
+    # Track models and added packages even if a writer restores the mtime.
     from atelier import index
     stamp = index.file_stamp(path, info)
     if stamp[2] is not None:
@@ -360,7 +364,116 @@ def _file(path):
     return stamp, digest(path)
 
 
-def _revision(rows):
+def _added_revision(path, kind):
+    """Pin the project package, never an extracted same-named stock asset."""
+    from atelier import added_assets
+    base = added_assets.source_base(path)
+    if not base:
+        raise ValueError(_INVALID)
+    files = tuple(_file(Path(base + suffix)) for suffix in added_assets.PACKAGE_EXTS)
+    if files[0] is None:
+        raise ValueError(_INVALID)
+    return kind, base, files
+
+
+def _package_links(document):
+    for i, entry in enumerate(document['Imports'], 1):
+        if entry['ClassName'] == 'Package':
+            yield entry['ObjectName']
+        elif entry['ClassName'] in ('MaterialInstanceConstant', 'Material', 'MaterialInterface'):
+            link = imported_package(document, -i)
+            if not link:
+                raise ValueError(_INVALID)
+            yield link[1]
+
+
+def _added_links(path, kind, reviewed):
+    from atelier import added_assets
+    stamp = _added_revision(path, kind)
+    if reviewed is not None:
+        if reviewed.get(path) != stamp:
+            raise ValueError(_STALE)
+        return stamp, ()
+    with tempfile.TemporaryDirectory(prefix='atelier-pair-imports-') as folder:
+        document = added_assets._read_package(stamp[1], folder)
+        added_assets._export(document, path.rsplit('/', 1)[-1], kind)
+        links = tuple(_package_links(document))
+    if stamp != _added_revision(path, kind):
+        raise ValueError(_STALE)
+    return stamp, links
+
+
+def _project_users(rows, *, reviewed=None):
+    """Check for extra consumers on discovery and publication, never while typing.
+
+    Re-read project links so new uses matter but unrelated edits do not.
+    Changed or new added packages need review outside the write transaction.
+    """
+    root = Path(config.get_import_root())
+    wanted = {row.material.casefold(): row.material for row in rows}
+    added = {}
+
+    def check(link):
+        if not link:
+            return
+        package = link.strip().replace('\\', '/').casefold().removeprefix('/game/marvel/')
+        folder, sep, name = package.rpartition('/')
+        if match := wanted.get(folder + sep + name.partition('.')[0]):
+            raise _Blocked('project_users', f'Another project asset uses {match}.',
+                           'Check the linked assets in Review mod before editing either form.')
+
+    def unreadable(error):
+        raise error
+
+    try:
+        for folder, dirs, files in os.walk(root, onerror=unreadable):
+            jobs.checkpoint()
+            dirs[:] = [d for d in dirs if d not in ('.atelier', '.atelier-trash')]
+            if any(Path(folder, d).is_symlink() or Path(folder, d).is_junction() for d in dirs):
+                raise ValueError(_INVALID)
+            extra_materials = set()
+            for name in files:
+                if not name.casefold().endswith('.asset.json'):
+                    continue
+                jobs.checkpoint()
+                marker = Path(folder, name)
+                kind = _file(marker, document=True)['file_type']
+                if kind in ('mesh', 'material'):
+                    path = marker.relative_to(root).as_posix()[:-len('.asset.json')]
+                    added[path], links = _added_links(path, kind, reviewed)
+                    for link in links:
+                        check(link)
+                    if kind == 'material':
+                        extra_materials.add(name.casefold().removesuffix('.asset.json') + '.json')
+            for name in files:
+                lower = name.casefold()
+                if not lower.endswith('.json') or lower.endswith(('.asset.json', '.audio.json', '.blend.mat.json')):
+                    continue
+                jobs.checkpoint()
+                if lower.endswith(('.mesh.json', '.graft.json')):
+                    from atelier.handlers import meshtextures
+                    record = _file(Path(folder, name), document=True)
+                    # Review mod reads mesh links and graft repoints. The
+                    # private texture check considers both on either file.
+                    bundled, external = meshtextures.export_links(record, record)
+                    for link in (*bundled, *external):
+                        check(link)
+                elif lower.startswith('mi_') or lower in extra_materials:
+                    saved = _file(Path(folder, name), document=True)
+                    check(saved.get(material._PARENT_KEY))
+                    check(saved.get(material._SOURCE_KEY))
+                    if saved.get('Exports'):
+                        check(material._instance_parent(saved))
+                    if saved.get(material._MOD_LAYOUT_KEY):
+                        for link in _package_links(saved):
+                            check(link)
+    except _READ_ERRORS as error:
+        raise _Blocked('project_unreadable', 'The other project assets could not be checked.',
+                       'Check the saved mesh and material links, then review both forms again.') from error
+    return added
+
+
+def _revision(rows, *, published=None):
     """Fingerprint both spellings, including absent fallbacks and project overrides."""
     root = Path(config.get_import_root())
     info = root.stat()
@@ -385,7 +498,11 @@ def _revision(rows):
             if str(directory.resolve()) != str(directory):
                 raise _Blocked('alias', 'A project folder has an unexpected location.')
             dirs[folder] = directory
-        files[relative] = _file(dirs[folder] / name)
+        # Once storage has placed our files it checks their new identities
+        # itself. Compare every other path, including the unused layout and
+        # an unchanged Lobby document, against the original review.
+        files[relative] = (published[relative] if published and relative in published
+                           else _file(dirs[folder] / name))
     # Only relevant settings are part of this review. Project navigation
     # and unrelated tray choices are allowed to change independently.
     del files['.atelier/project.json']
@@ -455,6 +572,7 @@ class _Proof:
     rows: tuple[Binding, Binding]
     originals: tuple[bytes, bytes]
     revision: tuple
+    added_packages: dict
     gameplay: dict
     lobby: dict
     stock_lobby: dict
@@ -506,7 +624,8 @@ def _inspect(source, hint, *, stock=None, cells=None):
     intensity = split.get('BaseTint')
     if 'BaseTint' in split and (type(intensity) not in (float, int) or not 0 < intensity <= 3.4028234663852886e38):
         raise _Blocked('metadata', 'The saved Lobby BaseTint intensity could not be verified.')
-    proof = _Proof(epoch, stock, hint, context, rows, originals, revision, *saved, initial[1], intensity)
+    added_packages = _project_users(rows)
+    proof = _Proof(epoch, stock, hint, context, rows, originals, revision, added_packages, *saved, initial[1], intensity)
     _fresh(proof)
     decision = resolve_pair(stock, source, context, ())
     if decision.action != 'allow':
@@ -516,10 +635,10 @@ def _inspect(source, hint, *, stock=None, cells=None):
     return proof
 
 
-def _fresh(proof):
+def _fresh(proof, *, published=None):
     jobs.checkpoint()
     if (proof.epoch != _epoch or not asset_evidence.review_current(proof.stock)
-            or proof.revision != _revision(proof.rows)):
+            or proof.revision != _revision(proof.rows, published=published)):
         raise ValueError(_STALE)
 
 
@@ -776,18 +895,29 @@ def save(game_rel, colors, scalars, *, review_id, replace_lobby, before_publish)
                     result.update(lobby_colours=[], keep_lobby_intensity=proof.lobby_intensity)
             if before_publish is not None:
                 before_publish(game_rel, lobby, changes)
-            try:
-                # Undo capture can overlap a patch. Recheck the actual packages
-                # and their users once, after capture and before the final
-                # project revision check, even if the visible stamps agree.
-                if asset_evidence.revalidate(proof.stock) is not True:
-                    raise ValueError(_STALE)
-                _fresh(proof)
-            except (_Blocked, *_READ_ERRORS) as error:
-                raise ValueError(_STALE) from error
+
+            published = None
+
+            def verify():
+                nonlocal published
+                try:
+                    # Recheck consumed stock bytes once, after staging. Check
+                    # the stock receipt and project on both sides of the swaps.
+                    if published is None and asset_evidence.revalidate(proof.stock) is not True:
+                        raise ValueError(_STALE)
+                    _project_users(proof.rows, reviewed=proof.added_packages)
+                    _fresh(proof, published=published)
+                    if _openings.get((root, game_rel)) != handle:
+                        raise ValueError(_STALE)
+                    if published is None:
+                        published = {c['path']: bytes.fromhex(c['before']) if c['before'] else None
+                                     for c in changes}
+                except (_Blocked, *_READ_ERRORS) as error:
+                    raise ValueError(_STALE) from error
+
             with _lock:
                 jobs.checkpoint()
                 if proof.epoch != _epoch or _openings.get((root, game_rel)) != handle:
                     raise ValueError(_STALE)
-                storage.publish_project_json(root, changes)
+                storage.publish_project_json(root, changes, verify=verify)
             return result
