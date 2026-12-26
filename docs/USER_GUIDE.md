@@ -185,6 +185,8 @@ exclude it from your export to keep other costumes using their original colours.
 The shortcut needs a 2D texture and a directly linked material whose owner Atelier
 can verify. A borrowed mesh, a shared material, a custom slot or an unresolved
 reference can stop the operation. A later custom assignment takes priority.
+An added model or material can also refer to this surface, even if you leave
+it unticked in the Mod tray. Check its original links as well as its edits.
 Atelier checks ownership and reads the material link back during export.
 Check each form in game, especially when other mods change the same materials.
 
@@ -467,6 +469,12 @@ original before reapplying an edit. A new user of the same image can change
 its scope. A missing target may have moved. **Show untracked edits**
 lists paths without a comparison. Newly added packages with no game original
 can stay untracked. A clean result only covers tracked files.
+
+To export an edit to an installed material, Atelier must be able to read its
+current game package. A cached preview can still be visible after a patch
+removes the original. If **Review mod** cannot verify the material, refresh the
+game index and check its exact path in **Library**. If it has moved, compare
+the new material and its surface before transferring your edits.
 
 Choose **Mark current patch reviewed** once you’ve checked the affected
 assets. This replaces the project baseline with current readings. It doesn’t
