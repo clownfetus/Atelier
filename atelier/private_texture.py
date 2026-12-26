@@ -38,7 +38,36 @@ def _source_file(game_rel, suffix):
     return _ordinary(regular)
 
 
-def _check_project_owners(owner, target, *, reviewed=None):
+def _added_owner(marker, path, *, publish):
+    """Read added imports before publication and pin all the bytes used for the check."""
+    from atelier.handlers import material_pairing
+
+    try:
+        marker_hash = _digest(_ordinary(marker))
+        kind = added_assets.record(path)['file_type']
+        if kind == 'texture':
+            return None, ()
+        links = ()
+        if kind == 'material' and not publish:
+            # Export rebases ordinary edits on the cooked package. Its parent
+            # and textures need not be the ones in the editable document.
+            stamp, links = material_pairing._added_links(path, kind, None)
+        else:
+            stamp = material_pairing._added_revision(path, kind)
+            if not publish:
+                slots = meshstudio.cooked_slots(path)
+                if any(entry.get('via') != 'imports' or not entry.get('mi') for entry in slots):
+                    raise ValueError(_CHANGED)
+                links = tuple(entry['mi'] for entry in slots)
+        hashes = tuple(_digest(_ordinary(Path(stamp[1] + ext))) for ext in added_assets.PACKAGE_EXTS)
+        if stamp != material_pairing._added_revision(path, kind) or marker_hash != _digest(_ordinary(marker)):
+            raise ValueError(_CHANGED)
+        return (marker_hash, stamp, hashes), links
+    except (material_pairing._Blocked, *material_pairing._READ_ERRORS) as error:
+        raise ValueError(f'Check the added package and its links for {path} before making this texture private.') from error
+
+
+def _check_project_owners(owner, target, *, publish=False):
     """Account for imports created by this project after the game was installed."""
     from atelier.handlers.meshgraft import repoints_from
     from atelier.web.browse import project_edits_in_folder
@@ -61,7 +90,16 @@ def _check_project_owners(owner, target, *, reviewed=None):
                for name in [*dirs, *files]):
             raise ValueError('Check the linked files and folders in this project before making a private copy.')
         for name in files:
-            if name.casefold().endswith(('.mesh.json', '.graft.json')):
+            if name.casefold().endswith('.asset.json'):
+                jobs.checkpoint()
+                marker = Path(folder, name)
+                path = marker.relative_to(root).as_posix()[:-len('.asset.json')]
+                revision, links = _added_owner(marker, path, publish=publish)
+                if revision is not None:
+                    added[path] = revision
+                    for reference in links:
+                        check(reference)
+            elif name.casefold().endswith(('.mesh.json', '.graft.json')):
                 record = json.loads(Path(folder, name).read_text('utf-8-sig'))
                 for references in (record.get('bindings', {}), record.get('material_donors', {}),
                                    repoints_from(record)):
@@ -79,20 +117,6 @@ def _check_project_owners(owner, target, *, reviewed=None):
                         check(row.get('ObjectName'))
                 if document.get('Exports'):
                     check(material._instance_parent(document))
-            if kind == 'mesh' and added_assets.recorded_file_type(path):
-                # A changed package needs a new review outside the transaction.
-                package = added_assets.source_files(path)
-                if not package:
-                    raise ValueError(_CHANGED)
-                added[path] = [(str(p), _digest(_ordinary(p))) for p in package]
-                if reviewed is not None:
-                    continue
-                for entry in meshstudio.cooked_slots(path):
-                    if entry.get('via') != 'imports':
-                        raise ValueError('An added mesh has unresolved material links. Check it before making this texture private.')
-                    check(entry.get('mi'))
-    if reviewed is not None and reviewed != added:
-        raise ValueError(_CHANGED)
     return added
 
 
@@ -274,7 +298,8 @@ def _plan(data):
         if (_project() != project or material_owners.installation() != stamp
                 or _sources(stamp, stock, mesh, owner, source, publish=True) != sources):
             raise ValueError(_CHANGED)
-        _check_project_owners(owner, target, reviewed=added)
+        if _check_project_owners(owner, target, publish=True) != added:
+            raise ValueError(_CHANGED)
         if _project_inputs(mesh, owner, source, target) != inputs or _project() != project:
             raise ValueError(_CHANGED)
 
@@ -353,8 +378,10 @@ def saved_proof(owner, document, custom, *, publish=False):
                 or source.get('source') != record['original']):
             raise ValueError(_CHANGED)
         stamp, stock = _binding(mesh, owner, record['index'], record['name'])
-        _check_project_owners(owner, target)
-        proof[slot] = dict(actor=asset_evidence._digest(asdict(stock)),
+        # The export receipt covers unselected project consumers too. Its
+        # publication guard compares revisions without converting packages.
+        added = _check_project_owners(owner, target, publish=publish)
+        proof[slot] = dict(actor=asset_evidence._digest(asdict(stock)), added=asset_evidence._digest(added),
                            sources=_sources(stamp, stock, mesh, owner, record['original'], publish=publish))
     return proof
 

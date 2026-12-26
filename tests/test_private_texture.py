@@ -124,6 +124,131 @@ class Private(unittest.TestCase):
     def plan(self):
         return private.review(PAYLOAD)['review']
 
+    def added_material(self, *, parent=None, texture_path=TEX):
+        # Ordinary material edits are rebased on this package during export.
+        # The editor's copy has neither the new parent nor the private link.
+        identity = 'b' * 32
+        path = self.project / 'Extras/MI_Borrower'
+        path.parent.mkdir(parents=True)
+        path.with_suffix('.asset.json').write_text(json.dumps(
+            dict(version=1, id=identity, file_type='material')))
+        doc = material_doc()
+        doc['Exports'][0]['ObjectName'] = path.name
+        path.with_suffix('.json').write_text(json.dumps(doc))
+        doc['Imports'][0]['ObjectName'] = '/Game/Marvel/' + texture_path
+        doc['Imports'][1]['ObjectName'] = texture_path.rsplit('/', 1)[-1]
+        if parent:
+            doc['Imports'].extend([
+                dict(ClassName='Package', ObjectName='/Game/Marvel/' + parent, OuterIndex=0),
+                dict(ClassName='MaterialInstanceConstant', ObjectName=parent.rsplit('/', 1)[-1], OuterIndex=-4)])
+            doc['Exports'][0]['Data'].append(dict(Name='Parent', Value=-5))
+        source = self.project / '.atelier/added-assets' / identity / 'MI_Borrower.uasset'
+        source.parent.mkdir(parents=True)
+        source.write_text(json.dumps(doc))
+        source.with_suffix('.uexp').write_bytes(b'payload')
+        return source
+
+    def test_added_material_cooked_parent_overrules_unrelated_saved_imports(self):
+        self.added_material(parent=MI)
+        saved = self.project / 'Extras/MI_Borrower.json'
+        self.assertIsNone(material._instance_parent(json.loads(saved.read_bytes())))
+        stage = self.root / 'stage'
+        with patch.object(texture, 'ensure_work_base', texture._ensure_work_base):
+            material.stage_material(str(stage), 'Extras/MI_Borrower', {}, {})
+        staged = stage / 'Marvel/Content/Marvel/Extras/MI_Borrower.uasset'
+        self.assertEqual(material._instance_parent(json.loads(staged.read_bytes())), MI)
+        with self.assertRaisesRegex(ValueError, 'Another project'):
+            self.plan()
+        self.assertFalse(self.owner.exists())
+
+    def test_private_texture_import_in_an_unselected_added_package_blocks_export(self):
+        target = private.create(self.plan())['asset']['game_rel']
+        selection = [MI, target]
+        receipt = texture.review_export(selection)['dependency_check']
+        before = self.owner.read_bytes()
+        self.added_material(texture_path=target)
+        report = texture.review_export(selection)
+        self.assertEqual(report['action'], 'block')
+        self.assertEqual(report['issues'][0]['code'], 'private_owner')
+        with self.assertRaises(ValueError):
+            texture.verify_review(selection, receipt)
+        saved = json.loads(before)
+        with self.assertRaisesRegex(ValueError, 'Another project'):
+            private.verify_export(MI, material_doc(), saved[material._PRIVATE_KEY],
+                                  saved[material._MOD_TEXTURES_KEY], {})
+        self.assertEqual(self.owner.read_bytes(), before)
+
+    def test_missing_or_linked_added_material_cannot_establish_privacy(self):
+        source = self.added_material()
+        # A marker still names a cooked package after the editor copy is lost.
+        (self.project / 'Extras/MI_Borrower.json').unlink()
+        outside = self.root / 'other.uasset'
+        source.rename(outside)
+        with self.assertRaises(ValueError):
+            self.plan()
+        os.link(outside, source)
+        with self.assertRaises(ValueError):
+            self.plan()
+        source.unlink()
+        source.write_bytes(b'undecodable package')
+        with self.assertRaises(ValueError):
+            self.plan()
+        self.assertFalse(self.owner.exists())
+
+    def test_added_material_payload_changed_during_publication_rolls_back_copy(self):
+        payload = self.added_material().with_suffix('.uexp')
+        review = self.plan()
+        stamp = payload.stat()
+        replace_file = storage._replace_reviewed
+
+        def rewrite(*args, **options):
+            result = replace_file(*args, **options)
+            if args[1] == 0:
+                payload.write_bytes(b'changed')
+                os.utime(payload, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+            return result
+
+        with patch.object(storage, '_replace_reviewed', side_effect=rewrite), self.assertRaises(ValueError):
+            private.create(review)
+        self.assertEqual(payload.read_bytes(), b'changed')
+        self.assertFalse(self.owner.exists())
+        self.assertFalse((self.project / (review['target'] + '.asset.json')).exists())
+
+    def test_independent_added_material_is_checked_without_converting_during_publication(self):
+        source = self.added_material(parent=MI + '_Other')
+        review = self.plan()
+        read_package = added_assets._read_package
+        entered = False
+
+        def publish(*_):
+            nonlocal entered
+            entered = True
+
+        def convert(*args):
+            self.assertFalse(entered, 'Conversion during private texture publication')
+            return read_package(*args)
+
+        with patch.object(private.jobs, 'begin_publication', publish), \
+                patch.object(added_assets, '_read_package', side_effect=convert):
+            target = private.create(review)['asset']['game_rel']
+        self.assertTrue(entered)
+        selection = [MI, target]
+        report = texture.review_export(selection)
+        self.assertEqual(report['action'], 'allow', report)
+        with patch.object(added_assets, '_read_package', side_effect=AssertionError('Conversion during export')):
+            texture.verify_review(selection, report['dependency_check'])
+            source.with_suffix('.uptnl').write_bytes(b'new sidecar')
+            with self.assertRaises(ValueError):
+                texture.verify_review(selection, report['dependency_check'])
+
+    def test_new_added_material_cannot_be_approved_inside_publication(self):
+        review = self.plan()
+        with patch.object(private.jobs, 'begin_publication', lambda *_: self.added_material(parent=MI)), \
+                self.assertRaises(ValueError):
+            private.create(review)
+        self.assertFalse(self.owner.exists())
+        self.assertFalse((self.project / (review['target'] + '.asset.json')).exists())
+
     def test_a_warm_index_cannot_choose_a_destination_already_claimed_by_a_new_patch(self):
         target = self.plan()['target']
         _utoc(self.paks/'late_P.utoc', [(20, target, ())], identity=17)
