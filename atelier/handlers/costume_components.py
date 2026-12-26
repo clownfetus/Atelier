@@ -636,6 +636,7 @@ class _Stock:
 def stock_evidence(skin_id, forms) -> Components:
     """Trace requested installed components without consulting project files or preview substitutions."""
     from atelier.handlers.meshstudio import stock_slot_layout
+    forms = tuple(forms or ())
     if (not isinstance(skin_id, str) or not re.fullmatch('[0-9]{7}', skin_id)
             or not forms or any(form not in _TABLES for form in forms)):
         raise ValueError('Choose a costume and an installed form.')
@@ -697,8 +698,11 @@ def _material_change(path):
 
 
 def _same_slot(binding, slots):
-    matches = [row for row in slots if row.get('game_rel') == binding.material
-               or row.get('slot_index') == binding.slot_index]
+    # Reject aliases before checking exact spelling. A second occurrence
+    # can have another index in the preview and still name the same asset.
+    matches = [row for row in slots if row.get('slot_index') == binding.slot_index
+               or (row.get('slot_name') or '').casefold() == binding.slot.casefold()
+               or (row.get('game_rel') or '').replace('\\', '/').casefold() == binding.material.casefold()]
     if len(matches) != 1:
         return False
     row = matches[0]
@@ -747,10 +751,12 @@ def project_issues(skin_id, bindings, *, stock: Snapshot | None = None) -> tuple
     issues = []
     meshes, materials, layouts = {}, {}, {}
     recovery = 'Review the project changes or choose a single form.'
+    jobs.checkpoint()
+    bindings = tuple(bindings)
+    if not bindings:
+        return (Issue('project_unverified', skin_id, 'No installed material slots were selected.', recovery),)
     if stock is not None:
         from atelier import asset_evidence
-        jobs.checkpoint()
-        bindings = tuple(bindings)
         if (not isinstance(stock, Snapshot) or stock.skin_id != skin_id or stock.outcome != 'complete'
                 or stock.generation != asset_evidence.generation()
                 or any(row.form not in stock.forms or not any(row is item for item in stock.bindings)
@@ -787,7 +793,11 @@ def project_issues(skin_id, bindings, *, stock: Snapshot | None = None) -> tuple
                 layouts[key] = (meshvisibility.hidden_sections(mesh),
                                 tuple(meshstudio.material_bindings(skin_id, [record], **kwargs)))
             hidden, slots = layouts[key]
-            if any(row.get('slot_index') == binding.slot_index for row in hidden):
+            if any(type(row.get('slot_index')) is not int or row['slot_index'] < 0
+                   or not isinstance(row.get('slot_name'), str) or not row['slot_name'].strip() for row in hidden):
+                issues.append(Issue('project_visibility', mesh, 'The saved section visibility is unreadable.',
+                                    'Review hidden sections and reopen the original model.'))
+            elif any(row.get('slot_index') == binding.slot_index for row in hidden):
                 issues.append(Issue('project_hidden', mesh, f'{binding.slot} is hidden or its visibility is stale.',
                                     'Show this section and reopen the model.'))
             elif not _same_slot(binding, slots):

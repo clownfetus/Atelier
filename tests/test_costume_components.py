@@ -467,6 +467,11 @@ class StockEvidence(unittest.TestCase):
         self.assertTrue(all(issue.code.startswith('slot_') for issue in result.issues))
         self.assertTrue(all(issue.reason and issue.recovery for issue in result.issues))
 
+    def test_form_selection_is_consumed_once_and_an_empty_selection_is_not_a_result(self):
+        with self.assertRaises(ValueError):
+            self.read(iter(()))
+        self.assertEqual(self.read(iter(('gameplay',))), self.read(('gameplay',)))
+
     def test_windows_batches_only_the_named_winner_with_metadata_and_no_game_sweep(self):
         for ext in ('utoc', 'ucas'):
             Path(config.PAKS, 'global.' + ext).touch()
@@ -831,6 +836,28 @@ class StockEvidence(unittest.TestCase):
             self.assertEqual(costumes.project_issues('1046100', (right,)), ())
             self.assertTrue(costumes.project_issues('1046100', (left,)))
         self.assertEqual(left.confidence, 'verified')
+
+    def test_empty_stock_selection_and_malformed_visibility_cannot_clear_a_project_check(self):
+        stock, (left, right) = self.project_snapshot()
+        with self.subTest(selection='empty'):
+            self.assertTrue(costumes.project_issues(stock.skin_id, (), stock=stock))
+        for hidden in ([{'slot_index': '0', 'slot_name': left.slot}], [{}], [{'slot_index': -1}],
+                       [{'slot_index': 1, 'slot_name': ''}]):
+            with self.subTest(hidden=hidden):
+                project_meta.set_asset_opts(config.get_import_root(), BODY, {'hidden_sections': hidden})
+                self.assertTrue(costumes.project_issues(stock.skin_id, (left,), stock=stock))
+                self.assertFalse(costumes.project_issues(stock.skin_id, (right,), stock=stock))
+
+    def test_a_second_preview_slot_cannot_alias_the_selected_name_or_material(self):
+        left, _ = self.selection()
+        rows = self.preview[BODY]
+        for name, material in ((left.slot.swapcase(), self.paint), ('MI_Other', self.first.upper()),
+                               ('MI_Other', self.first.replace('/', '\\'))):
+            with self.subTest(name=name, material=material):
+                rows[1:] = [{**rows[0], 'slot_index': 1, 'slot_name': name, 'game_rel': material}]
+                self.assertTrue(costumes.project_issues('1046100', (left,)))
+        rows[1:] = [{**rows[0], 'slot_index': 1, 'slot_name': 'MI_Other', 'game_rel': self.paint}]
+        self.assertFalse(costumes.project_issues('1046100', (left,)))
 
     def test_selected_project_mesh_cannot_be_replaced_grafted_or_added(self):
         left, right = self.selection()
