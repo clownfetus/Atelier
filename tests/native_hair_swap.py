@@ -109,7 +109,27 @@ def main():
 def compare_geometry(original, donor, cooked, selected, record, fit):
     """Match every reopened section to its original or selected donor geometry."""
     from atelier.handlers import hair_swap as hair, hair_strands
+    from scipy.spatial import cKDTree
 
+    original = hair._fit_receiver(original, donor)
+    assert bool(original.hair_layers) == ('hair_layers' in record)
+    if original.hair_layers:
+        assert record['hair_layers'] == [list(row) for row in original.hair_layers]
+        assert record['strand_fit'] == 3 and not record['strand_slot'] and 'hair-1' in selected
+        slots = [original.roles[1][0], original.strands[0]]
+        names = hair.mesh.material_fnames(original.model.materials)
+        assert fit['validation']['layer_slots'] == [[i, names[i]] for i in slots]
+        changed = {slots[0]}
+        links = {names[slots[0]]: donor.roles[1][1]}
+        if 'strands' in selected:
+            changed.add(slots[1])
+            links[names[slots[1]]] = donor.strands[1]
+        if 'outline' in selected:
+            links[record['rim_slot']] = donor.rim[1]
+        assert record['bindings'] == links
+        for index, mat in enumerate(original.model.materials):
+            if index not in changed:
+                assert cooked.materials[index]['pkg_idx'] == mat['pkg_idx']
     assert cooked.bones == original.model.bones
     assert len(cooked.lods) == len(original.model.lods)
     for i, lod in enumerate(cooked.lods):
@@ -122,7 +142,6 @@ def compare_geometry(original, donor, cooked, selected, record, fit):
         extra = {}
         next_section = len(target_parts)
         if original.scalp_masks or donor.scalp_masks:
-            from scipy.spatial import cKDTree
             slot = original.roles[1][0]
             index = original.levels[i].index(slot)
             anchor = target_parts[index]
@@ -169,7 +188,9 @@ def compare_geometry(original, donor, cooked, selected, record, fit):
                 elif mask.any():
                     extra[old_idx] = hair_strands.portion(face, ~mask)
                 mat = (original.rim if outline else original.strands)[0]
-                assert cooked.materials[mat]['pkg_idx'] == original.model.materials[mat]['pkg_idx']
+                # A reused slot can be bound on higher LODs even if a lower LOD has no strands.
+                if not (original.hair_layers and key == 'strands' and key in selected):
+                    assert cooked.materials[mat]['pkg_idx'] == original.model.materials[mat]['pkg_idx']
             if detail:
                 index = next_section if added else old_idx
                 extra[index] = detail
@@ -202,6 +223,23 @@ def compare_geometry(original, donor, cooked, selected, record, fit):
                 else:
                     np.testing.assert_array_equal(part[field], source[field])
             assert part['seams'] == source['seams']
+            if original.hair_layers:
+                assert part['mat'] == (target_parts[j]['mat'] if j < len(target_parts) else len(original.model.materials))
+            if original.hair_layers and (j in replacements or j >= len(target_parts)):
+                # Reused layers borrow only their original section's full skin rows. A new
+                # outline borrows from the fitted cut (whose rows are checked independently).
+                cut = parts[original.levels[i].index(slots[0])]
+                anchor = target_parts[j] if j in replacements else cut
+                distance, nearest = cKDTree(anchor['positions']).query(part['positions'])
+                if j >= len(target_parts) or j == original.detail_index(i):
+                    assert np.median(distance) <= 4 and np.max(distance) <= 15
+                    if j in replacements:
+                        near = cKDTree(cut['positions']).query(part['positions'])[0]
+                        assert np.median(near) <= 4 and np.max(near) <= 15
+                else:
+                    assert np.median(distance) <= 8 and np.max(distance) <= 40
+                for field in ('global_idx', 'weight'):
+                    np.testing.assert_array_equal(part[field], anchor[field][nearest])
             if j >= len(target_parts):
                 continue
             assert part['bonemap'] == target_parts[j]['bonemap']
