@@ -720,7 +720,8 @@ class CatalogueTests(unittest.TestCase):
               patch.object(index, "warm_views"), patch.object(index, "_progress"),
               patch("io_lib.parse_toc"), patch("io_lib.parse_dir_index", return_value=paths),
               patch("atelier.storage.atomic_json") as save):
-            save.side_effect = lambda *_: self.assertEqual(texture_history.retired(), {OLD: [(OWNER, "BaseColor")]})
+            save.side_effect = lambda *_, cls=None: self.assertEqual(
+                texture_history.retired(), {OLD: [(OWNER, "BaseColor")]})
             index.ensure_index()
             save.assert_called_once()
 

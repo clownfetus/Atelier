@@ -4,7 +4,7 @@ The .usmap describes serialisation. The old game path and its owner come from
 the mounted reader. Keep these observations outside the disposable preview
 cache so even a failed re-index cannot erase the last good evidence.
 """
-from contextlib import closing
+from contextlib import closing, contextmanager
 from functools import lru_cache
 import gzip
 import json
@@ -12,7 +12,8 @@ from pathlib import Path
 import sqlite3
 import sys
 
-from atelier import config
+from atelier import config, jobs
+from atelier.inflight import key_lock
 
 MOUNT = "Marvel/Content/Marvel/"
 CATALOGUE = Path(__file__).with_name("texture_bindings.json.gz")
@@ -91,8 +92,28 @@ def _path():
     return Path(config.DATA_ROOT, "_state", "texture-history.sqlite3")
 
 
+_comparison = 0
+
+
+class _StaleHistory(Exception):
+    """Roll back a superseded transaction without caching it as a success."""
+
+
+def _stock_epoch():
+    from atelier import asset_evidence
+    return asset_evidence._epoch
+
+
+@contextmanager
+def _transaction(path, epoch):
+    with closing(sqlite3.connect(path, timeout=0.5)) as db, db:
+        yield db
+        jobs.checkpoint()
+        if epoch != _stock_epoch():
+            raise _StaleHistory
+
+
 def observe(asset, data):
-    from atelier import index
     if not asset.startswith(MOUNT + "Characters/") or not asset.rsplit("/", 1)[-1].startswith("MI_"):
         return
     classes = data.get("texture_classes") or {}
@@ -100,8 +121,13 @@ def observe(asset, data):
                   if slot and classes.get(slot) == "Texture2D" and path.rsplit("/", 1)[-1].startswith("T_"))
     if not slots:
         return
+    from atelier import index
     try:
+        # A cold lookup can itself call compare() with the index lock held.
+        # Finish all index work before taking the database writer lock.
+        epoch = _stock_epoch()
         lookup = index.index_lookup()
+        comparison = _comparison
 
         def mounted(name):
             entry = lookup.get(name.lower() + ".uasset")
@@ -112,16 +138,21 @@ def observe(asset, data):
             return
         rows = tuple((value, owner, slot) for slot, value in slots if mounted(value))
         if rows:
-            _remember(_path(), rows)
+            path = _path()
+            with key_lock("texture-history", path):
+                if comparison == _comparison and epoch == _stock_epoch():
+                    _remember(path, rows, epoch)
+    except _StaleHistory:
+        return
     except (OSError, sqlite3.Error) as error:
         # Previewing an asset must still work if the history is read-only.
         print(f"  [warn] Could not record texture history. {error}", file=sys.stderr)
 
 
 @lru_cache(maxsize=8192)
-def _remember(path, rows):
+def _remember(path, rows, epoch):
     path.parent.mkdir(parents=True, exist_ok=True)
-    with closing(sqlite3.connect(path, timeout=0.5)) as db, db:
+    with _transaction(path, epoch) as db:
         db.execute("""CREATE TABLE IF NOT EXISTS bindings (
             texture TEXT, material TEXT, slot TEXT, retired INTEGER DEFAULT 0,
             PRIMARY KEY (texture, material, slot)) WITHOUT ROWID""")
@@ -131,17 +162,25 @@ def _remember(path, rows):
 
 def compare(current):
     """Compare the last confirmed game paths before publishing a new clean index."""
-    # A returning package must be observed again in its original material
-    # and slot. The mere presence of its name cannot restore an old binding.
-    _remember.cache_clear()
+    global _comparison
     path = _path()
-    if not current or not path.is_file():
-        return
     try:
-        with closing(sqlite3.connect(path, timeout=0.5)) as db, db:
-            old = db.execute("SELECT DISTINCT texture FROM bindings WHERE retired = 0")
-            missing = [(name,) for name, in old if name.lower() + ".uasset" not in current]
-            db.executemany("UPDATE bindings SET retired = 1 WHERE texture = ?", missing)
+        epoch = _stock_epoch()
+        with key_lock("texture-history", path):
+            if epoch != _stock_epoch():
+                return
+            # Only a fresh observation of the original slot can restore a
+            # returning package. Retire queued observations and cache hits.
+            _comparison += 1
+            _remember.cache_clear()
+            if not current or not path.is_file():
+                return
+            with _transaction(path, epoch) as db:
+                old = db.execute("SELECT DISTINCT texture FROM bindings WHERE retired = 0")
+                missing = [(name,) for name, in old if name.lower() + ".uasset" not in current]
+                db.executemany("UPDATE bindings SET retired = 1 WHERE texture = ?", missing)
+    except _StaleHistory:
+        return
     except (OSError, sqlite3.Error) as error:
         print(f"  [warn] Could not compare texture history. {error}", file=sys.stderr)
 
