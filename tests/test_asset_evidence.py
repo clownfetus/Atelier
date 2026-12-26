@@ -1,5 +1,6 @@
 """Small real IoStore directories and NoExportInfo package-store headers."""
 import atexit
+from dataclasses import replace
 from hashlib import sha256
 import json
 import os
@@ -7,6 +8,7 @@ from pathlib import Path
 import struct
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -16,7 +18,7 @@ atexit.register(_DATA.cleanup)
 os.environ['ATELIER_DATA_DIR'] = _DATA.name
 Path(_DATA.name, 'mr_config.json').write_text(json.dumps({'paks': _DATA.name}), encoding='utf-8')
 
-from atelier import asset_evidence, config, index, material_owners as owners
+from atelier import asset_evidence, config, index, jobs, material_owners as owners, storage
 from atelier.asset_records import Binding, Components, Issue
 
 
@@ -123,6 +125,23 @@ class PackageRanges(unittest.TestCase):
                         good[:44]+bytes(4)+good[48:], good[:4]+bytes(4)+good[8:]):
             with self.subTest(blob=damaged), self.assertRaises(ValueError):
                 owners._reverse(damaged, 7, [1, 2])
+
+    def test_no_unclaimed_import_or_shader_ranges(self):
+        # Count/offset changes must not turn an importer into a clean absence.
+        for view in (32, 40):
+            for zero_offset in (False, True):
+                blob = bytearray(_header({5: (2,)}))
+                struct.pack_into('<I', blob, view, 0)
+                if zero_offset:
+                    struct.pack_into('<I', blob, view+4, 0)
+                with self.subTest(view=view, cleared=zero_offset), self.assertRaises(ValueError):
+                    owners._reverse(blob, 7, [5])
+
+    def test_unclaimed_trailing_import_bytes_without_any_active_view(self):
+        blob = bytearray(_header({5: (2,)}))
+        blob[32:48] = bytes(16)
+        with self.assertRaises(ValueError):
+            owners._imports(blob, 7, [5], [struct.pack('<Q', 2)])
 
 
 class Stock(unittest.TestCase):
@@ -348,6 +367,141 @@ class Stock(unittest.TestCase):
         with patch.object(owners, '_header', wraps=owners._header) as header:
             self.assertEqual(self.reader.references('../outside', gen).outcome, 'unverified')
             self.assertEqual(header.call_count, 0)
+
+    def test_erasing_an_import_count_does_not_prove_exclusive_use(self):
+        other = self.root/'other.utoc'
+        _utoc(other, [(12, _OTHER+'2', (2,))], identity=15)
+        payload = other.with_suffix('.ucas')
+        data = bytearray(payload.read_bytes())
+        struct.pack_into('<II', data, len(b'other:12') + 32, 0, 0)
+        payload.write_bytes(data)
+        result = self.reader.references(_MAT, self.reader.generation())
+        self.assertEqual(result.outcome, 'partial')
+        with self.assertRaises(ValueError):
+            owners.verify(_MAT, _MESH)
+
+    def test_standalone_owner_gate_rechecks_same_stamp_addition_and_removal(self):
+        other = self.root/'other.utoc'
+        _utoc(other, [(12, _OTHER+'2', (7,))], identity=15)
+        payload = other.with_suffix('.ucas')
+        original = payload.stat()
+        self.assertTrue(owners.verify(_MAT, _MESH))
+        for pid in (2, 7):
+            data = bytearray(payload.read_bytes())
+            struct.pack_into('<Q', data, len(b'other:12') + 48, pid)
+            payload.write_bytes(data)
+            os.utime(payload, ns=(original.st_atime_ns, original.st_mtime_ns))
+            self.assertEqual(payload.stat().st_mtime_ns, original.st_mtime_ns)
+            if pid == 2:
+                with self.assertRaises(ValueError):
+                    owners.verify(_MAT, _MESH)
+            else:
+                self.assertTrue(owners.verify(_MAT, _MESH))
+
+    def _interrupted_publish(self, kind, after_manifest):
+        event = threading.Event()
+        original = storage.atomic_json
+        gen = self.reader.generation()
+
+        def interrupted(path, *args, **kwargs):
+            original(path, *args, **kwargs)
+            if 'asset-evidence' in Path(path).parts and (Path(path).name == 'manifest.json') == after_manifest:
+                if kind == 'cancelled':
+                    event.set()
+                else:
+                    self.path.with_suffix('.pak').write_bytes(b'patch')
+
+        with patch.object(storage, 'atomic_json', interrupted), jobs.cancellation_scope(event), patch(
+                'atelier.handlers.costume_components.stock_evidence', return_value=_components(), create=True):
+            if kind == 'cancelled':
+                with self.assertRaises(jobs.Cancelled):
+                    self.reader.snapshot('1001001', ('gameplay',), generation=gen)
+            else:
+                result = self.reader.snapshot('1001001', ('gameplay',), generation=gen)
+                self.assertEqual(result.outcome, 'stale')
+        folder = Path(config._CACHE)/'asset-evidence'/'v1'/gen
+        self.assertFalse(any(f.name != 'manifest.json' for f in folder.rglob('*.json')))
+
+    def test_cancelled_after_manifest_before_snapshot(self):
+        self._interrupted_publish('cancelled', True)
+
+    def test_cancelled_after_snapshot_write(self):
+        self._interrupted_publish('cancelled', False)
+
+    def test_changed_after_manifest_before_snapshot(self):
+        self._interrupted_publish('stale', True)
+
+    def test_changed_after_snapshot_write(self):
+        self._interrupted_publish('stale', False)
+
+    def test_missing_verified_material_cannot_survive_as_verified(self):
+        _utoc(self.path, [row for row in _ROWS if row[1] != _MAT])
+        with patch('atelier.handlers.costume_components.stock_evidence',
+                   return_value=_components(), create=True):
+            result = self.reader.snapshot('1001001', ('gameplay',), generation=self.reader.generation())
+            self.assertNotEqual(result.bindings[0].confidence, 'verified')
+            self.assertEqual(result.outcome, 'partial')
+            self.assertFalse(self.reader.revalidate(result))
+
+    def test_unreadable_sibling_does_not_hide_an_independent_verified_slot(self):
+        good, = _components().bindings
+        absent = _ROOT+'Materials/Missing'
+        sibling = replace(good, slot_index=1, slot='Other', material=absent, default=absent)
+        with patch('atelier.handlers.costume_components.stock_evidence',
+                   return_value=Components((good, sibling), dependencies=(_TABLE,)), create=True):
+            result = self.reader.snapshot('1001001', ('gameplay',), generation=self.reader.generation())
+            self.assertEqual(result.outcome, 'complete')
+            self.assertEqual([b.confidence for b in result.bindings], ['verified', 'unknown'])
+            self.assertIn(absent, {i.path for i in result.issues})
+            self.assertNotEqual(next(r.outcome for r in result.references if r.path == absent), 'complete')
+
+    def test_unknown_change_time_rechecks_reverse_inputs_before_reuse(self):
+        def weak_stamp(path, stat):
+            return stat.st_size, stat.st_mtime_ns, None
+
+        other = self.root/'other.utoc'
+        _utoc(other, [(12, _OTHER+'2', (7,))], identity=15)
+        payload = other.with_suffix('.ucas')
+        original = payload.stat()
+        with patch.object(index, 'file_stamp', weak_stamp), patch(
+                'atelier.handlers.costume_components.stock_evidence', return_value=_components(), create=True):
+            gen = self.reader.generation()
+            old = self.reader.snapshot('1001001', ('gameplay',), generation=gen)
+            self.assertTrue(self.reader.revalidate(old))
+            data = bytearray(payload.read_bytes())
+            struct.pack_into('<Q', data, len(b'other:12') + 48, 2)
+            payload.write_bytes(data)
+            os.utime(payload, ns=(original.st_atime_ns, original.st_mtime_ns))
+            with self.assertRaises(ValueError):
+                owners.verify(_MAT, _MESH)
+            self.assertFalse(self.reader.revalidate(old))
+            updated = self.reader.snapshot('1001001', ('gameplay',), generation=gen)
+            self.assertEqual(len(next(r.importers for r in updated.references if r.path == _MAT)), 2)
+
+    def test_transitive_shader_users_are_lazy_but_their_source_bytes_stay_pinned(self):
+        dependency = 'Shaders/Functions/Blend'
+        rows = [*_ROWS[:-1], (7, _MASTER, (8,)), (8, dependency, ())]
+        _utoc(self.path, rows)
+        gen = self.reader.generation()
+        with patch('atelier.handlers.costume_components.stock_evidence',
+                   return_value=_components(), create=True):
+            result = self.reader.snapshot('1001001', ('gameplay',), generation=gen)
+        self.assertIn(dependency, {a.path for a in result.assets})
+        self.assertEqual({r.path for r in result.references}, {_MESH, _MAT, _BASE, _ACTOR, _TABLE, _MASTER})
+        self.assertEqual(self.reader.references(dependency, gen).importers, (_MASTER,))
+
+    def test_large_scope_reuses_checked_memory_without_reextracting(self):
+        with patch.object(self.reader, '_MAX_RECORD', 1024), patch(
+                'atelier.handlers.costume_components.stock_evidence',
+                return_value=_components(), create=True) as reader:
+            gen = self.reader.generation()
+            first = self.reader.snapshot('1001001', ('gameplay',), generation=gen)
+            for _ in range(20):
+                self.assertEqual(self.reader.snapshot('1001001', ('gameplay',), generation=gen), first)
+            self.assertEqual(reader.call_count, 1)
+            self.reader.invalidate()
+            self.assertEqual(self.reader.snapshot('1001001', ('gameplay',), generation=gen), first)
+            self.assertEqual(reader.call_count, 2)
 
 
 if __name__ == '__main__':

@@ -1,4 +1,5 @@
 import os, re, sys, json, hashlib, threading
+from functools import cache
 from atelier.config import PAKS, _CACHE, dir_glob  # sets MR_TOOLS env var before io_lib reads it
 import io_lib
 
@@ -151,6 +152,44 @@ def _index_utocs():
     return sorted(utocs, key=lambda p: (os.path.basename(p).lower().endswith("_p.utoc"), os.path.basename(p).lower()))
 
 
+@cache
+def _windows_basic_info():
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    class FileBasicInfo(ctypes.Structure):
+        _fields_ = [('created', ctypes.c_int64), ('accessed', ctypes.c_int64),
+                    ('written', ctypes.c_int64), ('changed', ctypes.c_int64),
+                    ('attributes', wintypes.DWORD)]
+
+    read = ctypes.WinDLL('kernel32').GetFileInformationByHandleEx
+    read.argtypes = (wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD)
+    read.restype = wintypes.BOOL
+
+    def identity(path):
+        # On Windows st_ctime has historically meant creation time. Ask
+        # for ChangeTime on the same handle as the file ID instead.
+        info = FileBasicInfo()
+        with open(path, 'rb', buffering=0) as stream:
+            stat = os.fstat(stream.fileno())
+            handle = msvcrt.get_osfhandle(stream.fileno())
+            if read(handle, 0, ctypes.byref(info), ctypes.sizeof(info)) and info.changed and stat.st_ino:
+                return stat.st_dev, stat.st_ino, info.changed
+        return None
+
+    return identity
+
+
+def file_stamp(path, stat):
+    """Portable public stamp plus a machine-local identity for reuse decisions."""
+    if os.name == 'nt':
+        identity = _windows_basic_info()(path)
+    else:
+        identity = (stat.st_dev, stat.st_ino, stat.st_ctime_ns) if stat.st_ino else None
+    return stat.st_size, stat.st_mtime_ns, identity
+
+
 def stock_signature():
     """Ordered index inputs plus every sibling the native stock provider can read.
 
@@ -165,8 +204,7 @@ def stock_signature():
             if (ext not in ('.utoc', '.ucas', '.pak') or stem in _MODLOADER_STEMS
                     or not entry.is_file()):
                 continue
-            st = entry.stat()
-            files.append((entry.name, st.st_size, st.st_mtime_ns, st.st_ctime_ns))
+            files.append((entry.name, *file_stamp(entry.path, entry.stat())))
     return ordered, tuple(sorted(files))
 
 

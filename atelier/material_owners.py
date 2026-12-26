@@ -56,8 +56,15 @@ def _ranges(blob, identity, exports):
     starts = start + 8*active + views[active, 1]
     ends = starts + np.where(active % 2, 20, 8)*views[active, 0]
     order = np.argsort(starts)
-    if len(active) and (starts[order[0]] < start + 16*count or ends[order[-1]] > end
-                        or np.any(ends[order[:-1]] > starts[order[1:]])):
+    # In NoExportInfo the variable arrays fill the entire payload following
+    # the entries. A shortened or zeroed count can leave an orphaned import.
+    # A gap is just as unsafe as an overlap, including at either boundary.
+    first = start + 16*count
+    if not len(active):
+        if first != end:
+            raise ValueError(_UNKNOWN)
+    elif (starts[order[0]] != first or ends[order[-1]] != end
+          or np.any(ends[order[:-1]] != starts[order[1:]])):
         raise ValueError(_UNKNOWN)
     imports = active % 2 == 0
     active, starts, ends = active[imports]//2, starts[imports], ends[imports]
@@ -343,8 +350,15 @@ def stock(stamp):
         lookup = index.index_lookup()
         with _lock:
             epoch = _epoch
-            if _cached and _cached[0] == stamp and _cached[1].lookup is lookup:
-                return _cached[1]
+            cached = _cached[1] if _cached and _cached[0] == stamp and _cached[1].lookup is lookup else None
+        # Filesystems without a change counter need an exact check before
+        # reuse. Avoid holding the invalidation lock while reading the files.
+        if cached and (all(row[3] is not None for row in stamp[2]) or cached.unchanged()):
+            with _lock:
+                if epoch != _epoch:
+                    raise ValueError(_UNKNOWN)
+                return cached
+        with _lock:
             _cached = None
         store = _Store(lookup)
         paths = stamp[1]

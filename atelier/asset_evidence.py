@@ -5,7 +5,7 @@ an actor wears. Only the component reader can supply the latter. No project
 document or assertion from a client contributes to a stock record.
 """
 from collections import OrderedDict, defaultdict
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from functools import lru_cache
 from hashlib import sha256
 import json
@@ -33,10 +33,12 @@ _TOOLS = ('AtelierNative/AtelierNative.exe', 'AtelierNative/AtelierNative.dll',
 _JSON = dict(ensure_ascii=False, sort_keys=True, allow_nan=False, separators=(',', ':'))
 _MAX_PATHS = 2048
 _MAX_RECORD = 8 << 20
+_MEMORY_BUDGET = 32 << 20
 _READ_ERRORS = (OSError, ValueError, LookupError, RuntimeError, OverflowError, struct.error)
 _lock = threading.Lock()
 _epoch = 0
 _trusted = OrderedDict()
+_recent = OrderedDict()
 
 
 def _digest(data):
@@ -94,9 +96,8 @@ def _manifest(stamp, *, fresh=False):
         if not path.is_file():
             inputs[name] = None
             continue
-        st = path.stat()
-        signature = st.st_size, st.st_mtime_ns, st.st_ctime_ns
-        value = _file_hash(path) if fresh else _input_hash(path, signature)
+        signature = index.file_stamp(path, path.stat())
+        value = _file_hash(path) if fresh or signature[2] is None else _input_hash(path, signature)
         inputs[name] = (*signature[:2], value)
         if name == 'tools.json':
             versions = _versions(path, value)
@@ -126,6 +127,7 @@ def invalidate() -> None:
     with _lock:
         _epoch += 1
         _trusted.clear()
+        _recent.clear()
         _input_hash.cache_clear()
         material_owners.invalidate()
 
@@ -188,8 +190,13 @@ def _reference(store, path, gen):
     return References(path, gen, tuple(sorted(names)), 'partial' if issues else 'complete', issues)
 
 
-def _current(gen, epoch):
-    return generation() == gen and epoch == _epoch
+def _current(gen, epoch, stamp=None):
+    jobs.checkpoint()
+    try:
+        now = material_owners.installation()
+        return (stamp is None or stamp == now) and _digest(_manifest(now)) == gen and epoch == _epoch
+    except _READ_ERRORS:
+        return stamp is None and epoch == _epoch and gen == _digest((_SCHEMA, _REVISION, 'unavailable'))
 
 
 def references_many(paths, generation) -> dict[str, References]:
@@ -214,7 +221,7 @@ def references_many(paths, generation) -> dict[str, References]:
         result = {r.path: r for r in _batch(store, paths, generation)}
     except _READ_ERRORS:
         return failure('unavailable' if _current(generation, epoch) else 'stale')
-    return result if _current(generation, epoch) else failure('stale')
+    return result if _current(generation, epoch, stamp) else failure('stale')
 
 
 def references(asset, generation) -> References:
@@ -240,10 +247,15 @@ def _dependencies(store, components):
     the exact decoded object and parameter links before offering an action.
     """
     roots = set(components.dependencies)
-    pending = set()
+    materials = set()
     for row in components.bindings:
         roots.update((row.actor, row.mesh))
-        pending.update(p for p in (row.material, row.default) if p)
+        materials.update(p for p in (row.material, row.default) if p)
+    pending = set(materials)
+    # Record all dependency bytes, but enumerate users only for component
+    # sources, materials and immediate material inputs. The thousands of users
+    # of a transitive shader function are available separately via references().
+    requested = roots | materials
     seen = set()
     issues = set()
     while pending:
@@ -265,6 +277,8 @@ def _dependencies(store, components):
         for key in imports:
             try:
                 target, _ = store.name(int(key))
+                if path in materials:
+                    requested.add(target)
                 if target not in seen:
                     pending.add(target)
             except LookupError as error:
@@ -272,7 +286,7 @@ def _dependencies(store, components):
     paths = roots | seen
     if len(paths) > _MAX_PATHS:
         raise ValueError('limit')
-    return sorted(paths), sorted(issues, key=lambda i: (i.path, i.code))
+    return sorted(paths), sorted(requested), sorted(issues, key=lambda i: (i.path, i.code))
 
 
 def _read_assets(store, paths):
@@ -328,10 +342,10 @@ def _collect(skin_id, forms, gen, store):
     with tempfile.TemporaryDirectory(prefix='atelier-stock-') as scratch, config.project_context(scratch):
         components = costume_components.stock_evidence(skin_id, forms)
     jobs.checkpoint()
-    paths, issues = _dependencies(store, components)
+    paths, requested, issues = _dependencies(store, components)
     assets, unreadable = _read_assets(store, paths)
     issues.extend(unreadable)
-    refs = tuple(_batch(store, paths, gen))
+    refs = tuple(_batch(store, requested, gen))
     # A local slot limitation cannot hide unrelated observed occurrences.
     # Missing form/actor evidence or a partial package store affects the
     # entire scan. Each path still needs its own checked asset and references.
@@ -347,10 +361,23 @@ def _collect(skin_id, forms, gen, store):
     per_slot.update(i.path for i in components.issues if i.code.startswith(local))
     required = set(components.dependencies) - per_slot
     required.update(b.actor for b in components.bindings)
-    if required.difference(a.path for a in assets):
+    available = {a.path for a in assets}
+    if required - available:
+        incomplete = True
+    # A verified occurrence is contradicted if its exact export could not
+    # be read. Keep unrelated occurrences, but do not silently lose the last
+    # verified binding of a requested form. Ownership is a separate predicate.
+    bindings = []
+    contradicted = set()
+    for row in components.bindings:
+        if row.confidence == 'verified' and {row.actor, row.mesh, row.material, row.default} - available:
+            contradicted.add(row.form)
+            row = replace(row, confidence='unknown')
+        bindings.append(row)
+    if contradicted - {b.form for b in bindings if b.confidence == 'verified'}:
         incomplete = True
     issues.extend(components.issues)
-    return Snapshot(gen, skin_id, forms, tuple(components.bindings), assets, refs,
+    return Snapshot(gen, skin_id, forms, tuple(bindings), assets, refs,
                     'partial' if incomplete else 'complete', tuple(dict.fromkeys(issues)))
 
 
@@ -390,20 +417,39 @@ def _decode(data):
                     tuple(map(references, data['references'])), data['outcome'], problems(data['issues']))
 
 
+def _cache_key(path, stamp, store=None):
+    if all(row[3] is not None for row in stamp[2]):
+        return path, stamp
+    # The fallback owner check may have rebuilt a changed store with the
+    # same coarse timestamps. Bind the scope to its actual reverse inputs.
+    store = store or material_owners.stock(stamp)
+    return path, stamp, tuple((toc, header) for _, toc, _, header in store.sources)
+
+
 def _cached(path, stamp):
     # Authenticate against the in-process receipt, never a hash supplied by
     # the cache itself. A new process must establish its own stock evidence.
+    key = _cache_key(path, stamp)
     with _lock:
-        receipt = _trusted.get((path, stamp))
-    if not receipt:
+        receipt = _trusted.get(key)
+        recent = _recent.get(key)
+        if recent:
+            _recent.move_to_end(key)
+    if not receipt and not recent:
         return None
     try:
-        if not _contained(path) or path.stat().st_size > _MAX_RECORD or not _valid_manifest(path.parent):
+        if not _contained(path) or not _valid_manifest(path.parent):
+            return None
+        if not receipt:
+            return recent[0]
+        if path.stat().st_size > _MAX_RECORD:
             return None
         with path.open('rb') as stream:
             raw = stream.read(_MAX_RECORD+1)
         if sha256(raw).digest() != receipt:
             return None
+        if recent:
+            return recent[0]
         record = json.loads(raw)
         if record['schema'] == _SCHEMA and record['snapshot']['generation'] == path.parent.name:
             return _decode(record['snapshot'])
@@ -425,7 +471,7 @@ def _owned(path):
         return False
 
 
-def _expire(root, keep):
+def _expire(root, keep, reserved):
     """Bound only records in our digest-named, manifest-identified cache."""
     files = []
     for folder in root.iterdir():
@@ -434,11 +480,11 @@ def _expire(root, keep):
         if not _valid_manifest(folder):
             continue
         for f in folder.iterdir():
-            if re.fullmatch(r'[0-9a-f]{64}\.json', f.name) and _contained(f) and f.is_file():
+            if f != keep and re.fullmatch(r'[0-9a-f]{64}\.json', f.name) and _contained(f) and f.is_file():
                 st = f.stat()
-                files.append((f == keep, st.st_mtime_ns, f, st.st_size))
-    total = 0
-    for i, (_, _, path, size) in enumerate(sorted(files, reverse=True)):
+                files.append((st.st_mtime_ns, f, st.st_size))
+    total = reserved
+    for i, (_, path, size) in enumerate(sorted(files, reverse=True), 1):
         total += size
         if (i >= 64 or total > 32 << 20) and _owned(path):
             path.unlink(missing_ok=True)
@@ -447,29 +493,51 @@ def _expire(root, keep):
                 path.parent.rmdir()
 
 
-def _publish(path, stamp, manifest, result, epoch):
+def _publish(path, stamp, manifest, result, epoch, store):
     record = dict(schema=_SCHEMA, snapshot=asdict(result))
     raw = json.dumps(record, **_JSON).encode()
-    if len(raw) > _MAX_RECORD:
+    if len(raw) > _MEMORY_BUDGET:
         return
     marker = path.parent/'manifest.json'
+    staged = None
     try:
         if not _contained(path) or not _contained(marker):
             return
+        if not _valid_manifest(path.parent):
+            storage.atomic_json(marker, manifest, **_JSON)
+        jobs.checkpoint()
+        if len(raw) <= _MAX_RECORD:
+            with tempfile.NamedTemporaryFile(dir=path.parent, prefix='.stock-', delete=False) as f:
+                staged = Path(f.name)
+            storage.atomic_json(staged, record, **_JSON)
+            jobs.checkpoint()
+        # No reader can see a new complete record before both the source and
+        # cancellation checks after staging. Old valid entries stay intact.
         with _lock:
-            jobs.checkpoint()
-            if epoch != _epoch:
+            if staged:
+                _expire(path.parent.parent, path, len(raw))
+            if not _current(result.generation, epoch, stamp):
                 return
-            if not _valid_manifest(path.parent):
-                storage.atomic_json(marker, manifest, **_JSON)
-            storage.atomic_json(path, record, **_JSON)
             jobs.checkpoint()
-            _trusted[path, stamp] = sha256(raw).digest()
-            while len(_trusted) > 64:
-                _trusted.popitem(last=False)
-            _expire(path.parent.parent, path)
+            key = _cache_key(path, stamp, store)
+            if staged:
+                os.replace(staged, path)
+                _trusted[key] = sha256(raw).digest()
+                while len(_trusted) > 64:
+                    _trusted.popitem(last=False)
+            else:
+                _trusted.pop(key, None)
+            # Immutable records which exceed the disk cap still get a bounded
+            # in-process hit. Never force a fresh extraction on every request.
+            _recent[key] = result, len(raw)
+            _recent.move_to_end(key)
+            while len(_recent) > 4 or sum(size for _, size in _recent.values()) > _MEMORY_BUDGET:
+                _recent.popitem(last=False)
     except (OSError, RuntimeError):
-        pass  # A read-only cache cannot invalidate a fresh, in-memory proof.
+        pass  # The read stays usable, but no receipt can authorise publication.
+    finally:
+        if staged:
+            staged.unlink(missing_ok=True)
 
 
 def snapshot(skin_id, forms, *, generation) -> Snapshot:
@@ -496,23 +564,19 @@ def snapshot(skin_id, forms, *, generation) -> Snapshot:
                 return failure('stale')
             hit = _cached(path, stamp)
             if hit is not None:
-                return hit if _current(generation, epoch) else failure('stale')
+                return hit if _current(generation, epoch, stamp) else failure('stale')
             store = material_owners.stock(stamp)
             result = _collect(skin_id, forms, generation, store)
             jobs.checkpoint()
-            if not _current(generation, epoch):
+            if not _current(generation, epoch, stamp):
                 return failure('stale')
             if result.outcome == 'complete' and not any(i.code == 'bytes' for i in result.issues):
-                _publish(path, stamp, manifest, result, epoch)
-            return result if _current(generation, epoch) else failure('stale')
+                _publish(path, stamp, manifest, result, epoch, store)
+            return result if _current(generation, epoch, stamp) else failure('stale')
         except _READ_ERRORS as error:
             if not _current(generation, epoch) or str(error) == 'stale':
                 return failure('stale')
             return failure('limit' if str(error) == 'limit' else 'unavailable')
-
-
-def _matches_current(record):
-    return snapshot(record.skin_id, record.forms, generation=record.generation) == record
 
 
 def revalidate(snapshot: Snapshot) -> bool:
@@ -522,14 +586,19 @@ def revalidate(snapshot: Snapshot) -> bool:
     epoch = _epoch
     gen = snapshot.generation
     try:
-        if not _current(gen, epoch) or not _matches_current(snapshot):
-            return False
         stamp = material_owners.installation()
+        # Never rebuild and silently bless an old review on a new private
+        # identity, even when all portable size and mtime stamps match.
+        if _digest(_manifest(stamp)) != gen:
+            return False
+        path = _scope(gen, snapshot.skin_id, snapshot.forms)
+        if _cached(path, stamp) != snapshot:
+            return False
         store = material_owners.stock(stamp)
         if store.unchanged() and _digest(_manifest(stamp, fresh=True)) == gen:
             assets, errors = _read_assets(store, [a.path for a in snapshot.assets])
             if not errors and assets == snapshot.assets:
-                return _current(gen, epoch)
+                return _current(gen, epoch, stamp)
     except _READ_ERRORS:
         pass
     invalidate()
