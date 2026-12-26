@@ -92,6 +92,26 @@ class MaterialOriginal(unittest.TestCase):
         self.stack.close()
         self.temp.cleanup()
 
+    def test_indexed_document_retains_exact_export_and_rejects_changed_source(self):
+        self.write_json(self.cache / (self.game_rel + ".json"), material(.1))
+        stock = material(.192344789)
+        stock["Imports"].append({"ObjectName": "MaterialInstanceConstant"})
+        stock["Exports"][0].update(ObjectName="MI_Body", OuterIndex=0, ClassIndex=-3)
+        args = self.game_rel, "Fixture.utoc", "Marvel/Content/Marvel/"
+        with patch.object(M, "_indexed_material_source", return_value=("exact.uasset", (1,))), \
+                patch.object(M, "_extract_indexed_material", return_value=str(self.work)), \
+                patch("atelier.added_assets._read_package", return_value=stock), \
+                patch.object(M, "_material_container_stamp", side_effect=((1,), (1,), (2,), (1,))):
+            self.assertEqual(M.read_indexed_material_document(*args), stock)
+            self.assertEqual(M.read_indexed_material_parameters(*args)[0][0]["rgba"][0], .192344789)
+            with self.assertRaisesRegex(ValueError, "changed"):
+                M.read_indexed_material_document(*args)
+            stock["Exports"].insert(0, {"ObjectName": "SomethingElse"})
+            with self.assertRaisesRegex(ValueError, "first export"):
+                M.read_indexed_material_document(*args)
+        with self.assertRaises(ValueError):
+            M.read_indexed_material_document(self.game_rel, "../Fixture.utoc", args[-1])
+
     def test_indexed_retoc_staging_stays_link_free_if_the_worker_stops(self):
         import io_lib
         from atelier import hostos

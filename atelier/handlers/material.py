@@ -477,18 +477,26 @@ def _extract_indexed_material(source, raw_path, game_rel, mount, temporary):
                      'Check the pinned native tools and matching source files.')
 
 
-def read_indexed_material_parameters(game_rel, container, mount):
-    """Read only authored parameters from the indexed cooked material instance."""
+def _indexed_material(game_rel, container, mount):
+    """Decode exactly one indexed package, bypassing project and viewport caches."""
     from atelier.added_assets import _read_package
     from atelier.tools import tex_semaphore
 
+    validate_game_rel(game_rel)
+    if (len(validate_game_rel(container)) != 1 or not container.lower().endswith(".utoc")
+            or "\\" in game_rel):
+        raise ValueError("Choose an exact indexed material and container.")
     source = (Path(PAKS) / container).absolute()
     os.makedirs(CACHE_3DVIEW, exist_ok=True)
-    with tex_semaphore, tempfile.TemporaryDirectory(prefix='.indexed-material-', dir=CACHE_3DVIEW) as directory:
+    with jobs.cancellable_lock(tex_semaphore), tempfile.TemporaryDirectory(
+            prefix='.indexed-material-', dir=CACHE_3DVIEW) as directory:
         temporary = Path(directory)
         raw_path, stamp = _indexed_material_source(source, game_rel, mount)
+        jobs.checkpoint()
         base = _extract_indexed_material(source, raw_path, game_rel, mount, temporary)
+        jobs.checkpoint()
         document = _read_package(base, temporary / 'json')
+        jobs.checkpoint()
         try:
             unchanged = _material_container_stamp(source) == stamp
         except OSError:
@@ -500,8 +508,22 @@ def read_indexed_material_parameters(game_rel, container, mount):
         export = _material_export(document, game_rel)
     except ValueError as error:
         raise ValueError("The indexed package does not contain the requested MaterialInstanceConstant.") from error
-    selected = _require_decoded({"Exports": [export]}, game_rel)
-    return _mat_params(selected, precision=None)
+    _require_decoded({"Exports": [export]}, game_rel)
+    return document, export
+
+
+def read_indexed_material_document(game_rel, container, mount):
+    """Return the full document only if the editor addresses the selected export."""
+    document, export = _indexed_material(game_rel, container, mount)
+    if export is not document["Exports"][0]:
+        raise ValueError("The first export is not the selected material.")
+    return document
+
+
+def read_indexed_material_parameters(game_rel, container, mount):
+    """Read only authored parameters from the indexed cooked material instance."""
+    _, export = _indexed_material(game_rel, container, mount)
+    return _mat_params({"Exports": [export]}, precision=None)
 
 
 def _material_path(game_rel, *, allow_base=False):
