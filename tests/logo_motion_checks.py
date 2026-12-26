@@ -99,25 +99,42 @@ def run_logo_motion_checks(page, context, url, report, checks):
         errors = []
         tab.on('pageerror', lambda error: errors.append(str(error)))
         tab.add_init_script("""(() => {
-          window.__activeRaf = 0;
           const origRaf = window.requestAnimationFrame.bind(window);
           const origCaf = window.cancelAnimationFrame.bind(window);
           const ids = new Set();
+          let cancelled;
           window.requestAnimationFrame = cb => {
-            const id = origRaf(ts => { ids.delete(id); window.__activeRaf = ids.size; cb(ts); });
-            ids.add(id); window.__activeRaf = ids.size; return id;
+            const id = origRaf(ts => { ids.delete(id); cb.call(window, ts); });
+            ids.add(id);
+            return id;
           };
-          window.cancelAnimationFrame = id => { ids.delete(id); window.__activeRaf = ids.size; origCaf(id); };
+          window.cancelAnimationFrame = id => {
+            if (ids.delete(id)) cancelled = id;
+            origCaf(id);
+          };
+          window.__cutActiveBoot = async (attr, val) => {
+            // Library can queue a one-frame breadcrumb scroll during startup.
+            // Wait only before the cut, while the launch canvas is still live.
+            const stage = document.getElementById('atelier-boot-stage');
+            const root = document.documentElement;
+            for (let n = 0; ids.size !== 1 && n < 12; n++) await new Promise(origRaf);
+            if (!stage?.isConnected || stage.dataset.bootMode !== 'launch' ||
+                stage.hasAttribute('data-boot-dissolving') || !root.hasAttribute('data-boot-active') ||
+                ids.size !== 1) throw Error('Expected one live boot frame before switching display settings');
+            const [pending] = ids;
+            let done = 0;
+            window.addEventListener('atelier:boot-done', () => done++);
+            root.dataset[attr] = val;
+            await Promise.resolve();
+            return {gone: !document.getElementById('atelier-boot-stage') && !root.hasAttribute('data-boot-active'),
+                    raf: ids.size, cancelled: cancelled === pending, done};
+          };
         })();""")
         try:
             tab.goto(url)
             tab.wait_for_selector(BOOT)
-            result = tab.evaluate("""async ([attr, val]) => {
-              document.documentElement.dataset[attr] = val;
-              await Promise.resolve();
-              return {gone: document.getElementById('atelier-boot-stage') === null, raf: window.__activeRaf};
-            }""", [cut_attr, cut_val])
-            assert result == {'gone': True, 'raf': 0}, (cut_attr, cut_val, result)
+            result = tab.evaluate("([attr, val]) => __cutActiveBoot(attr, val)", [cut_attr, cut_val])
+            assert result == {'gone': True, 'raf': 0, 'cancelled': True, 'done': 1}, (cut_attr, cut_val, result)
             assert not errors, errors
         finally:
             tab.close()
