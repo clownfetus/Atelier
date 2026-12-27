@@ -346,6 +346,103 @@ class BlenderPort(unittest.TestCase):
         self.assertEqual(result['bad']['status'],'failed')
         self.assertEqual(Image.open(result['good']['path']).getpixel((0,0)),(255,0,0))
 
+    def test_blender_copies_start_unticked_in_tray_and_profiles(self):
+        from atelier import project_meta, release_kit
+        from atelier.web.browse import all_imported
+        project = config.get_import_root()
+        matcap = 'Environment/MaterialLibrary/Textures/Matcap/T_Matcap_002'
+        cube = 'Environment/Common/LightingRes/X20_Hdri/T_Common_CubeCity'
+        body = 'Characters/1054/1054504/Textures/T_1054504_Body_D'
+        existing = 'Characters/Common/Textures/T_AlreadyPainted'
+        unrelated = 'Textures/T_Excluded'
+        cache = str(self.root/'cache')
+        for gr in (matcap, cube, body, existing, unrelated):
+            path = Path(config.project_base(gr, project if gr in (existing, unrelated) else cache)+'.png')
+            path.parent.mkdir(parents=True, exist_ok=True)
+            Image.new('RGB', (32, 32), 'red').save(path)
+        dds = bytearray(148)
+        dds[:4] = b'DDS '
+        dds[84:88] = b'DX10'
+        struct.pack_into('<5I', dds, 128, 10, 3, 4, 1, 0)
+        Path(config.project_base(cube, cache)+'.dds').write_bytes(dds)
+        project_meta.set_deselected(project, [unrelated])
+        project_meta.save_profile(project, 'Model', [unrelated], paths_at_save=[existing, unrelated])
+        def selected():
+            return {row['game_rel'] for row in all_imported() if row['selected']}
+        with patch.object(meshmat, 'CACHE_3DVIEW', cache):
+            files = meshmat.extract_textures_to_project([matcap, cube, body, existing])
+            self.assertEqual(selected(), {existing})
+            self.assertEqual(len(all_imported()), 5)
+            self.assertEqual(files[existing]['status'], 'existing')
+            self.assertTrue(files[cube]['readonly'])
+            self.assertEqual(Path(config.project_base(cube)+'.dds').read_bytes(), dds)
+            profiles = project_meta.get_profiles(project)
+            self.assertEqual(profiles['Model']['paths_at_save'], sorted([existing, unrelated]))
+            self.assertEqual(release_kit.compare_profiles(profiles, all_imported(), 'Look')['variants'][0]['items'],
+                             [existing])
+            # A deliberate selection survives another mesh using the same images.
+            project_meta.set_deselected(project, [unrelated, matcap, cube])
+            meshmat.extract_textures_to_project([matcap, cube, body, existing])
+            self.assertEqual(selected(), {existing, body})
+
+    def test_blender_copies_follow_the_project_folder_spelling(self):
+        from atelier import project_meta
+        from atelier.web.browse import all_imported
+        project = config.get_import_root()
+        Path(project, 'environment').mkdir(parents=True)
+        gr = 'Environment/Textures/T_Image'
+        cache = str(self.root/'cache')
+        png = Path(config.project_base(gr, cache)+'.png')
+        png.parent.mkdir(parents=True)
+        Image.new('RGB', (32, 32), 'red').save(png)
+        project_meta.save_profile(project, 'Body', [])
+        with patch.object(meshmat, 'CACHE_3DVIEW', cache):
+            meshmat.extract_textures_to_project([gr])
+        row, = all_imported()
+        self.assertFalse(row['selected'])
+        self.assertEqual(project_meta.get_profiles(project)['Body']['deselected'], [row['game_rel']])
+
+    def test_blender_write_failure_rolls_back_images_and_reports_the_problem_before_launch(self):
+        from atelier import project_meta, storage
+        project = config.get_import_root()
+        project_meta.save_profile(project, 'Body', ['T_Old'])
+        before = project_meta.load(project)
+        cache = str(self.root/'cache')
+        maps = {'A': 'Environment/Textures/T_A', 'B': 'Environment/Textures/T_B'}
+        for gr in maps.values():
+            png = Path(config.project_base(gr, cache)+'.png')
+            png.parent.mkdir(parents=True, exist_ok=True)
+            Image.new('RGB', (32, 32), 'red').save(png)
+        write = storage._atomic_bytes
+        def fail_second(path, payload):
+            if path.endswith('T_B.png'):
+                raise OSError('disk full')
+            write(path, payload)
+        model = types.SimpleNamespace(lods=[{}], materials=[{'slot_name': 'Suit'}])
+        with patch.object(meshmat, 'CACHE_3DVIEW', cache), \
+             patch.object(meshmat, 'resolve_mesh_materials', return_value=[{'slot':'Suit', 'mi':self.child}]), \
+             patch.object(meshmat, 'material_snapshot', return_value={'textures':maps}), \
+             patch.object(storage, '_atomic_bytes', side_effect=fail_second), \
+             patch.object(meshedit._survey, 'probe', return_value={'status':'ok', 'warnings':[]}), \
+             patch.object(meshedit._survey, 'verdict_text', return_value='Ready'), \
+             patch.object(mesh, 'Mesh', return_value=model), patch.object(mesh, 'export_glb') as export, \
+             patch.object(meshedit, '_run_blender', return_value='') as launch:
+            with self.assertRaisesRegex(RuntimeError, 'Blender textures.*disk full'):
+                meshedit.extract_blend('Meshes/SK_Body', base_path='source', blend_path=str(self.root/'test.blend'))
+        launch.assert_not_called()
+        export.assert_not_called()
+        self.assertFalse(list(Path(project).rglob('*.png')))
+        self.assertEqual(project_meta.load(project), before)
+
+    def test_delayed_tray_save_only_changes_the_rows_seen_by_the_user(self):
+        from atelier import project_meta
+        project = config.get_import_root()
+        Path(project).mkdir(exist_ok=True)
+        Path(project, 'T_NewBlenderCopy.png').write_bytes(b'fixture')
+        project_meta.set_deselected(project, ['T_NewBlenderCopy', 'T_Existing'])
+        project_meta.set_deselected(project, ['T_Other'], selected=['T_Existing'])
+        self.assertEqual(project_meta.get_deselected(project), {'T_NewBlenderCopy', 'T_Other'})
+
     def test_a_texture_the_game_ships_at_4x4_is_not_a_failed_recovery(self):
         # The game's T_Common_N is a genuine 4x4 flat normal. A failed mip recovery decodes to the
         # same 4x4 tail, but far below the size its header declares.

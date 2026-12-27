@@ -42,7 +42,7 @@ class JobRoutesTest(unittest.TestCase):
                 return {ok:true, json:async()=>structuredClone(data)};
             };
         }""")
-        for script in ('preferences.js', 'motion/timing.js', 'job-tools.js', 'repatcher.js', 'export-review.js', 'import-dialog.js', 'dialog.js'):
+        for script in ('preferences.js', 'motion/timing.js', 'job-tools.js', 'repatcher.js', 'review-tables.js', 'export-review.js', 'costume-textures.js', 'import-dialog.js', 'dialog.js'):
             page.add_script_tag(path=GUI / script)
         page.evaluate("document.dispatchEvent(new Event('DOMContentLoaded'))")
         self.check = page.locator('#repatch-batch')

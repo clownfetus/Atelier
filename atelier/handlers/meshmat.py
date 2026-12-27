@@ -26,7 +26,8 @@ import tempfile
 from pathlib import Path
 from atelier import jobs
 
-from atelier.config import CACHE_3DVIEW, USMAP, WORK_IMPORT_ROOT, get_import_root, project_base, project_base_legacy
+from atelier.config import (CACHE_3DVIEW, USMAP, WORK_IMPORT_ROOT, get_import_root,
+                            project_base, project_base_legacy, project_game_rel)
 from atelier.tools import uat
 
 # Texture parameter name -> the PBR role the Blender wiring understands. Matched case-insensitively
@@ -347,6 +348,10 @@ def _sha1(path):
     return h.hexdigest()
 
 
+class BlenderTextureWriteError(RuntimeError):
+    """The project could not accept the new images and their export selections."""
+
+
 def extract_textures_to_project(tex_game_rels, root=None):
     """Make every texture available as an editable file in the active project.
 
@@ -357,7 +362,8 @@ def extract_textures_to_project(tex_game_rels, root=None):
     from atelier.handlers.texture import decode_to_png, ensure_work_base
     from atelier.handlers.hdr_texture import project_info as hdr_project_info
     root = root or get_import_root()
-    project_root=get_import_root()
+    project_root = get_import_root()
+    in_project = os.path.normcase(os.path.realpath(root)) == os.path.normcase(os.path.realpath(project_root))
     grs = sorted(set(g for g in tex_game_rels if g))
     result = {}
 
@@ -375,13 +381,14 @@ def extract_textures_to_project(tex_game_rels, root=None):
             # declares that size. The source is only looked up for a tiny image.
             return _degenerate(png) and not _declared_small(png, work_base())
 
-        if os.path.normcase(os.path.realpath(root)) != os.path.normcase(os.path.realpath(project_root)):
+        if not in_project:
             for src in (project_base(gr,project_root)+'.png', project_base_legacy(gr,project_root)+'.png'):
                 if os.path.isfile(src):
                     os.makedirs(os.path.dirname(dst),exist_ok=True);shutil.copy2(src,dst+'.png')
                     hdr = hdr_project_info(src[:-4])
                     if hdr: shutil.copy2(src[:-4]+'.dds', dst+'.dds')
                     return gr, {'path':dst+'.png','status':'existing','readonly':bool(hdr)}
+        refreshed = False
         for cand, ro in ((dst + ".png", False), (project_base_legacy(gr, root) + ".png", False),
                          (dst + ".dds", True), (project_base_legacy(gr, root) + ".dds", True)):
             if os.path.exists(cand):
@@ -390,6 +397,7 @@ def extract_textures_to_project(tex_game_rels, root=None):
                 # through and re-decode, reporting the refresh.
                 if cand.endswith(".png") and husk(cand):
                     print(f"[meshmat] refreshing unusable {os.path.basename(cand)}", file=sys.stderr)
+                    refreshed = cand == dst + ".png"
                     break
                 return gr, {"path": cand, "status": "existing", "readonly": ro or bool(hdr_project_info(cand[:-4]))}
         # Decode into the viewport cache. For 2D textures copy only the PNG so a DDS
@@ -424,18 +432,25 @@ def extract_textures_to_project(tex_game_rels, root=None):
                 return gr,{**hdr_record,'path':dst+extension}
             return gr, {"path": None, "status": "failed", "readonly": False}
         os.makedirs(os.path.dirname(dst), exist_ok=True)
-        refreshed = os.path.exists(dst + ".png")
-        if hdr_project_info(cache_base):
+        hdr = bool(hdr_project_info(cache_base))
+        record = {'path': dst + '.png', 'status': 'refreshed' if refreshed else 'extracted', 'readonly': hdr}
+        if hdr:
+            record['note'] = 'HDR cubemap preserved; this image is a tone-mapped preview.'
+        if in_project and not refreshed:
+            # Defer publication until the new tray and profile selections can
+            # travel with the images. A worker error cannot leave a ticked PNG.
+            record['_sources'] = {'.png': png}
+            if hdr:
+                record['_sources']['.dds'] = cache_base + '.dds'
+        elif hdr:
             # Keep the six-face HDR payload beside its preview; only the preview
             # is used as a named Blender input. It is never a paintable HDR source.
             from atelier.storage import publish_project_files, _digest
             publish_project_files(root, [{'path': gr+ext, 'before': _digest(dst+ext) if os.path.isfile(dst+ext) else None,
                                           'source': cache_base+ext} for ext in ('.dds', '.png')])
-            return gr, {'path':dst+'.png','status':'extracted','readonly':True,
-                        'note':'HDR cubemap preserved; this image is a tone-mapped preview.'}
-        shutil.copyfile(png, dst + ".png")
-        return gr, {"path": dst + ".png", "status": "refreshed" if refreshed else "extracted",
-                    "readonly": False}
+        else:
+            shutil.copyfile(png, dst + ".png")
+        return gr, record
 
     def safe_one(gr):
         from atelier import jobs
@@ -470,6 +485,19 @@ def extract_textures_to_project(tex_game_rels, root=None):
             for future in futures:
                 gr, rec = future.result()
                 result[gr] = rec
+        # Match the path spelling the tray discovers on disk. Windows can
+        # reuse an existing folder with different capitalisation.
+        copies = {project_game_rel(os.path.realpath(rec['path']), root): rec.pop('_sources')
+                  for rec in result.values() if '_sources' in rec}
+        if copies:
+            from atelier.project_meta import publish_blender_textures
+            jobs.checkpoint()
+            try:
+                publish_blender_textures(root, copies)
+            except (OSError, ValueError, RuntimeError) as error:
+                raise BlenderTextureWriteError(
+                    f'Could not save the Blender textures. Check the project folder and free space, then retry. {error}'
+                ) from error
     return result
 
 

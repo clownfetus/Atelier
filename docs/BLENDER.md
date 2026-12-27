@@ -80,9 +80,12 @@ Set the Blender executable under **Menu → Settings → Paths & keys**, then ri
 `.blend` to use them when building the mod. **Open in Blender** reopens the
 saved project file.
 Choose **Menu → Settings → Behaviour & motion → Add model textures to the project when
-opening in Blender** before extracting. With the switch on (the default), linked
-project textures can be painted and included in the mod. Save painted images in
-Blender with **Image → Save All Images** as well as saving the `.blend`. With the
+opening in Blender** before extracting. With the switch on (the default), Atelier
+links the images to the project for painting. New texture copies start unticked
+in the **Mod tray** and in existing selection profiles. Existing project textures
+keep their current selection. To include your paint, save the `.blend`, choose
+**Image → Save All Images** in Blender and tick the edited textures in Atelier.
+For a mesh-only edit, leave the new textures unticked. With the
 switch off, textures are packed into the `.blend`; newly decoded images do not
 become project texture edits. Existing painted project files are preserved.
 Portable scenes and live send pack their images independently of this switch.

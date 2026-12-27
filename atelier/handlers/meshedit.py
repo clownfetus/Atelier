@@ -169,8 +169,8 @@ def extract_blend(game_rel, base_path=None, blend_path=None, force=False, with_m
 
     # Resolve the mesh's materials to their textures and stage those into the project, so the
     # .blend opens with the character's real surfaces wired up and painting them in Blender edits
-    # the very files the texture pipeline ships. Never fatal: a mesh whose materials can't be
-    # resolved is still perfectly editable as geometry.
+    # the very files the texture pipeline ships. Unresolved materials permit geometry-only
+    # editing, but a failed project write must reach the caller before replacing the scene.
     manifest_path, manifest = blend_path + ".mat.json", None
     if with_materials:
         try:
@@ -183,6 +183,8 @@ def extract_blend(game_rel, base_path=None, blend_path=None, force=False, with_m
             manifest['pack_images']=pack_images
             with open(manifest_path, "w", encoding="utf-8") as fh:
                 json.dump(manifest, fh, indent=1)
+        except _meshmat.BlenderTextureWriteError:
+            raise
         except Exception as e:
             print(f"[meshedit] material/texture staging skipped: {e}", file=sys.stderr, flush=True)
             manifest = None

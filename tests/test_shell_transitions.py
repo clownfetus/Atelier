@@ -183,7 +183,9 @@ class ShellTransitionsTest(unittest.TestCase):
         page = self.page
         page.set_content('<button id="install-btn">Export</button>')
         self.load_script('tray-filters.js')
+        self.load_script('review-tables.js')
         self.load_script('export-review.js')
+        self.load_script('costume-textures.js')
         page.evaluate('''() => {
             window.atelierProject = () => 'Costume';
             window.atelierFetch = () => new Promise(resolve => {

@@ -1476,7 +1476,7 @@ async function meshBlendExtract(game_rel, name, force = false) {
   const project = _activeProjectName;
   if (!(await _checkBlenderReady()) || project !== _activeProjectName) return;
   const projectTextures = _store.get('atelier.blenderProjectTextures') !== '0';
-  if (projectTextures && !force && !(await _confirmAction('Extracting "' + name + '" will add its textures to this project for painting in Blender. You can turn this off in Settings → Behaviour & motion.\n\nContinue?', 'Edit in Blender?', 'Extract', 'default')))
+  if (projectTextures && !force && !(await _confirmAction('Extracting "' + name + '" adds its textures to this project for painting in Blender. New textures start unticked in the Mod tray. You can turn off texture copies in Settings → Behaviour & motion.\n\nContinue?', 'Edit in Blender?', 'Extract', 'default')))
     return;
 
   const progress = toastSpinner('Preparing ' + name + ' for Blender…');
@@ -1517,7 +1517,7 @@ async function meshBlendExtract(game_rel, name, force = false) {
     progress.resolve(force ? name + ' sent for inspection only. This mesh cannot be rebuilt.'
       : name + ' · Blender open requested · ' + m + ' material' + (m === 1 ? '' : 's') + ', ' + n + ' texture' + (n === 1 ? '' : 's'),
       force ? 'warning' : 'info', 6000);
-    toast(projectTextures ? "Save painted textures in Blender with Image → Save. Saving the .blend alone isn't enough."
+    toast(projectTextures ? "Save painted textures in Blender with Image → Save, then tick them in the Mod tray to export them."
       : 'Textures are packed in the Blender file. Only the model was added to your project.', 'info', 12000);
     (res.warnings || []).slice(0, 4).forEach(w => toast(w, 'warning', 9000));
   } catch (error) {
@@ -4452,10 +4452,10 @@ function saveSelection() {
   const project = _activeProjectName;
   const previous = _selectionSaves.get(project);
   clearTimeout(previous?.timer);
-  const deselected = Object.values(sidebarData)
-    .filter(i => !i.selected && i.game_rel)
-    .map(i => i.game_rel);
-  const pending = {deselected, before:previous?.promise || previous?.before, promise:null, timer:null};
+  const items = Object.values(sidebarData).filter(i => i.game_rel);
+  const deselected = items.filter(i => !i.selected).map(i => i.game_rel);
+  const selected = items.filter(i => i.selected).map(i => i.game_rel);
+  const pending = {deselected, selected, before:previous?.promise || previous?.before, promise:null, timer:null};
   _selectionSaves.set(project, pending);
   pending.timer = setTimeout(() => _persistSelection(project, pending).catch(() => {}), 400);
 }
@@ -4467,7 +4467,7 @@ function _persistSelection(project, pending) {
     const result = await api("/api/project/asset_selection", {
       project,
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({deselected:pending.deselected}),
+      body: JSON.stringify({deselected:pending.deselected, selected:pending.selected}),
     });
     if (!result.ok) throw Error('Could not save your build selection. Try again before changing the project.');
   });
@@ -5121,9 +5121,10 @@ async function removeAllEdits() {
   }
 }
 
-window.applySelectionProfile = function applySelectionProfile(name, entry) {
+window.applySelectionProfile = function applySelectionProfile(name, entry, assets = Object.values(sidebarData)) {
   const desel = new Set(entry?.deselected || []);
-  for (const item of Object.values(sidebarData)) {
+  for (const item of assets) {
+    if (sidebarData[item.token] !== item) continue;
     item.selected = !desel.has(item.game_rel);
   }
   const input = document.getElementById("mod-name-input");

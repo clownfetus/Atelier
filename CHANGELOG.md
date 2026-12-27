@@ -5,6 +5,9 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+- **Edit in Blender** now leaves newly copied textures unticked in the Mod tray and existing selection profiles. Save and tick the textures you paint to include them in the mod. Existing project selections stay as they were.
+- **Review mod** flags selected textures in shared folders and Environment. Check the paths for changes that could affect other costumes or conflict with another mod.
+
 ## 1.2.28 — 2026-12-25
 
 This patch is mostly about making Atelier feel more cohesive. The animations now follow what you're actually working on, without getting in the way of editing.

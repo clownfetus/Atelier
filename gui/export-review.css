@@ -148,8 +148,12 @@ body:has(.export-review-overlay.active) #toast-area [data-review-feedback] { dis
 }
 .export-review-warning strong { color: var(--status-warning-text); font-size: 15px; }
 .export-review-warning p { color: var(--text); line-height: 1.5; overflow-wrap: anywhere; white-space: pre-line; }
-#export-review-links { grid-template-columns: minmax(0, 1fr); }
-#export-review-links code { font-family: var(--studio-mono); }
+#export-review-links, .export-shared-textures { grid-template-columns: minmax(0, 1fr); }
+#export-review-links code, .export-shared-textures code { font-family: var(--studio-mono); }
+.export-shared-textures > ul {
+  margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere;
+  font-size: var(--studio-text-detail); color: var(--text);
+}
 #export-review-confirm[hidden] { display: none; }
 .export-review-output { display: grid; gap: 4px; }
 .export-review-output p { color: var(--text); font: var(--studio-type-label); font-weight: 600; }

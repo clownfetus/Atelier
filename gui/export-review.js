@@ -1008,6 +1008,7 @@
       batch?.remove();
       body.querySelector('#export-review-batch-note')?.remove();
       body.querySelector('#export-review-profiles')?.remove();
+      body.querySelector('#export-review-profile-shared')?.remove();
       return;
     }
     const label = `Build all profiles (${profileCount})`;
@@ -1129,6 +1130,8 @@
     if (offer) formatChoice(offer);
     if (swapper) { renderSkinSwapper(offer, note); return; }
     if (snapshot.missingLinks?.length) linkedTextureWarning(snapshot.missingLinks);
+    const shared = window.AtelierReviewTables.textureNotice(snapshot.included);
+    if (shared) body.append(shared);
     const types = new Set(snapshot.included.map(item => item.file_type));
     const n = snapshot.included.length;
     const singular = {mesh:'mesh', texture:'texture', material:'material', curve:'curve',
@@ -1169,6 +1172,7 @@
       current.retry = () => callbacks.confirm(reviewed); current.retry();
     }, !links.length && !!snapshot.included.length);
     build.id = 'export-review-confirm';
+    if (shared) build.setAttribute('aria-describedby', shared.id);
     build.disabled = !snapshot.included.length || !!links.length;
     build.hidden = !!links.length;
     const scope = el('p', n ? destinationSummary(snapshot) : 'Include an edit to export this mod.', 'export-review-action-scope');

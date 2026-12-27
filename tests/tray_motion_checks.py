@@ -288,7 +288,8 @@ def run_single_toggle_checks(context, url, report, checks):
         }""")
         assert result == dict(detached=0, stable=True, checked='false', dock=False, signals=1, moved=1, replay=False), result
         tab.wait_for_function('_selectionSaves.size === 0')
-        assert writes == [{'deselected': [items[2]['game_rel']]}], writes
+        assert len(writes) == 1 and writes[0]['deselected'] == [items[2]['game_rel']], writes
+        assert sorted(writes[0]['selected']) == sorted(item['game_rel'] for item in items if item['token'] != 'c')
         tab.locator('#tray-search').fill('Trim')
         expect(tab.locator('#sidebar-list .sb-item')).to_have_count(1)
         hidden = tab.locator('#tray-hidden-included')
@@ -303,7 +304,8 @@ def run_single_toggle_checks(context, url, report, checks):
         expect(hidden).to_have_text('393 included · 392 hidden by tray filters')
         expect(tab.locator('#sel-count')).to_have_text('393 of 394 included')
         tab.wait_for_function('_selectionSaves.size === 0')
-        assert writes[-1] == {'deselected': [items[1]['game_rel']]}, writes
+        assert writes[-1]['deselected'] == [items[1]['game_rel']], writes
+        assert sorted(writes[-1]['selected']) == sorted(item['game_rel'] for item in items if item['token'] != 'b')
         checks.append('Toggling one of 394 edits keeps every tray row and focus, syncs the dock once and saves the exact excluded paths')
 
 
@@ -401,7 +403,7 @@ def run_included_reveal_checks(context, url, report, checks):
         expect(rows).to_have_count(3)
         expect(tab.locator('#search-input')).to_have_value('Absent')
         tab.wait_for_function('_selectionSaves.size === 0')
-        assert writes[-1] == {'deselected': [item['game_rel'] for item in items]}, writes
+        assert writes[-1] == {'deselected': [item['game_rel'] for item in items], 'selected': []}, writes
         items.clear()
         tab.evaluate('loadSidebar()')
         expect(tab.locator('#tray-visibility')).to_be_hidden()
