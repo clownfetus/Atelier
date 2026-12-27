@@ -75,6 +75,25 @@ class AppImprovementsTest(unittest.TestCase):
         self.assertTrue(deleted['ok'])
         self.assertEqual(deleted['profiles'], {})
 
+    def test_tray_and_profile_snapshots_cannot_enable_unseen_blender_copies(self):
+        new = 'Environment/MaterialLibrary/Textures/Matcap/T_Matcap_002'
+        body = 'Textures/T_Body'
+        image = self.root/(new+'.png')
+        image.parent.mkdir(parents=True)
+        image.write_bytes(b'fixture')
+        R._project_meta.set_deselected(self.root, [new, body, 'Textures/T_Deleted'])
+        snapshot = {'deselected': [], 'selected': [body]}
+        saved = call('/api/project/asset_selection', snapshot, method='POST')
+        self.assertTrue(saved['ok'])
+        self.assertEqual(R._project_meta.get_deselected(self.root), {new})
+        profiles = call('/api/project/profiles', dict(snapshot, name='Body'), method='POST')
+        self.assertEqual(profiles['profiles']['Body']['deselected'], [new])
+        snapshot['selected'].append(new)
+        call('/api/project/asset_selection', snapshot, method='POST')
+        self.assertFalse(R._project_meta.get_deselected(self.root))
+        profiles = call('/api/project/profiles', dict(snapshot, name='Both'), method='POST')
+        self.assertEqual(profiles['profiles']['Both']['deselected'], [])
+
     def test_compare_profiles_keeps_paths_and_history_separate_from_selection(self):
         paths = ['A/Textures/T_Same_D', 'B/Textures/T_Same_D', 'C/Textures/T_Boots_D']
         for path in paths[:2]:

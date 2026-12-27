@@ -28,11 +28,40 @@
     }};
   }
 
-  function profileGrid(host, data) {
-    const variants = data.variants.map(v => ({
-      ...v, included: new Set(v.items), bundled: new Set(v.bundled),
-      added: v.added && new Set(v.added),
-    }));
+  function sharedTexture(item) {
+    return item.file_type === 'texture' && item.game_rel &&
+      (/^Environment\//i.test(item.game_rel) || window.AtelierCostumeTextures.isShared('/' + item.game_rel));
+  }
+
+  function textureNotice(items, variants) {
+    const paths = items.filter(sharedTexture).map(item => item.game_rel);
+    const rows = [];
+    for (const path of new Set(paths)) {
+      const profiles = variants?.filter(v => v.included.has(path)).map(v => v.profile);
+      if (profiles && !profiles.length) continue;
+      const row = el('li');
+      row.append(el('code', path));
+      if (profiles) row.append(el('div', 'Profiles · ' + profiles.join(', ')));
+      rows.push(row);
+    }
+    if (!rows.length) return null;
+    const notice = el('section', undefined, 'export-review-warning export-shared-textures');
+    notice.id = variants ? 'export-review-profile-shared' : 'export-review-shared';
+    const title = el('strong', variants ? 'Shared textures in saved profiles' : 'Shared textures');
+    title.id = notice.id + '-heading';
+    notice.setAttribute('aria-labelledby', title.id);
+    notice.append(title, el('p', 'Other costumes or scenes that use these textures may also change. Two mods that replace the same texture can conflict.'));
+    const list = el('ul');
+    list.append(...rows);
+    if (rows.length > 1) {
+      const details = el('details', undefined, 'export-review-list');
+      details.append(el('summary', 'Check texture paths · ' + rows.length), list);
+      notice.append(details);
+    } else notice.append(list);
+    return notice;
+  }
+
+  function profileGrid(host, data, variants) {
     const headings = variants.map(v => {
       const name = el('div', v.profile);
       name.append(el('small', v.skipped_reason ? 'Empty · skipped' : v.mod_stem + '.zip'));
@@ -69,12 +98,17 @@
     const details = el('details', undefined, 'review-table');
     details.id = 'export-review-profiles';
     const host = el('div');
-    details.append(el('summary', 'Compare profile contents'), host);
-    let version = 0, timer;
+    const summary = el('summary', 'Compare profile contents');
+    details.append(summary, host);
+    const items = [...review.snapshot.included, ...review.snapshot.excluded];
+    let version = 0, timer, notice;
     function refresh(delay = 0) {
       clearTimeout(timer);
       const request = ++version;
       batch.disabled = true;
+      notice?.remove();
+      batch.removeAttribute('aria-describedby');
+      summary.textContent = 'Compare profile contents';
       const status = el('p', 'Reading saved profiles…');
       status.setAttribute('role', 'status');
       host.replaceChildren(status);
@@ -84,15 +118,29 @@
           const data = await review.callbacks.compareProfiles(review.snapshot);
           if (!details.isConnected || request !== version || window.atelierProject() !== review.snapshot.project) return;
           if (!data.ok || data.variants.length < 2) throw Error(data.error || 'Profiles changed. Refresh the review.');
-          profileGrid(host, data);
+          const variants = data.variants.map(v => ({
+            ...v, included: new Set(v.items), bundled: new Set(v.bundled),
+            added: v.added && new Set(v.added),
+          }));
+          if (details.open) profileGrid(host, data, variants);
+          notice = textureNotice(items, variants);
+          if (notice) {
+            details.before(notice);
+            batch.setAttribute('aria-describedby', notice.id);
+          }
           review.profileRevision = data.revision;
           batch.disabled = false;
         } catch (error) {
-          if (request === version) status.textContent = error.message || 'Could not compare profiles. Refresh the review to retry.';
+          if (request === version) {
+            status.textContent = error.message || 'Could not compare profiles. Refresh the review to retry.';
+            summary.textContent = 'Could not check profiles. Open to retry.';
+          }
         }
       }, delay);
     }
     details.addEventListener('toggle', () => { if (details.open) refresh(); });
+    // A saved profile can include a texture unticked in the current tray.
+    if (items.some(sharedTexture)) refresh();
     review.renameProfilePreview = () => {
       if (details.isConnected && (details.open || version)) refresh(200);
     };
@@ -203,5 +251,5 @@
     return details;
   }
 
-  window.AtelierReviewTables = {profiles, coverage};
+  window.AtelierReviewTables = {profiles, coverage, textureNotice};
 })();

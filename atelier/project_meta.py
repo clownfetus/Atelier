@@ -6,12 +6,9 @@ for free with the os.rename / shutil.copytree / shutil.rmtree project operations
 atelier/web/routes.py (a duplicated project correctly inherits the source's selection).
 TWO DELIBERATE CHOICES HERE:
 
-1. Selection is stored as the DESELECTED set, not the selected one. Everything in a project
-   defaults to "will be exported", and an asset that appears later (imported, or dropped in
-   externally) must inherit that default rather than arriving switched off. A selected-list
-   would silently exclude every new asset from the next export; a deselected-list can only
-   ever exclude something the user actually turned off. It also makes a missing file mean
-   exactly "nothing turned off", which is the correct reading for every pre-existing project.
+1. Selection is stored as the DESELECTED set. Explicit imports and dropped files default to
+   included. Images copied automatically for a Blender scene start unticked in the tray and
+   existing profiles. Missing metadata still means "nothing turned off" for older projects.
 
 2. A project.json backfilled onto a project that predates this module records
    created_version="unknown" — NOT the running version. Claiming a legacy project was authored
@@ -31,6 +28,7 @@ provenance so a LATER version has the facts it needs to decide.
 from contextlib import contextmanager
 import json
 import os
+import tempfile
 import time
 
 from atelier.config import VERSION_FILE
@@ -217,10 +215,45 @@ def workspace(project_dir):
     return {"skin_id": skins.pop()} if len(skins) == 1 else {}
 
 
-def set_deselected(project_dir, game_rels):
+def publish_blender_textures(project_dir, copies):
+    """Publish new painting inputs and their initial exclusions as one recoverable edit."""
+    from atelier.storage import _digest, publish_project_files
+    with _edit(project_dir), tempfile.TemporaryDirectory() as scratch:
+        data = load(project_dir)
+        for entry in [data, *data['profiles'].values()]:
+            excluded = set(entry.get('deselected') or [])
+            entry['deselected'] = sorted(excluded.union(copies))
+        _write(scratch, data)
+        _, metadata = _paths(project_dir)
+        changes = [{'path': _SUBDIR + '/' + _FILE, 'source': _paths(scratch)[1],
+                    'before': _digest(metadata) if os.path.isfile(metadata) else None}]
+        for gr, sources in copies.items():
+            changes.extend({'path': gr + ext, 'source': path, 'before': None}
+                           for ext, path in sources.items())
+        publish_project_files(project_dir, changes)
+
+
+def _tray_exclusions(project_dir, data, deselected, selected):
+    excluded = {g for g in deselected if isinstance(g, str) and g}
+    if selected is not None:
+        if not isinstance(selected, list) or not all(isinstance(g, str) for g in selected):
+            raise ValueError('selected must be a list of paths')
+        # A debounced save can predate a Blender import. Retain exclusions
+        # for unseen project images, without reviving deleted tray entries.
+        from atelier.config import project_base
+        for gr in set(data['deselected']).difference(selected, excluded):
+            try:
+                if os.path.isfile(project_base(gr, project_dir) + '.png'):
+                    excluded.add(gr)
+            except ValueError:
+                continue
+    return sorted(excluded)
+
+
+def set_deselected(project_dir, game_rels, *, selected=None):
     with _edit(project_dir):
         d = load(project_dir)
-        d["deselected"] = sorted({g for g in game_rels if isinstance(g, str) and g})
+        d["deselected"] = _tray_exclusions(project_dir, d, game_rels, selected)
         _write(project_dir, d)
 
 
@@ -252,12 +285,11 @@ def get_profiles(project_dir):
     return dict(load(project_dir)["profiles"])
 
 
-def save_profile(project_dir, name, deselected, mod_name="", *, paths_at_save=None):
+def save_profile(project_dir, name, deselected, mod_name="", *, paths_at_save=None, selected=None):
     label = (name or "").strip()[:48]
     if not label:
         raise ValueError("Profile name is required.")
     entry = {
-        "deselected": sorted({g for g in (deselected or []) if isinstance(g, str) and g}),
         "mod_name": (mod_name or "").strip()[:80],
     }
     # A snapshot is only for comparison. New edits still default to included.
@@ -266,6 +298,7 @@ def save_profile(project_dir, name, deselected, mod_name="", *, paths_at_save=No
         entry["paths_at_save"] = sorted(set(paths_at_save))
     with _edit(project_dir):
         d = load(project_dir)
+        entry['deselected'] = _tray_exclusions(project_dir, d, deselected or [], selected)
         profiles = dict(d.get("profiles") or {})
         if label not in profiles and len(profiles) >= 24:
             raise ValueError("A project can save at most 24 selection profiles.")

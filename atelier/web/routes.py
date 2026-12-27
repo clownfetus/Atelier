@@ -1566,7 +1566,10 @@ def api_project_asset_selection():
     import_root = get_import_root()
     if not os.path.isdir(import_root):
         return json.dumps({"ok": False, "error": "no active project"})
-    _project_meta.set_deselected(import_root, deselected)
+    try:
+        _project_meta.set_deselected(import_root, deselected, selected=body.get('selected'))
+    except ValueError as error:
+        return json.dumps({"ok": False, "error": str(error)})
     return json.dumps({"ok": True})
 
 @app.post("/api/project/delete")

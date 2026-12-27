@@ -275,13 +275,14 @@
       if (!isCurrentProfiles(session) || session.busy) return;
       const items = window.AtelierAssetEditors?.projectAssets?.() || [];
       const deselected = items.filter(i => !i.selected && i.game_rel).map(i => i.game_rel);
+      const selected = items.filter(i => i.selected && i.game_rel).map(i => i.game_rel);
       const modName = document.getElementById('mod-name-input')?.value?.trim() || '';
       setProfilesBusy(session, true);
       try {
         const res = await window.atelierFetch('/api/project/profiles', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name, deselected, mod_name: modName }),
+          body: JSON.stringify({ name, deselected, selected, mod_name: modName }),
         }, session.project);
         const data = await res.json();
         if (!isCurrentProfiles(session)) return;
@@ -339,7 +340,9 @@
       list.append(empty);
       return;
     }
-    const allAssets = window.AtelierAssetEditors?.projectAssets?.() || [];
+    // Apply only the rows counted in this dialog. A Blender extraction may
+    // have added unticked images while the profiles were loading or open.
+    const allAssets = session.assets;
     for (const [name, entry] of entries) {
       const card = document.createElement('div');
       card.className = 'profile-card';
@@ -363,7 +366,7 @@
       applyBtn.textContent = 'Apply';
       applyBtn.addEventListener('click', () => {
         if (!isCurrentProfiles(session) || session.busy) return;
-        window.applySelectionProfile?.(name, entry);
+        window.applySelectionProfile?.(name, entry, allAssets);
         closeProfiles();
       });
       const delBtn = document.createElement('button');
@@ -400,7 +403,7 @@
     if (!project) return;
     const root = ensureProfilesOverlay();
     if (!root.classList.contains('active')) profilesOpener = document.activeElement;
-    const session = {project, busy: false};
+    const session = {project, busy: false, assets: window.AtelierAssetEditors?.projectAssets?.() || []};
     profilesSession = session;
     const input = root.querySelector('#profiles-name-input');
     const status = root.querySelector('#profiles-status');

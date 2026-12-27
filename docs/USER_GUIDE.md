@@ -358,6 +358,14 @@ illustrated walkthrough from choosing a costume to exporting a mod.
    the side pane. Under **Destination**, choose **Export only** or
    **Export and install**, then confirm. Opening the review does not build a mod.
 
+**Shared textures** lists selected textures in shared folders such as
+`Characters/Common` and in `Environment`. Other costumes or scenes may use
+the same textures. Two mods that replace the same path can conflict. Check
+the paths and untick any unintended changes in the **Mod tray**. When you have
+multiple saved profiles, **Shared textures in saved profiles** identifies the
+profiles that include each path. These notices use folder names. They do
+not confirm a conflict with an installed mod.
+
 To start every review of this project with **Export only**, turn on
 **Menu → Settings → Export & tools → Project defaults → Start reviews with
 Export only**. This setting applies immediately on this device. You can
@@ -537,8 +545,11 @@ None included**. Saving a sheet leaves your export selection untouched.
   open, choose **View output** to locate the saved file or **Open in Blender**
   to retry without exporting again.
 - **Edit in Blender** opens a project mesh for changes you can bring back into
-  the mod. To pack its newly decoded textures into the scene instead of adding
-  project edits, turn off **Menu → Settings → Behaviour & motion → Add model textures to
+  the mod. Textures copied automatically for painting start unticked in the
+  **Mod tray** and existing selection profiles. If you painted a texture,
+  save the image in Blender and tick it in the tray. Earlier projects keep
+  their selections, so check them before exporting a mesh-only change.
+  To pack the textures in the scene, turn off **Menu → Settings → Behaviour & motion → Add model textures to
   the project when opening in Blender**.
 
 To [swap a hairstyle](tutorials/hair-textures.md#swap-hair-from-another-costume),
