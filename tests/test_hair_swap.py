@@ -368,6 +368,69 @@ class Hair(unittest.TestCase):
         self.assertEqual([row.get('hair_part') for row in rows], [None, 'strands', 'cut'])
         hair.stage_saved(TARGET, str(self.root), saved)
 
+    def _layer_layout(self):
+        target, _, _, _, _ = self._layer_rebuild()
+        slots = target.evidence['cooked']
+        # The face and strands share an import. The original GLB reorders slots.
+        emitted = [dict(slot_index=i, name=os.path.basename(slots[i]['mi'])) for i in (1, 0, 2)]
+        emitted.insert(2, None)
+        return target.evidence['bindings'], slots, emitted
+
+    def test_original_hair_uses_the_exact_native_slot_and_material(self):
+        rows, slots, emitted = self._layer_layout()
+        with patch('atelier.import_server.mesh_material_layout', return_value=(slots, emitted)) as layout:
+            hair.preview_bindings(rows)
+        layout.assert_called_once_with(TARGET)
+        self.assertNotIn('hair_stock_identity', rows[0])
+        for index, material in ((1, 0), (2, 3)):
+            self.assertEqual(rows[index]['hair_stock_identity'], dict(
+                mesh=TARGET, slot_index=index, slot_name=slots[index]['slot'], stock=slots[index]['mi'],
+                donor=rows[index]['game_rel'], material_index=material, name=emitted[material]['name']))
+
+    def test_original_hair_rejects_ambiguous_or_missing_evidence_without_losing_the_swap(self):
+        rows, slots, emitted = self._layer_layout()
+        for layout in (None, (slots, None), (slots, emitted[1:]), (slots, [*emitted, emitted[0]]),
+                       (slots, [{}]), (slots, [{'slot_index': 1}]), ([*slots, dict(slots[0], index=1)], emitted),
+                       (slots, [dict(emitted[0], slot_index=True)]),
+                       (slots, [dict(emitted[0], name=emitted[0]['name'].lower())]),
+                       (slots, [dict(emitted[0], name=slots[1]['slot'])]),
+                       *[([slots[0], dict(slots[1], **change), slots[2]], emitted) for change in (
+                           dict(index=True), dict(slot=slots[0]['slot']), dict(mi=slots[2]['mi']), dict(via='name'))],
+                       ([dict(slots[0], slot=slots[1]['slot'].lower()), *slots[1:]], emitted),
+                       OSError(), ValueError(), RuntimeError()):
+            current = deepcopy(rows)
+            error = layout if isinstance(layout, Exception) else None
+            with self.subTest(layout=layout), patch('atelier.import_server.mesh_material_layout',
+                                                    return_value=layout, side_effect=error) as read:
+                hair.preview_bindings(current)
+                read.assert_called_once_with(TARGET)
+                self.assertTrue(current[1]['hair_swap'])
+                self.assertNotIn('hair_stock_identity', current[1])
+
+    def test_original_hair_requires_one_direct_reviewed_preview_slot(self):
+        rows, slots, emitted = self._layer_layout()
+        for extra in (dict(slot_index=0), dict(_different_preview_slot=True), dict(preview_hidden=True),
+                      dict(_missing_stock_slot=(3, 4)), dict(slot_name=slots[0]['slot']),
+                      dict(mapping_via='name'), dict(material_set_override=True), dict(preview_game_rel=slots[2]['mi']),
+                      dict(shared_slots=[{}]), dict(material_warning='unknown'), dict(mapping_error='unknown')):
+            current = deepcopy(rows)
+            current[1].update(extra, hair_stock_identity={'stale': True})
+            with self.subTest(extra=extra), patch('atelier.import_server.mesh_material_layout', return_value=(slots, emitted)):
+                hair.preview_bindings(current)
+                self.assertNotIn('hair_stock_identity', current[1])
+        with patch('atelier.import_server.mesh_material_layout', return_value=(slots, emitted)):
+            hair.preview_bindings([*rows, dict(rows[0], key='other', slot_index=1)])
+        self.assertNotIn('hair_stock_identity', rows[1])
+
+    def test_legacy_hair_does_not_look_up_original_materials(self):
+        target, _, _, _, _ = self._layer_rebuild(direct=True)
+        with patch('atelier.import_server.mesh_material_layout') as layout:
+            rows = target.evidence['bindings']
+            hair.preview_bindings(rows)
+        layout.assert_not_called()
+        self.assertTrue(rows[1]['hair_swap'])
+        self.assertFalse(any('hair_stock_identity' in row for row in rows))
+
     def test_layer_mismatch_preserves_legacy_direct_roles_without_a_material_check(self):
         target, donor, verify, _, record = self._layer_rebuild(direct=True)
         self.assertEqual(record['strand_fit'], 2)

@@ -99,3 +99,59 @@ for (const mode of ['failed','absent','wrong-slot','ready']) {
     }
   } finally {duo.clear();right.dispose();}
 }
+
+// A native GLB can label two cooked slots with the same imported material.
+// The retained face and donor strands must use their own indexed surfaces.
+const stockName = retained.slot_name;
+const proof = {mesh, slot_index:10, slot_name:cut.slot_name, stock:retained.game_rel,
+  donor:cut.game_rel, material_index:0, name:stockName};
+const pair = {...cut, hair_part:'strands', hair_stock_game_rel:retained.game_rel, hair_stock_identity:proof};
+const material = index => ({name:stockName, extras:{atelier_slot_index:index}});
+async function compareSlots({row=pair, table=[material(10), material(7)], draws=[1,0], ok=false}={}) {
+  const root = new THREE.Group(), messages = [];
+  const face = new THREE.MeshStandardMaterial({color:0x7294bf});
+  const streak = new THREE.MeshStandardMaterial({color:0xa73189});
+  class IndexedStock {
+    async loadAsync() {
+      const scene = new THREE.Group(), associations = new Map();
+      for (const index of draws) {
+        const m = new THREE.MeshStandardMaterial();
+        m.name = table[index].name;
+        associations.set(m,{materials:index});
+        scene.add(new THREE.Mesh(new THREE.BoxGeometry(),m));
+      }
+      return {scene,parser:{associations,json:{materials:table}}};
+    }
+  }
+  const duo = createShowcaseDuo({THREE,GLTFLoader:IndexedStock,modelRoot:root,objects:()=>[],
+    primaryMeshRel:()=>mesh,hasShadowUV:()=>false,notify:(label,kind)=>messages.push([label,kind]),
+    materials:()=>({data:{retained,cut:row}}), originalSurfaces:async()=>new Map([[7,face],[10,streak]])});
+  try {
+    assert.equal(await duo.toggle(),ok,JSON.stringify({row,table,draws,messages}));
+    if (ok) {
+      const seen = [];
+      root.traverse(node=>{ if (node.isMesh) seen.push(node.material.color.getHex()); });
+      assert.deepEqual(seen,draws.map(i=>i===0 ? 0xa73189 : 0x7294bf));
+    } else {
+      assert.equal(root.children.length,0);
+      assert.match(messages.at(-1)[0],/original hair/i);
+    }
+  } finally {duo.clear();face.dispose();streak.dispose();}
+}
+await compareSlots({ok:true});
+await compareSlots({draws:[1,0,0],ok:true});
+await compareSlots({draws:[1]});
+await compareSlots({row:{...pair,hair_stock_identity:null}});
+for (const change of [{mesh:mesh+'_Lobby'},{slot_index:7},{slot_name:stockName},
+  {stock:cut.game_rel},{donor:retained.game_rel},{material_index:1},{name:cut.slot_name}]) {
+  await compareSlots({row:{...pair,hair_stock_identity:{...proof,...change}}});
+}
+for (const change of [{mapping_error:'missing'},{mapping_via:'name'},{hair_added:true},
+  {material_set_override:true},{shared_slots:[{}]},{preview_game_rel:retained.game_rel}]) {
+  await compareSlots({row:{...pair,...change}});
+}
+for (const table of [[{name:stockName},material(7)],[material(7),material(10)],
+  [material(10),material(10)],[material(10),{name:stockName}],
+  [{...material(10),name:cut.slot_name},material(7)],[material(99),material(7)]]) {
+  await compareSlots({table});
+}

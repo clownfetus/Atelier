@@ -1214,9 +1214,49 @@ def _reject_preview_slot(binding):
         binding.pop(key, None)
 
 
+def _original_hair_identity(binding, donor, layouts):
+    """Prove a native GLB's alternate material name for one reviewed stock slot."""
+    from atelier import import_server
+
+    path, index, name = binding['mesh_game_rel'], binding['slot_index'], binding['slot_name']
+    stock = binding['game_rel']
+    material = os.path.basename(stock)
+    if material.casefold() == name.casefold() or binding.get('preview_hidden'):
+        return
+    if path not in layouts:
+        try:
+            layouts[path] = import_server.mesh_material_layout(path)
+        except (OSError, RuntimeError, ValueError, TypeError, AttributeError):
+            layouts[path] = None  # Optional cached metadata must not prevent a saved preview.
+    layout = layouts[path]
+    if not isinstance(layout, tuple) or len(layout) != 2:
+        return
+    slots, emitted = layout
+    if not isinstance(slots, list) or not isinstance(emitted, list) or index >= len(slots):
+        return
+    slot = slots[index]
+    if (any(not isinstance(s, dict) or type(s.get('index')) is not int or s['index'] != i
+            for i, s in enumerate(slots)) or slot.get('slot') != name
+            or slot.get('via') != 'imports' or slot.get('mi') != stock
+            or sum(str(s.get('slot')).casefold() == name.casefold() for s in slots) != 1):
+        return
+    # Other slots (including a retained face) can share the same imported MI.
+    matches = [(i, row) for i, row in enumerate(emitted) if isinstance(row, dict) and row.get('slot_index') == index]
+    if len(matches) == 1:
+        ordinal, entry = matches[0]
+        if type(entry['slot_index']) is int and entry.get('name') == material:
+            return dict(mesh=path, slot_index=index, slot_name=name, stock=stock,
+                        donor=donor, material_index=ordinal, name=material)
+
+
 def preview_bindings(bindings):
     """Apply saved donor links and report layers outside installed-slot coverage."""
     records = {}
+    layouts = {}
+    # Rejected rows can lose their indices during this pass. Count them first.
+    indices = Counter((row.get('mesh_game_rel'), row['slot_index']) for row in bindings
+                      if isinstance(row.get('slot_index'), int))
+    folded = Counter((row.get('mesh_game_rel'), str(row.get('slot_name')).casefold()) for row in bindings)
     keys = Counter(row['key'] for row in bindings if 'key' in row)
     names = Counter((row.get('mesh_game_rel'), row.get('slot_name')) for row in bindings)
     for binding in bindings:
@@ -1225,6 +1265,7 @@ def preview_bindings(bindings):
         path, name = binding.get('mesh_game_rel'), binding.get('slot_name')
         if not path or binding.get('hair_swap'):
             continue
+        binding.pop('hair_stock_identity', None)
         if path not in records:
             records[path] = _saved_bindings(path)
         record, added, appended = records[path]
@@ -1268,6 +1309,11 @@ def preview_bindings(bindings):
                 binding.update(hair_strands=True, visibility_warning='Loose strands follow the saved hair swap.')
         else:
             binding['hair_stock_game_rel'] = binding['game_rel']
+            if (record.get('hair_layers') and not missing and indices[path, binding['slot_index']] == 1
+                    and folded[path, name.casefold()] == 1):
+                identity = _original_hair_identity(binding, donor, layouts)
+                if identity:
+                    binding['hair_stock_identity'] = identity
         binding.update(game_rel=donor, mapping_via='imports', hair_swap=True,
                        hair_part=added.get(name) or _stock_hair_part(record, name))
     labels = {'cut': 'main cut', 'strands': 'loose strands', 'outline': 'outline'}
