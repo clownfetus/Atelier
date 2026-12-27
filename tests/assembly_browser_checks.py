@@ -926,8 +926,9 @@ def check_texture_shelf(tab, report, checks):
         if width == 900:
             expect(tab.locator('#assembly-geometry')).to_be_hidden()
             shelf = tab.locator('#assembly-textures-collapse')
-            if shelf.get_attribute('aria-expanded') == 'false':
-                shelf.click()
+            # CSS can hide Geometry before the short-height listener runs.
+            expect(shelf).to_have_attribute('aria-expanded', 'false')
+            shelf.click()
             expect(shelf).to_have_attribute('aria-expanded', 'true')
             reopen.click()
         tab.locator('.assembly-section').filter(has_text='Trim').click()
@@ -1150,9 +1151,13 @@ def run_library_roundtrip_checks(tab, report, checks, texture, binding, reply_ma
     for key in ('instance', 'surface', 'mesh', 'form', 'selected', 'camera', 'target', 'draft', 'visible'):
         assert parked[key] == resumed[key], (key, parked[key], resumed[key])
     restore.press('Enter')
+    # Restoration queues an Assembly paint that replaces the details control.
+    after_two_frames()
+    expect(restore).to_be_hidden()
     details = tab.locator('.assembly-material-details')
     if not details.evaluate('el=>el.open'):
         details.locator('summary').press('Enter')
+    expect(reveal_material).to_be_visible()
     reveal_material.press('Enter')
     expect(material_card).to_be_focused()
     checks.append('Library opens the saved material on the parked draw group and preserves the exact instance, draft and camera')

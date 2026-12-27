@@ -893,6 +893,7 @@ def main():
 
                 # Capture the original frontend against the same deterministic fixture data.
                 base_page = context.new_page()
+                base_page.on('pageerror', lambda error: errors.append(error.stack or str(error)))
                 base_page.set_viewport_size({'width': 1400, 'height': 900})
                 def original(file, mime):
                     # Disposable suite copies have no Git metadata. Read only
@@ -903,12 +904,15 @@ def main():
                     return lambda route: route.fulfill(body=source, content_type=mime)
                 base_page.route(url + '/', original('index.html', 'text/html'))
                 base_page.route('**/static/app.js', original('app.js', 'text/javascript'))
+                # The historical HTML lacks today's Studio controls. Keep its viewer in sync.
+                base_page.route('**/static/viewport.js', original('viewport.js', 'text/javascript'))
                 base_page.route('**/static/style.css', original('style.css', 'text/css'))
                 base_page.route('**/static/vendor/lucide/lucide.min.js', original('vendor/lucide/lucide.min.js', 'text/javascript'))
                 base_page.goto(url)
                 base_page.wait_for_selector('#grid-area .folder-card, #grid-area .card')
                 base_page.screenshot(path=str(report / 'baseline-1400x900.png'))
                 browser.close()
+                assert not errors, errors
             (report / 'results.json').write_text(json.dumps({'checks': checks, 'page_errors': errors}, indent=2))
             for check in checks:
                 print('PASS ' + check)
