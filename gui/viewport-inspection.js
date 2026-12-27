@@ -1149,7 +1149,8 @@ export function createViewportInspection(api) {
     // Side-by-side Showcase loads independent geometry. Avoid giving just
     // the editable figure additional relief, and keep mod-card art unchanged.
     const detail = canonical || showcaseDuo?.state().active ? null : original ? originalDetail : api.editedDetail;
-    const liveRig = canonical && lighting === 'studio' ? readLighting() : null;
+    // Flat and Emissive also borrow Studio lights when a poster switches to toon shading.
+    const liveRig = canonical && followCamera ? readLighting() : null;
     try {
     if (liveRig) writeLightPreset(LIGHT_PRESETS['studio-fixed']);
     if(canonical)grid.visible=false;

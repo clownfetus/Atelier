@@ -43,6 +43,16 @@ window.__viewCues = {
       distance:camera.position.distanceTo(controls.target),zoom:camera.zoom,
       moving:inspection.presentationState().moving,focus:document.activeElement.id};
   },
+  posterRig() {
+    const render = renderer.render;
+    let rig;
+    renderer.render = (...args) => {
+      if (args[0] === scene) rig = this.rig();
+      return render.apply(renderer, args);
+    };
+    try { inspection.render(true, true, true); return rig; }
+    finally { renderer.render = render; }
+  },
   cancelOrbit() { controls.dispatchEvent({type:'start'}); },
 };
 """
@@ -149,6 +159,19 @@ class StudioViewCues(unittest.TestCase):
               return {flagged: btn.dataset.confirmed || null};
             }""")
             self.assertEqual(confirm['flagged'], 'true', confirm)
+            # Flat and Emissive still use a lit toon material in the mod-card poster.
+            posters = page.evaluate("""() => __viewCues.clock(frame => {
+              const p = __viewCues;
+              return ['studio-fixed', 'studio', 'flat', 'emissive'].map(mode => {
+                p.select('viewport-lighting', mode); frame(0, true);
+                const before = p.rig(), poster = p.posterRig();
+                return {mode, before, poster, after:p.rig()};
+              });
+            })""")
+            fixed = posters[0]['before']
+            for row in posters:
+                self.assertEqual(row['before'], row['after'], row['mode'])
+                self.assertEqual(row['poster'], fixed, row['mode'])
             self.assertEqual(errors, [])
 
 if __name__ == '__main__':
