@@ -9,6 +9,8 @@ import stat
 import tempfile
 import threading
 
+from atelier.path_safety import ordinary_location
+
 _publish_lock = threading.RLock()
 _project_tx_lock = threading.RLock()
 
@@ -383,7 +385,7 @@ def project_identity(root):
     info = os.lstat(root)
     if (not stat.S_ISDIR(info.st_mode) or not info.st_ino
             or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
-            or os.path.normcase(os.path.realpath(root)) != os.path.normcase(os.path.abspath(root))):
+            or not ordinary_location(os.path.abspath(root), exact=False, host_root=root)):
         raise ValueError("Choose an ordinary project folder before saving.")
     return info.st_dev, info.st_ino
 
@@ -391,7 +393,7 @@ def project_identity(root):
 def _project_target(root, relative):
     from atelier.config import project_base
     path = project_base(relative, root)
-    if os.path.normcase(os.path.realpath(path)) != os.path.normcase(path):
+    if not ordinary_location(path, exact=False, host_root=root):
         raise ValueError("A project write cannot follow a link or junction.")
     return path
 

@@ -12,6 +12,7 @@ from struct import error as StructError
 from subprocess import TimeoutExpired
 from tempfile import TemporaryDirectory
 
+from atelier.path_safety import ordinary_location
 from atelier import config, jobs
 from atelier.asset_records import Binding, Components, Issue, Snapshot
 from atelier.handlers import gallery_scene
@@ -853,7 +854,7 @@ def stock_evidence(skin_id, forms) -> Components:
 
 def _project_file(base, suffix):
     path = Path(base + suffix)
-    if path.is_symlink() or path.resolve() != path or (path.exists() and not path.is_file()):
+    if not ordinary_location(path, exact=False, host_root=config.get_import_root()) or (path.exists() and not path.is_file()):
         raise ValueError('The project asset has an unexpected location.')
     return path if path.is_file() else None
 

@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import threading
 
+from atelier.path_safety import ordinary_location
 from atelier import config
 from atelier.asset_refs import infer_file_type
 from atelier.storage import atomic_json, project_transaction
@@ -40,7 +41,7 @@ _RECHECKS = {
 
 def _baseline_path(project_dir: str | Path) -> Path:
     path = Path(config.project_base(_BASELINE_FILE, str(project_dir)))
-    if path.resolve() != path or (os.path.lexists(path) and
+    if not ordinary_location(path, exact=False, host_root=project_dir) or (os.path.lexists(path) and
                                   (not path.is_file() or path.stat().st_nlink != 1)):
         raise ValueError('Use an ordinary project baseline file without links.')
     return path

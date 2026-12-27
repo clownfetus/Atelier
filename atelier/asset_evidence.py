@@ -20,6 +20,7 @@ import threading
 from atelier import config, hostos, index, jobs, material_owners, storage
 from atelier.asset_records import Asset, Binding, Issue, References, Snapshot
 from atelier.inflight import key_lock
+from atelier.path_safety import ordinary_location
 import io_lib
 
 
@@ -64,7 +65,7 @@ def _reader_hash():
     if getattr(sys, 'frozen', False):
         return _file_hash(sys.executable)
     root = Path(__file__).parent
-    sources = ('asset_evidence.py', 'asset_records.py', 'index.py', 'material_owners.py',
+    sources = ('asset_evidence.py', 'asset_records.py', 'index.py', 'material_owners.py', 'path_safety.py',
                'handlers/costume_components.py', 'handlers/meshstudio.py',
                'handlers/mesh_lods.py', 'handlers/lobby_forms.py', '../io_lib.py')
     return _digest([(name, _file_hash(root/name)) for name in sources])
@@ -455,7 +456,7 @@ def _scope(gen, skin_id, forms):
 def _contained(path):
     # The only variable filenames are local digests. Also refuse redirection
     # via a pre-existing symlink or junction anywhere below the data root.
-    return path.resolve() == path and not path.is_symlink() and not path.is_junction()
+    return ordinary_location(path, exact=False, host_root=config._CACHE)
 
 
 def _valid_manifest(folder, generation=None):

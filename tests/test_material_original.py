@@ -65,7 +65,7 @@ class MaterialOriginal(unittest.TestCase):
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="atelier-original-case-")
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name).resolve()
         self.projects = self.root / "projects"
         for project in ("A", "B"):
             (self.projects / project).mkdir(parents=True)

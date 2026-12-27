@@ -17,6 +17,7 @@ import tempfile
 import threading
 from time import monotonic
 
+from atelier.path_safety import ordinary_location
 from atelier import asset_evidence, config, jobs, material_owners, project_meta
 from atelier.asset_records import Binding, MaterialInput, PairContext, PairDecision, Snapshot
 from atelier.handlers import costume_components, costume_textures, material, material_rebuild
@@ -348,7 +349,7 @@ def _file(path, *, document=False):
         info = path.lstat()
     except FileNotFoundError:
         return None
-    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or str(path.resolve()) != str(path)
+    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or not ordinary_location(path, host_root=config.get_import_root())
             or getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
         raise _Blocked('alias', 'A project file has another name or an unexpected location.')
     if path.suffix.casefold() == '.json':
@@ -509,7 +510,7 @@ def _revision(rows, *, published=None):
         folder, _, name = relative.rpartition('/')
         if folder not in dirs:
             directory = Path(config.project_base(folder))
-            if str(directory.resolve()) != str(directory):
+            if not ordinary_location(directory, host_root=root):
                 raise _Blocked('alias', 'A project folder has an unexpected location.')
             dirs[folder] = directory
         # Once storage has placed our files it checks their new identities

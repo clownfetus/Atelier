@@ -12,6 +12,7 @@ import secrets
 import tempfile
 from time import monotonic
 
+from atelier.path_safety import ordinary_location
 from atelier import config, project_meta, storage
 
 
@@ -23,7 +24,7 @@ _EXPIRED = "This save can no longer be undone here. Review the materials in the 
 
 def _read(root, relative, limit=None):
     path = Path(config.project_base(relative, root))
-    if path.resolve() != path or path.is_symlink() or path.is_junction():
+    if not ordinary_location(path, exact=False, host_root=root):
         raise ValueError(_CHANGED)
     try:
         info = path.stat()

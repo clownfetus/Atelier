@@ -25,7 +25,7 @@ def _bindings(skin, records, *, stock_slots):
 
 class PairedSave(unittest.TestCase):
     def setUp(self):
-        self.root = self.enterContext(stock.stock())
+        self.root = self.enterContext(stock.stock()).resolve()
         self.project = self.root / 'project'
         self.project.mkdir()
         self.enterContext(config.project_context(self.project))

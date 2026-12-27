@@ -23,7 +23,7 @@ class _MissingMaterial(Exception):
 
 
 def _preview_stamp(path):
-    if not material._ordinary_file(Path(path)):
+    if not material._ordinary_file(Path(path), host_root=Path(path).parent):
         raise ValueError(_CHANGED)
     stamp = index.file_stamp(path, Path(path).stat())
     return stamp if stamp[-1] else meshreplace.digest(path)
@@ -31,7 +31,7 @@ def _preview_stamp(path):
 
 def _recipe(proof):
     path = Path(proof.changes[1]['source'])
-    if path.parent != Path(proof.folder.name) or not material._ordinary_file(path):
+    if path.parent != Path(proof.folder.name) or not material._ordinary_file(path, host_root=proof.folder.name):
         raise ValueError(_CHANGED)
     return path.read_bytes()
 
@@ -105,7 +105,7 @@ class _Review:
             raise ValueError(_CHANGED)
         if recipe_only:
             return
-        material._ordinary_file(Path(project_meta._paths(proof.root)[1]))
+        material._ordinary_file(Path(project_meta._paths(proof.root)[1]), host_root=proof.root)
         if asset_evidence.draft_revision() != self.stock or _preview_stamp(proof.preview) != self.preview_stamp:
             raise ValueError(_CHANGED)
         for donor, key in self.materials.items():
@@ -189,7 +189,7 @@ def review(token, resolve):
             raise ValueError(_CHANGED)
         proof.hair_materials = _READING
     try:
-        material._ordinary_file(Path(project_meta._paths(proof.root)[1]))
+        material._ordinary_file(Path(project_meta._paths(proof.root)[1]), host_root=proof.root)
         bindings, digest, stamp = _bindings(proof)
         snapshot = _Review(asset_evidence.draft_revision(), digest, stamp)
         rows = _resolve_materials(snapshot, bindings, proof.game_rel, resolve)

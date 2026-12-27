@@ -1,5 +1,6 @@
 """Safety preconditions of the opt-in installed-data checks, with synthetic paths only."""
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -34,6 +35,9 @@ class Safety(unittest.TestCase):
 
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(patch.dict(os.environ,
+            APPDATA=str(self.root / "protected-roaming"), LOCALAPPDATA=str(self.root / "protected-local"),
+            OneDrive=str(self.root / "protected-cloud"), OneDriveCommercial=str(self.root / "protected-business")))
         self.repo = self.root / 'source'
         self.game = self.root / 'game' / 'Paks'
         self.data = self.root / 'data'
@@ -49,6 +53,9 @@ class Safety(unittest.TestCase):
     def test_refuses_reuse_and_detects_live_mods(self):
         self.assertEqual(scratch(self.data, self.report, self.repo, self.game), self.report)
         self.assertFalse(self.report.exists())
+        for name in ('APPDATA', 'LOCALAPPDATA', 'OneDrive', 'OneDriveCommercial'):
+            with self.subTest(protected=name), self.assertRaises(ValueError):
+                scratch(self.data, Path(os.environ[name]) / 'report', self.repo, self.game)
         self.report.mkdir(parents=True)
         with self.assertRaises(ValueError):
             scratch(self.data, self.report, self.repo, self.game)

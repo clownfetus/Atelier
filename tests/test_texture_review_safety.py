@@ -237,7 +237,7 @@ class DirectTextureSafety(unittest.TestCase):
 
     def test_preview_cannot_move_to_another_project(self):
         self.preview()
-        self.case.root = str(Path(self.case.temp.name) / 'another')
+        self.case.root = str(Path(self.case.temp.name).resolve() / 'another')
         Path(self.case.root).mkdir()
         self.assertTrue(self.save(review=self.review).get('stale'))
         self.assertEqual(list(Path(self.case.root).iterdir()), [])

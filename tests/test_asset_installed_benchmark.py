@@ -27,7 +27,9 @@ class InstalledDriver(unittest.TestCase):
         self.settings = self.data / 'mr_config.json'
         self.options = dict(mods_folder=str(self.mods), paks=str(game), usmap=str(mapping))
         self.settings.write_text(json.dumps(self.options), 'utf-8')
-        self.enterContext(patch.dict(os.environ, ATELIER_DATA_DIR=str(self.data)))
+        self.enterContext(patch.dict(os.environ, ATELIER_DATA_DIR=str(self.data),
+            APPDATA=str(root / "protected-roaming"), LOCALAPPDATA=str(root / "protected-local"),
+            OneDrive=str(root / "protected-cloud"), OneDriveCommercial=str(root / "protected-business")))
         directory = serialize_dir_index([(driver.EMMA.source + '.uasset', 0)],
                                         mount='../../../Marvel/Content/Marvel')
         write(str(game / 'sample.utoc'), directory, entries=1)
@@ -49,6 +51,8 @@ assert driver['native'].REPO == driver['Path'].cwd()
 
     def test_preflight_requires_an_explicit_installation_and_empty_scratch(self):
         driver.preflight(self.report)
+        with self.assertRaises(ValueError):
+            driver.preflight(self.data.parent / 'protected-local' / 'report')
         for key in ('paks', 'mods_folder'):
             self.settings.write_text(json.dumps({**self.options, key: ''}), 'utf-8')
             with self.subTest(key=key), self.assertRaises(ValueError):

@@ -52,7 +52,7 @@ def call(endpoint, body=None, project="A", preview=None, query=None):
 
 class ReviewRoutes(unittest.TestCase):
     def setUp(self):
-        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         for name in ("A", "B"):
             (root / name).mkdir()
         self.root = root / "A"

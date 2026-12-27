@@ -76,7 +76,7 @@ class Private(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.root = Path(directory.name)
+        self.root = Path(directory.name).resolve()
         self.project = self.root/'project'
         self.project.mkdir()
         self.enterContext(config.project_context(str(self.project)))

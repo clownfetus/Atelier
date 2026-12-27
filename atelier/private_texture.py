@@ -9,6 +9,7 @@ import re
 import shutil
 import tempfile
 
+from atelier.path_safety import ordinary_location
 from atelier import added_assets, asset_evidence, asset_refs, config, jobs, material_owners, project_meta
 from atelier.handlers import costume_components, custom_texture, material, meshstudio
 from atelier.storage import atomic_json, project_identity
@@ -24,7 +25,7 @@ def _digest(path):
 
 
 def _ordinary(path):
-    if (str(path.resolve()) != str(path)
+    if (not ordinary_location(path, host_root=config.get_import_root())
             or os.path.lexists(path) and (not path.is_file() or path.stat().st_nlink != 1)):
         raise ValueError('Use an ordinary project file without links for this private texture.')
     return path

@@ -306,14 +306,15 @@ class RecipePersistenceAndRoutes(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="atelier-recolour-routes-")
         self.addCleanup(self.temp.cleanup)
-        self.root = os.path.join(self.temp.name, "project")
+        host_root = str(Path(self.temp.name).resolve())
+        self.root = os.path.join(host_root, "project")
         os.makedirs(self.root, exist_ok=True)
-        self.cache = os.path.join(self.temp.name, "cache3d")
-        self.thumbs = os.path.join(self.temp.name, "thumbs")
-        self.work = os.path.join(self.temp.name, "work")
+        self.cache = os.path.join(host_root, "cache3d")
+        self.thumbs = os.path.join(host_root, "thumbs")
+        self.work = os.path.join(host_root, "work")
         os.makedirs(self.work, exist_ok=True)
         self.gr = "Characters/1036/1036001/Textures/T_Body_D"
-        self.source = os.path.join(self.temp.name, "source.png")
+        self.source = os.path.join(host_root, "source.png")
         img = Image.new("RGBA", (64, 64), (10, 10, 10, 255))
         for y in range(64):
             for x in range(64):

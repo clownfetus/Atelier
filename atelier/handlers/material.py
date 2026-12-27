@@ -3,6 +3,7 @@ from collections import Counter
 from functools import lru_cache
 from pathlib import Path
 from struct import error as StructError
+from atelier.path_safety import ordinary_location
 from atelier.added_assets import recorded_file_type
 from atelier.storage import atomic_json, publish_files, publish_project_json
 from atelier.config import (WORK_IMPORT_ROOT, PAKS, USMAP, _CACHE, CACHE_3DVIEW, get_import_root, validate_game_rel,
@@ -317,7 +318,7 @@ def _mat_json(game_rel, out_dir=None, prefer_exact=False, *, inspect=False):
     repair = change["before"] is not None and not cache_only
     project = repair or out_dir is None or Path(out_dir).resolve() == Path(import_root)
     jp = target if project else project_base(game_rel, out_dir) + ".json"
-    if not project and _ordinary_file(Path(jp)) and not _stale_copy(jp, legacy_for=game_rel):
+    if not project and _ordinary_file(Path(jp), host_root=out_dir) and not _stale_copy(jp, legacy_for=game_rel):
         return jp
 
     def publish(source, *, cached=False):
@@ -338,7 +339,7 @@ def _mat_json(game_rel, out_dir=None, prefer_exact=False, *, inspect=False):
     if not cache_only and change["before"] is None:
         # Reuse stock from the viewport without exposing a half-written project document.
         cached = Path(project_base(game_rel, CACHE_3DVIEW) + ".json")
-        if _ordinary_file(cached) and not _stale_copy(cached, legacy_for=game_rel):
+        if _ordinary_file(cached, host_root=CACHE_3DVIEW) and not _stale_copy(cached, legacy_for=game_rel):
             return publish(cached, cached=True)
     # One extractor for every handler: it picks retoc or UAssetTool per host and records the
     # asset cache itself (texture.ensure_work_base).
@@ -1030,9 +1031,9 @@ def import_mod_material(game_rel, document, links, *, complete):
     _publish_replacement(game_rel, current, before)
 
 
-def _ordinary_file(path):
+def _ordinary_file(path, *, host_root=None):
     # On Windows equality between Path objects ignores case. Check the actual spelling.
-    if str(path.resolve()) != str(path):
+    if not ordinary_location(path, host_root=host_root or get_import_root()):
         raise ValueError("The material has another name or an unexpected location.")
     try:
         info = path.lstat()
