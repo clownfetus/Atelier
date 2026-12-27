@@ -40,6 +40,35 @@ class AutomaticReleases(unittest.TestCase):
         with self.assertRaises(ValueError):
             A.next_patch('1.1.99')
 
+    def test_explicit_numbered_minor_release_cannot_become_a_patch(self):
+        for previous in ("v1.2.28", "v1.2.99"):
+            plan = A.automatic_plan({"workflow_run": checks()}, SHA, checks(),
+                                    {"tag_name": previous}, "b" * 40,
+                                    requested_version="1.3.0",
+                                    changelog="# Changelog\n\n## 1.3.0 - 2026-12-27\n\nNew.\n")
+            self.assertEqual(plan["version"], "1.3.0")
+
+    def test_explicit_release_requires_authored_notes_and_an_unoccupied_version(self):
+        for tags, notes in [([], "# Changelog\n"), (["v1.3.0"], "## 1.3.0 - 2026-12-27\n")]:
+            with self.subTest(tags=tags), self.assertRaises(ValueError):
+                A.automatic_plan({"workflow_run": checks()}, SHA, checks(),
+                                 {"tag_name": "v1.2.28"}, "b" * 40, tags,
+                                 requested_version="1.3.0", changelog=notes)
+
+    def test_verified_main_honours_explicit_source_stamp(self):
+        with patch.dict(A.os.environ, {"GITHUB_REPOSITORY": A.REPOSITORY,
+                                       "GITHUB_EVENT_NAME": "workflow_run", "GITHUB_EVENT_PATH": "event.json"}), \
+             patch.object(A.Path, "read_bytes", return_value=json.dumps({"workflow_run": checks()}).encode()), \
+             patch.object(A, "api", side_effect=[{"object": {"sha": SHA}}, {"tag_name": "v1.2.28"}, []]), \
+             patch.object(A, "latest_checks", return_value=checks()), \
+             patch.object(A.subprocess, "check_output", side_effect=[
+                 "b" * 40, "v1.2.28\n", "version\nCHANGELOG.md\ngui/app.js\n",
+                 "1.3.0\n", "## 1.3.0 - 2026-12-27\n"]), \
+             patch.object(A.subprocess, "run"), patch.object(A.sys, "argv", ["release_automation.py"]), \
+             patch.object(A, "outputs") as output:
+            A.main()
+            self.assertEqual(output.call_args.args[0]["version"], "1.3.0")
+
     def test_delayed_older_event_selects_latest_green_main(self):
         plan = self.plan(event={'workflow_run': checks(commit='c' * 40, id=40)})
         self.assertEqual(plan['source_commit'], SHA)

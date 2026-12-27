@@ -12,7 +12,7 @@ builds a bundle for review without publishing it.
 
 | Trigger or option | Result |
 | --- | --- |
-| Successful push checks on `main` | The [planner](../scripts/release_automation.py) selects the latest eligible `main` commit and the next free patch number. A pull request run cannot publish. |
+| Successful push checks on `main` | The [planner](../scripts/release_automation.py) selects the latest eligible `main` commit and the next free patch number, or the explicitly requested higher source version described below. A pull request run cannot publish. |
 | **Actions → Release Atelier → Run workflow** | Select `main` and enter a version above the latest stable release. Use three numeric components of one or two digits each. **Publish** defaults to on. Turning it off leaves a draft. |
 | Push a `vMAJOR.MINOR.PATCH` tag | The workflow builds the tagged commit and requests publication after the checks pass. |
 | **Verify only** on a manual run | Build, sign and check the packages without creating a release or tag. This takes precedence over **Publish**. |
@@ -22,7 +22,11 @@ After entering the release queue, the automatic planner checks the latest
 the one that triggered the run. It skips an already published commit and
 changelog-only changes. If only `version` and possibly `CHANGELOG.md` changed,
 both files must match the latest stable release for the run to skip safely.
-Unexpected metadata stops the run for review. The planner checks `main` again
+Unexpected metadata stops the run for review. For an intentional minor or major
+release, include the higher number in the tracked `version` file and the
+matching dated section (`## X.Y.Z - YYYY-MM-DD`) in `CHANGELOG.md` alongside
+the application changes. The planner selects that exact version and refuses
+to substitute a patch if its notes are missing or its tag/draft is reserved. The planner checks `main` again
 before publishing and skips a superseded automatic build.
 
 Use `release-inputs/context.json` to identify the selected commit, version,
