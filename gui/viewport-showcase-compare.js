@@ -25,16 +25,20 @@ function originalHairSlots(hair, bySlot, path, definitions, unavailable) {
         !proof.donor || typeof proof.stock !== 'string' || !proof.name ||
         proof.name !== proof.stock.split('/').pop() || proof.name !== definitions[index]?.name ||
         definitions[index]?.extras?.atelier_slot_index !== slot) unavailable();
-    const seen = new Set();
-    for (const definition of definitions) {
-      const key = definition?.extras?.atelier_slot_index;
-      if (key !== slot && definition?.name !== proof.name) continue;
-      if (!Number.isSafeInteger(key) || key < 0 || !bySlot.has(key) || seen.has(key)) unavailable();
-      const other = bySlot.get(key);
-      if ((other.hair_swap ? other.hair_stock_game_rel : other.game_rel) !== proof.stock) unavailable();
-      seen.add(key);
+    // An imported name can cover both a changed section and a retained one.
+    // Require a unique original draw binding for every slot using that import.
+    const siblings = new Set();
+    for (const [key, row] of bySlot) {
+      if ((row.hair_swap ? row.hair_stock_game_rel : row.game_rel) === proof.stock) siblings.add(key);
     }
-    required.set(slot, index);
+    for (const [ordinal, definition] of definitions.entries()) {
+      const key = definition?.extras?.atelier_slot_index;
+      if (!siblings.has(key) && definition?.name !== proof.name) continue;
+      if (!siblings.has(key) || definition.name !== proof.name ||
+          (required.has(key) && required.get(key) !== ordinal)) unavailable();
+      required.set(key, ordinal);
+    }
+    for (const key of siblings) if (!required.has(key)) unavailable();
   }
   return required;
 }
@@ -306,11 +310,14 @@ export function createShowcaseDuo({
             const hasCookedSlot = Number.isInteger(slot);
             const info = hasCookedSlot ? byCookedSlot.get(slot) : byName.get(name);
             const original = surfaces?.get(hasCookedSlot ? slot : name || index);
+            if (required.has(slot)) {
+              if (!original || required.get(slot) !== index) unavailable();
+              required.delete(slot);
+            }
             if (info?.hair_swap) {
               if (!original || info.hair_added) unavailable();
               if (info.hair_stock_identity) {
                 if (slot !== info.slot_index || index !== info.hair_stock_identity.material_index) unavailable();
-                required.delete(slot);
               } else if (info.slot_name?.toLowerCase() !== name) unavailable();
             }
             if (original) {

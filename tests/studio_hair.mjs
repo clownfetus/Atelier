@@ -107,7 +107,7 @@ const proof = {mesh, slot_index:10, slot_name:cut.slot_name, stock:retained.game
   donor:cut.game_rel, material_index:0, name:stockName};
 const pair = {...cut, hair_part:'strands', hair_stock_game_rel:retained.game_rel, hair_stock_identity:proof};
 const material = index => ({name:stockName, extras:{atelier_slot_index:index}});
-async function compareSlots({row=pair, table=[material(10), material(7)], draws=[1,0], ok=false}={}) {
+async function compareSlots({row=pair, table=[material(10), material(7)], draws=[1,0], faceSurface=true, ok=false}={}) {
   const root = new THREE.Group(), messages = [];
   const face = new THREE.MeshStandardMaterial({color:0x7294bf});
   const streak = new THREE.MeshStandardMaterial({color:0xa73189});
@@ -125,7 +125,7 @@ async function compareSlots({row=pair, table=[material(10), material(7)], draws=
   }
   const duo = createShowcaseDuo({THREE,GLTFLoader:IndexedStock,modelRoot:root,objects:()=>[],
     primaryMeshRel:()=>mesh,hasShadowUV:()=>false,notify:(label,kind)=>messages.push([label,kind]),
-    materials:()=>({data:{retained,cut:row}}), originalSurfaces:async()=>new Map([[7,face],[10,streak]])});
+    materials:()=>({data:{retained,cut:row}}), originalSurfaces:async()=>new Map(faceSurface ? [[7,face],[10,streak]] : [[10,streak]])});
   try {
     assert.equal(await duo.toggle(),ok,JSON.stringify({row,table,draws,messages}));
     if (ok) {
@@ -141,6 +141,12 @@ async function compareSlots({row=pair, table=[material(10), material(7)], draws=
 await compareSlots({ok:true});
 await compareSlots({draws:[1,0,0],ok:true});
 await compareSlots({draws:[1]});
+await compareSlots({draws:[0]});
+await compareSlots({table:[material(10)],draws:[0]});
+await compareSlots({faceSurface:false});
+const otherFace = {...material(7),name:'MI_Different'};
+await compareSlots({table:[material(10),otherFace]});
+await compareSlots({table:[material(10),material(7),otherFace]});
 await compareSlots({row:{...pair,hair_stock_identity:null}});
 for (const change of [{mesh:mesh+'_Lobby'},{slot_index:7},{slot_name:stockName},
   {stock:cut.game_rel},{donor:retained.game_rel},{material_index:1},{name:cut.slot_name}]) {

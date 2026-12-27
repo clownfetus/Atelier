@@ -419,6 +419,10 @@ class Hair(unittest.TestCase):
                 hair.preview_bindings(current)
                 self.assertNotIn('hair_stock_identity', current[1])
         with patch('atelier.import_server.mesh_material_layout', return_value=(slots, emitted)):
+            # Rejecting a stale cut removes its index. It must still count as a duplicate.
+            stale = [dict(rows[2], slot_index=1), dict(rows[1])]
+            hair.preview_bindings(stale)
+            self.assertNotIn('hair_stock_identity', stale[1])
             hair.preview_bindings([*rows, dict(rows[0], key='other', slot_index=1)])
         self.assertNotIn('hair_stock_identity', rows[1])
 
