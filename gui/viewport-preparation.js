@@ -19,12 +19,74 @@ export function presentationClock(duration) {
   };
 }
 
+// Three evicts a program from its cache before calling destroy() for the last
+// owner. On ANGLE a parallel link can still be in flight at that point. Let
+// materials and textures go immediately, retaining only the unfinished link.
+function protectLinks(renderer) {
+  let watching = new WeakMap(), frame = null;
+  const retired = [];
+  function lost() {
+    if (frame !== null) cancelAnimationFrame(frame);
+    frame = null;
+    retired.length = 0;
+    watching = new WeakMap();
+  }
+  renderer.domElement.addEventListener('webglcontextlost', lost);
+  // The viewport's own render loop stops on close.
+  function schedule() {
+    if (!retired.length || frame !== null) return;
+    const id = requestAnimationFrame(() => { if (frame === id) drain(); });
+    frame = id;
+  }
+  function poll(program) {
+    if (!program.program) return;
+    let linked = false;
+    try { linked = program.isReady(); }
+    finally { if (!linked) retired.push(program); }
+    if (!linked) return;
+    // Three releases both shader objects on first reflection.
+    try { program.getUniforms(); }
+    finally { program.destroy(); }
+  }
+  function drain() {
+    frame = null;
+    if (renderer.getContext().isContextLost()) return lost();
+    const start = performance.now();
+    // Poll each link at most once per frame. Rotate unfinished links so an
+    // expensive batch cannot starve later releases.
+    try {
+      for (let n = retired.length; n > 0; n--) {
+        poll(retired.shift());
+        if (performance.now() - start >= 5) break;
+      }
+    } finally { schedule(); }
+  }
+  function restore(program) {
+    program.destroy = watching.get(program);
+    watching.delete(program);
+  }
+  function retire() {
+    if (!watching.has(this)) return;
+    restore(this);
+    if (!this.program || renderer.getContext().isContextLost()) return;
+    retired.push(this);
+    schedule();
+  }
+  function watch(program) {
+    if (watching.has(program)) return;
+    watching.set(program, program.destroy);
+    program.destroy = retire;
+  }
+  return {watch, restore, active:program => watching.has(program)};
+}
+
 // Ask Three to link the display variants as a batch before their first draw.
 // Reading uniforms immediately after each link serialises shader compilation on
 // WebView2. Poll completion on the viewer's own frames, with no async callback
 // retaining a discarded scene or a material that has since been disposed.
 export function createViewportPreparation(renderer, scene, camera) {
   const parallel = renderer.extensions?.has('KHR_parallel_shader_compile');
+  const links = parallel && protectLinks(renderer);
   let seen = new WeakMap(), queried = new WeakSet(), changed = false, pending = [];
   let uploaded = new WeakMap(), uploading = false;
   const maps = new Set(), twoPass = new Set();
@@ -56,6 +118,7 @@ export function createViewportPreparation(renderer, scene, camera) {
       // The pinned Three renderer exposes the same non-blocking readiness
       // check used by compileAsync. Include both sides of two-pass materials.
       pending = renderer.info.programs.filter(p => p.program && p.isReady && !queried.has(p));
+      for (const program of pending) links.watch(program);
     }
     // Upload maps before issuing the first draw. Alternating a draw and a
     // fresh image upload synchronises ANGLE with the previous shader. Rebuild
@@ -73,8 +136,9 @@ export function createViewportPreparation(renderer, scene, camera) {
     // Query locations before issuing any draw for the batch. Even a linked
     // program's first query otherwise waits on the previous draw on ANGLE.
     pending = pending.filter(program => {
-      if (!program.program) return false;
+      if (!program.program || !links.active(program)) return false;
       if (!program.isReady()) return true;
+      links.restore(program);
       program.getUniforms();
       program.getAttributes();
       queried.add(program);
