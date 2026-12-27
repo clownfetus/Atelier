@@ -8,6 +8,21 @@
     return node;
   }
 
+  function appendIssues(host, issues) {
+    if (!Array.isArray(issues) || !issues.length) return;
+    const details = el('details', undefined, 'coverage-issues');
+    details.append(el('summary', 'Unverified links (' + issues.length + ')'));
+    const list = el('ul');
+    for (const issue of issues) {
+      const scope = issue.view === 'lobby' ? 'Lobby · ' : issue.view === 'gameplay' ? 'Gameplay · ' : '';
+      const item = el('li', scope + issue.reason);
+      item.append(el('small', issue.path), el('small', issue.recovery));
+      list.append(item);
+    }
+    details.append(list);
+    host.append(details);
+  }
+
   function reviewTable(label, headings) {
     const region = el('div', undefined, 'review-table-scroll');
     region.setAttribute('role', 'region');
@@ -28,11 +43,43 @@
     }};
   }
 
-  function profileGrid(host, data) {
-    const variants = data.variants.map(v => ({
-      ...v, included: new Set(v.items), bundled: new Set(v.bundled),
-      added: v.added && new Set(v.added),
-    }));
+  function sharedTexture(item) {
+    return item.file_type === 'texture' && item.game_rel &&
+      // This is a conservative path warning, not proof of asset ownership.
+      // CostumeTextures.isShared now expects verified evidence, not a path.
+      (/^Environment\//i.test(item.game_rel) ||
+       /\/(?:common|commondedup|shared|\d{4}commonmaterial)\//i.test('/' + item.game_rel));
+  }
+
+  function textureNotice(items, variants) {
+    const paths = items.filter(sharedTexture).map(item => item.game_rel);
+    const rows = [];
+    for (const path of new Set(paths)) {
+      const profiles = variants?.filter(v => v.included.has(path)).map(v => v.profile);
+      if (profiles && !profiles.length) continue;
+      const row = el('li');
+      row.append(el('code', path));
+      if (profiles) row.append(el('div', 'Profiles · ' + profiles.join(', ')));
+      rows.push(row);
+    }
+    if (!rows.length) return null;
+    const notice = el('section', undefined, 'export-review-warning export-shared-textures');
+    notice.id = variants ? 'export-review-profile-shared' : 'export-review-shared';
+    const title = el('strong', variants ? 'Shared textures in saved profiles' : 'Shared textures');
+    title.id = notice.id + '-heading';
+    notice.setAttribute('aria-labelledby', title.id);
+    notice.append(title, el('p', 'Other costumes or scenes that use these textures may also change. Two mods that replace the same texture can conflict.'));
+    const list = el('ul');
+    list.append(...rows);
+    if (rows.length > 1) {
+      const details = el('details', undefined, 'export-review-list');
+      details.append(el('summary', 'Check texture paths · ' + rows.length), list);
+      notice.append(details);
+    } else notice.append(list);
+    return notice;
+  }
+
+  function profileGrid(host, data, variants) {
     const headings = variants.map(v => {
       const name = el('div', v.profile);
       name.append(el('small', v.skipped_reason ? 'Empty · skipped' : v.mod_stem + '.zip'));
@@ -69,12 +116,17 @@
     const details = el('details', undefined, 'review-table');
     details.id = 'export-review-profiles';
     const host = el('div');
-    details.append(el('summary', 'Compare profile contents'), host);
-    let version = 0, timer;
+    const summary = el('summary', 'Compare profile contents');
+    details.append(summary, host);
+    const items = [...review.snapshot.included, ...review.snapshot.excluded];
+    let version = 0, timer, notice;
     function refresh(delay = 0) {
       clearTimeout(timer);
       const request = ++version;
       batch.disabled = true;
+      notice?.remove();
+      batch.removeAttribute('aria-describedby');
+      summary.textContent = 'Compare profile contents';
       const status = el('p', 'Reading saved profiles…');
       status.setAttribute('role', 'status');
       host.replaceChildren(status);
@@ -84,15 +136,29 @@
           const data = await review.callbacks.compareProfiles(review.snapshot);
           if (!details.isConnected || request !== version || window.atelierProject() !== review.snapshot.project) return;
           if (!data.ok || data.variants.length < 2) throw Error(data.error || 'Profiles changed. Refresh the review.');
-          profileGrid(host, data);
+          const variants = data.variants.map(v => ({
+            ...v, included: new Set(v.items), bundled: new Set(v.bundled),
+            added: v.added && new Set(v.added),
+          }));
+          if (details.open) profileGrid(host, data, variants);
+          notice = textureNotice(items, variants);
+          if (notice) {
+            details.before(notice);
+            batch.setAttribute('aria-describedby', notice.id);
+          }
           review.profileRevision = data.revision;
           batch.disabled = false;
         } catch (error) {
-          if (request === version) status.textContent = error.message || 'Could not compare profiles. Refresh the review to retry.';
+          if (request === version) {
+            status.textContent = error.message || 'Could not compare profiles. Refresh the review to retry.';
+            summary.textContent = 'Could not check profiles. Open to retry.';
+          }
         }
       }, delay);
     }
     details.addEventListener('toggle', () => { if (details.open) refresh(); });
+    // A saved profile can include a texture unticked in the current tray.
+    if (items.some(sharedTexture)) refresh();
     review.renameProfilePreview = () => {
       if (details.isConnected && (details.open || version)) refresh(200);
     };
@@ -129,6 +195,21 @@
         const surface = el('div',row.slot);
         const names = {shared:'Shared', separate:'Separate', missing:'Missing binding', unknown:'Unknown'};
         surface.append(el('small',(row.parameter || 'Material')+' · '+names[row.status]));
+        const decision = row.pair_decision;
+        if (decision) {
+          const paired = decision.action === 'allow' && row.status === 'separate' &&
+            row.lobby.length === 1 && row.lobby[0].gameRel === decision.target;
+          const verdict = paired ? 'Verified BaseTint pair' : decision.action === 'review'
+            ? 'Review both materials' : row.status === 'shared' ? 'One file affects both forms' : 'No paired save';
+          surface.append(el('small', verdict));
+          if (decision.reason) surface.append(el('small', decision.reason));
+          if (!paired && decision.recovery) surface.append(el('small', decision.recovery));
+          if (paired && row.gameplay.some(link => included.has(link.gameRel)) && !included.has(decision.target)) {
+            surface.append(el('small', row.lobby[0].edited
+              ? 'The saved Lobby edit is excluded from this export.'
+              : 'Gameplay only. Lobby is unchanged.'));
+          }
+        }
         surface.title = row.mesh;
         grid.add(surface, ['gameplay', 'lobby'].map(view => {
           const group = el('div');
@@ -161,6 +242,7 @@
         ' on this costume. Choose a binding to inspect it in Assembly.' : 'No edited surface could be verified for this costume.';
       if (data.partial.length) status.append(' Some '+data.partial.map(v=>v==='lobby'?'Lobby':'Gameplay').join(' and ')+' links are unknown.');
       if (seen.size) host.append(grid.region);
+      appendIssues(host, data.issues);
       if (data.unmatched.length) {
         const other = el('details');
         other.append(el('summary','Other or unresolved edits ('+data.unmatched.length+')'));
@@ -203,5 +285,5 @@
     return details;
   }
 
-  window.AtelierReviewTables = {profiles, coverage};
+  window.AtelierReviewTables = {profiles, coverage, appendIssues, textureNotice};
 })();

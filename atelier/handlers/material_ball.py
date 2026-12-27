@@ -50,7 +50,7 @@ def contextual_preview(payload, indexed, revision):
         has_colour_id = any(_canon(name) == _COLOUR_ID for name in slots) or any(
             _canon(source.get("slot")) == _COLOUR_ID for source in sources)
         return {"ok": False, "previewKind": "model", "hasColourId": has_colour_id,
-                "reason": "This material uses textures. View its verified surface in Model Studio; a sphere would not preserve its UVs."}
+                "reason": "This texture follows the model’s UVs. In Model Studio, select a verified section in Assembly to preview it."}
     return {"ok": False, "previewKind": "unavailable", "hasColourId": False,
             "reason": "No verified property-only shader is available for a sphere preview."}
 

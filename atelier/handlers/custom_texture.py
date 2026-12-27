@@ -178,8 +178,9 @@ def image_path(material_game_rel, slot, project_dir=None):
     return os.path.join(store_dir(project_dir), rec["file"]) if rec else None
 
 
-def _write(project_dir, material_game_rel, slots, *, new_material=None):
-    project_meta.set_asset_opts(project_dir, material_game_rel, {_OPT: slots or None}, new_material=new_material)
+def _write(project_dir, material_game_rel, slots, *, new_material=None, verify=None):
+    project_meta.set_asset_opts(project_dir, material_game_rel, {_OPT: slots or None},
+                                new_material=new_material, verify=verify)
 
 
 def stored_images(options):
@@ -260,7 +261,7 @@ def _hdr_slot_template(base, scratch):
 
 
 def assign(material_game_rel, slot, filename, data, template_game_rel, project_dir=None, *, name=None, folder=None,
-           texture_class=None, new_material=None):
+           texture_class=None, new_material=None, verify=None, before_store=None):
     """Store the user's image and assign it to one slot of one material. Returns public()."""
     project_dir = project_dir or get_import_root()
     hdr_data = None
@@ -289,6 +290,8 @@ def assign(material_game_rel, slot, filename, data, template_game_rel, project_d
     # Written under the lock: another assignment's prune must never see this file before the
     # record that uses it exists.
     with _lock, project_transaction():
+        if before_store is not None:
+            before_store()
         slots = assignments(material_game_rel, project_dir)
         previous = slots.get(slot, {})
         name = _name(name) if name is not None else previous.get('name', texture_name(filename))
@@ -311,12 +314,12 @@ def assign(material_game_rel, slot, filename, data, template_game_rel, project_d
                        "template": template_game_rel,
                        **({'hdr_file': hdr_file, 'texture_class': 'TextureCube'} if hdr_file else {}),
                        **({'folder': target_gr.rsplit('/', 1)[0] if '/' in target_gr else ''} if folder is not None else {})}
-        _write(project_dir, material_game_rel, slots, new_material=new_material)
+        _write(project_dir, material_game_rel, slots, new_material=new_material, verify=verify)
         prune(project_dir)
     return public(material_game_rel, project_dir)
 
 
-def set_location(material_game_rel, slot, name, folder, project_dir=None):
+def set_location(material_game_rel, slot, name, folder, project_dir=None, *, verify=None):
     """Change only the package identity, preserving the source image and game texture."""
     project_dir = project_dir or get_import_root()
     name = _name(name)
@@ -328,11 +331,11 @@ def set_location(material_game_rel, slot, name, folder, project_dir=None):
             raise ValueError('Assign an image to this slot before choosing its package location.')
         target = _available(material_game_rel, slot, name, folder, project_dir)
         slots[slot].update(name=name, folder=target.rsplit('/', 1)[0] if '/' in target else '')
-        _write(project_dir, material_game_rel, slots)
+        _write(project_dir, material_game_rel, slots, verify=verify)
     return public(material_game_rel, project_dir)
 
 
-def clear(material_game_rel, slot=None, project_dir=None):
+def clear(material_game_rel, slot=None, project_dir=None, *, verify=None):
     """Put one slot (or, with slot=None, every slot) back on its game texture. Returns public()."""
     project_dir = project_dir or get_import_root()
     with _lock:
@@ -341,7 +344,7 @@ def clear(material_game_rel, slot=None, project_dir=None):
             slots = {}
         else:
             slots.pop(slot, None)
-        _write(project_dir, material_game_rel, slots)
+        _write(project_dir, material_game_rel, slots, verify=verify)
         prune(project_dir)
     return public(material_game_rel, project_dir)
 

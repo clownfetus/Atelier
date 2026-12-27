@@ -498,7 +498,6 @@ def all_imported(game_rel=None):
         validate_game_rel(game_rel)
     import_root = get_import_root()
     if not os.path.isdir(import_root): return []
-    deselected = _pm.get_deselected(import_root)
     # Export options are invisible on the asset itself — a texture set to ship blank looks exactly
     # like one that ships normally — so the sidebar has to be able to mark them.
     all_opts = _pm.get_asset_opts(import_root)
@@ -558,11 +557,13 @@ def all_imported(game_rel=None):
                 "mtime": int(stat.st_mtime),
                 "edit_version": f"{stat.st_mtime_ns}-{stat.st_size}",
                 **({"preview_version": str(stat.st_mtime_ns)} if ext == ".png" else {}),
-                # Default ON: only an asset the user explicitly switched off is deselected, so
-                # anything new to the project arrives included in the next export.
-                "selected": gr not in deselected,
                 "opts": all_opts.get(gr) or {},
                 **audio_extra,
                 **(hdr_project_info(fpath[:-4]) if ext == '.png' else {}),
             }))
+    # A Blender import can publish new images during the walk. Read their
+    # initial exclusions after discovery, under the project metadata lock.
+    deselected = _pm.get_deselected(import_root)
+    for item in items:
+        item['selected'] = item['game_rel'] not in deselected
     return items

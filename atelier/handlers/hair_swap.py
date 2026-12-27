@@ -3,7 +3,8 @@
 The project stores a small recipe and its reviewed preview. Every export
 rebuilds from the original installed meshes and checks the cooked result.
 """
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, replace
 import hashlib
 import json
 import os
@@ -42,8 +43,12 @@ def _identity(path):
 def _pair(target, donor):
     hero, skin, rig, lobby = _identity(target)
     other_hero, other_skin, other_rig, other_lobby = _identity(donor)
-    if skin == other_skin or (hero, rig, lobby) != (other_hero, other_rig, other_lobby):
-        raise ValueError('Choose another costume for the same hero, body and form.')
+    if lobby != other_lobby:
+        raise ValueError('Gameplay and Lobby bodies need separate previews. Choose the same form.')
+    if (hero, rig) != (other_hero, other_rig):
+        raise ValueError('The body rigs do not match. Choose the same hero and body.')
+    if skin == other_skin:
+        raise ValueError('Choose a different costume for this body.')
 
 
 def _other_form(target, donor):
@@ -120,11 +125,14 @@ def _scalp_bones(names):
     return bool(names) and all(hair_strands.SUPPORT.fullmatch(name) or _HAIR_BONE.search(name) for name in names)
 
 
-def _roles(model, path, levels):
+def _roles(model, path, levels, *, evidence=None):
     skin = _identity(path)[1]
-    effective = {s.get('slot_index'): s for s in meshstudio.material_bindings(
-        skin, [{'game_rel': path}], stock_slots=True)}
+    bindings = list(meshstudio.material_bindings(skin, [{'game_rel': path}], stock_slots=True))
+    effective = {s.get('slot_index'): s for s in bindings}
     slots = meshstudio.cooked_slots(path)
+    if evidence is not None:
+        # Keep the original rows. Indexing by slot alone would hide duplicates.
+        evidence.update(path=path, cooked=slots, bindings=bindings)
     names = mesh.material_fnames(model.materials)
     roles = {}
     mixed = []
@@ -245,6 +253,8 @@ class Body:
     rim_masks: tuple = ()
     scalp_masks: tuple = ()
     cut_only: bool = False
+    evidence: dict | None = None
+    hair_layers: tuple = ()
 
     def scalp(self, level, parts, role):
         part = parts[self.levels[level].index(self.roles[role][0])]
@@ -267,15 +277,27 @@ def _check_layout(report, path):
                          'Swapping hair could break the cloth mapping. Choose another costume.')
     tangents_only = (report.get('status') == 'unsupported'
                      and report.get('unsupported') == ['high_precision_tangent'])
-    if ((report.get('status') != 'ok' and not tangents_only)
-            or any(lod.get('blob') == 'missing' for lod in report.get('lods', []))):
+    if 'bone_weight_16' in report.get('unsupported', ()):
+        raise ValueError(f'{os.path.basename(path)} uses unsupported 16-bit bone weights. Choose another costume.')
+    lods = report.get('lods', [])
+    for level, lod in enumerate(lods):
+        if lod.get('blob') == 'missing' or lod.get('cooked_out') or lod.get('index', level) != level:
+            raise ValueError(f'{os.path.basename(path)} is missing LOD {level}. Choose another costume.')
+    if report.get('lod_count', len(lods)) > len(lods):
+        raise ValueError(f'{os.path.basename(path)} could not be read at LOD {len(lods)}. Choose another costume.')
+    if report.get('status') != 'ok' and not tangents_only:
         raise ValueError(f'{os.path.basename(path)} cannot be rebuilt at every detail level. Choose another costume.')
 
 
 def _load(path, *, donor=False):
     from atelier.index import index_lookup
-    hit = index_lookup().get(path.lower() + '.uasset')
-    if not hit or hit[0] != path + '.uasset':
+    installed = index_lookup()
+
+    def exact(asset):
+        hit = installed.get(asset.lower() + '.uasset')
+        return hit and hit[0] == asset + '.uasset' and hit[2] == 'Marvel/Content/Marvel/'
+
+    if not exact(path):
         raise ValueError('This exact body is unavailable in the installed game files.')
     base = meshedit._resolve_base(path)
     _check_layout(meshsurvey.probe(base), path)
@@ -284,16 +306,25 @@ def _load(path, *, donor=False):
     except NotImplementedError as error:
         raise ValueError(f'{os.path.basename(path)} has an unsupported weight layout. Use another costume.') from error
     maps = mesh_lods.load_material_maps(base)
+    if maps and len(maps) != len(model.lods):
+        raise ValueError(f'{os.path.basename(path)} has an incomplete LOD material map. Choose another costume.')
     levels = []
     for index, lod in enumerate(model.lods):
         rank = lod.get('layout', {}).get('source_index', index)
         if rank != index or lod.get('bone_weight_16'):
             raise ValueError('This costume has an unsupported detail or weight layout.')
         mapping = maps[rank] if rank < len(maps) else []
-        levels.append([mesh_lods.material_index(section, mapping) for section in lod['sections']])
+        slots = [mesh_lods.material_index(section, mapping) for section in lod['sections']]
+        if any(slot >= len(model.materials) for slot in slots):
+            raise ValueError(f'{os.path.basename(path)} LOD {index} refers to a missing material slot.')
+        levels.append(slots)
     stamp = [meshreplace.digest(base + ext) for ext in ('.uasset', '.uexp', '.ubulk')]
-    roles, strands, standalone, attachments, rim, shared = _roles(model, path, levels)
-    body = Body(model, levels, roles, stamp, strands, standalone, tuple(attachments), rim=rim)
+    evidence = {}
+    roles, strands, standalone, attachments, rim, shared = _roles(model, path, levels, evidence=evidence)
+    for layer in (*roles.values(), strands, rim):
+        if layer and not exact(layer[1]):
+            raise ValueError(f'{os.path.basename(layer[1])} is missing or differs from the installed hair material.')
+    body = Body(model, levels, roles, stamp, strands, standalone, tuple(attachments), rim=rim, evidence=evidence)
     body.slot_reserved = any(len(mapping) > len(model.materials) for mapping in maps)
     if shared:
         masks = []
@@ -326,6 +357,12 @@ def _prepare_details(body, *, donor):
         body.cut_only = True
 
 
+def _check_detail_seams(part, mask, level):
+    owners, links, _ = hair_strands._seam_links(part['seams'], len(mask))
+    if (mask[owners] != mask[links]).any():
+        raise hair_strands.JoinedGeometry(f'The hair crosses a protected seam at LOD {level}.')
+
+
 def _strand_masks(body, *, outline=False):
     masks = []
     for level, mapping in enumerate(body.levels):
@@ -339,6 +376,7 @@ def _strand_masks(body, *, outline=False):
             main = body.scalp(level, parts, min(body.roles))
             reference = hair_strands.references(main, parts[idx], body.model.bones)
         mask = hair_strands.strand_mask(parts[idx], body.model.bones, reference)
+        _check_detail_seams(parts[idx], mask, level)
         if level == 0 and (not mask.any() or mask.all()):
             raise ValueError('The fine hair cannot be separated from the face or costume.')
         if level == 0 and body.scalp_masks and not outline:
@@ -498,6 +536,167 @@ def _layer_plan(base, other, selected):
     return options, roles, slots, touched, layers, extras
 
 
+def _layer_aliases(body, layers):
+    """Require unique, exact cooked and effective imports, including retained aliases."""
+    if not body.evidence:
+        raise ValueError('The original hair material bindings could not be checked.')
+    slots, bindings = body.evidence['cooked'], body.evidence['bindings']
+    names = mesh.material_fnames(body.model.materials)
+    wanted = dict(layers)
+    paths = {path.casefold() for _, path in layers}
+    effective = {b.get('slot_index'): b for b in bindings}
+    indices = set(range(len(names)))
+    if (len(wanted) != len(layers) or len(paths) != len(layers)
+            or len(bindings) != len(names) or set(effective) != indices
+            or any(type(i) is not int for i in effective)
+            or len(slots) != len(names) or {s['index'] for s in slots} != indices
+            or not set(wanted) <= indices):
+        raise ValueError('The costume needs distinct hair layers and material slots.')
+    imports = {body.model.materials[i].get('pkg_idx'): path for i, path in layers}
+    if len(imports) != len(layers) or any(type(index) is not int or index >= 0 for index in imports):
+        raise ValueError('The hair layers need distinct original material imports.')
+    aliases = set()
+    for slot in slots:
+        index, path = slot['index'], slot.get('mi')
+        package = body.model.materials[index].get('pkg_idx')
+        active = effective[index]
+        if (package not in imports and (path or '').casefold() not in paths
+                and (active.get('game_rel') or '').casefold() not in paths):
+            continue
+        tags = [*(slot.get('gameplay_tags') or ()), *(active.get('gameplay_tags') or ())]
+        name = names[index]
+        if (not path or path != imports.get(package, path) or path not in wanted.values()
+                or slot.get('via') != 'imports' or slot.get('slot') != name or not name
+                or sum(n.casefold() == name.casefold() for n in names) != 1
+                or slot.get('pkg_idx') != package or type(package) is not int or package >= 0
+                or active.get('slot_name') != name or active.get('mesh_game_rel') != body.evidence['path']
+                or active.get('game_rel') != path or active.get('mapping_via') != 'imports'
+                or any(active.get(key) for key in ('mapping_error', 'shared_slots', 'material_warning',
+                                                    'material_set_override', 'preview_game_rel', 'preview_hidden'))
+                or any(not tag or _FACE_TAG.search(tag) or re.search('face|面部|脸部', tag, re.I) for tag in tags)):
+            raise ValueError('The original hair material or its shared slots could not be verified.')
+        if index not in wanted:
+            aliases.add(index)
+    return aliases
+
+
+def _layer_weights(body, part, label, level, *, whole=True):
+    """Check every positive influence, including rows outside the preview limit."""
+    bones = body.model.bones
+    try:
+        _, flags = hair_strands._islands(part, bones, shared_cut=True)
+    except ValueError as error:
+        raise ValueError(f'The {label} failed at LOD {level}. {error}') from error
+    # Unreferenced vertices can supply a spurious hair joint and can also
+    # win the nearest-vertex search when fitting a different cut.
+    drawn = np.zeros(len(part['positions']), dtype=bool)
+    drawn[part['triangles']] = True
+    if (not drawn.all() or (flags & 4).any() or not (flags & 1).any()
+            or (whole and not _scalp_bones([bones[i]['name'] for i in part['bonemap']]))
+            or not all(np.isfinite(part[key]).all() for key in ('positions', 'uv', 'weight'))):
+        raise ValueError(f'The {label} needs independent scalp weights at LOD {level}.')
+    active = set(np.unique(part['global_idx'][part['weight'] > 0]))
+    support = {i for i in active if hair_strands.SUPPORT.fullmatch(bones[i]['name'])}
+    locks = {i for i in active - support if not hair_strands._HAIR_ROOT.fullmatch(bones[i]['name'])}
+    return support, locks
+
+
+def _independent_layers(base):
+    aliases = _layer_aliases(base, list(base.roles.values()))
+    order = None
+    for level, mapping in enumerate(base.levels):
+        jobs.checkpoint()
+        parts = _sections(base.model, level)
+        if any(mapping.count(index) != 1 for index, _ in base.roles.values()):
+            raise ValueError(f'The hair layers need separate sections at LOD {level}.')
+        for index, part in zip(mapping, parts, strict=True):
+            if index in aliases:
+                _, flags = hair_strands._islands(part, base.model.bones, shared_cut=True)
+                if (flags & 1).any():
+                    raise ValueError(f'Another section uses the same hair material and locks at LOD {level}.')
+        layers = {key: parts[mapping.index(index)] for key, (index, _) in base.roles.items()}
+        big, small = sorted(layers, key=lambda k: -len(layers[k]['triangles']))
+        main, detail = layers[big], layers[small]
+        support, locks = _layer_weights(base, main, 'original cut', level)
+        fine_support, fine_locks = _layer_weights(base, detail, 'original strands', level)
+        if (order and order != (big, small) or len(detail['triangles']) * 3 >= len(main['triangles'])
+                or support != fine_support or not fine_locks <= locks
+                or detail['uv'].shape[1:] != main['uv'].shape[1:]):
+            raise ValueError(f'The cut and fine strands cannot be identified separately at LOD {level}.')
+        try:
+            _swap_part(main, detail, strands=True)
+        except ValueError as error:
+            raise ValueError(f'The original fine strands failed at LOD {level}. {error}') from error
+        order = big, small
+    return base.roles[order[0]], base.roles[order[1]]
+
+
+def _check_donor_layers(other, levels):
+    _layer_aliases(other, [other.roles[1], other.strands] + ([other.rim] if other.rim else []))
+    for level in range(levels):
+        jobs.checkpoint()
+        parts = _sections(other.model, level)
+        _layer_weights(other, other.scalp(level, parts, 1), 'donor cut', level)
+        for outline in (False, True):
+            index = other.detail_index(level, outline=outline)
+            if index is None:
+                if not level and (not outline or other.rim):
+                    raise ValueError('The donor is missing a full-resolution detail section.')
+                continue
+            whole = other.standalone and not outline
+            if not whole:
+                mask = (other.rim_masks if outline else other.masks)[level]
+                part = parts[index]
+                if mask is None or mask.shape != (len(part['positions']),) or (not level and mask.all()):
+                    raise ValueError(f'The donor has an incomplete detail mask at LOD {level}.')
+                _check_detail_seams(part, mask, level)
+            detail = _lines(other, level, parts, outline=outline)
+            if detail is not None:
+                _layer_weights(other, detail, 'donor outline' if outline else 'donor strands', level, whole=whole)
+            elif not level:
+                raise ValueError('The full-resolution detail could not be separated.')
+
+
+def _verify_layers(main, detail):
+    from atelier.handlers import hair_layers
+    return hair_layers.verify(main, detail)
+
+
+def _check_layers(proof):
+    from atelier.handlers import hair_layers
+    hair_layers.check(proof)
+
+
+def _distinct_layer_paths(pairs):
+    """The material verifier requires four different packages, including across roles."""
+    return len({path.casefold() for pair in pairs for path in pair[:2]}) == 4
+
+
+def _fit_receiver(base, other):
+    """Interpret two independent receiver layers only for this otherwise unmatched pair."""
+    if (base.roles.keys() == other.roles.keys() or len(base.roles) != 2 or set(other.roles) != {1}
+            or base.strands or base.standalone or base.masks or base.rim or base.rim_masks
+            or base.scalp_masks or other.scalp_masks or base.cut_only or other.cut_only or not other.strands
+            or not base.levels or not other.levels
+            or len(base.levels) != len(other.levels) and len(base.levels) != 1
+            or not other.standalone and len(other.masks) != len(other.levels)
+            or other.rim and len(other.rim_masks) != len(other.levels)):
+        return base
+    main, detail = _independent_layers(base)
+    _check_donor_layers(other, len(base.levels))
+    pairs = [(main[1], detail[1]), (other.roles[1][1], other.strands[1])]
+    if not _distinct_layer_paths(pairs):
+        raise ValueError('The original and donor layers need four separate hair materials.')
+    proof = []
+    for cut, fine in pairs:
+        jobs.checkpoint()
+        digest = _verify_layers(cut, fine)
+        if not isinstance(digest, str) or not re.fullmatch('[a-f0-9]{64}', digest):
+            raise ValueError('The hair materials could not be verified.')
+        proof.append((cut, fine, digest))
+    return replace(base, roles={1:main}, strands=detail, standalone=True, hair_layers=tuple(proof))
+
+
 def _fit_plan(base, other, selected, hidden):
     model = base.model
     if base.cut_only or (other.cut_only and selected != ['hair-1']):
@@ -506,18 +705,23 @@ def _fit_plan(base, other, selected, hidden):
     # invent a missing LOD, or change the receiver's detail table.
     same_levels = len(model.lods) == len(other.model.lods)
     full_only = len(model.lods) == 1 and len(other.model.lods) > 1
-    if not (same_levels or full_only) or base.roles.keys() != other.roles.keys():
-        raise ValueError('The hairstyles have different scalp sections or detail levels. Choose another costume.')
+    if not (same_levels or full_only):
+        raise ValueError(f'The detail levels do not match. The target has {len(model.lods)} '
+                         f'and the donor has {len(other.model.lods)}. Choose another costume.')
+    if base.roles.keys() != other.roles.keys():
+        raise ValueError('The scalp sections do not match. Choose another costume.')
     if not np.allclose(_head(model), _head(other.model), rtol=0, atol=.002):
         raise ValueError('The head joints do not line up. Fit this model in Blender.')
     plan = _layer_plan(base, other, selected)
-    _, _, _, target_slots, _, _ = plan
+    _, roles, _, target_slots, _, _ = plan
+    if base.hair_layers and not roles:
+        raise ValueError('Select the main hair to fit this costume’s separate strand layer.')
     if any(row.get('slot_index') in target_slots for row in hidden):
         raise ValueError('Show the target hair sections before swapping them.')
     return plan
 
 
-def _fit_level(base, other, level, options, roles, layers):
+def _fit_level(base, other, level, options, roles, layers, *, fallback=False):
     """Run the same geometry and weight checks for the picker and the actual rebuild."""
     model = base.model
     lod = model.lods[level]
@@ -528,8 +732,10 @@ def _fit_level(base, other, level, options, roles, layers):
             return _swap_part(original, part, strands=strands)
         except ValueError as error:
             if len(options) < 2:
-                raise
-            raise PartMismatch(error, options, key) from error
+                raise ValueError(f"{options[0]['label']} could not be fitted at LOD {level}. {error}") from error
+            recovery = (' Try selecting the main hair with the strands and update the preview.'
+                        if not roles and key == 'strands' else '')
+            raise PartMismatch(f'LOD {level}. {error}{recovery}', options, key) from error
 
     parts = _sections(model, level)
     source = _sections(other.model, level)
@@ -567,7 +773,12 @@ def _fit_level(base, other, level, options, roles, layers):
             palettes.append(template)
         else:
             where = base.detail_index(level)
-            piece, distance = fit_part(key, parts[where], detail)
+            # Only recommend keeping strands after an outline fails if they
+            # follow both the fitted cut and the original strand palette.
+            fine = bool(base.hair_layers) or (fallback and key == 'strands')
+            if fine:
+                fit_part(key, anchor, detail, strands=True)
+            piece, distance = fit_part(key, parts[where], detail, strands=fine)
             parts[where] = piece
         transferred += len(piece['positions'])
         max_distance = max(max_distance, distance)
@@ -576,39 +787,52 @@ def _fit_level(base, other, level, options, roles, layers):
     return parts, palettes, weights, transferred, max_distance, counts
 
 
-def _check_fit(base, other, selected, hidden):
+def _check_fit(base, other, selected, hidden, *, fallback=False):
+    base = _fit_receiver(base, other)
     options, roles, _, _, layers, _ = _fit_plan(base, other, selected, hidden)
     for level in range(len(base.model.lods)):
         jobs.checkpoint()
-        _fit_level(base, other, level, options, roles, layers)
+        _fit_level(base, other, level, options, roles, layers, fallback=fallback)
 
 
 def _suggest_parts(base, other, hidden, selected=None):
-    """Prefer the whole style. Offer a main cut only after checking it independently."""
+    """Prefer the whole style and recheck the remaining parts after each failed detail."""
     if other.cut_only and selected is None:
         selected = ['hair-1']
     if selected is not None:
         # The matching form may request just the strands from a cut that does not fit.
         _check_fit(base, other, selected, hidden)
         return selected
-    try:
-        _check_fit(base, other, None, hidden)
-        return None
-    except PartMismatch as error:
-        if error.key not in ('strands', 'outline'):
-            raise
-    cut = [f'hair-{role}' for role in sorted(other.roles)]
-    _check_fit(base, other, cut, hidden)
-    return cut
+    removable = {'strands', 'outline'}
+    while True:
+        try:
+            _check_fit(base, other, selected, hidden, fallback=selected is not None)
+            return selected
+        except PartMismatch as error:
+            if error.key not in removable:
+                raise
+            removable.remove(error.key)
+            selected = [row['id'] for row in error.options if row['selected'] and row['id'] != error.key]
 
 
-def choices(target, *, limit=None, preferred=None, selected=None):
+def _fitted_choice(base, other, hidden, requested):
+    # A null selection still has specific fitted layers. Show them without
+    # changing what the user requested or keeping the donor mesh in memory.
+    base = _fit_receiver(base, other)
+    parts = _suggest_parts(base, other, hidden, requested)
+    layers = [p['id'] for p in part_choices(other, parts) if p['selected']]
+    removes = bool(base.strands and 'strands' not in layers and any(k.startswith('hair-') for k in layers))
+    return parts, layers, removes
+
+
+def choices(target, *, limit=None, preferred=None, selected=None, match_first=False):
     """Screen one form, retaining only the target and one donor at a time."""
     from atelier.handlers.meshvisibility import hidden_sections
     from atelier.handlers.texture import prefetch_exact
     result = _installed_choices(target)
     installed = result['candidates']
     result['candidates'] = []
+    result['blocked'] = []
     result['checked'] = 0
     result['unreadable'] = 0
     if not installed:
@@ -622,23 +846,43 @@ def choices(target, *, limit=None, preferred=None, selected=None):
     scalp = {index for index, _ in base.roles.values()}
     if selected is None and any(row.get('slot_index') in scalp for row in hidden):
         return dict(result, reason='Show the target hair sections before swapping them.')
+    # The second review follows one exact style. Screen that installed
+    # member first without fetching any other meshes. On refusal continue
+    # with the full list, keeping the reason and the other choices.
+    first = bool(match_first and preferred and selected and
+                 sum(row['game_rel'] == preferred for row in installed) == 1)
+    if first:
+        installed = sorted(installed, key=lambda row: row['game_rel'] != preferred)
     for i, row in enumerate(installed):
         jobs.checkpoint()
-        if i % 6 == 0:
+        if first and not i:
+            prefetch_exact([row['game_rel']])
+        elif (i - int(first)) % 6 == 0:
             prefetch_exact([item['game_rel'] for item in installed[i:i+6]])
         jobs.progress(f"Checking {row['label']} · {i+1} of {len(installed)}…", i+1, len(installed))
         result['checked'] += 1
         try:
             requested = selected if row['game_rel'] == preferred else None
-            parts = _suggest_parts(base, _load(row['game_rel'], donor=True), hidden, requested)
-        except ValueError:
+            parts, layers, removes = _fitted_choice(base, _load(row['game_rel'], donor=True), hidden, requested)
+        except (ValueError, RuntimeError, OSError) as error:
+            if isinstance(error, ValueError):
+                reason = str(error)
+            else:
+                result['unreadable'] += 1
+                reason = 'The donor mesh could not be read. Refresh the installed files and try again.'
+            result['blocked'].append({'game_rel': row['game_rel'], 'reason': reason})
+            if row['game_rel'] == preferred:
+                result['reason'] = reason
             continue
-        except (RuntimeError, OSError):
-            result['unreadable'] += 1
-            continue
-        result['candidates'].append(dict(row, parts=parts))
+        result['candidates'].append(dict(row, parts=parts, layers=layers, removes_strands=removes))
+        if first and not i:
+            result['more_styles'] = len(installed) > 1
+            break
         if limit and len(result['candidates']) >= limit:
             break
+    if not result['candidates'] and result['blocked'] and 'reason' not in result:
+        first = result['blocked'][0]
+        result['reason'] = f"No compatible styles. {os.path.basename(first['game_rel'])} · {first['reason']}"
     return result
 
 
@@ -660,6 +904,62 @@ def _matching_form(target, donor, selected):
     return other
 
 
+def _layer_stamp(record, slots):
+    """Bind both material proofs to the actual reuse of two original receiver slots."""
+    fields = ('game_rel', 'donor', 'target_files', 'donor_files', 'parts', 'bindings',
+              'strand_fit', 'strand_slot', 'rim_slot', 'hair_layers')
+    values = [record.get(k) for k in fields]
+    return hashlib.sha256(json.dumps([values, slots], sort_keys=True).encode()).hexdigest()
+
+
+def _reviewed_layers(record, validation=None):
+    """Validate the saved layer identity without re-reading materials for each viewport."""
+    review = record.get('validation') or {}
+    if not isinstance(review, dict):
+        raise ValueError(_RETRY)
+    stamp = review.get('layer_stamp')
+    if validation is not None and validation.get('layer_stamp') != stamp:
+        raise ValueError(_RETRY)
+    if ('hair_layers' not in record and record.get('strand_fit') != 3
+            and 'layer_stamp' not in review and 'layer_slots' not in review):
+        return
+    layers, slots = record.get('hair_layers'), review.get('layer_slots')
+    if (record.get('strand_fit') != 3 or record.get('strand_slot') or record.get('cut_slot')
+            or not isinstance(layers, list) or len(layers) != 2
+            or not isinstance(slots, list) or len(slots) != 2 or stamp != _layer_stamp(record, slots)):
+        raise ValueError(_RETRY)
+    for layer, slot in zip(layers, slots):
+        if (not isinstance(layer, list) or len(layer) != 3 or not all(isinstance(v, str) for v in layer)
+                or not re.fullmatch('[a-f0-9]{64}', layer[2])
+                or not isinstance(slot, list) or len(slot) != 2 or type(slot[0]) is not int
+                or slot[0] < 0 or not isinstance(slot[1], str) or not slot[1]):
+            raise ValueError(_RETRY)
+        for path in layer[:2]:
+            config.validate_game_rel(path)
+    selected, links, rim = record.get('parts'), record.get('bindings'), record.get('rim_slot')
+    if (not _distinct_layer_paths(layers) or not isinstance(links, dict) or not isinstance(selected, list)
+            or slots[0][0] == slots[1][0] or slots[0][1] == slots[1][1]):
+        raise ValueError(_RETRY)
+    expected, parts = {slots[0][1]: layers[1][0]}, ['hair-1']
+    if 'strands' in selected:
+        expected[slots[1][1]] = layers[1][1]
+        parts.append('strands')
+    if rim is not None:
+        if (not isinstance(rim, str) or rim in expected or not isinstance(links.get(rim), str)
+                or not _RIM.fullmatch(os.path.basename(links[rim]))):
+            raise ValueError(_RETRY)
+        expected[rim] = links[rim]
+        parts.append('outline')
+    choices = review.get('parts')
+    previews = review.get('material_previews')
+    if (selected != parts or links != expected or not isinstance(choices, list) or not isinstance(previews, list)
+            or [p.get('id') for p in choices if isinstance(p, dict) and p.get('selected') is True] != parts
+            or [p.get('slot') for p in previews if isinstance(p, dict)] != list(expected)
+            or ('strands' in parts and not review.get('strand_triangles'))):
+        raise ValueError(_RETRY)
+    return layers
+
+
 def rebuild(target, donor, stage, expected=None, *, selected=None):
     """Reconstruct only the verified parts, keeping all target rig and non-hair data."""
     _pair(target, donor)
@@ -669,6 +969,7 @@ def rebuild(target, donor, stage, expected=None, *, selected=None):
     jobs.checkpoint()
     jobs.progress('Checking the other costume’s scalp and hair sections…')
     other = _load(donor, donor=True)
+    base = _fit_receiver(base, other)
     model = base.model
     from atelier.handlers.meshvisibility import hidden_sections
     selected = expected.get('parts') if expected else selected
@@ -686,10 +987,18 @@ def rebuild(target, donor, stage, expected=None, *, selected=None):
                 'rim_slot':added.get('outline'), 'strand_fit':2}
     if base.scalp_masks and roles and (not expected or 'cut_slot' in expected):
         identity['cut_slot'] = preview_names[len(model.materials)]
-    if not expected or 'parts' in expected:
+    if base.hair_layers:
+        identity.update(strand_fit=3, hair_layers=[list(row) for row in base.hair_layers])
+        layer_slots = [[index, preview_names[index]] for index, _ in (base.roles[1], base.strands)]
+    if base.hair_layers or not expected or 'parts' in expected:
         identity['parts'] = chosen
-    if expected and any(expected.get(key) != value for key, value in identity.items()):
+    if expected and (('hair_layers' in expected) != bool(base.hair_layers)
+                     or any(expected.get(key) != value for key, value in identity.items())):
         raise ValueError(_RETRY)
+    if expected and base.hair_layers:
+        _reviewed_layers(expected)
+        if expected['validation']['layer_slots'] != layer_slots:
+            raise ValueError(_RETRY)
     checks, applied, transferred, max_distance = [], [], 0, 0
     splits, seam_tables = [], []
     counts = {'strands':[], 'outline':[]}
@@ -731,6 +1040,8 @@ def rebuild(target, donor, stage, expected=None, *, selected=None):
     warnings = []
     if other.cut_only:
         warnings.append('Only the main cut is available. The donor’s fine details are joined to the face or costume.')
+    if roles and base.strands and 'strands' not in chosen:
+        warnings.append('This cut removes the original loose strands. No separate donor strands are included.')
     if base.scalp_masks or other.scalp_masks:
         warnings.append('This style shares a material with other features. Check the hairline and brows in the preview.')
     if base.attachments or other.attachments:
@@ -743,6 +1054,8 @@ def rebuild(target, donor, stage, expected=None, *, selected=None):
             'parts':options, 'cut_only':other.cut_only, 'strand_triangles':counts['strands'] if 'strands' in chosen else [],
             'outline_triangles':counts['outline'] if 'outline' in chosen else [], 'warnings':warnings,
             'kept_accessories':list(base.attachments), 'excluded_accessories':list(other.attachments)}
+    if base.hair_layers:
+        info.update(layer_slots=layer_slots, layer_stamp=_layer_stamp(identity, layer_slots))
     return result, identity, info, verified
 
 
@@ -755,6 +1068,8 @@ def check_proof(proof):
     if (record.get('game_rel') != target or record['preview_sha256'] != meshreplace.digest(proof.preview)
             or hidden_sections(target) != record['reviewed_hidden']):
         raise ValueError('The reviewed model changed. Preview the hair swap again.')
+    if layers := _reviewed_layers(record, proof.validation):
+        _check_layers(layers)
     for path, key in ((target, 'target_files'), (donor, 'donor_files')):
         jobs.checkpoint()
         source = meshedit._resolve_base(path)
@@ -783,8 +1098,9 @@ def prepare(target, donor, selected=None):
                    for ext, source in zip(suffixes, (preview, record))]
         jobs.checkpoint()
         del verified
-        partial = identity['parts'] if info.get('cut_only') or any(not part['selected'] for part in info['parts']) else None
-        other_form = _matching_form(target, donor, partial)
+        # A complete cut on one form may have fewer or different layers on
+        # the other. Forward the reviewed list even when every part was ticked.
+        other_form = _matching_form(target, donor, identity['parts'])
         token = remember(root, target, preview, None, changes, info)
         return {'ok':True, 'game_rel':target, 'donor':donor, 'state':'fit-preview', 'fit_token':token,
                 'validation':info, 'other_form':other_form}
@@ -800,15 +1116,17 @@ def preview_selection(target, donor, selected=None):
 
 def find_fit(target):
     """Try up to three compatible previews, including checked main cuts."""
-    candidates = choices(target, limit=3)['candidates']
+    screened = choices(target, limit=3)
+    candidates = screened['candidates']
+    first_failure = screened.get('reason')
     for index, row in enumerate(candidates, 1):
         jobs.checkpoint()
         jobs.progress(f"Checking {row['label']}…", index, len(candidates))
         try:
             return prepare(target, row['game_rel'], row['parts'])
-        except ValueError:
-            continue
-    raise ValueError('None of the suggested styles passed the fit checks. Pick another costume to preview.')
+        except ValueError as error:
+            first_failure = first_failure or f"{row['label']} · {error}"
+    raise ValueError(first_failure or 'None of the suggested styles passed the fit checks. Pick another costume to preview.')
 
 
 def stage_saved(target, stage, record):
@@ -817,6 +1135,7 @@ def stage_saved(target, stage, record):
 
 def preview(target, record):
     _pair(target, record.get('donor', ''))
+    _reviewed_layers(record)
     path = _check_project(target) + '.mesh.glb'
     if (not mesh.is_current_preview(path) or meshreplace.digest(path) != record.get('preview_sha256')
             or record.get('game_rel') != target):
@@ -824,35 +1143,178 @@ def preview(target, record):
     return path
 
 
+def _appended_materials(path, added):
+    """Return only uniquely named, drawn materials appended in _layer_plan order."""
+    from atelier.handlers.mesh_gltf import _glb_document
+
+    document = _glb_document(path)
+    materials, meshes = document.get('materials'), document.get('meshes')
+    if (not isinstance(materials, list) or not isinstance(meshes, list)
+            or len(meshes) != 1 or not isinstance(meshes[0], dict)):
+        return {}
+    names = [m.get('name') if isinstance(m, dict) else None for m in materials]
+    first = len(names) - len(added)
+    primitives = meshes[0].get('primitives')
+    if first <= 0 or names[first:] != list(added) or not isinstance(primitives, list):
+        return {}
+    used = {p['material'] for p in primitives if isinstance(p, dict) and type(p.get('material')) is int}
+    counts = Counter(name.casefold() for name in names if isinstance(name, str))
+    return {name: (first, index) for index, name in enumerate(added, first)
+            if index in used and counts[name.casefold()] == 1}
+
+
+_ADDED_LAYERS = {'cut_slot': 'cut', 'strand_slot': 'strands', 'rim_slot': 'outline'}
+
+
+def _stock_hair_part(record, name):
+    """A reused slot can carry strands even when it has an ordinary hair name."""
+    if record.get('strand_slot'):
+        return 'cut'  # The only strand layer is already accounted for.
+    review = record.get('validation')
+    if not isinstance(review, dict) or not isinstance(review.get('parts'), list):
+        return 'hair'
+    selected = [p.get('id') for p in review['parts'] if isinstance(p, dict) and p.get('selected') is True]
+    if not selected or selected != record.get('parts') or len(selected) != len(record['bindings']):
+        return 'hair'
+    if 'strands' not in selected:
+        return 'cut'
+    # _layer_plan and donor_previews emit the selected cuts, strands and outline
+    # in that order. Require the complete reviewed list, independent of GLB order.
+    previews = review.get('material_previews')
+    if not isinstance(previews, list) or not review.get('strand_triangles'):
+        return 'hair'
+    slots = [p.get('slot') for p in previews if isinstance(p, dict)]
+    if (len(slots) != len(selected) or selected.count('strands') != 1
+            or any(slots.count(slot) != 1 for slot in record['bindings'])):
+        return 'hair'
+    return 'strands' if slots[selected.index('strands')] == name else 'cut'
+
+
+def _saved_bindings(path):
+    record = saved(path)
+    if not record:
+        return {}, {}, {}
+    glb = preview(path, record)
+    links = record.get('bindings')
+    if not isinstance(links, dict):
+        raise ValueError(_RETRY)
+    added = {}
+    for key, role in _ADDED_LAYERS.items():
+        slot = record.get(key)
+        if slot is not None:
+            if not isinstance(slot, str) or not slot or slot in added or slot not in links:
+                raise ValueError(_RETRY)
+            added[slot] = role
+    return record, added, _appended_materials(glb, added) if added else {}
+
+
+def _reject_preview_slot(binding):
+    binding.setdefault('mapping_error', 'The hair slot has changed. Preview the swap again.')
+    for key in ('game_rel', 'slot_index', 'mapping_via'):
+        binding.pop(key, None)
+
+
+def _original_hair_identity(binding, donor, layouts):
+    """Prove a native GLB's alternate material name for one reviewed stock slot."""
+    from atelier import import_server
+
+    path, index, name = binding['mesh_game_rel'], binding['slot_index'], binding['slot_name']
+    stock = binding['game_rel']
+    material = os.path.basename(stock)
+    if material.casefold() == name.casefold() or binding.get('preview_hidden'):
+        return
+    if path not in layouts:
+        try:
+            layouts[path] = import_server.mesh_material_layout(path)
+        except (OSError, RuntimeError, ValueError, TypeError, AttributeError):
+            layouts[path] = None  # Optional cached metadata must not prevent a saved preview.
+    layout = layouts[path]
+    if not isinstance(layout, tuple) or len(layout) != 2:
+        return
+    slots, emitted = layout
+    if not isinstance(slots, list) or not isinstance(emitted, list) or index >= len(slots):
+        return
+    slot = slots[index]
+    if (any(not isinstance(s, dict) or type(s.get('index')) is not int or s['index'] != i
+            for i, s in enumerate(slots)) or slot.get('slot') != name
+            or slot.get('via') != 'imports' or slot.get('mi') != stock
+            or sum(str(s.get('slot')).casefold() == name.casefold() for s in slots) != 1):
+        return
+    # Other slots (including a retained face) can share the same imported MI.
+    matches = [(i, row) for i, row in enumerate(emitted) if isinstance(row, dict) and row.get('slot_index') == index]
+    if len(matches) == 1:
+        ordinal, entry = matches[0]
+        if type(entry['slot_index']) is int and entry.get('name') == material:
+            return dict(mesh=path, slot_index=index, slot_name=name, stock=stock,
+                        donor=donor, material_index=ordinal, name=material)
+
+
 def preview_bindings(bindings):
-    """Apply a reviewed donor only to its exact edited GLB slot. Stock queries stay original."""
+    """Apply saved donor links and report layers outside installed-slot coverage."""
     records = {}
+    layouts = {}
+    # Rejected rows can lose their indices during this pass. Count them first.
+    indices = Counter((row.get('mesh_game_rel'), row['slot_index']) for row in bindings
+                      if isinstance(row.get('slot_index'), int))
+    folded = Counter((row.get('mesh_game_rel'), str(row.get('slot_name')).casefold()) for row in bindings)
+    keys = Counter(row['key'] for row in bindings if 'key' in row)
+    names = Counter((row.get('mesh_game_rel'), row.get('slot_name')) for row in bindings)
     for binding in bindings:
-        path = binding.get('mesh_game_rel')
-        if not path or binding.get('shared_slots') or binding.get('material_set_override'):
+        missing = binding.pop('_missing_stock_slot', None)
+        different = binding.pop('_different_preview_slot', False)
+        path, name = binding.get('mesh_game_rel'), binding.get('slot_name')
+        if not path or binding.get('hair_swap'):
             continue
+        binding.pop('hair_stock_identity', None)
         if path not in records:
-            records[path] = saved(path) or {}
-            if records[path]:
-                preview(path, records[path])
-        record = records[path]
-        donor = (record.get('bindings') or {}).get(binding.get('slot_name'))
-        if donor and record.get('game_rel') == path:
-            strands = binding.get('slot_name') == record.get('strand_slot')
-            outline = binding.get('slot_name') == record.get('rim_slot') and bool(record.get('rim_slot'))
-            cut = bool(record.get('cut_slot')) and binding.get('slot_name') == record['cut_slot']
-            if binding.get('mapping_error') and not (strands or outline or cut):
+            records[path] = _saved_bindings(path)
+        record, added, appended = records[path]
+        donor = record.get('bindings', {}).get(name)
+        if (record and keys[binding.get('key')] > 1) or (donor and (different or names[path, name] != 1)):
+            _reject_preview_slot(binding)
+            continue
+        if (not donor or binding.get('shared_slots') or binding.get('material_set_override')
+                or binding.get('preview_game_rel') or binding.get('material_warning')):
+            continue
+        if name in added:
+            # Only a missing stock name can be resolved from the reviewed GLB.
+            # A native caller may omit the index and rely on the unique FName.
+            if not missing or name not in appended or 'slot_index' in binding:
+                _reject_preview_slot(binding)
                 continue
-            config.validate_game_rel(donor)
-            _pair(path, record['donor'])
-            valid = _RIM.fullmatch(os.path.basename(donor)) if outline else _HAIR.search(os.path.basename(donor))
-            if not valid:
-                raise ValueError('The hair material reference has changed. Preview the swap again.')
-            if strands or outline:
-                binding.pop('mapping_error', None)
-                binding.update(hair_strands=True, visibility_warning='Loose strands follow the saved hair swap.')
-            elif cut:
-                # This added slot has no independently hideable section on the stock mesh.
-                binding.pop('mapping_error', None)
+            count, index = appended[name]
+            if missing not in ((count, index), (count, None)):
+                continue
+        elif (binding.get('mapping_error') or binding.get('mapping_via') != 'imports'
+              or type(binding.get('slot_index')) is not int or binding['slot_index'] < 0 or not binding.get('game_rel')):
+            continue
+        elif layers := record.get('hair_layers'):
+            slots = record['validation']['layer_slots']
+            role = 1 if name == slots[1][1] else 0
+            if ([binding['slot_index'], name] != slots[role] or binding['game_rel'] != layers[0][role]
+                    or donor != layers[1][role]):
+                _reject_preview_slot(binding)
+                continue
+        config.validate_game_rel(donor)
+        outline = added.get(name) == 'outline'
+        valid = _RIM.fullmatch(os.path.basename(donor)) if outline else _HAIR.search(os.path.basename(donor))
+        if not valid:
+            raise ValueError('The hair material reference has changed. Preview the swap again.')
+        if name in added:
+            binding.pop('mapping_error', None)
+            binding['hair_added'] = True
+            if added[name] == 'cut':
                 binding.update(visibility_warning='The main hair follows the saved hair swap.')
-            binding.update(game_rel=donor, mapping_via='imports', hair_swap=True)
+            else:
+                binding.update(hair_strands=True, visibility_warning='Loose strands follow the saved hair swap.')
+        else:
+            binding['hair_stock_game_rel'] = binding['game_rel']
+            if (record.get('hair_layers') and not missing and indices[path, binding['slot_index']] == 1
+                    and folded[path, name.casefold()] == 1):
+                identity = _original_hair_identity(binding, donor, layouts)
+                if identity:
+                    binding['hair_stock_identity'] = identity
+        binding.update(game_rel=donor, mapping_via='imports', hair_swap=True,
+                       hair_part=added.get(name) or _stock_hair_part(record, name))
+    labels = {'cut': 'main cut', 'strands': 'loose strands', 'outline': 'outline'}
+    return sorted({labels[part] for _, added, _ in records.values() for part in added.values()})

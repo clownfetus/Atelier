@@ -11,17 +11,20 @@
    When several styles fit, **Find a fit for me** can try up to three previews.
 3. **Main hair only** means the cut fits without the fine strands or outline.
    If those details are joined to the donor’s face or costume, Atelier leaves
-   them out of the preview controls and the export. Otherwise they start
-   unticked under **Take from this style**. For a full style, all parts start
-   ticked. Untick **Main hair** to keep the original cut and take
-   just the details. With the cut ticked, leaving out fine strands or the
-   outline removes those old lines from the new cut. Lines painted into a
+   them out of the preview controls and the export. Check the layers beside
+   the costume name. **Main hair + Fine strands** can keep coloured streaks
+   even when the outline fails the fit check. Under **Take from this style**,
+   untick **Main hair** to try just the details with the original cut.
+   If those strands do not fit alone, tick the matching cut too. With the
+   cut ticked, leaving out fine strands or the outline removes those old
+   lines from the new cut. Lines painted into a
    hair texture travel with it. Choose **Update preview** after a change.
    If one part fails the fit check, try unticking it.
 4. Turn both views together and zoom in on the hairline, collar and shoulders.
-   Scrub the pose if an idle is available. Teal marks unchanged parts. Where
+   Scrub the pose if an idle is available. Teal marks unchanged parts.
+   Blue shows shape only where the colour cannot be previewed. Where
    loose strands share a section with brows or lashes, Atelier separates the
-   strands and gives them their own material. Check the fine lines along
+   strands into their own slot and keeps the original brow material. Check the fine lines along
    the fringe and the little pieces near the ears. The preview approximates shading.
 5. Choose **Try another style** to discard the preview. To keep the style, tick
    the fit check and choose **Use hair swap**. This saves the current model to
@@ -32,6 +35,30 @@
    Check the second preview and choose **Use hair swap** again. Cancelling
    the second preview keeps the first save. Select both models in the mod tray
    for export. **Restore original** removes the swap from the chosen form.
+
+### Check the strand colour
+
+Select **Hair strands** in Model Studio after saving. Zoom in and turn the
+model. Compare the fringe with **Showcase** side by side. **Original** and
+the **Compare** wipe compare textures on the same fitted cut.
+
+The new slot still uses the donor’s material. A tint edit can reach the
+original costume, its eyebrows and any other swaps using that material.
+Changing an image can also reach other materials. To keep the donor colours,
+include the swapped model and leave the donor material and image edits
+unticked. **Review mod** lists shared edits and omissions it can identify.
+If a colour link is unknown, check the paths in the Mod tray before exporting.
+
+To change just the strand tint, select **Hair strands** and check the
+material path before saving. If the cut and strands share a material, the
+tint changes both. If they only share the same image, a separate material
+tint can leave the cut alone. Check the result in each form.
+
+In the full material editor, assigning an image or changing the dye setting
+saves immediately. A donor warning appears before these changes. With
+**Paint the texture directly** on, Model Studio shows the undyed texture.
+The neutral ColorID mask can also affect other materials using that mask.
+Turn the switch off to see the region colours again.
 
 Some Lobby costumes put the main hair and facial features in one material.
 Atelier checks the triangles, seams and bone weights before measuring the

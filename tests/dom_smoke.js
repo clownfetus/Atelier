@@ -100,7 +100,7 @@ sandbox.cancelAnimationFrame = clearTimeout;
 vm.createContext(sandbox);
 // Same shared-service order as index.html. Motion/SVG rendering is covered by the
 // real-browser suite; this harness exercises the existing editor render assertions.
-for (const filename of ["folder-icons.js", "library-pins.js", "thumbnails.js", "library-tools.js", "job-tools.js", "export-review.js", "app.js", "curve-vfx-editors.js", "setup-settings.js", "context-menu-texopts.js"]) {
+for (const filename of ["folder-icons.js", "library-pins.js", "thumbnails.js", "library-tools.js", "review-tables.js", "export-review.js", "job-tools.js", "costume-textures.js", "material-pair.js", "app.js", "curve-vfx-editors.js", "setup-settings.js", "context-menu-texopts.js"]) {
   vm.runInContext(fs.readFileSync(path.join(ROOT, "gui", filename), "utf8"), sandbox, { filename: "gui/" + filename });
   if (filename === "app.js") {
     // Upgraded WebView2 can reload between these two parser-blocking scripts.

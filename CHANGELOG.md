@@ -5,6 +5,34 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+## 1.3.0 - 2026-12-27
+
+This update is mostly about making it easier to edit a costume without accidentally changing the wrong part of it, or another costume entirely.
+
+### Recolouring and materials
+
+- **Check the matching Lobby material before saving your Gameplay recolour.** When Atelier can verify that two surfaces belong to the same part of a costume, it shows you the match so you can decide whether to sync the change. You can still edit Gameplay alone or keep a separate Lobby colour. If it can't safely match the colour, it'll take you to the Lobby material instead.
+- Shared textures now show which other materials and costumes use them. You'll get a warning before including a shared or Environment texture in a mod, and export checks catch missing required dependencies.
+- Material isolation in Model Studio now follows verified model sections. Original and Edited previews can also use their own surface maps, preserving details such as painted crystal highlights.
+
+### Model Studio and hair swaps
+
+- More hair swap options, including fine strands where the fit can be verified. Coloured streaks and cut-outs are retained in the preview, with separate checks for Gameplay and Lobby.
+- Face framing and Studio lighting have been improved. You can switch between camera-relative and fixed lights, and inspect actor and sequence effects separately from mesh and material references.
+
+### Blender, projects and exporting
+
+- **Mesh edits no longer export every copied Blender texture by default.** Textures are still available for painting, but only the ones you intentionally select are included. Existing project selections are left alone.
+- Review mod now makes shared texture, material and dependency conflicts clearer before you export. Saved changes are kept separate from the files selected for export.
+- Interrupted project saves and exports have clearer recovery checks, including when duplicating a project or exporting a project ZIP. Patch Radar and overwrite warnings now recheck actual selected file contents rather than trusting timestamps alone. Shared ZIPs no longer include trash, unused custom images or saved looks.
+
+### Under the hood
+
+- Updated the asset index to use less memory. On three paired Windows tests against the same game install, archive mounting used around 20% less private memory, though the initial mount was slightly slower.
+- Updated the README and guides to reflect the current workflows.
+
+Automatic colour transfer is only enabled for supported, verified material pairs. Model previews and fitted hair aren't a guarantee of how they'll look or behave in-game. Existing Blender tray selections are not retroactively changed.
+
 ## 1.2.28 — 2026-12-25
 
 This patch is mostly about making Atelier feel more cohesive. The animations now follow what you're actually working on, without getting in the way of editing.

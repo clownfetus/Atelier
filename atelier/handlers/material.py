@@ -1,7 +1,9 @@
-import os, json, shutil, tempfile, threading, hashlib, copy
+import os, json, shutil, stat, tempfile, threading, hashlib, copy
 from collections import Counter
+from functools import lru_cache
 from pathlib import Path
 from struct import error as StructError
+from atelier.path_safety import ordinary_location
 from atelier.added_assets import recorded_file_type
 from atelier.storage import atomic_json, publish_files, publish_project_json
 from atelier.config import (WORK_IMPORT_ROOT, PAKS, USMAP, _CACHE, CACHE_3DVIEW, get_import_root, validate_game_rel,
@@ -50,12 +52,43 @@ def _holds_nothing(d):
     """An undecoded copy carries no edits, only vanilla bytes, unless it records a replacement."""
     return _undecoded(d) and not d.get(_SOURCE_KEY) and not d.get(_PARENT_KEY)
 
-def _stale_copy(path):
+def _check_material_path(game_rel):
+    """A project path also keys material settings. Never accept a second spelling."""
+    from atelier.unreal_names import is_windows_device_name
+    parts = validate_game_rel(game_rel)
+    if ("\\" in game_rel or parts[0].casefold() == ".atelier" or "." in parts[-1]
+            or any(is_windows_device_name(part.split(".", 1)[0]) for part in parts)):
+        raise ValueError("Use the material's exact browser path.")
+
+
+def _require_material_owner(document, game_rel):
+    """An explicit package or object identity must agree, even at a root-level path."""
+    folder = document.get("FolderName")
+    exports = document.get("Exports") or [{}]
+    name = exports[0].get("ObjectName")
+    # The index gives plugins and the low-quality mount their own browser roots.
+    package = "/Game/Marvel/" + game_rel
+    if game_rel.startswith("Plugins/"):
+        package = game_rel.removeprefix("Plugins")
+    elif game_rel.startswith("Marvel_LQ/"):
+        package = "/Game/" + game_rel
+    # Early projects may have neither identity. A donor snapshot is retargeted
+    # to the edited package, so its source marker is independent of this check.
+    if ((folder and folder != "None" and folder != package)
+            or (name and name != game_rel.rsplit("/", 1)[-1])):
+        raise ValueError("This material file belongs to a different package. "
+                         "Check its original path before editing.")
+
+
+def _stale_copy(path, *, legacy_for=None):
     try:
         with open(path, encoding="utf-8-sig") as stream:
-            return _holds_nothing(json.load(stream))
+            document = json.load(stream)
     except (OSError, ValueError):
         return False  # Unreadable copies keep reporting their own error to the caller.
+    if legacy_for is not None:
+        _require_material_owner(document, legacy_for)
+    return _holds_nothing(document)
 
 def _require_decoded(d, game_rel):
     """Refuse a material UAssetTool could not decode, instead of editing or shipping nothing."""
@@ -221,9 +254,23 @@ def _mat_texture_classes(d):
     custom texture, and the editor says so instead of offering a button that would fail."""
     return {slot: s["class"] for slot, s in texture_slots(d).items()}
 
-def _apply_mat_edits(d, colors, scalars):
+def _apply_mat_edits(d, colors, scalars, *, from_editor=False):
     from atelier.properties import mark_changed
+    from atelier.handlers import material_rebuild
+
+    def changed(previous, submitted):
+        # Both the native inspector and _mat_params show five decimal places.
+        # Keep the raw cooked component (including signed zero) on a round-trip.
+        if not from_editor:
+            return True
+        original = _f(previous)
+        return (submitted != round(original, 5)
+                and material_rebuild._float_bytes(original) != material_rebuild._float_bytes(submitted))
+
     ex = d["Exports"][0]
+    if from_editor:
+        material_rebuild.validate_named_edits(ex, colors, scalars)
+    applied = False
     vp = _gn(_ex_props(ex), "VectorParameterValues")
     sp = _gn(_ex_props(ex), "ScalarParameterValues")
     for e in (vp or {}).get("Value") or ():
@@ -231,25 +278,30 @@ def _apply_mat_edits(d, colors, scalars):
         if nm in colors:
             lc = _mat_color(e)
             if lc:
-                mark_changed(e, _gn(e["Value"], "ParameterValue"))
-                r, g, b, a = colors[nm]
-                lc["R"], lc["G"], lc["B"], lc["A"] = float(r), float(g), float(b), float(a)
+                edits = {k: value for k, value in zip("RGBA", map(float, colors[nm]), strict=True)
+                         if k not in lc or changed(lc[k], value)}
+                if edits:
+                    mark_changed(e, _gn(e["Value"], "ParameterValue"))
+                    lc.update(edits)
+                    applied = True
     for e in (sp or {}).get("Value") or ():
         nm = _mat_pname(e)
         if nm in scalars:
             pv = _gn(e["Value"], "ParameterValue")
-            if pv is not None:
+            if pv is not None and changed(pv.get("Value"), float(scalars[nm])):
                 mark_changed(e, pv)
                 pv["Value"] = float(scalars[nm])
+                applied = True
+    return applied
 
-def mat_json(game_rel, out_dir=None, prefer_exact=False):
+def mat_json(game_rel, out_dir=None, prefer_exact=False, *, inspect=False):
     """Read project material JSON or publish one validated conversion per asset."""
     from atelier.inflight import key_lock
     with key_lock('material-json', os.path.realpath(out_dir or get_import_root()), game_rel):
-        return _mat_json(game_rel, out_dir, prefer_exact)
+        return _mat_json(game_rel, out_dir, prefer_exact, inspect=inspect)
 
 
-def _mat_json(game_rel, out_dir=None, prefer_exact=False):
+def _mat_json(game_rel, out_dir=None, prefer_exact=False, *, inspect=False):
     """Extract the MI + convert to JSON as <basename>.json. Returns the json path.
     The active project dir always takes priority (edits/explicit imports live there); if no
     project copy exists, the JSON is produced in out_dir (defaults to the project dir — the
@@ -257,25 +309,38 @@ def _mat_json(game_rel, out_dir=None, prefer_exact=False):
     pollute the project folder."""
     from atelier.handlers.texture import ensure_work_base
     import_root = get_import_root()
-    # Project copy wins. Unique subfolder path (no basename collisions); fall back to the legacy flat
-    # layout so pre-existing projects still load. A copy written while the mapping was out of date
-    # holds no edits, so it is read again from the game in place.
-    for jp in (project_base(game_rel, import_root) + ".json",
-               project_base_legacy(game_rel, import_root) + ".json"):
-        if os.path.exists(jp):
-            if not _stale_copy(jp): return jp
-            break
-    else:
-        out_dir = out_dir or import_root
-        jp = project_base(game_rel, out_dir) + ".json"
-        if os.path.exists(jp) and not _stale_copy(jp): return jp
-        if out_dir != CACHE_3DVIEW:
-            # reuse the vanilla copy the viewport already cached instead of re-extracting from paks
-            cached_jp = project_base(game_rel, CACHE_3DVIEW) + ".json"
-            if os.path.exists(cached_jp) and not _stale_copy(cached_jp):
-                os.makedirs(os.path.dirname(jp), exist_ok=True)
-                shutil.copyfile(cached_jp, jp)
-                return jp
+    change = _project_document(import_root, game_rel, inspect=inspect)
+    target = str(Path(import_root) / change["path"])
+    if change["before"] is not None and not _holds_nothing(change["data"]):
+        return target
+    # A stale RawExport carries no edits. Only an explicit import may repair it in place.
+    cache_only = out_dir is not None and Path(out_dir) == Path(CACHE_3DVIEW)
+    repair = change["before"] is not None and not cache_only
+    project = repair or out_dir is None or Path(out_dir).resolve() == Path(import_root)
+    jp = target if project else project_base(game_rel, out_dir) + ".json"
+    if not project and _ordinary_file(Path(jp), host_root=out_dir) and not _stale_copy(jp, legacy_for=game_rel):
+        return jp
+
+    def publish(source, *, cached=False):
+        data = json.loads(Path(source).read_bytes())
+        _require_material_owner(data, game_rel)
+        _require_decoded(data, game_rel)
+        if project:
+            change["data"] = data
+            _publish_document(import_root, game_rel, change)
+        else:
+            jobs.checkpoint()
+            if cached:
+                atomic_json(jp, data)
+            else:
+                os.replace(source, jp)
+        return jp
+
+    if not cache_only and change["before"] is None:
+        # Reuse stock from the viewport without exposing a half-written project document.
+        cached = Path(project_base(game_rel, CACHE_3DVIEW) + ".json")
+        if _ordinary_file(cached, host_root=CACHE_3DVIEW) and not _stale_copy(cached, legacy_for=game_rel):
+            return publish(cached, cached=True)
     # One extractor for every handler: it picks retoc or UAssetTool per host and records the
     # asset cache itself (texture.ensure_work_base).
     work_base = ensure_work_base(game_rel,**({'prefer_exact':True} if prefer_exact else {}))
@@ -285,28 +350,37 @@ def _mat_json(game_rel, out_dir=None, prefer_exact=False):
     sub = os.path.dirname(jp)                         # the game_rel subfolder under out_dir
     os.makedirs(sub, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.material-', dir=sub) as scratch:
-        uat(["to_json", os.path.abspath(work_base + ".uasset"), USMAP, os.path.abspath(scratch)])
+        result = uat(["to_json", os.path.abspath(work_base + ".uasset"), USMAP, os.path.abspath(scratch)])
+        if result.returncode != 0:
+            raise RuntimeError("Material conversion failed. Check the mapping file and try again.")
         converted = os.path.join(scratch, os.path.basename(jp))
         if not os.path.exists(converted): raise RuntimeError("to_json produced no JSON")
-        with open(converted, encoding='utf-8-sig') as stream:
-            _require_decoded(json.load(stream), game_rel)
-        jobs.checkpoint()
-        os.replace(converted, jp)
-    return jp
+        return publish(converted)
 
-def read_material(game_rel, cache_only=False):
+def read_material(game_rel, cache_only=False, *, bounded=False):
     """{colors:[{name,rgba}], scalars:[{name,value}], textures:{slot:game_rel}} for an MI instance.
     cache_only=True routes any freshly-extracted JSON into CACHE_3DVIEW instead of the project
     folder — used by the 3D viewport's automatic per-mesh material reads."""
+    if bounded and not cache_only:
+        raise ValueError("A bounded material read cannot import a project document.")
     if cache_only:
+        _check_material_path(game_rel)
         native = _import_parameters(game_rel)
         if native is not None:
             return native
-    path = mat_json(game_rel, out_dir=CACHE_3DVIEW if cache_only else None,
-                    **({'prefer_exact': True} if cache_only else {}))
+        if bounded:
+            saved = _project_document(get_import_root(), game_rel, inspect=True)["data"]
+            if saved is not None and not _holds_nothing(saved):
+                return _parameters(_require_decoded(saved, game_rel))
+            return _coverage_parameters(game_rel)
+    path = mat_json(game_rel, out_dir=CACHE_3DVIEW if cache_only else None, prefer_exact=cache_only, inspect=True)
     with open(path, encoding="utf-8-sig") as stream:
         d = json.load(stream)
-    _require_decoded(d, game_rel)
+    _require_material_owner(d, game_rel)
+    return _parameters(_require_decoded(d, game_rel))
+
+
+def _parameters(d):
     colors, scalars = _mat_params(d)
     return {"colors": colors, "scalars": scalars, "textures": _mat_textures(d), "surface": _mat_surface(d),
             "texture_classes": _mat_texture_classes(d), "material_source": d.get(_SOURCE_KEY, ""),
@@ -384,14 +458,47 @@ def _original_document(game_rel):
                 return data
 
 
-def read_material_original(game_rel):
+def read_material_original(game_rel, *, bounded=False):
     """Original comparison bypasses saved edits, including a replacement's donor snapshot."""
     native = _import_parameters(game_rel, original=True)
     if native is not None:
         return native
+    if bounded:
+        return _coverage_parameters(game_rel)
     d = _original_document(game_rel)
     colors, scalars = _mat_params(d)
     return {"colors": colors, "scalars": scalars, "textures": _mat_textures(d), "surface": _mat_surface(d)}
+
+
+@lru_cache(maxsize=128)
+def _indexed_parameters(game_rel, container, mount, revision):
+    """Up to 8 MiB of compact stock parameters. Failed conversions remain retryable."""
+    from atelier import asset_evidence
+    document = read_indexed_material_document(game_rel, container, mount)
+    _require_material_owner(document, game_rel)
+    raw = json.dumps(_parameters(document), allow_nan=False, separators=(',', ':')).encode()
+    if len(raw) > 65536:
+        raise ValueError("The material parameters are too large for this review.")
+    if asset_evidence.reader_revision() != revision:
+        raise ValueError("The installed material changed. Refresh the review.")
+    jobs.checkpoint()
+    return raw
+
+
+def _coverage_parameters(game_rel):
+    """Fallback for unsupported native reads. Never open the entire installation to find a slot."""
+    from atelier import asset_evidence, index
+    from atelier.inflight import key_lock
+    _check_material_path(game_rel)
+    path = game_rel + '.uasset'
+    with key_lock('coverage-material', game_rel):
+        revision = asset_evidence.reader_revision()
+        entry = index.index_lookup().get(path.casefold())
+        if (not entry or entry[0] != path or entry[2] != 'Marvel/Content/Marvel/' or
+                not isinstance(entry[1], str) or not entry[1].lower().endswith('.utoc')):
+            raise ValueError("The material has no exact mounted package.")
+        raw = _indexed_parameters(game_rel, entry[1], entry[2], revision)
+        return json.loads(raw)
 
 
 def _material_container_stamp(source):
@@ -400,22 +507,35 @@ def _material_container_stamp(source):
                  for info in (path.stat() for path in paths))
 
 
-def _indexed_material_source(source, game_rel, mount):
+def _indexed_material_source(source, game_rel, mount, expected=None):
     """Check the exact directory entry in the selected TOC and fingerprint its payload."""
     import io_lib
     from atelier.index import _virtual_path
 
     try:
         stamp = _material_container_stamp(source)
-        entries = io_lib.parse_dir_index(io_lib.parse_toc(source))
+        toc = io_lib.parse_toc(source)
+        entries = io_lib.parse_dir_index(toc)
     except (OSError, IndexError, ValueError, StructError) as error:
         raise ValueError(f'Indexed source container {source.name} is unavailable or unreadable. '
                          'Check the scratch Paks and key, then restart the scratch server.') from error
-    matches = [path for path, _ in entries if _virtual_path(path) == (game_rel + '.uasset', mount)]
+    matches = [(path, i) for path, i in entries if _virtual_path(path) == (game_rel + '.uasset', mount)]
     if len(matches) != 1:
         raise ValueError(f'Indexed source container {source.name} lacks a unique exact mounted material '
                          f'entry for {game_rel}. Restart the scratch server with the matching Paks.')
-    return matches[0], stamp
+    path, i = matches[0]
+    if expected is not None:
+        # The source can change between the review and conversion, even
+        # when the directory and selected package ID stay the same.
+        chunk = toc.chunk_ids[i]
+        size = toc.offlen[i][1]
+        if (chunk[-1] != 1 or not 0 < size <= 128 << 20
+                or int.from_bytes(chunk[:8], 'little') != int(expected[0], 16)):
+            raise ValueError('The reviewed material package changed.')
+        raw = io_lib.read_chunk(toc, str(source.with_suffix('.ucas')), i)
+        if len(raw) != size or hashlib.sha256(raw).hexdigest() != expected[1]:
+            raise ValueError('The reviewed material contents changed.')
+    return path, stamp
 
 
 def _extract_indexed_material(source, raw_path, game_rel, mount, temporary):
@@ -477,18 +597,26 @@ def _extract_indexed_material(source, raw_path, game_rel, mount, temporary):
                      'Check the pinned native tools and matching source files.')
 
 
-def read_indexed_material_parameters(game_rel, container, mount):
-    """Read only authored parameters from the indexed cooked material instance."""
+def _indexed_material(game_rel, container, mount, expected=None):
+    """Decode exactly one indexed package, bypassing project and viewport caches."""
     from atelier.added_assets import _read_package
     from atelier.tools import tex_semaphore
 
+    validate_game_rel(game_rel)
+    if (len(validate_game_rel(container)) != 1 or not container.lower().endswith(".utoc")
+            or "\\" in game_rel):
+        raise ValueError("Choose an exact indexed material and container.")
     source = (Path(PAKS) / container).absolute()
     os.makedirs(CACHE_3DVIEW, exist_ok=True)
-    with tex_semaphore, tempfile.TemporaryDirectory(prefix='.indexed-material-', dir=CACHE_3DVIEW) as directory:
+    with jobs.cancellable_lock(tex_semaphore), tempfile.TemporaryDirectory(
+            prefix='.indexed-material-', dir=CACHE_3DVIEW) as directory:
         temporary = Path(directory)
-        raw_path, stamp = _indexed_material_source(source, game_rel, mount)
+        raw_path, stamp = _indexed_material_source(source, game_rel, mount, expected)
+        jobs.checkpoint()
         base = _extract_indexed_material(source, raw_path, game_rel, mount, temporary)
+        jobs.checkpoint()
         document = _read_package(base, temporary / 'json')
+        jobs.checkpoint()
         try:
             unchanged = _material_container_stamp(source) == stamp
         except OSError:
@@ -500,8 +628,22 @@ def read_indexed_material_parameters(game_rel, container, mount):
         export = _material_export(document, game_rel)
     except ValueError as error:
         raise ValueError("The indexed package does not contain the requested MaterialInstanceConstant.") from error
-    selected = _require_decoded({"Exports": [export]}, game_rel)
-    return _mat_params(selected, precision=None)
+    _require_decoded({"Exports": [export]}, game_rel)
+    return document, export
+
+
+def read_indexed_material_document(game_rel, container, mount, *, expected=None):
+    """Return the full document only if the editor addresses the selected export."""
+    document, export = _indexed_material(game_rel, container, mount, expected)
+    if export is not document["Exports"][0]:
+        raise ValueError("The first export is not the selected material.")
+    return document
+
+
+def read_indexed_material_parameters(game_rel, container, mount):
+    """Read only authored parameters from the indexed cooked material instance."""
+    _, export = _indexed_material(game_rel, container, mount)
+    return _mat_params({"Exports": [export]}, precision=None)
 
 
 def _material_path(game_rel, *, allow_base=False):
@@ -730,7 +872,7 @@ def _replacement_document(target, original, source, donor):
     return d
 
 
-def replace_material(game_rel, source_game_rel):
+def replace_material(game_rel, source_game_rel, *, verify=None, before_publish=None):
     """Save an independent donor snapshot at the target; the donor's project edits are untouched.
 
     Provenance travels inside the project JSON so it and the snapshot publish atomically.
@@ -741,32 +883,37 @@ def replace_material(game_rel, source_game_rel):
         raise ValueError("Use the target's browser asset path")
     if target.casefold() == source.casefold():
         raise ValueError("Choose a different material, or restore game defaults")
+    before = _replacement_snapshot(target)
     original = _original_document(target)
+    _require_material_owner(original, target)
     _material_export(original, target)
     donor = _original_document(source)
+    _require_material_owner(donor, source)
     _check_replacement_parents(donor, source, target)
     d = _replacement_document(target, original, source, donor)
-    jobs.checkpoint()
-    _publish_replacement(target, d)
-    return read_material(target)
+    params = _parameters(d)
+    _publish_replacement(target, d, before, verify=verify, before_publish=before_publish)
+    return params
 
 
-def _publish_replacement(game_rel, d):
+def _replacement_snapshot(game_rel):
+    """Pin the selected document and the settings a replacement will clear."""
+    root = get_import_root()
+    change = _project_document(root, game_rel)
+    meta = {"path": ".atelier/project.json", "before": None}
+    path = Path(root) / meta["path"]
+    if _ordinary_file(path):
+        meta["before"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return root, change, meta
+
+
+def _publish_replacement(game_rel, d, before, *, verify=None, before_publish=None):
     """Replace the document and clear incompatible options in one recoverable transaction."""
     from atelier import project_meta
-    root = get_import_root()
-    target = project_base(game_rel) + ".json"
-
-    def change(path, data):
-        with open(path, "rb") as stream:
-            before = hashlib.file_digest(stream, "sha256").hexdigest()
-        return {"path": os.path.relpath(path, root).replace("\\", "/"), "before": before, "data": data}
-
-    changes = [change(target, d) if os.path.isfile(target) else
-               {"path": os.path.relpath(target, root).replace("\\", "/"), "before": None, "data": d}]
-    meta_path = os.path.join(root, ".atelier", "project.json")
-    if os.path.isfile(meta_path):
-        meta_change = change(meta_path, None)
+    root, change, meta = before
+    _require_material_owner(d, game_rel)
+    change["data"] = _require_decoded(d, game_rel)
+    if meta["before"] is not None:
         metadata = project_meta.load(root)
         options = metadata["asset_opts"].get(game_rel, {})
         for key in ("custom_textures", "color_inten", "dye_off"):
@@ -774,9 +921,11 @@ def _publish_replacement(game_rel, d):
         if not options:
             metadata["asset_opts"].pop(game_rel, None)
         metadata["last_version"] = project_meta.current_version() or metadata["last_version"]
-        meta_change["data"] = metadata
-        changes.append(meta_change)
-    publish_project_json(root, changes)
+        meta["data"] = metadata
+    if before_publish is not None:
+        before_publish(game_rel, None, [change])
+    _publish_document(root, game_rel, change, metadata=meta, verify=verify)
+
 
 def export_texture_links(game_rel):
     """Return exact saved texture dependencies, without extracting or editing a material."""
@@ -792,6 +941,7 @@ def export_texture_links(game_rel):
             if _MOD_TEXTURES_KEY.encode() not in raw:
                 return []
             saved = json.loads(raw)
+            _require_material_owner(saved, game_rel)
             links = saved.get(_MOD_TEXTURES_KEY)
             if not isinstance(links, dict) or _holds_nothing(saved):
                 return []
@@ -857,6 +1007,7 @@ def _check_mod_layout(document, game_rel, links):
 def import_mod_material(game_rel, document, links, *, complete):
     """Keep a mod author's shader when current stock cannot represent its texture slots."""
     _require_decoded(document, game_rel)
+    before = _replacement_snapshot(game_rel)
     current = _original_document(game_rel)
     stock = _mat_textures(current)
     parent = _instance_parent(document)
@@ -877,115 +1028,157 @@ def import_mod_material(game_rel, document, links, *, complete):
     if links:
         _link_mod_textures(current, game_rel, links)
         current[_MOD_TEXTURES_KEY] = links
-    _publish_replacement(game_rel, current)
+    _publish_replacement(game_rel, current, before)
+
+
+def _ordinary_file(path, *, host_root=None):
+    # On Windows equality between Path objects ignores case. Check the actual spelling.
+    if not ordinary_location(path, host_root=host_root or get_import_root()):
+        raise ValueError("The material has another name or an unexpected location.")
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+            or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+        raise ValueError("The material has another name or an unexpected location.")
+    return True
+
+
+class _AmbiguousMaterial(ValueError):
+    """A package has two independently editable project documents."""
+
+
+def _saved_material_path(game_rel, root=None, *, inspect=False):
+    """Resolve one ordinary document using the same eligible layouts as export review."""
+    _check_material_path(game_rel)
+    current = Path(project_base(game_rel, root) + ".json")
+    legacy = Path(project_base_legacy(game_rel, root) + ".json")
+    saved = current if _ordinary_file(current) else None
+    # Diagnostic reads retain their exact-file preference. Review tokens and
+    # every publication, including repairs during import, need one winner.
+    if inspect and saved is not None:
+        return saved
+    if legacy != current and _ordinary_file(legacy):
+        if saved is not None:
+            raise _AmbiguousMaterial(f"There are two project files for {game_rel}. "
+                                     "Check the flat copy and the copy in its folder before editing.")
+        return legacy
+    return saved
 
 
 def first_edit_document(game_rel):
     """Prepare a preview's first edit without adding the material to the project yet."""
-    if any(os.path.isfile(base + ".json") for base in (project_base(game_rel), project_base_legacy(game_rel))):
+    if _saved_material_path(game_rel) is not None:
         return None
     return _original_document(game_rel)
 
 
 def lobby_material(game_rel):
-    """Resolve only the installed sibling in the same costume's Materials tree."""
-    from atelier.index import index_lookup
-    parts = game_rel.lower().split("/")
-    if (len(parts) < 5 or parts[0] != "characters" or len(parts[1]) != 4 or not parts[1].isdigit()
-            or len(parts[2]) != 7 or not parts[2].isdigit() or not parts[2].startswith(parts[1])
-            or not parts[-1].startswith("mi_") or "lobby" in parts
-            or not {"materials", "material"}.intersection(parts[3:-1])):
-        return None
-    lookup = index_lookup()
-    source = lookup.get(game_rel.lower() + ".uasset")
-    if not source or source[2].rstrip("/") != "Marvel/Content/Marvel":
-        return None
-    # Preserve subfolders, including character forms and weapon folders.
-    matches = []
-    for n in range(4, len(parts)):
-        if parts[n - 1] in ("materials", "material") or n == len(parts) - 1:
-            key = "/".join(parts[:n] + ["lobby"] + parts[n:]) + ".uasset"
-            entry = lookup.get(key)
-            if entry and entry[2] == source[2]:
-                matches.append(entry[0][:-7])
-    return matches[0] if len(matches) == 1 else None
+    """Explicit lookup for Python callers. The editor uses a cancellable review."""
+    from atelier.handlers import material_pairing
+    result = material_pairing.check(game_rel)
+    return result["target"] if result["action"] == "allow" else None
 
 
-def _material_change(game_rel):
-    """Snapshot the actual file used for editing, including older flat projects."""
-    root = get_import_root()
-    path = next((Path(base + ".json") for base in (project_base(game_rel), project_base_legacy(game_rel))
-                 if os.path.isfile(base + ".json")), None)
+def _project_document(root, game_rel, *, inspect=False):
+    """Capture the document and its revision together, before any stock or cache read."""
+    path = _saved_material_path(game_rel, root, inspect=inspect)
     if path is None:
-        return {"path": game_rel + ".json", "before": None, "data": _original_document(game_rel)}
+        return {"path": game_rel + ".json", "before": None, "data": None}
     raw = path.read_bytes()
     document = json.loads(raw)
-    if _holds_nothing(document):
-        document = _original_document(game_rel)
-    return {"path": os.path.relpath(path, root).replace("\\", "/"),
-            "before": hashlib.sha256(raw).hexdigest(), "data": _require_decoded(document, game_rel)}
+    _require_material_owner(document, game_rel)
+    return {"path": path.relative_to(root).as_posix(), "before": hashlib.sha256(raw).hexdigest(),
+            "data": document}
 
 
-def _save_with_lobby(game_rel, colors, scalars):
-    from atelier.handlers.material_rebuild import parameter_values, transfer_parameters
-    lobby = lobby_material(game_rel)
-    if not lobby:
-        raise ValueError("The matching Lobby material is unavailable. Untick Also save to Lobby to save Gameplay alone.")
-    gameplay = _material_change(game_rel)
-    document = gameplay["data"]
-    # The editor submits every field at display precision. Ignore unchanged values
-    # so the Lobby material keeps its own lighting, alpha and other overrides.
-    old_colours, old_scalars = _mat_params(document)
-    colours = {c["name"]: colors[c["name"]] for c in old_colours
-               if c["name"] in colors and list(colors[c["name"]]) != c["rgba"]}
-    numbers = {s["name"]: scalars[s["name"]] for s in old_scalars
-               if s["name"] in scalars and scalars[s["name"]] != s["value"]}
-    _apply_mat_edits(document, colours, numbers)
-    cols, scals = _mat_params(document)
-    result = {"colors": cols, "scalars": scals}
-    changes = [gameplay]
-    if colours or numbers:
-        target = _material_change(lobby)
-        if target["path"].casefold() == gameplay["path"].casefold():
-            raise ValueError("Both materials use the same legacy file. Save Gameplay separately.")
-        current = target["data"]["Exports"][0]
-        other = parameter_values(current)
-        edits = {key: value for key, value in parameter_values(document["Exports"][0]).items()
-                 if key in other and key[1] in (colours if key[0] == "vector" else numbers)}
-        if edits:
-            transfer_parameters(current, edits)
-            changes.append(target)
-            result.update(lobby_saved=lobby, lobby_colours=[k[1] for k in edits if k[0] == "vector"],
-                          lobby_swatches=_mat_params(target["data"])[0])
-        result["lobby_skipped"] = len(colours) + len(numbers) - len({k[:2] for k in edits})
-    publish_project_json(get_import_root(), changes)
-    return result
+def _material_change(game_rel, *, original=None):
+    """Prepare the actual file used for editing, including older flat projects."""
+    change = _project_document(get_import_root(), game_rel)
+    if change["before"] is None or (original is None and _holds_nothing(change["data"])):
+        # A pairing review has already decoded the exact winning package.
+        change["data"] = json.loads(original) if original is not None else _original_document(game_rel)
+        _require_material_owner(change["data"], game_rel)
+    _require_decoded(change["data"], game_rel)
+    return change
 
 
-def save_material(game_rel, colors, scalars, *, sync_lobby=False):
-    """Apply color/scalar edits and PERSIST them into the material's on-disk JSON."""
+_MATERIAL_CHANGED = "The material changed. Reopen it before saving."
+
+
+def _publish_document(root, game_rel, change, *, metadata=None, verify=None):
+    """Storage checks the target bytes. Also guard which document wins in the project."""
+    target = Path(root) / change["path"]
+    changes = [change]
+    if metadata is not None and metadata["before"] is not None:
+        changes.append(metadata)
+    published = False
+
+    def guard():
+        nonlocal published
+        expected = target if published or change["before"] is not None else None
+        try:
+            if get_import_root() != root or _saved_material_path(game_rel, root) != expected:
+                raise RuntimeError(_MATERIAL_CHANGED)
+        except _AmbiguousMaterial as error:
+            raise RuntimeError(_MATERIAL_CHANGED) from error
+        if metadata is not None and metadata["before"] is None and os.path.lexists(Path(root) / metadata["path"]):
+            raise RuntimeError(_MATERIAL_CHANGED)
+        if not published and verify is not None:
+            verify()  # The opening revision refers to the old bytes only.
+        published = True
+
+    jobs.checkpoint()
+    publish_project_json(root, changes, verify=guard)
+
+
+def save_material(game_rel, colors, scalars, *, sync_lobby=False, review_id=None, replace_lobby=False,
+                  before_publish=None, verify=None):
+    """Persist an individual edit or a separately reviewed change to both forms.
+
+    For an individual edit, verify() may reject a stale opening revision before
+    reading and once more against the old input at the point of publication.
+    """
+    if type(sync_lobby) is not bool:
+        raise ValueError("Choose whether to include Lobby.")
     if sync_lobby:
-        return _save_with_lobby(game_rel, colors or {}, scalars or {})
-    d = first_edit_document(game_rel)
-    if d is None:
-        jp = mat_json(game_rel)
-        with open(jp, encoding="utf-8-sig") as stream:
-            d = _require_decoded(json.load(stream), game_rel)
-    else:
-        jp = None
-    _apply_mat_edits(d, colors or {}, scalars or {})
-    cols, scals = _mat_params(d)
-    if jp is None:
-        publish_project_json(get_import_root(), [{"path": game_rel + ".json", "before": None, "data": d}])
-    else:
-        atomic_json(jp, d)
+        from atelier.handlers import material_pairing
+        return material_pairing.save(game_rel, colors, scalars, review_id=review_id,
+                                     replace_lobby=replace_lobby, before_publish=before_publish)
+    from atelier import operations, storage
+    root = get_import_root()
+    with operations.project_use(root, write=True):
+        if verify is not None:
+            verify()
+        change = _material_change(game_rel)
+        applied = _apply_mat_edits(change["data"], colors, scalars, from_editor=True)
+        cols, scals = _mat_params(change["data"])
+        with storage.project_transaction():
+            if change["before"] is not None and not applied:
+                expected = Path(root) / change["path"]
+                if get_import_root() != root or _saved_material_path(game_rel, root) != expected:
+                    raise RuntimeError(_MATERIAL_CHANGED)
+                raw = expected.read_bytes()
+                if hashlib.sha256(raw).hexdigest() != change["before"]:
+                    raise RuntimeError(_MATERIAL_CHANGED)
+                if not _holds_nothing(json.loads(raw)):
+                    jobs.checkpoint()
+                    if verify is not None:
+                        verify()
+                    return {"colors": cols, "scalars": scals, "unchanged": True}
+            if before_publish is not None:
+                before_publish(game_rel, None, [change])
+            _publish_document(root, game_rel, change, verify=verify)
     return {"colors": cols, "scalars": scals}
 
-def reset_material(game_rel):
+def reset_material(game_rel, *, verify=None, before_publish=None):
     """Read pristine data before replacing saved edits; extraction failure preserves the project."""
+    before = _replacement_snapshot(game_rel)
     d = _original_document(game_rel)
-    _publish_replacement(game_rel, d)
-    return read_material(game_rel)
+    params = _parameters(d)
+    _publish_replacement(game_rel, d, before, verify=verify, before_publish=before_publish)
+    return params
 
 def _compile_material(document, json_path, compiled, mapping):
     with open(json_path, "w", encoding="utf-8") as stream:
@@ -1003,7 +1196,8 @@ def _publish_material(compiled, destination):
     publish_files(sources, destination)
 
 
-def stage_material(stage, game_rel, colors, scalars, *, use_project=True, dependency_stage=None):
+def stage_material(stage, game_rel, colors, scalars, *, use_project=True, dependency_stage=None,
+                   reviewed_origin=None):
     """Rebase saved values onto current vanilla or validate an imported custom layout.
 
     Custom textures assigned to the material's slots are built and staged alongside it.
@@ -1011,7 +1205,7 @@ def stage_material(stage, game_rel, colors, scalars, *, use_project=True, depend
     """
     from atelier.handlers.texture import ensure_work_base, missing_reason
     from atelier.handlers import custom_texture
-    from atelier.handlers.material_rebuild import parameter_values, transfer_parameters
+    from atelier.handlers.material_rebuild import parameter_values, transfer_parameters, validate_named_edits
 
     custom = custom_texture.assignments(game_rel) if use_project else {}
     colors, scalars = colors or {}, scalars or {}
@@ -1024,6 +1218,7 @@ def stage_material(stage, game_rel, colors, scalars, *, use_project=True, depend
         if os.path.isfile(base + ".json"):
             with open(base + ".json", encoding="utf-8-sig") as stream:
                 saved = json.load(stream)
+            _require_material_owner(saved, game_rel)
             if not _holds_nothing(saved):
                 _require_decoded(saved, game_rel)
                 mod_textures = saved.pop(_MOD_TEXTURES_KEY, {})
@@ -1048,10 +1243,26 @@ def stage_material(stage, game_rel, colors, scalars, *, use_project=True, depend
     os.makedirs(_CACHE, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".material-export-", dir=_CACHE) as temporary:
         jp = os.path.join(temporary, os.path.basename(source) + ".json")
+        origin = reviewed_origin(game_rel, None if layout is not None else source) if reviewed_origin else None
         if layout is not None:
             d = layout
+        elif origin is not None:
+            # Work copies serve previews and may outlive their original winner.
+            # Rebase the saved fields on exactly the package checked by Review mod.
+            try:
+                from atelier.handlers import material_imports
+                d = read_indexed_material_document(source, *origin[:2], expected=origin[2:])
+                _require_material_owner(d, source)
+                material_imports.restore(d, source, origin)
+            except (OSError, ValueError, RuntimeError, LookupError, StructError) as error:
+                raise ValueError(f'Could not verify the reviewed material {source}. '
+                                 'Refresh the game index and review the mod again.') from error
         else:
-            work_base = ensure_work_base(source)
+            if reviewed_origin is not None:
+                from atelier.added_assets import source_base
+                work_base = source_base(source)
+            else:
+                work_base = ensure_work_base(source)
             if not work_base or not os.path.isfile(work_base + ".uasset"):
                 raise RuntimeError(missing_reason(source, "material"))
             result = uat(["to_json", os.path.abspath(work_base + ".uasset"), USMAP, temporary])
@@ -1062,6 +1273,7 @@ def stage_material(stage, game_rel, colors, scalars, *, use_project=True, depend
                 raise RuntimeError("Current material conversion produced no JSON")
             with open(jp, encoding="utf-8-sig") as stream:
                 d = _require_decoded(json.load(stream), source)
+            _require_material_owner(d, source)
         if source != game_rel:
             if not parent:
                 _check_replacement_parents(d, source, game_rel)
@@ -1085,6 +1297,7 @@ def stage_material(stage, game_rel, colors, scalars, *, use_project=True, depend
                          (scalars.keys() - {s["name"] for s in current_scalars}))
         if missing:
             raise RuntimeError("Current material no longer has saved parameters: " + ", ".join(missing))
+        validate_named_edits(d["Exports"][0], colors, scalars)
         _apply_mat_edits(d, colors, scalars)
         if private:
             from atelier.private_texture import verify_export

@@ -1,4 +1,4 @@
-"""Plan serialized patch releases from the latest verified main commit."""
+"""Plan serialized releases from the latest verified main commit."""
 import argparse
 import json
 import os
@@ -56,7 +56,8 @@ def event_checks(event):
     return trigger | {'repository': event.get('repository', trigger.get('repository', {}))}
 
 
-def automatic_plan(event, main_commit, checks, previous, previous_commit, tags=()):
+def automatic_plan(event, main_commit, checks, previous, previous_commit, tags=(),
+                   *, requested_version=None, changelog=None):
     trigger = event_checks(event)
     if not trusted_checks(trigger, trigger.get('head_sha')):
         return {'release': False, 'reason': 'Only successful main push checks may release.'}
@@ -66,8 +67,17 @@ def automatic_plan(event, main_commit, checks, previous, previous_commit, tags=(
         raise ValueError('Automatic releases require a stable published baseline.')
     if main_commit == previous_commit:
         return {'release': False, 'reason': 'Latest main is already published.'}
+    if requested_version is not None and version(requested_version) > version(previous['tag_name'].removeprefix('v')):
+        if not re.search(r'^## ' + re.escape(requested_version) + r' - [0-9]{4}-[0-9]{2}-[0-9]{2}$',
+                         changelog or '', re.MULTILINE):
+            raise ValueError('Explicit release version requires authored dated changelog notes.')
+        if requested_version in {tag.removeprefix('v') for tag in tags}:
+            raise ValueError('Explicit release version is already reserved.')
+        selected = requested_version
+    else:
+        selected = next_patch(previous['tag_name'], tags)
     return {'release': True, 'source_commit': main_commit, 'checks_run': str(checks['id']),
-            'version': next_patch(previous['tag_name'], tags), 'reason': 'Release latest verified main.'}
+            'version': selected, 'reason': 'Release latest verified main.'}
 
 
 def only_published_metadata(changed, commit, previous):
@@ -135,20 +145,32 @@ def main():
     tags = subprocess.check_output(['git', 'tag', '--list'], cwd=ROOT, text=True).splitlines()
     # Draft releases can reserve a version before GitHub creates its git tag.
     tags.extend(release['tag_name'] for release in api('releases?per_page=100'))
-    plan = automatic_plan(event, commit, latest_checks(commit), previous, previous_commit, tags)
-    if plan['release']:
-        # Do not automatically downgrade to an unrelated or force-rewound history.
-        subprocess.run(['git', 'fetch', '--no-tags', 'origin', commit], cwd=ROOT, check=True)
-        subprocess.run(['git', 'merge-base', '--is-ancestor', previous_commit, commit], cwd=ROOT, check=True)
-        changed = subprocess.check_output(['git', 'diff', '--name-only', previous_commit, commit],
-                                          cwd=ROOT, text=True).splitlines()
-        if only_published_metadata(changed, commit, previous):
-            plan = {'release': False, 'reason': 'Only release metadata changed.'}
-        elif 'version' in changed and not set(changed) - {'CHANGELOG.md', 'version'}:
-            # An unexpected stamp or changelog is neither a proven sync nor
-            # user-facing app work. Stop for review instead of making a patch.
-            raise ValueError('Source-only release metadata does not match the published release.')
-    outputs(plan)
+    checks = latest_checks(commit)
+    if (not re.fullmatch(r'[0-9a-f]{40}', commit) or not trusted_checks(checks or {}, commit)
+            or previous.get('draft') or previous.get('prerelease') or commit == previous_commit):
+        outputs(automatic_plan(event, commit, checks, previous, previous_commit, tags))
+        return
+    requested_version = changelog = None
+    # Do not automatically downgrade to an unrelated or force-rewound history.
+    subprocess.run(['git', 'fetch', '--no-tags', 'origin', commit], cwd=ROOT, check=True)
+    subprocess.run(['git', 'merge-base', '--is-ancestor', previous_commit, commit], cwd=ROOT, check=True)
+    changed = subprocess.check_output(['git', 'diff', '--name-only', previous_commit, commit],
+                                      cwd=ROOT, text=True).splitlines()
+    if only_published_metadata(changed, commit, previous):
+        outputs({'release': False, 'reason': 'Only release metadata changed.'})
+        return
+    elif 'version' in changed and not set(changed) - {'CHANGELOG.md', 'version'}:
+        # An unexpected stamp or changelog is neither a proven sync nor
+        # user-facing app work. Stop for review instead of making a patch.
+        raise ValueError('Source-only release metadata does not match the published release.')
+    if 'version' in changed:
+        requested_version = subprocess.check_output(
+            ['git', 'show', commit + ':version'], cwd=ROOT, text=True, encoding='utf-8').strip()
+        if version(requested_version) > version(previous['tag_name'].removeprefix('v')):
+            changelog = subprocess.check_output(
+                ['git', 'show', commit + ':CHANGELOG.md'], cwd=ROOT, text=True, encoding='utf-8')
+    outputs(automatic_plan(event, commit, checks, previous, previous_commit, tags,
+                           requested_version=requested_version, changelog=changelog))
 
 
 if __name__ == '__main__':

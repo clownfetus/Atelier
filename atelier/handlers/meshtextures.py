@@ -228,13 +228,36 @@ def prepare(game_rel, source, companions, options, work, original):
         'notes':converted['notes'],'shared_material_possible':True}}
 
 
+def _bundled_material(record):
+    if not record.get('bundle'):
+        return []
+    material = record['bundle']['material']
+    config.validate_game_rel(material)
+    if not os.path.basename(material).upper().startswith('MI_'):
+        raise ValueError('Check the material bundled with this mesh.')
+    return [material]
+
+
 def dependencies(game_rel):
+    """Fast Mod tray hint. Review mod reads the pinned sidecars strictly."""
     try:
-        with open(config.project_base(game_rel)+'.mesh.json',encoding='utf-8') as stream:bundle=json.load(stream).get('bundle') or {}
-        material=bundle.get('material','');config.validate_game_rel(material)
-        if os.path.basename(material).upper().startswith('MI_'):return [material]
-    except (OSError,ValueError,TypeError,AttributeError):pass
+        with open(config.project_base(game_rel)+'.mesh.json',encoding='utf-8') as stream:
+            return _bundled_material(json.load(stream))
+    except (OSError,ValueError,TypeError,AttributeError,KeyError):pass
     return []
+
+
+def export_links(record, graft):
+    """A bundle must ship. Explicit mesh repoints may use installed packages."""
+    from atelier.handlers.meshgraft import repoints_from, _pkg_path
+    paths = set()
+    for links in (record.get('material_donors', {}), record.get('bindings', {}), repoints_from(graft)):
+        for target in links.values():
+            package = _pkg_path(target)
+            if not package.startswith('/Game/Marvel/'):
+                raise ValueError('Select the exact installed material for this mesh.')
+            paths.add(package.removeprefix('/Game/Marvel/'))
+    return _bundled_material(record), sorted(paths)
 
 
 def source_maps(game_rel,material,root=None):

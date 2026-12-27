@@ -33,7 +33,8 @@ def run_texture_workflow_checks(context, url, report, checks):
         replacements.append(route.request.post_data_buffer)
         route.fulfill(json={'ok': True, 'game_rel': 'Fixtures/T_Cube', 'hdr': True, 'texture_class': 'TextureCube'})
     tab.route('**/api/replace_texture', replace)
-    tab.route('**/api/imported', lambda route: route.fulfill(json=[]))
+    rows = []
+    tab.route('**/api/imported', lambda route: route.fulfill(json=rows))
     try:
         tab.goto(url); tab.wait_for_function('window.atelierProject?.()')
         saved = tab.evaluate('key=>localStorage.getItem(key)', key)
@@ -83,9 +84,26 @@ def run_texture_workflow_checks(context, url, report, checks):
         tab.emulate_media(reduced_motion='no-preference')
         checks.append('With motion off, the cloth blocker explains the missing rebuild and opens only after an explicit inspection choice')
         control.evaluate("node=>{node.checked=true;node.dispatchEvent(new Event('change',{bubbles:true}));}")
+        rows.extend([
+            dict(token='mesh', game_rel='Fixtures/SK_Body', name='SK_Body', file_type='mesh', selected=True),
+            dict(token='map', game_rel='Textures/T_Body', name='T_Body', file_type='texture', selected=False),
+        ])
         with tab.expect_response('**/api/open_blend?*'):
-            tab.evaluate("meshBlendExtract('Fixtures/SK_Body','Fixture model',true)")
+            tab.evaluate("()=>{window.editing=meshBlendExtract('Fixtures/SK_Body','Fixture model')}")
+            dialog.wait_for(state='visible')
+            assert 'unticked' in dialog.inner_text()
+            tab.locator('#atelier-confirm-ok').click()
+            tab.evaluate('editing')
         assert extracts[-1]['project_textures'] is True
+        tab.wait_for_function("sidebarData.map && sidebarData.mesh")
+        assert tab.evaluate("_captureExportReview().included.map(i=>i.game_rel)") == ['Fixtures/SK_Body']
+        assert 'Mod tray' in tab.locator('#toast-area').inner_text()
+        tab.route('**/api/project/asset_selection', lambda route: route.fulfill(json={'ok': True}))
+        with tab.expect_request('**/api/project/asset_selection') as request:
+            tab.locator('#sidebar-list [data-token="map"] .sb-check').click()
+        assert set(request.value.post_data_json['selected']) == {'Fixtures/SK_Body', 'Textures/T_Body'}
+        assert len(tab.evaluate("_captureExportReview().included")) == 2
+        checks.append('Blender explains the unticked textures and Review mod includes only the mesh until the texture is selected')
         checks.append('The Blender project texture preference persists across reload; off opens with packed textures and no import confirmation, while on retains project texture copies')
 
         tab.evaluate("replaceTextureFromFile(new File(['#?RADIANCE\\nfixture'], 'Reflection.hdr', {type:''}), 'Fixtures/T_Cube')")

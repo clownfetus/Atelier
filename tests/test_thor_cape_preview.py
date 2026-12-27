@@ -97,3 +97,7 @@ await check('1039303', '_Lobby', standing, false);
             cwd=ROOT, capture_output=True, text=True, encoding='utf-8', timeout=30,
         )
         self.assertEqual(result.returncode, 0, result.stdout + '\n' + result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

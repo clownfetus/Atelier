@@ -4,8 +4,44 @@
  *   2. Client-side WebM turntable video capture (Discord / Nexus ready)
  */
 import {createComparisonTextures, createCompressedTextureLoader} from './showcase-texture.js';
-import {presentationClock} from './viewport-preparation.js';
+import {isRimShell, presentationClock} from './viewport-preparation.js';
 import {bindComparisonPose} from './viewport-comparison-pose.js';
+
+// The native glTF writer can label a material with its imported object name
+// instead of its slot name. A face and hair can share that object. Verify
+// the emitted table against the reviewed binding before using either label.
+function originalHairSlots(hair, bySlot, path, definitions, unavailable) {
+  const required = new Map();
+  for (const info of hair) {
+    const proof = info.hair_stock_identity;
+    if (!proof) continue;
+    const slot = info.slot_index, index = proof.material_index;
+    if (info.hair_added || info.mapping_error || info.mapping_via !== 'imports' ||
+        info.preview_game_rel || info.material_set_override || (Array.isArray(info.shared_slots) ? info.shared_slots.length : info.shared_slots) ||
+        !Number.isSafeInteger(slot) || slot < 0 || bySlot.get(slot) !== info ||
+        !Number.isSafeInteger(index) || index < 0 || !Array.isArray(definitions) ||
+        proof.mesh !== path || proof.slot_index !== slot || proof.slot_name !== info.slot_name ||
+        proof.stock !== info.hair_stock_game_rel || proof.donor !== info.game_rel ||
+        !proof.donor || typeof proof.stock !== 'string' || !proof.name ||
+        proof.name !== proof.stock.split('/').pop() || proof.name !== definitions[index]?.name ||
+        definitions[index]?.extras?.atelier_slot_index !== slot) unavailable();
+    // An imported name can cover both a changed section and a retained one.
+    // Require a unique original draw binding for every slot using that import.
+    const siblings = new Set();
+    for (const [key, row] of bySlot) {
+      if ((row.hair_swap ? row.hair_stock_game_rel : row.game_rel) === proof.stock) siblings.add(key);
+    }
+    for (const [ordinal, definition] of definitions.entries()) {
+      const key = definition?.extras?.atelier_slot_index;
+      if (!siblings.has(key) && definition?.name !== proof.name) continue;
+      if (!siblings.has(key) || definition.name !== proof.name ||
+          (required.has(key) && required.get(key) !== ordinal)) unavailable();
+      required.set(key, ordinal);
+    }
+    for (const key of siblings) if (!required.has(key)) unavailable();
+  }
+  return required;
+}
 
 export function computeDuoOffsets(boxWidth, minGap = 0.28) {
   const safeWidth = Number.isFinite(boxWidth) && boxWidth > 0 ? boxWidth : 1.0;
@@ -231,6 +267,9 @@ export function createShowcaseDuo({
         group.add(gltf.scene);
 
         const matData = materials()?.data || {};
+        const hair = Object.values(matData).filter(info=>info?.mesh_game_rel === path && info.hair_swap);
+        const unavailable = () => { throw Error('Cannot verify the original hair. Reopen the model and try again.'); };
+        if (hair.length && !surfaces) unavailable();
         const byName = new Map(), byCookedSlot = new Map();
         for (const [slotKey, info] of Object.entries(matData)) {
           if (!info || (info.mesh_game_rel && info.mesh_game_rel !== path)) continue;
@@ -258,6 +297,7 @@ export function createShowcaseDuo({
           }));
         }
         const parser = gltf.parser;
+        const required = originalHairSlots(hair, byCookedSlot, path, parser?.json?.materials, unavailable);
         gltf.scene.traverse(node => {
           if (!node.isMesh) return;
           repairPreviewNormals?.(node.geometry, path);
@@ -266,10 +306,24 @@ export function createShowcaseDuo({
             const index = parser?.associations?.get(origMat)?.materials;
             const definition = parser?.json?.materials?.[index];
             const name = (definition?.name ?? origMat?.name ?? '').toLowerCase();
+            if (isRimShell(name)) {
+              origMat.visible = false;
+              return origMat;
+            }
             const slot = definition?.extras?.atelier_slot_index;
             const hasCookedSlot = Number.isInteger(slot);
             const info = hasCookedSlot ? byCookedSlot.get(slot) : byName.get(name);
             const original = surfaces?.get(hasCookedSlot ? slot : name || index);
+            if (required.has(slot)) {
+              if (!original || required.get(slot) !== index) unavailable();
+              required.delete(slot);
+            }
+            if (info?.hair_swap) {
+              if (!original || info.hair_added) unavailable();
+              if (info.hair_stock_identity) {
+                if (slot !== info.slot_index || index !== info.hair_stock_identity.material_index) unavailable();
+              } else if (info.slot_name?.toLowerCase() !== name) unavailable();
+            }
             if (original) {
               if (original.map?.channel === 3) addLunaEyeAtlasUV?.(node.geometry, path, name);
               const material = original.clone();
@@ -314,6 +368,7 @@ export function createShowcaseDuo({
           node.raycast = () => {};
         });
 
+        if (required.size) unavailable();
         if (!weapon) pose.push(bindComparisonPose(edited, gltf.scene));
         const cosmicWarlock = /^Characters\/1046\/1046302\//i.test(path);
         const torch = /^Characters\/1017\/1017\d{3}\/Meshes\//i.test(path);

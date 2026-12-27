@@ -27,6 +27,7 @@ class Proof:
     blend: str | None
     validation: dict
     timer: Timer | None = None
+    hair_materials: object | None = None
 
 
 def _remove(token):
@@ -88,12 +89,17 @@ def accept(token):
     with use(token) as proof:
         jobs.checkpoint()
         hair = proof.validation.get('hair_swap') is True
+        if proof.hair_materials is not None:
+            from atelier.handlers import hair_materials
+            hair_materials.check(proof, recipe_only=True)
         if hair:
             from atelier.handlers.hair_swap import check_proof, _check_project
             check_proof(proof)
         with project_transaction():
             if hair:
                 _check_project(proof.game_rel)
+            if proof.hair_materials is not None:
+                hair_materials.check(proof)
             jobs.begin_publication('Adding the reviewed replacement to the mod tray.')
             publish_project_files(proof.root, proof.changes)
         result = {'ok': True, 'game_rel': proof.game_rel, 'state': 'hair-swap' if hair else 'replacement',

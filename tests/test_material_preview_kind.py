@@ -8,6 +8,9 @@ class MaterialPreviewKindTest(unittest.TestCase):
             result = material_ball.contextual_preview(payload, lambda _: True, 'fixture')
             self.assertEqual(result['previewKind'], 'model')
             self.assertFalse(result['ok'])
+            self.assertIn('Assembly', result['reason'])
+            self.assertIn('Model Studio', result['reason'])
+            self.assertNotIn('its verified surface', result['reason'])
             self.assertNotIn('maps', result)
             self.assertEqual(result['hasColourId'], name == 'DyeingTexture')
 

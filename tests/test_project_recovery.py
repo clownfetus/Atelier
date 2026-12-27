@@ -71,10 +71,10 @@ class Recovery(unittest.TestCase):
             self.full.save(base+'.png')
             return base+'.png'
         save = storage._atomic_bytes
-        def fail_once(path, payload):
+        def fail_once(path, payload, **options):
             if Path(path) == self.path and payload != before:
                 raise OSError('file locked')
-            save(path, payload)
+            save(path, payload, **options)
         with patch.object(texture, 'ensure_work_base', return_value='source'), patch.object(texture, 'decode_to_png', decode), \
                 patch.object(storage, '_atomic_bytes', fail_once), self.assertRaisesRegex(OSError, 'file locked'):
             P.revert(self.gr)

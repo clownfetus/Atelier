@@ -70,6 +70,14 @@
 #assembly-effect-content { display:grid; gap:6px; }
 #assembly-effect-content > p { margin:0 0 4px; overflow-wrap:anywhere; }
 .assembly-effect-count { color:var(--muted); font:var(--studio-type-detail); }
+#assembly-costume-effects:not(:empty) { margin-top:var(--studio-space-4); padding-top:var(--studio-space-3); border-top:1px solid var(--border); font:var(--studio-type-detail); overflow-wrap:anywhere; }
+#assembly-costume-effects, #assembly-costume-effects div, #assembly-costume-effects details[open] { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; }
+#assembly-costume-effects p { margin:0; color:var(--muted); }
+#assembly-costume-effects p:empty { display:none; }
+#assembly-costume-effects summary { font:var(--studio-type-label); cursor:pointer; padding-block:6px; }
+#assembly-costume-effects details > div, #assembly-costume-effects > div { padding-block:8px; border-top:1px solid var(--border); }
+#assembly-costume-effects details details { padding-inline-start:8px; }
+#viewport-box #assembly-costume-effects button { min-width:0; height:auto; min-height:30px; padding:6px var(--studio-space-2); white-space:normal; overflow-wrap:anywhere; }
 #viewport-box #assembly-effect-content > button { min-width:0; padding-inline:var(--studio-space-2); justify-content:flex-start; text-align:left; white-space:normal; overflow-wrap:anywhere; }
 .assembly-empty { color:var(--muted); font:var(--studio-type-body); }
 .assembly-footnote { color:var(--muted); font:var(--studio-type-detail); margin:var(--studio-space-6) var(--studio-space-1) 0; }

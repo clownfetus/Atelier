@@ -308,14 +308,13 @@ console.log('PASS body-form materials are not mislabelled as held weapons');
 
     def test_global_base_tint_precedes_effect_colours(self):
         script=r'''
-const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-const source=fs.readFileSync(process.argv[1],'utf8');
-const start=source.indexOf('function pickBaseIdx(');
-const end=source.indexOf('// The emissive glow',start);
-assert.ok(start>=0 && end>start);
+import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
+registerHooks({resolve(name, context, next) {
+  return name === 'three' ? {url:process.argv[2],shortCircuit:true} : next(name, context);
+}});
+const environment = await import(process.argv[1]);
 const torchMaterials=new Set(['M_1017001_Body_FX','M_1017001_Skin','M_1017102_Body','M_1017500_Body_FX']);
-const environment={cosmicSurface:()=>null,usesTorchHeat:master=>torchMaterials.has(master)};
-vm.createContext(environment);vm.runInContext(source.slice(start,end),environment);
 const choose=names=>environment.pickBaseIdx(names.map(name=>({name})));
 assert.equal(choose(['BaseTint','VenousGrowthBaseColor','VenousGrowthColor']),0);
 assert.equal(choose(['VenousGrowthBaseColor','BaseTint']),1,'Order must not select the effect tint');
@@ -355,7 +354,9 @@ for (const shader_master of torchMaterials) {
 }
 console.log('PASS canonical base tint and effect colour selection');
 '''
-        result=subprocess.run([shutil.which('node'),'-e',script,str(ROOT/'gui/viewport.js')],
+        result=subprocess.run([shutil.which('node'), '--input-type=module', '-e', script,
+                               (ROOT/'gui/viewport-materials.js').as_uri(),
+                               (ROOT/'gui/vendor/three/three.module.min.js').as_uri()],
                               capture_output=True,text=True,encoding='utf-8',timeout=30)
         self.assertEqual(result.returncode,0,result.stdout+'\n'+result.stderr)
 
@@ -368,13 +369,8 @@ console.log('PASS canonical base tint and effect colour selection');
                               ", shortCircuit: true}; return next(name, context);}", encoding='utf-8')
             script = r'''
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import vm from 'node:vm';
-const {cosmicSurface, paintedCrystalDiffuse, previewEffects, previewPaintTint,
-  textureRoles, translucentPreview, usesTorchHeat} = await import(process.argv[1]);
-const source = fs.readFileSync(process.argv[2], 'utf8');
-const helpers = vm.createContext({cosmicSurface, paintedCrystalDiffuse, translucentPreview, usesTorchHeat});
-vm.runInContext(source.slice(source.indexOf('function pickBaseIdx('), source.indexOf('// The emissive glow')), helpers);
+const helpers = await import(process.argv[1]);
+const {previewEffects, previewPaintTint, textureRoles} = helpers;
 
 const material = (costume, slot, parent, form = '') => ({
   game_rel: `Characters/1017/${costume}/Materials/${form}MI_${costume}_${slot}`,
@@ -444,8 +440,8 @@ const stock = {...material('1017001', 'Equip_01', 'M_1017001_Body_FX'), textures
 assert.equal(previewEffects(stock)?.kind, 'torchHeat', 'Stock Torch keeps his heat preview');
 '''
             result = subprocess.run([shutil.which('node'), '--no-warnings', '--experimental-loader', loader.as_uri(),
-                                     '--input-type=module', '-e', script, (ROOT / 'gui/viewport-materials.js').as_uri(),
-                                     str(ROOT / 'gui/viewport.js')], capture_output=True, text=True,
+                                     '--input-type=module', '-e', script, (ROOT / 'gui/viewport-materials.js').as_uri()],
+                                    capture_output=True, text=True,
                                     encoding='utf-8', timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + '\n' + result.stderr)
 
@@ -980,6 +976,17 @@ assert.equal(ring.uniforms.atelierWarlockRing[0],.13);
 assert.deepEqual(previewEffects(warlockInfo,{Step3Color:[1,0,.5,1]}).uniforms.atelierWarlockCyan,[1,0,.5]);
 assert.equal(previewEffects({...warlockInfo,textures:{GalaxyMask:'mask'}}),null);
 assert.equal(previewEffects({...warlockInfo,surface:{parent_path:'Other/M_1046302_Body'}}),null);
+assert.equal(previewEffects({...warlockInfo,surface:{parent_path:warlockInfo.surface.parent_path.toLowerCase()}}),null);
+assert.equal(previewEffects({...warlockInfo,colors:[...warlockInfo.colors,warlockInfo.colors[0]]}),null);
+assert.equal(previewEffects(warlockInfo,{BlackHole_OS:[0,0,0,Infinity]}),null);
+assert.equal(previewEffects(warlockInfo,{BlackHole_OS:[0,0,0,0]}),null);
+assert.equal(previewEffects({...warlockInfo,textures:{...warlockInfo.textures,galaxy_mask:'duplicate'}}),null);
+assert.equal(surfaceTools.cosmicSurface(warlockInfo),null);
+assert.match(surfaceTools.ringPreviewNote({...warlockInfo,textures:{GalaxyMask:'mask'}},{}), /BaseTexture1/);
+assert.match(surfaceTools.ringPreviewNote(warlockInfo,{translucentMaps:{warlockMask:{}}}), /trail.*load/i);
+assert.match(surfaceTools.ringPreviewNote(warlockInfo,{translucentMaps:{warlockTrail:{}}}), /mask.*load/i);
+assert.match(surfaceTools.ringPreviewNote(warlockInfo,{translucentMaps:{warlockMask:{},warlockTrail:{}}}), /approximate/i);
+assert.equal(surfaceTools.ringPreviewNote({...warlockInfo,surface:{parent_path:'Other/M_1046302_Body'}},{}),'');
 const astralGunOverlay = {
   game_rel: 'Characters/1066/1066300/Weapons/Gun_L/Materials/MI_WP_1066300_03',
   surface: {parent: 'M_1036301_Glass', blend_mode: 'BLEND_Additive'},

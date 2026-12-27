@@ -276,6 +276,7 @@
   const keyOf = job => JSON.stringify([job.project, job.id]);
   const working = new Set(['queued', 'running', 'cancelling']);
   let returnToActivity, context;
+  let dependencyRequest;
 
   function el(tag, text, className) {
     const node = document.createElement(tag);
@@ -504,6 +505,7 @@
   }
   function closeDialog(restoreFocus = true) {
     if (!overlay.classList.contains('active')) return;
+    dependencyRequest?.abort();
     window.AtelierConflictCompare?.close();
     settleNorthStar(); clearRelay();
     if (busy && current) current.relayAfter = Date.now() / 1000;
@@ -576,6 +578,7 @@
     body.append(details);
   }
   function reset(heading, state, {stageState = state, result = false, complete = false} = {}) {
+    dependencyRequest?.abort();
     settleNorthStar();
     const preserveRelay = complete && current?.fresh && canRelay() && relayLayer &&
       (relayFlight || relayLayer.querySelector('[data-docked]'));
@@ -1005,6 +1008,7 @@
       batch?.remove();
       body.querySelector('#export-review-batch-note')?.remove();
       body.querySelector('#export-review-profiles')?.remove();
+      body.querySelector('#export-review-profile-shared')?.remove();
       return;
     }
     const label = `Build all profiles (${profileCount})`;
@@ -1031,6 +1035,93 @@
     if (current?.snapshot.project === project && window.atelierProject() === project) syncBatchExport(count);
   });
 
+  function donorReview(rows) {
+    const section = el('section', undefined, 'review-table');
+    section.id = 'export-review-hair';
+    section.append(el('p', 'Hair edits also affect the donor costume and other swaps that use the same files.'));
+    if (rows.some(row => row.kind === 'unknown')) {
+      section.append(el('p', 'Some hair colours could not be checked. Inspect the listed materials in Model Studio before exporting.', 'export-review-notice'));
+    }
+    if (rows.some(row => row.kind !== 'unknown' && !row.selected)) {
+      section.append(el('p', 'Unticked edits use the installed colours. To include them, tick the files in the Mod tray and refresh this review.', 'export-review-notice'));
+    }
+    const details = el('details');
+    details.append(el('summary', 'Hair materials and textures'));
+    for (const row of rows) {
+      const label = row.kind === 'unknown' ? 'Could not check' :
+        row.bundled ? 'Included with material' : row.selected ? 'Selected' : 'Not selected';
+      const line = el('p', label);
+      const chain = [row.owner, row.donor];
+      if (row.path !== row.donor) chain.push(row.path);
+      line.append(el('small', chain.join(' → ')));
+      details.append(line);
+    }
+    section.append(details);
+    return section;
+  }
+
+  async function reviewDependencies(review, build) {
+    const {snapshot, callbacks} = review;
+    if (!callbacks.dependencies || !snapshot.included.length || snapshot.missingLinks?.length) return;
+    // Compare the actual checkboxes. A bundled material is a dependency of
+    // the model, even when the packing slip shows it beside selected edits.
+    const items = snapshot.included.filter(item => !item.includedWithModel).map(item => item.game_rel);
+    const request = dependencyRequest = new AbortController();
+    const status = el('div', 'Checking selected files and linked assets…', 'export-review-summary');
+    status.id = 'export-review-dependencies';
+    status.setAttribute('role', 'status');
+    body.append(status);
+    build.disabled = true;
+    let result;
+    try { result = await callbacks.dependencies(items, request.signal); }
+    catch { /* Keep Export unavailable until this exact selection has been checked. */ }
+    if (request.signal.aborted || request !== dependencyRequest || current !== review ||
+        !status.isConnected || !overlay.classList.contains('active')) return;
+    dependencyRequest = null;
+    const valid = callbacks.reviewCurrent(review.snapshot);
+    const paths = new Set(items);
+    const exact = result?.ok === true && Array.isArray(result.selected) &&
+      result.selected.length === paths.size && result.selected.every(path => paths.delete(path));
+    const hair = result?.hair_edits ?? [];
+    const validHair = Array.isArray(hair) && hair.every(row => items.includes(row?.owner) &&
+      [row.path, row.donor].every(path => typeof path === 'string' && path.length) &&
+      ['material', 'texture', 'unknown'].includes(row.kind) && typeof row.selected === 'boolean' &&
+      (row.bundled === undefined || (row.bundled === true && row.selected)));
+    if (!valid || !exact || !validHair || result.action !== 'allow' || result.outcome !== 'complete' ||
+        !Array.isArray(result.issues) || result.issues.length || !Array.isArray(result.dependencies) ||
+        !/^[0-9a-f]{64}$/.test(result.dependency_check)) {
+      status.className = 'export-review-notice';
+      status.dataset.outcome = 'blocked';
+      status.textContent = valid ? 'Check the selected files, then choose Refresh review.'
+        : 'The project or selection changed. Choose Refresh review.';
+      if (!valid) return;
+      if (result?.error) status.append(el('p', result.error));
+      if (exact && Array.isArray(result.issues)) for (const issue of result.issues) {
+        const line = el('p', [issue.reason, issue.recovery].filter(Boolean).join(' '));
+        line.append(el('small', [issue.owner, issue.path].filter(Boolean).join(' → ')));
+        status.append(line);
+      }
+      return;
+    }
+    review.snapshot = Object.freeze({...review.snapshot, dependency_check: result.dependency_check});
+    status.dataset.outcome = 'complete';
+    status.replaceChildren();
+    if (hair.length) status.append(donorReview(hair));
+    if (result.dependencies.length) {
+      const details = el('details', undefined, 'review-table');
+      details.append(el('summary', 'Linked assets checked · ' + result.dependencies.length));
+      for (const edge of result.dependencies) {
+        const state = edge.kind === 'stock' ? 'Installed' : edge.selected ? 'Selected' :
+          edge.kind === 'custom' ? 'Custom texture' : 'Included with model';
+        const line = el('p', state);
+        line.append(el('small', edge.owner + ' → ' + edge.target));
+        details.append(line);
+      }
+      status.append(details);
+    } else if (!hair.length) status.hidden = true;
+    build.disabled = false;
+  }
+
   function renderReview(note, linked) {
     const { snapshot, callbacks } = current; busy = false;
     const offer = callbacks.skinSwapper, swapper = !!offer && current.format === 'skin-swapper';
@@ -1039,6 +1130,8 @@
     if (offer) formatChoice(offer);
     if (swapper) { renderSkinSwapper(offer, note); return; }
     if (snapshot.missingLinks?.length) linkedTextureWarning(snapshot.missingLinks);
+    const shared = window.AtelierReviewTables.textureNotice(snapshot.included);
+    if (shared) body.append(shared);
     const types = new Set(snapshot.included.map(item => item.file_type));
     const n = snapshot.included.length;
     const singular = {mesh:'mesh', texture:'texture', material:'material', curve:'curve',
@@ -1079,6 +1172,7 @@
       current.retry = () => callbacks.confirm(reviewed); current.retry();
     }, !links.length && !!snapshot.included.length);
     build.id = 'export-review-confirm';
+    if (shared) build.setAttribute('aria-describedby', shared.id);
     build.disabled = !snapshot.included.length || !!links.length;
     build.hidden = !!links.length;
     const scope = el('p', n ? destinationSummary(snapshot) : 'Include an edit to export this mod.', 'export-review-action-scope');
@@ -1097,6 +1191,7 @@
     }
     actions.prepend(scope);
     syncBatchExport(window.AtelierTrayFilters?.profileCount(snapshot.project) ?? snapshot.profileCount ?? 0);
+    void reviewDependencies(current, build);
   }
 
   function resultMessage(text) {
@@ -1522,7 +1617,11 @@
     },
     projectChanged(project) {
       if (!overlay) return;
-      if (current?.snapshot.project !== project) clearRelay();
+      if (current?.snapshot.project !== project) {
+        clearRelay();
+        dependencyRequest?.abort();
+        if (panel.dataset.state === 'review') closeDialog(false);
+      }
       updateReceipt(busy && current?.snapshot.project === project ? 'View export progress'
         : lastResult?.snapshot.project === project ? resultLabel(lastResult.result) : '');
     },
@@ -1554,6 +1653,8 @@
     },
     checking(snapshot) {
       if (current?.snapshot !== snapshot) return;
+      // A cancelled retry must leave the original receipt and its job intact.
+      if (current === lastResult) current = {...current, result:null};
       current.jobId = null;
       busy = true; reset('Checking export destinations…', 'busy'); metadata(snapshot);
       updateReceipt('View export progress');
@@ -1589,8 +1690,13 @@
     },
     cancelCheck(snapshot) {
       if (current?.snapshot !== snapshot) return;
+      // A draft can also stop a retry before checking(). Give the returned
+      // review its own identity before a filename edit or dependency reply.
+      const {callbacks, format, swapper} = current;
+      const selection = {...snapshot};
+      delete selection.dependency_check;
+      current = {snapshot:Object.freeze(selection), callbacks, format, swapper:swapper && {...swapper}};
       busy = false;
-      current.resume = null;
       updateReceipt(resultLabel(lastResult?.result));
       renderReview();
       if (!hiddenByUser) show();

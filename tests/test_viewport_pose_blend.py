@@ -16,3 +16,7 @@ class ViewportPoseBlendTests(unittest.TestCase):
         if 'registerHooks' in result.stderr and 'does not provide an export' in result.stderr:
             self.skipTest('Bundled Three.js fixture requires Node module hooks')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

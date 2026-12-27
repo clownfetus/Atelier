@@ -28,6 +28,7 @@
     <Error Text="Set Cue4ParseSource to a CUE4Parse checkout at the pinned commit (scripts/toolchain.py build does this)." />
   </Target>
   <ItemGroup>
+    <InternalsVisibleTo Include="AtelierNative.IndexChecks" />
     <ProjectReference Include="$(Cue4ParseSource)/CUE4Parse/CUE4Parse.csproj" />
     <ProjectReference Include="$(Cue4ParseSource)/CUE4Parse-Conversion/CUE4Parse-Conversion.csproj" />
   </ItemGroup>

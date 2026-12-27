@@ -18,6 +18,7 @@ window.__materialWorkflowViewport = {
 
 def run_material_workflow_checks(page, context, url, report, checks):
     _check_colour_id_links(context, url, report, checks)
+    _check_pair_actions(context, url, report, checks)
     tab = context.new_page()
     errors, writes, delayed_params, delayed_original, delayed_saves = [], [], [], [], []
     tab.on('pageerror', lambda error: errors.append(str(error)))
@@ -165,6 +166,7 @@ def run_material_workflow_checks(page, context, url, report, checks):
         behavior['save'] = 'delay'
         tab.evaluate("() => {matScalar(0,'.5',false); window.workflowSave=saveMaterial();}")
         old = pending(delayed_saves)
+        assert writes[-1]['colors'] == {} and writes[-1]['scalars'] == {'Roughness': .5}
         tab.evaluate("matScalar(0,'.7',false)")
         old.fulfill(json={'ok': True, 'inten_saved': True})
         tab.evaluate('workflowSave')
@@ -198,6 +200,274 @@ def run_material_workflow_checks(page, context, url, report, checks):
         tab.close()
 
 
+def _check_pair_actions(context, url, report, checks):
+    """A delayed proof cannot vote for another editor, draft or project."""
+    from playwright.sync_api import expect
+    from interface_roles_checks import CONTROL, check_focus_ring
+    from scoped_a11y_checks import wait_for_theme
+    tab = context.new_page()
+    errors, visits, held, saves, cancelled, undone = [], [], [], [], [], []
+    tab.on('pageerror', lambda error: errors.append(str(error)))
+    source = 'Characters/1000/1000001/Materials/MI_Fabric_B'
+    target = 'Characters/1000/1000001/Materials/Lobby/MI_Fabric_A'
+    selection = {'skin_id': '1000001', 'mesh': 'Characters/1000/1000001/Meshes/SK_Test', 'slot_index': 3}
+    normal = dict(ok=True, action='allow', preselect=True, reason='Both forms use the Fabric slot.',
+                  target=target, review_id='initial', conflicts=[],
+                  texture_impact={'path': 'Characters/Common/T_Test', 'outcome': 'complete',
+                                  'importers': [source, target, 'Characters/1000/1000002/Material/MI_Fabric']})
+    fixture = dict(ok=True, pair_available=True, inspect=True, edit_revision='pair-v1',
+                   colors=[{'name': 'BaseTint', 'rgba': [1, 1, 1, 0]}],
+                   scalars=[{'name': 'Roughness', 'value': .5}], textures={})
+    behavior = {'answer': 'hold', 'save': 'stale'}
+    def review(route):
+        body = route.request.post_data_json
+        visits.append(body)
+        assert body['game_rel'] == source and 'target' not in body
+        if behavior['answer'] == 'hold':
+            held.append(route)
+            return
+        reply = dict(normal, review_id='r-' + str(len(visits)))
+        if behavior['answer'] == 'conflict' and body['colors']:
+            reply.update(action='review', preselect=False,
+                         conflicts=[{'field': 'BaseTint.R', 'current': .1, 'proposed': body['colors']['BaseTint'][0]}])
+        if behavior['answer'] == 'shared':
+            reply.update(action='block', code='shared', target=None, preselect=False, review_id=None,
+                         reason='Both forms use one material.')
+        if behavior['answer'] == 'unsupported':
+            reply.update(action='block', preselect=False, reason='Diffuse inputs differ.',
+                         recovery='Compare the Lobby material.', inspectable=True, review_id=None)
+        route.fulfill(json=reply)
+
+    def save(route):
+        body = route.request.post_data_json
+        saves.append(body)
+        if behavior['save'] == 'stale':
+            return route.fulfill(json={'ok': False, 'refresh_pair': True, 'error': 'The Lobby material changed.'})
+        if behavior['save'] == 'partial':
+            return route.fulfill(json={'ok': True, 'partial': True, 'inten_saved': False, 'lobby_saved': target})
+        if behavior['save'] == 'paired':
+            return route.fulfill(json={'ok': True, 'partial': False, 'inten_saved': True, 'lobby_saved': target,
+                                       'undo_id': 'restore-one'})
+        route.fulfill(json={'ok': True, 'inten_saved': True, 'lobby_saved': target if body.get('sync_lobby') else None})
+
+    def start():
+        tab.evaluate('''([item, data])=>{
+            window.sectionStillCurrent = true;
+            return openMaterialEditor({...item, pairCurrent:()=>window.sectionStillCurrent},data);
+        }''',
+                     [{'game_rel': source, 'name': 'Fabric', 'pairSelection': selection}, fixture])
+        tab.wait_for_selector('#mathx0')
+
+    def awaiting():
+        deadline = monotonic() + 6
+        while not held and monotonic() < deadline:
+            tab.wait_for_timeout(20)
+        assert held
+        return held.pop(0)
+
+    tab.route('**/api/material_pair', review)
+    tab.route('**/api/material_save', save)
+    def restore(route):
+        undone.append(route.request.post_data_json)
+        route.fulfill(json={'ok': True, 'game_rel': source, 'lobby': target})
+    tab.route('**/api/material_pair_undo', restore)
+    tab.route('**/api/material_params?*', lambda route: route.fulfill(json=dict(fixture, pair_available=False)))
+    tab.route('**/api/viewport_cancel', lambda r: (cancelled.append(r.request.post_data_json), r.fulfill(json={'ok': True})))
+    tab.route('**/api/dye_info?*', lambda r: r.fulfill(json={'dyeable': False}))
+    tab.route('**/api/imported', lambda r: r.fulfill(json=[]))
+    sync = tab.locator('#mat-sync-lobby')
+    button = tab.locator('#mat-save')
+    panel = tab.locator('#mat-pair-review')
+    try:
+        tab.goto(url)
+        tab.wait_for_function("window.atelierProject?.() && _gridStatus==='ready'")
+        project = tab.evaluate('window.atelierProject()')
+        start()
+        pending = awaiting()
+        assert visits[-1]['selection'] == selection
+        tab.evaluate("matColor(0,'#5588cc')")
+        tab.keyboard.press('Control+s')
+        expect(button).to_be_disabled()
+        assert not saves
+        behavior['answer'] = 'conflict'
+        pending.fulfill(json=normal)
+        expect(panel).to_contain_text('BaseTint.R')
+        expect(panel).to_contain_text('0.1')
+        expect(sync).not_to_be_checked()
+        expect(sync).to_be_disabled()
+        expect(button).to_be_disabled()
+        tab.locator('#mat-pair-details summary').click()
+        expect(panel).to_contain_text('1000002/Material/MI_Fabric')
+        tab.locator('#mat-pair-details summary').click()
+        appearance = tab.locator('#settings-theme')
+        activity = tab.locator('#settings-motion')
+        initial_theme, initial_motion = appearance.input_value(), activity.input_value()
+        for width, height, theme, motion, forced in [(1440,900,'light','full',False), (1024,768,'dark','calm',False),
+                                                    (900,600,'dark','off',True)]:
+            tab.set_viewport_size({'width': width, 'height': height})
+            tab.emulate_media(forced_colors='active' if forced else 'none',
+                              reduced_motion='reduce' if forced else 'no-preference')
+            activity.select_option(motion, force=True)
+            appearance.select_option(theme, force=True)
+            tab.wait_for_function("""([theme, motion, forced]) =>
+              document.documentElement.dataset.theme === theme && AtelierMotionPolicy.mode() === motion &&
+              matchMedia('(forced-colors: active)').matches === forced &&
+              matchMedia('(prefers-reduced-motion: reduce)').matches === forced""",
+                                  arg=[theme, motion, forced])
+            expect(button).to_be_in_viewport()
+            assert panel.evaluate("el=>el.scrollWidth<=el.clientWidth+1")
+            wait_for_theme(tab, '#material-overlay', theme)
+            tab.locator('#mat-pair-details summary').focus()
+            for action in ('cancel', 'replace', 'single'):
+                tab.keyboard.press('Shift+Tab')
+                check_focus_ring(tab.locator('#mat-pair-' + action))
+            if not forced:
+                search = tab.locator('#mat-param-search:placeholder-shown')
+                expect(search).to_be_visible()
+                assert search.get_attribute('placeholder').strip()
+                hint = search.evaluate(CONTROL, '::placeholder')
+                assert hint['ratio'] >= 4.5, (width, hint)
+            tab.screenshot(path=str(report / f'pair-conflict-{width}.png'), animations='disabled')
+        tab.emulate_media(forced_colors='none', reduced_motion='no-preference')
+        activity.select_option(initial_motion, force=True)
+        appearance.select_option(initial_theme, force=True)
+        tab.locator('#mat-pair-replace').press('Enter')
+        expect(sync).to_be_checked()
+        expect(button).to_be_enabled()
+        tab.evaluate("matColor(0,'#4080bf')")
+        expect(button).to_be_disabled()
+        expect(sync).not_to_be_checked()
+        expect(tab.locator('#mat-pair-replace')).to_be_visible()
+        assert all(req.get('previous') == 'initial' for req in visits[1:])
+        tab.locator('#mat-pair-cancel').press('Enter')
+        assert not saves and tab.evaluate('materialDirtyCount()') == 1
+        tab.locator('#mat-pair-replace').click()
+        button.click()
+        expect(panel).to_contain_text('The Lobby material changed.')
+        expect(button).to_be_disabled()
+        assert len(saves) == 1 and saves[0]['replace_lobby'] and saves[0]['review_id'] == 'r-' + str(len(visits))
+        assert saves[0]['colors']['BaseTint'][3] == 0 and not saves[0]['scalars']
+        assert tab.evaluate('materialDirtyCount()') == 1
+        tab.locator('#mat-pair-retry').click()
+        expect(tab.locator('#mat-pair-single')).to_have_text('Keep Lobby')
+        assert not visits[-2]['colors'] and 'previous' not in visits[-2]
+        assert visits[-1]['previous'] == 'r-' + str(len(visits) - 1)
+        tab.locator('#mat-pair-single').click()
+        behavior['save'] = 'ok'
+        tab.keyboard.press('Control+s')
+        expect(tab.locator('#material-overlay')).to_be_hidden()
+        assert len(saves) == 2 and not saves[1].get('sync_lobby') and 'review_id' not in saves[1]
+        checks.append('A conflicting field needs a fresh decision after every change. Failed approval keeps the draft and Keep Lobby sends Gameplay only')
+        behavior['answer'] = 'hold'
+        start()
+        old = awaiting()
+        tab.evaluate("_applyActiveProject('Other fixture')")
+        tab.evaluate("name=>_applyActiveProject(name)", project)
+        old.fulfill(json=normal)
+        expect(sync).not_to_be_checked()
+        expect(button).to_be_disabled()
+        expect(panel).to_contain_text('project')
+        tab.evaluate('closeMaterialEditor(true)')
+        start()
+        changed = awaiting()
+        tab.evaluate('window.sectionStillCurrent = false')
+        changed.fulfill(json=normal)
+        expect(panel).to_contain_text('model section')
+        expect(sync).not_to_be_checked()
+        expect(button).to_be_disabled()
+        expect(tab.locator('#mat-pair-retry')).to_be_hidden()
+        tab.evaluate('closeMaterialEditor(true)')
+        start()
+        late = awaiting()
+        single = tab.locator('#mat-pair-single')
+        expect(single).to_have_text('Edit this file')
+        expect(panel).to_contain_text('Other forms or costumes may use this file.')
+        tab.locator('#mat-pair-cancel').click()
+        expect(tab.locator('#mat-pair-retry')).to_be_visible()
+        expect(single).to_have_text('Edit this file')
+        expect(panel).to_contain_text('Other forms or costumes may use this file.')
+        tab.keyboard.press('Escape')
+        expect(tab.locator('#material-overlay')).to_be_hidden()
+        behavior['answer'] = 'unsupported'
+        start()
+        expect(panel).to_contain_text('Diffuse inputs differ')
+        late.fulfill(json=normal)
+        expect(sync).not_to_be_checked()
+        expect(button).to_be_disabled()
+        tab.locator('#mat-pair-inspect').press('Enter')
+        expect(tab.locator('#mat-sub')).to_have_text(target)
+        expect(panel).to_be_hidden()
+        assert len(cancelled) >= 2 and len(saves) == 2 and not errors, errors
+        checks.append('Project changes and cancelled checks reject late approvals. A verified surface with incompatible inputs opens its exact partner without a write')
+        tab.evaluate('closeMaterialEditor(true)')
+        behavior['answer'] = 'allow'
+        start()
+        expect(sync).to_be_checked()
+        expect(button).to_be_disabled()
+        tab.keyboard.press('Control+s')
+        assert len(saves) == 2, 'A discovery handle cannot save a clean model'
+        tab.evaluate("matColor(0,'#4080bf')")
+        expect(button).to_be_enabled()
+        tab.evaluate('window.sectionStillCurrent = false')
+        tab.keyboard.press('Control+s')
+        expect(panel).to_contain_text('model section')
+        expect(sync).not_to_be_checked()
+        expect(button).to_be_disabled()
+        assert len(saves) == 2
+        checks.append('Both a late reply and a keyboard save reject a changed model section')
+        tab.evaluate('closeMaterialEditor(true)')
+        behavior['save'] = 'partial'
+        start()
+        tab.evaluate("matColor(0,'#4080bf')")
+        expect(sync).to_be_checked()
+        button.click()
+        expect(tab.locator('#material-overlay')).to_be_hidden()
+        expect(tab.locator('.toast.warning').filter(has_text='intensity settings')).to_be_visible()
+        expect(tab.locator('.toast.success').filter(has_text='intensity settings')).to_have_count(0)
+        behavior['save'] = 'paired'
+        start()
+        tab.evaluate("matColor(0,'#588cee')")
+        expect(sync).to_be_checked()
+        button.click()
+        expect(tab.locator('#material-overlay')).to_be_hidden()
+        undo = tab.get_by_role('button', name='Undo paired save')
+        expect(undo).to_be_visible()
+        undo.press('Enter')
+        expect(tab.locator('.toast.success').filter(has_text='Paired material save undone.')).to_be_visible()
+        assert undone == [{'undo_id': 'restore-one'}] and len(saves) == 4 and not errors, errors
+        checks.append('Partial intensity storage gives a warning and a confirmed paired save has one keyboard undo')
+
+        # Start this control in a fresh page so earlier test notifications
+        # cannot obscure the shared material decision at 125% scaling.
+        tab.reload()
+        tab.wait_for_function("window.atelierProject?.() && _gridStatus==='ready'")
+        behavior.update(answer='shared', save='ok')
+        start()
+        tab.evaluate("matColor(0,'#5283c6')")
+        expect(single).to_have_text('Edit shared file')
+        expect(sync).not_to_be_checked()
+        expect(button).to_be_disabled()
+        tab.keyboard.press('Control+s')
+        assert len(saves) == 4
+        expect(panel).to_contain_text('Both forms use one material.')
+        expect(panel).not_to_contain_text('Gameplay only')
+        single.press('Enter')
+        expect(button).to_be_focused()
+        expect(panel).to_contain_text('Changes apply everywhere this file is used.')
+        expect(panel).not_to_contain_text('Gameplay only')
+        tab.screenshot(path=str(report / 'pair-shared-file.png'))
+        button.click()
+        expect(tab.locator('#material-overlay')).to_be_hidden()
+        assert len(saves) == 5 and saves[-1]['game_rel'] == source
+        assert all(body['edit_revision'] == 'pair-v1' for body in saves)
+        assert not saves[-1].get('sync_lobby') and 'review_id' not in saves[-1]
+        expect(tab.locator('.toast').filter(has_text='Lobby left unchanged')).to_have_count(0)
+        assert not errors, errors
+        checks.append('Shared and unchecked files explain their wider impact before the explicit single-file choice')
+    finally:
+        tab.close()
+
+
 def _check_colour_id_links(context, url, report, checks):
     from playwright.sync_api import expect
 
@@ -207,7 +477,10 @@ def _check_colour_id_links(context, url, report, checks):
     root = 'Characters/1038/1038806/'
     mask = root + 'Textures/T_1038806_Equip_01_ColorID'
     game = root + 'Materials/MI_1038806_Equip_01'
-    lobby = root + 'Materials/Lobby/MI_1038806_Equip_01'
+    lobby = root + 'Materials/Lobby/MI_1038806_Equip_05'
+    wrong = root + 'Materials/Lobby/MI_1038806_Equip_01'
+    requests = []
+    paired = False
     paths = [game, lobby]
     saved = {}
     colour = {'name': 'Region 2 - ColorA', 'rgba': [.25, .5, .75, 1]}
@@ -220,10 +493,19 @@ def _check_colour_id_links(context, url, report, checks):
         target = query['game_rel'][0]
         assert query.get('colour_id') == [mask] or query.get('preview_dye') == ['1']
         route.fulfill(json={'ok': True, 'preview_dye': True, 'dye_off': saved.get(target, False),
-            'lobby_material': lobby if target == game else None,
+            'pair_available': paired and target == game,
+            'edit_revision': 'after-option' if target in saved else 'before-option',
             'textures': {'DyeingTexture': mask, 'BaseColor': 'Textures/T_Shared_D'},
             'colors': [colour, {'name': 'BaseTint', 'rgba': [.2, .2, .2, 1]}],
             'scalars': [{'name': 'UseDyeingGBChannel', 'value': 1}, {'name': 'Roughness', 'value': .5}]})
+
+    def review(route):
+        body = route.request.post_data_json
+        assert body['game_rel'] == game and not {'target', 'lobby_material'} & body.keys()
+        requests.append(body)
+        route.fulfill(json={'ok': True, 'target': lobby, 'action': 'allow',
+                            'review_id': 'review-' + str(len(requests)), 'preselect': True,
+                            'reason': 'Both forms use the same named body slot.', 'conflicts': []})
 
     def option(route):
         data = route.request.post_data_json
@@ -231,13 +513,14 @@ def _check_colour_id_links(context, url, report, checks):
         if len(writes) == 1:
             return route.fulfill(json={'ok': False, 'error': 'Fixture failed'})
         saved[data['game_rel']] = data['opts']['dye_off']
-        route.fulfill(json={'ok': True})
+        route.fulfill(json={'ok': True, 'edit_revision': 'after-option'})
 
     def picture(route):
         route.fulfill(content_type='image/svg+xml', body='<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"/>')
 
     tab.route('**/api/colour_id_materials?*', lambda r: r.fulfill(json={'ok': True, 'materials': paths}))
     tab.route('**/api/material_params?*', params)
+    tab.route('**/api/material_pair', review)
     tab.route('**/api/asset_opts', option)
     tab.route('**/api/imported', lambda r: r.fulfill(json=[]))
     tab.route('**/api/import_texture', lambda r: (imports.append(r.request.url), r.fulfill(json={'ok': False})))
@@ -315,8 +598,23 @@ def _check_colour_id_links(context, url, report, checks):
         assert tab.locator('#matrow1, #matscalar1').count() == 2
         assert tab.evaluate('materialSaveSnapshot(matEditor)') == before
         assert saved == {game: True} and not imports
+        assert [row.get('edit_revision') for row in writes] == ['before-option', 'before-option']
+        assert tab.evaluate('matEditor.editRevision') == 'after-option'
         assert tab.locator('#material-overlay .mat-head').evaluate("el=>el.scrollHeight<=el.clientHeight+1")
         tab.screenshot(path=str(report / 'colour-id-direct.png'))
+        uploads = []
+
+        def upload(route):
+            uploads.append(route.request.post_data_buffer)
+            route.fulfill(json={'ok': True, 'custom_textures': {}, 'edit_revision': 'after-upload'})
+
+        tab.route('**/api/material_custom_texture', upload)
+        tab.evaluate("""matCustomTextureUpload({editor:matEditor,slot:'BaseColor',project:_activeProjectName},
+                         new File(['x'],'fixture.png',{type:'image/png'}))""")
+        assert len(uploads) == 1 and b'name="edit_revision"' in uploads[0] and b'after-option' in uploads[0]
+        assert tab.evaluate('matEditor.editRevision') == 'after-upload'
+        assert tab.evaluate('materialSaveSnapshot(matEditor)') == before
+        checks.append('Dye and custom texture first edits preserve the open draft and advance its saved revision')
         tab.evaluate('closeMaterialEditor(true)')
         tab.locator('#material-overlay').wait_for(state='hidden')
         card.click()
@@ -332,17 +630,21 @@ def _check_colour_id_links(context, url, report, checks):
         card.click()
         expect(tab.locator('#colour-id-dialog')).to_contain_text('No linked material')
         tab.keyboard.press('Escape')
+        paired = True
         tab.locator('#grid-area .card[data-library-kind=material]').click()
         expect(tab.locator('#mat-sub')).to_have_text(game)
         expect(tab.locator('.dye-legend')).to_be_visible()
         assert len(writes) == 3 and tab.locator('#mat-save').is_disabled()
         expect(sync).to_be_checked()
+        expect(tab.locator('#mat-pair-review')).to_contain_text(lobby.split('/')[-1])
+        expect(tab.locator('#mat-pair-review')).not_to_contain_text(wrong.split('/')[-1])
         sync.press('Space')
         assert not tab.evaluate('materialSaveSnapshot(matEditor).sync_lobby')
         sync.press('Space')
         tab.set_viewport_size({'width': 1024, 'height': 768})
-        tab.evaluate("matColor(0, '#aaccee')")
+        tab.evaluate("matColor(1, '#aaccee')")
         expect(sync).to_be_checked()
+        expect(tab.locator('#mat-save')).to_be_enabled()
         expect(tab.locator('#mat-save')).to_be_in_viewport()
         tab.screenshot(path=str(report / 'material-lobby.png'))
         saves = []
@@ -353,7 +655,10 @@ def _check_colour_id_links(context, url, report, checks):
         tab.locator('#mat-save').click()
         expect(tab.locator('#material-overlay')).to_be_hidden()
         assert len(saves) == 1 and saves[0]['sync_lobby'] and saves[0]['game_rel'] == game
-        assert list(saves[0]['colors']) == [colour['name']] and saves[0]['scalars'] == {}
+        assert list(saves[0]['colors']) == ['BaseTint'] and saves[0]['scalars'] == {}
+        assert requests[-1]['colors'] == saves[0]['colors'] and requests[-1].get('previous')
+        assert saves[0]['review_id'] == 'review-' + str(len(requests)) and 'target' not in saves[0]
+        checks.append('The editor proposes the named Lobby surface over a same-name sibling and submits only reviewed values')
         labels = tab.evaluate('paths => paths.map(game_rel => sbSubLabel({file_type:"material",game_rel}))', [game, lobby])
         assert labels[0].startswith('Gameplay') and labels[1].startswith('Lobby'), labels
         checks.append('Material cards load previews at low priority. The gameplay save can opt out of Lobby and Lobby has no reverse switch')

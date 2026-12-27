@@ -13,7 +13,7 @@ step) and in CI.
 | **UAssetTool** | built from [UAssetToolRivals](https://github.com/X-zant/UAssetToolRivals) at a pinned commit + [`patches/UAssetToolRivals`](patches/UAssetToolRivals) | with app releases |
 | **retoc** (container unpack/pack) | upstream [repak-rivals](https://github.com/natimerry/repak-rivals) release, hash-pinned | **yes**: Settings → Export & tools → Tools |
 | **retoc-shaders** (shader dump/extract/patch, Windows) | built from [`native/AtelierShader`](../native/AtelierShader) on pinned upstream retoc-rivals with a pinned Rust (see below) | with app releases |
-| **dxc**, **texconv**, **UAssetGUI** | official releases, hash-pinned (Windows) | with app releases |
+| **texconv** | official Windows release pinned by SHA-256 | with app releases |
 | **vgmstream** (Wwise audio preview) | official [vgmstream r2168](https://github.com/vgmstream/vgmstream/releases/tag/r2168) command-line builds, hash-pinned (Windows and Linux) | with app releases |
 | **Oodle** | as redistributed by repak-rivals, hash-pinned | with app releases |
 | **libooz** (Linux Oodle fallback) | built from [ooz](https://github.com/powzix/ooz) at a pinned commit | with app releases |
@@ -84,12 +84,15 @@ The Linux sources also include the Ubuntu Jammy glibc and Opus packages used by 
 
 `0001` preserves Atelier's glTF material-slot metadata and rig contract.
 
-`0002` backports [CUE4Parse #510](https://github.com/FabianFG/CUE4Parse/pull/510)
-without moving the source pin. When two IoStore archives contain the same
-package ID, the normal and optional package indexes prefer the higher read
-order, regardless of mount order. The patch also re-enables the upstream
-fixture in `FixturePatchPrecedenceTests` so this behaviour can be verified with
-synthetic base and patch archives.
+The CUE4Parse source pin is the unreleased 26 December asset-index rework
+([a83db4a](https://github.com/FabianFG/CUE4Parse/commit/a83db4a449a0b9cad4d500286b37f102077877c0)).
+It includes [CUE4Parse #510](https://github.com/FabianFG/CUE4Parse/pull/510),
+so the previous backport has been retired. Atelier rebuilds the stock path,
+normal package-ID and optional-segment indexes together, with deterministic
+archive priority; verification mounts explicit mod archives above stock.
+Run `python scripts/check_native_index.py` for managed archive-index fixture checks (also run in Windows/Linux PR CI).
+Run the real-game comparison in `tests/native_cue_compatibility.py` before
+accepting the pin. Use `tests/benchmark_native_index.py` for alternating fresh-process mount time and memory measurements; the upstream Fortnite memory result is not a Rivals benchmark.
 
 ## Patches to UAssetToolRivals
 

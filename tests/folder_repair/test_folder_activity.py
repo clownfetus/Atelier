@@ -36,7 +36,7 @@ class FolderActivityTest(unittest.TestCase):
                             }, {refresh:()=>{}});
                         });
                     }""", included)
-                    for script in ('export-review.js', 'job-tools.js'):
+                    for script in ('review-tables.js', 'export-review.js', 'job-tools.js', 'costume-textures.js'):
                         page.add_script_tag(path=GUI / script)
                     page.evaluate("document.dispatchEvent(new Event('DOMContentLoaded'))")
                     activity = page.locator('#job-activity')

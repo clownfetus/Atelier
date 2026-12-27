@@ -4,7 +4,7 @@ The .usmap describes serialisation. The old game path and its owner come from
 the mounted reader. Keep these observations outside the disposable preview
 cache so even a failed re-index cannot erase the last good evidence.
 """
-from contextlib import closing
+from contextlib import closing, contextmanager
 from functools import lru_cache
 import gzip
 import json
@@ -12,7 +12,8 @@ from pathlib import Path
 import sqlite3
 import sys
 
-from atelier import config
+from atelier import config, jobs
+from atelier.inflight import key_lock
 
 MOUNT = "Marvel/Content/Marvel/"
 CATALOGUE = Path(__file__).with_name("texture_bindings.json.gz")
@@ -91,6 +92,27 @@ def _path():
     return Path(config.DATA_ROOT, "_state", "texture-history.sqlite3")
 
 
+_comparison = 0
+
+
+class _StaleHistory(Exception):
+    """Roll back a superseded transaction without caching it as a success."""
+
+
+def _stock_epoch():
+    from atelier import asset_evidence
+    return asset_evidence._epoch
+
+
+@contextmanager
+def _transaction(path, epoch):
+    with closing(sqlite3.connect(path, timeout=0.5)) as db, db:
+        yield db
+        jobs.checkpoint()
+        if epoch != _stock_epoch():
+            raise _StaleHistory
+
+
 def observe(asset, data):
     if not asset.startswith(MOUNT + "Characters/") or not asset.rsplit("/", 1)[-1].startswith("MI_"):
         return
@@ -99,60 +121,82 @@ def observe(asset, data):
                   if slot and classes.get(slot) == "Texture2D" and path.rsplit("/", 1)[-1].startswith("T_"))
     if not slots:
         return
+    from atelier import index
     try:
-        _remember(_path(), asset[len(MOUNT):], slots)
+        # Finish the cold build (including its own comparison) before
+        # sampling the retirement counter. A later comparison during lookup
+        # supersedes this observation. Never take the writer lock first.
+        epoch = _stock_epoch()
+        index.ensure_index()
+        comparison = _comparison
+        lookup = index.index_lookup()
+
+        def mounted(name):
+            entry = lookup.get(name.lower() + ".uasset")
+            return entry and entry[0] == name + ".uasset" and entry[2] == MOUNT
+
+        owner = asset[len(MOUNT):]
+        if index.index_warnings() or not mounted(owner):
+            return
+        rows = tuple((value, owner, slot) for slot, value in slots if mounted(value))
+        if rows:
+            path = _path()
+            with key_lock("texture-history", path):
+                if comparison == _comparison and epoch == _stock_epoch():
+                    _remember(path, rows, epoch)
+    except _StaleHistory:
+        return
     except (OSError, sqlite3.Error) as error:
         # Previewing an asset must still work if the history is read-only.
         print(f"  [warn] Could not record texture history. {error}", file=sys.stderr)
 
 
 @lru_cache(maxsize=8192)
-def _remember(path, owner, slots):
-    from atelier import index
-    lookup = index.index_lookup()
-
-    def mounted(name):
-        entry = lookup.get(name.lower() + ".uasset")
-        return entry[0][:-7] if entry and entry[2] == MOUNT else None
-
-    if index.index_warnings() or not (material := mounted(owner)):
-        return
-    rows = [(texture, material, slot) for slot, value in slots if (texture := mounted(value))]
-    if not rows:
-        return
+def _remember(path, rows, epoch):
     path.parent.mkdir(parents=True, exist_ok=True)
-    with closing(sqlite3.connect(path, timeout=0.5)) as db, db:
+    with _transaction(path, epoch) as db:
         db.execute("""CREATE TABLE IF NOT EXISTS bindings (
             texture TEXT, material TEXT, slot TEXT, retired INTEGER DEFAULT 0,
             PRIMARY KEY (texture, material, slot)) WITHOUT ROWID""")
-        db.executemany("INSERT OR IGNORE INTO bindings(texture, material, slot) VALUES (?, ?, ?)", rows)
+        db.executemany("""INSERT INTO bindings(texture, material, slot) VALUES (?, ?, ?)
+                          ON CONFLICT(texture, material, slot) DO UPDATE SET retired = 0""", rows)
 
 
 def compare(current):
     """Compare the last confirmed game paths before publishing a new clean index."""
+    global _comparison
     path = _path()
-    if not current or not path.is_file():
-        return
     try:
-        with closing(sqlite3.connect(path, timeout=0.5)) as db, db:
-            old = db.execute("SELECT DISTINCT texture FROM bindings WHERE retired = 0")
-            missing = [(name,) for name, in old if name.lower() + ".uasset" not in current]
-            db.executemany("UPDATE bindings SET retired = 1 WHERE texture = ?", missing)
+        epoch = _stock_epoch()
+        with key_lock("texture-history", path):
+            if epoch != _stock_epoch():
+                return
+            # Only a fresh observation of the original slot can restore a
+            # returning package. Retire queued observations and cache hits.
+            _comparison += 1
+            _remember.cache_clear()
+            if not current or not path.is_file():
+                return
+            with _transaction(path, epoch) as db:
+                old = db.execute("SELECT DISTINCT texture FROM bindings WHERE retired = 0")
+                missing = [(name,) for name, in old if name.lower() + ".uasset" not in current]
+                db.executemany("UPDATE bindings SET retired = 1 WHERE texture = ?", missing)
+    except _StaleHistory:
+        return
     except (OSError, sqlite3.Error) as error:
         print(f"  [warn] Could not compare texture history. {error}", file=sys.stderr)
 
 
 def material_candidates(texture, slot):
     """Moved and previously seen textures give hints. The current slot must confirm each link."""
-    key = texture.casefold()
     owners = {owner for links in _moves().values() for owner, name, target in links
-              if name == slot and target.casefold() == key}
+              if name == slot and target == texture}
     path = _path()
     if path.is_file():
         try:
             with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0.5)) as db:
                 owners.update(row[0] for row in db.execute(
-                    "SELECT material FROM bindings WHERE texture = ? COLLATE NOCASE AND slot = ? AND retired = 0",
+                    "SELECT material FROM bindings WHERE texture = ? AND slot = ? AND retired = 0",
                     (texture, slot)))
         except sqlite3.Error:
             pass

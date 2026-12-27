@@ -53,6 +53,19 @@ class MappedLods(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'invalid LOD'):
             mesh_lods.material_maps(invalid, 'SK_Body')
 
+    def test_conflicting_lod_properties_and_negative_raw_indices_do_not_pick_the_first_entry(self):
+        maps = [{'Name':'LODMaterialMap', 'Value':[{'Value':slot}]} for slot in (0, 1)]
+        data = [{'Name':'LODInfo', 'Value':[{'Value':maps}]}]
+        document = {'Exports':[{'ObjectName':'Cloth', 'Data':data}]}
+        with self.assertRaises(ValueError):
+            mesh_lods.material_maps(document, 'Cloth')
+        with self.assertRaises(ValueError):
+            mesh_lods.material_index({'mat':-1}, [0, 5])
+        with self.assertRaises(ValueError):
+            mesh_lods.material_index({'mat':True}, [0, 5])
+        with self.assertRaises(ValueError):
+            mesh_lods.material_index({'mat':0}, [False])
+
     def test_translation_keeps_lower_uv_atlas_skinning_colours_and_raw_section_index(self):
         model, sections = self.fixture()
         shift = np.array([1.25,-.75,.5], 'f4')

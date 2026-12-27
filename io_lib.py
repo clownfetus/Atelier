@@ -449,6 +449,11 @@ def parse_dir_index(t):
             child = walk(child, path, depth + 1)
         return sibling
 
-    if ndirs and walk(0, mount, 0) != inv:
-        raise ValueError("Invalid IoStore root directory.")
-    return out
+    try:
+        if ndirs and walk(0, mount, 0) != inv:
+            raise ValueError("Invalid IoStore root directory.")
+        return out
+    finally:
+        # The recursive closure otherwise retains the whole TOC, directory
+        # and paths until cyclic collection, even after a failed review.
+        del walk

@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import threading
+from tempfile import TemporaryDirectory
 import time
 from unittest.mock import patch
 
@@ -196,16 +197,20 @@ def run_job_bulk_checks(page, context, url, report, checks):
         check_import_receipt(tab, checks)
     finally:
         tab.close()
-    check_export_history(context, url, report, checks)
+    with TemporaryDirectory(dir=project, prefix='History') as folder:
+        check_export_history(context, url, report, checks, Path(folder))
 
 
-def check_export_history(context, url, report, checks):
+def check_export_history(context, url, report, checks, folder):
     """Use the real HTTP job manager. Only the package writer and fixture edits are substituted."""
     from playwright.sync_api import expect
     from atelier.web import routes as R
+    from added_asset_fixtures import document
+    from stock_fixtures import original_packages
     tab = context.new_page()
     tab.set_viewport_size({'width': 1024, 'height': 768})
-    errors, submissions, ids, edits = [], [], [], []
+    errors, submissions, ids, edits, approvals = [], [], [], [], []
+    items = {variant: f'{folder.name}/MI_{variant}' for variant in ('A', 'B')}
     tab.on('pageerror', lambda error: errors.append(str(error)))
     tab.route('**/api/imported', lambda route: route.fulfill(json=edits))
     tab.route('**/api/check_mod_conflict?**', lambda route: route.fulfill(json={'default':False,'mods':False}))
@@ -230,18 +235,46 @@ def check_export_history(context, url, report, checks):
         return action
 
     try:
-        with patch.object(R,'_install_mod_payload',side_effect=export):
+        with original_packages(items['B']) as add_original, patch.object(R,'_install_mod_payload',side_effect=export):
             tab.goto(url)
             tab.wait_for_selector('#grid-area .card')
             pane = tab.locator('.export-review-modal')
             tab.evaluate('_copyToMods=false')
-            for variant in ('A','B'):
-                item = 'Fixture/MI_' + variant
+            for variant, item in items.items():
                 edits[:] = [{'token':variant, 'game_rel':item, 'name':'Coat ' + variant,
                              'file_type':'material', 'selected':True}]
                 tab.evaluate('loadSidebar()')
                 tab.locator('#mod-name-input').fill('Receipt' + variant)
-                tab.locator('#install-btn').click()
+                # The browser supplies the selected row. The real server must
+                # reject an absent file and recheck the exact edit on refresh.
+                if variant == 'A':
+                    with tab.expect_response('**/api/project/export_dependencies') as missing:
+                        tab.locator('#install-btn').click()
+                    refusal = missing.value.json()
+                    assert refusal['action'] == 'block' and refusal['outcome'] == 'partial'
+                    assert any(i['path'] == item and i['code'] == 'unreadable' for i in refusal['issues'])
+                    expect(pane.locator('#export-review-dependencies')).to_contain_text(item)
+                    expect(pane.locator('#export-review-confirm')).to_be_disabled()
+                    assert not submissions
+                name = 'MI_' + variant
+                (folder / (name + '.json')).write_text(
+                    json.dumps(document(name, 'material', folder.name)), encoding='utf-8')
+                if variant == 'A':
+                    with tab.expect_response('**/api/project/export_dependencies') as absent:
+                        tab.locator('#export-review-refresh').click()
+                    missing_stock = absent.value.json()
+                    assert missing_stock['action'] == 'block', missing_stock
+                    assert any(i['path'] == item and i['code'] == 'missing_stock' for i in missing_stock['issues']), missing_stock
+                    expect(pane.locator('#export-review-dependencies')).to_contain_text('original material is missing')
+                    expect(pane.locator('#export-review-confirm')).to_be_disabled()
+                    assert not submissions
+                    add_original(items['A'])
+                with tab.expect_response('**/api/project/export_dependencies') as verified:
+                    tab.locator('#export-review-refresh' if variant == 'A' else '#install-btn').click()
+                approval = verified.value.json()
+                assert approval['action'] == 'allow' and approval['outcome'] == 'complete', approval
+                assert approval['selected'] == [item] and not approval['issues']
+                approvals.append(approval['dependency_check'])
                 expect(pane.locator('.export-review-packing-slip')).to_contain_text(item)
                 with tab.expect_response('**/api/install_mod') as reply:
                     tab.locator('#export-review-confirm').click()
@@ -254,12 +287,12 @@ def check_export_history(context, url, report, checks):
                 expect(tab.locator('.export-feedback-toast.success')).to_have_count(0,timeout=600)
             assert ids[0] != ids[1]
             action = open_first()
-            expect(pane.locator('.export-review-packing-slip')).to_contain_text('Fixture/MI_A')
+            expect(pane.locator('.export-review-packing-slip')).to_contain_text(items['A'])
             pane.get_by_text('Reviewed selection',exact=True).click()
             expect(pane.get_by_text('Coat A',exact=True)).to_be_visible()
             tab.screenshot(path=str(report/'history-export-A.png'), animations='disabled')
             pane.get_by_role('button',name='Review current selection').click()
-            expect(pane.locator('.export-review-packing-slip')).to_contain_text('Fixture/MI_B')
+            expect(pane.locator('.export-review-packing-slip')).to_contain_text(items['B'])
             tab.keyboard.press('Escape')
             expect(action).to_be_focused()
             # No in-memory review snapshot is available on the next visit.
@@ -268,7 +301,10 @@ def check_export_history(context, url, report, checks):
             action = open_first()
             tab.keyboard.press('Escape')
             expect(action).to_be_focused()
-            assert [s['items'] for s in submissions] == [['Fixture/MI_A'], ['Fixture/MI_B']]
+            assert [s['items'] for s in submissions] == [[items['A']], [items['B']]]
+            assert approvals[0] != approvals[1] and all(len(value) == 64 for value in approvals)
+            assert [s['dependency_check'] for s in submissions] == approvals
+            checks.append('Missing edits and absent originals block export. Refresh verifies both files before each worker receives its own review.')
             assert not any(s['copy_to_mods'] for s in submissions)
             assert not errors, errors
             checks.append('Export A, change edits, export B, read A and review B, reload and read A: exactly two HTTP workers, no install or replay')

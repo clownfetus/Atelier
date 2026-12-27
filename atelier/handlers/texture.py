@@ -1231,9 +1231,48 @@ def stage_lq_twin(stage, game_rel, staged_ua):
 _build_lock = threading.Lock()  # legacy staging helpers still share scratch filenames
 
 
+def review_export(items, *, imported=None):
+    """Inspect the actual selection only when Review mod asks for it."""
+    from atelier.handlers.export_dependencies import Selection
+    return Selection(items, imported=imported).report()
+
+
+def verify_review(items, check):
+    """Recheck the same saved edits just before publishing a profile batch."""
+    from atelier.handlers.export_dependencies import Selection
+    Selection(items, publish=True).require(check)
+
+
+def _output_versions(directory, names):
+    """Guard the gap while validating inputs, including newly appearing and obsolete files."""
+    from atelier import index
+    from atelier.mod_inputs import _regular_file, replacement_names
+    versions = {}
+    try:
+        for name in replacement_names(directory, names):
+            path = os.path.join(directory, name)
+            try:
+                info = os.lstat(path)
+            except FileNotFoundError:
+                versions[name] = None
+                continue
+            if not _regular_file(info) or info.st_nlink != 1:
+                raise ValueError('Choose an export filename without linked files or folders.')
+            size, mtime, identity = index.file_stamp(path, info)
+            if identity is None:
+                from hashlib import file_digest
+                with open(path, 'rb') as stream:
+                    identity = file_digest(stream, 'sha256').digest()
+            versions[name] = (size, mtime, identity)
+        return os.path.normcase(os.path.realpath(directory)), versions
+    except OSError as error:
+        raise ValueError('The export files could not be checked. Review the filename again.') from error
+
+
 def build_mod(mod_name, tex_items, mat_items, out_dir, force=True, curve_items=None, vfx_items=None,
               mesh_items=None, asset_opts=None,
-              *, audio_items=None, private_output=False, before_replace=None, relay_assets=False):
+              *, audio_items=None, private_output=False, before_replace=None, relay_assets=False,
+              dependency_check=None):
     """Build privately, validate every container, then publish with rollback.
 
     Profile batches use private output because they publish together after all builds.
@@ -1247,6 +1286,24 @@ def build_mod(mod_name, tex_items, mat_items, out_dir, force=True, curve_items=N
         return {"ok": False, "error": "Another mod build is in progress; try again when it finishes."}
     work = None
     try:
+        from atelier.handlers.export_dependencies import Selection
+        groups = {'texture': tex_items, 'material': [row['game_rel'] for row in mat_items],
+                  'curve': [row['game_rel'] for row in curve_items or []], 'vfx': vfx_items,
+                  'mesh': mesh_items, 'audio': audio_items}
+        paths = [p for group in groups.values() for p in group or []]
+        kinds = {p: kind for kind, group in groups.items() for p in group or []}
+        selection = Selection(paths, kinds=None if dependency_check is not None or private_output else kinds)
+        try:
+            selection.require(dependency_check if dependency_check is not None else selection.check)
+        except ValueError as error:
+            return {'ok': False, 'error': str(error), 'issues': selection.issues, 'skipped': []}
+        if selection.reviewed:
+            selection.critical.update(groups['material'])
+            for path, kind in kinds.items():
+                expected = selection.kinds[path]
+                if ((kind != expected and (kind, expected) != ('vfx', 'widget'))
+                        or (asset_opts or {}).get(path, {}) != selection.options.get(path, {})):
+                    raise ValueError('The export options changed. Review the mod again.')
         os.makedirs(_CACHE, exist_ok=True)
         work = jobs.build_workspace(_CACHE)
         staged_out = os.path.join(work, "output")
@@ -1254,7 +1311,7 @@ def build_mod(mod_name, tex_items, mat_items, out_dir, force=True, curve_items=N
         result = _build_mod_staged(mod_name, tex_items, mat_items, staged_out, force,
                                    curve_items, vfx_items,
                                    mesh_items, asset_opts, stage_dir=os.path.join(work, "assets"),
-                                   audio_items=audio_items, relay_assets=relay_assets)
+                                   audio_items=audio_items, relay_assets=relay_assets, selection=selection)
         if not result.get("ok"):
             return result
         audio_paks = result.get("audio_mods", [])
@@ -1271,7 +1328,21 @@ def build_mod(mod_name, tex_items, mat_items, out_dir, force=True, curve_items=N
                 jobs.export_phase("publish")
             jobs.begin_publication()
         from atelier.mod_inputs import publish_mod
-        result["artifacts"] = publish_mod(sources, out_dir, before_replace=before_replace)
+        names = [os.path.basename(path) for path in sources]
+        destination = _output_versions(out_dir, names)
+        def verify():
+            if before_replace is not None:
+                before_replace()
+            elif set(destination[1]) != set(names):
+                # An input guard cannot consent to removing unreviewed loose-PAK companions.
+                raise ValueError('Existing mod companions need a separate filename. Choose Keep both or a new name.')
+            selection.recheck()
+            if _output_versions(out_dir, names) != destination:
+                raise ValueError('The export files changed. Review the filename again before exporting.')
+        result["artifacts"] = publish_mod(sources, out_dir, before_replace=verify,
+                                          verify_inputs=selection.recheck)
+        if private_output:
+            result['dependency_check'] = selection.check
         result["pak"] = os.path.join(os.path.abspath(out_dir), os.path.basename(result["pak"]))
         result["audio_mods"] = [os.path.join(os.path.abspath(out_dir), os.path.basename(p))
                                 for p in result.get("audio_mods", [])]
@@ -1284,9 +1355,36 @@ def build_mod(mod_name, tex_items, mat_items, out_dir, force=True, curve_items=N
         _build_lock.release()
 
 
+def _staged_packages(private, stage):
+    """Only promote ordinary package files, with an exact header for each sidecar."""
+    root = Path(private)
+    files, packages, stems = [], set(), set()
+    for path in root.rglob('*'):
+        if path.is_symlink() or path.is_junction():
+            raise ValueError('The built package contains a linked file or folder.')
+        if not path.is_file() or path.suffix.lower() not in _WORK_EXTS:
+            continue
+        stat = path.stat()
+        if path.suffix not in _WORK_EXTS or stat.st_nlink != 1:
+            raise ValueError('The built package contains an invalid or linked file.')
+        relative = path.relative_to(root)
+        stem = relative.with_suffix('').as_posix()
+        stems.add(stem)
+        if path.suffix == '.uasset':
+            if not stat.st_size:
+                raise ValueError('A built package is empty.')
+            packages.add(stem)
+        files.append((path, Path(stage)/relative))
+    if not packages:
+        raise ValueError('No package was produced.')
+    if stems != packages or len({p.casefold() for p in packages}) != len(packages):
+        raise ValueError('The built package contains an unmatched companion or a duplicate name.')
+    return packages, files
+
+
 def _build_mod_staged(mod_name, tex_items, mat_items, out_dir, force=True, curve_items=None, vfx_items=None,
                       mesh_items=None, asset_opts=None,
-                      stage_dir=None, audio_items=None, relay_assets=False):
+                      stage_dir=None, audio_items=None, relay_assets=False, *, selection):
     """Pack texture edits (inject) + material/curve param edits + Niagara curve edits +
     Blender mesh edits into one mod. tex_items: [game_rel];
     mat_items: [{game_rel, colors, scalars}]; curve_items: [{game_rel, edits}];
@@ -1306,16 +1404,15 @@ def _build_mod_staged(mod_name, tex_items, mat_items, out_dir, force=True, curve
     # A model uploaded with its material bundle must keep those dependencies even
     # when a caller builds only the mesh row. The material builder includes each
     # content-addressed custom texture beside the edited material package.
-    from atelier.handlers.meshtextures import dependencies
     mat_items=list(mat_items)
     selected_materials={row['game_rel'] for row in mat_items}
-    for mesh_rel in mesh_items or []:
-        for material_rel in dependencies(mesh_rel):
-            if material_rel not in selected_materials:
-                mat_items.append({'game_rel':material_rel});selected_materials.add(material_rel)
+    for material_rel in sorted(selection.bundled - selected_materials):
+        mat_items.append({'game_rel': material_rel})
     # Mesh staging exports geometry only. Texture injection reads the project
     # PNGs the artist saved separately in Blender or their image editor.
     applied_paths = []
+    failed = set()
+    promoted = set()
 
     def stage_one(gr, kind, encode, *args, failure='', **kwargs):
         # A converter can write a package, sidecars and LQ copies before failing
@@ -1323,14 +1420,26 @@ def _build_mod_staged(mod_name, tex_items, mat_items, out_dir, force=True, curve
         with tempfile.TemporaryDirectory(prefix='item-', dir=os.path.dirname(stage)) as private:
             try:
                 label = encode(private, gr, *args, **kwargs)
-                files = [(path, Path(stage)/path.relative_to(private)) for path in Path(private).rglob('*')
-                         if path.is_file() and path.suffix.lower() in _WORK_EXTS]
-                if not any(path.suffix.lower() == '.uasset' and path.stat().st_size for path, _ in files):
-                    raise RuntimeError('No package was produced.')
-                if any(target.exists() for _, target in files):
+                actual, files = _staged_packages(private, stage)
+                if selection.reviewed or kind in ('mesh', 'mat') or gr in selection.critical:
+                    if kind == 'dye-off':
+                        from atelier.handlers.dye import dye_off_target
+                        expected = {pak_game_path(dye_off_target(gr))}
+                    else:
+                        expected = {pak_game_path(p) for p in {gr} | selection.custom.get(gr, set())}
+                    if kind == 'tex' and (asset_opts.get(gr) or {}).get('lq_twin'):
+                        from atelier.index import has_lq_mount, is_lq, lq_counterpart
+                        if not is_lq(gr) and has_lq_mount():
+                            expected.add(pak_game_path(lq_counterpart(gr)))
+                    if actual != expected:
+                        raise RuntimeError('The built packages differ from the reviewed selection.')
+                names = {p.casefold() for p in actual}
+                if promoted & names or any(target.exists() for _, target in files):
                     raise RuntimeError('Another selected edit already writes this package.')
             except Exception as error:
                 skipped.append(f"{os.path.basename(gr)}: {failure}{error}")
+                if kind != 'dye-off':
+                    failed.add(gr)
                 return False
             jobs.checkpoint()
             # A failed promotion aborts the whole private build. It must never
@@ -1338,6 +1447,7 @@ def _build_mod_staged(mod_name, tex_items, mat_items, out_dir, force=True, curve
             for path, target in files:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 os.replace(path, target)
+            promoted.update(names)
             applied.append(kind + ' ' + label)
             if gr not in applied_paths:
                 applied_paths.append(gr)
@@ -1368,11 +1478,15 @@ def _build_mod_staged(mod_name, tex_items, mat_items, out_dir, force=True, curve
         # Validate texture links against the successfully promoted packages.
         # All new material files stay isolated until their own readback passes.
         if not stage_one(gr, 'mat', stage_material, m.get("colors", {}), m.get("scalars", {}),
-                         dependency_stage=stage):
+                         dependency_stage=stage, reviewed_origin=selection.material_origin):
             continue
         if (asset_opts.get(gr) or {}).get("dye_off"):
             from atelier.handlers.dye import stage_dye_off
             stage_one(gr, 'dye-off', stage_dye_off, failure='dye overlay not disabled: ')
+    if missing := sorted(failed & selection.critical):
+        return {'ok': False, 'skipped': skipped,
+                'error': 'A required edit failed to build. Check ' + ', '.join(missing)
+                         + ' and review the mod again. ' + ' '.join(skipped)}
     for c in (curve_items or []):
         jobs.progress("Building curve " + os.path.basename(c["game_rel"]))
         stage_one(c["game_rel"], 'curve', stage_curve, c.get("edits", {}))

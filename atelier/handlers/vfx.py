@@ -1,4 +1,8 @@
 import os, re, json, copy, math, tempfile
+from collections import Counter, defaultdict
+from hashlib import sha256
+from pathlib import Path
+import struct
 from atelier.config import (IMPORT_ROOT, WORK_IMPORT_ROOT, PAKS, USMAP, _CACHE, get_import_root,
                             project_base, project_base_legacy)
 from atelier.tools import uat
@@ -72,10 +76,39 @@ def _load_edits(game_rel):
     for p in (vfx_sidecar(game_rel), project_base_legacy(game_rel) + ".json"):
         if os.path.exists(p):
             try:
-                return json.load(open(p, encoding="utf-8-sig")).get("vfx_edits") or []
+                with open(p, encoding="utf-8-sig") as stream:
+                    return json.load(stream).get("vfx_edits") or []
             except Exception:
                 return []
     return []
+
+
+def _binding_uses(exports):
+    """Keep every ResolvedDataInterface occurrence, including repeated script inputs."""
+    def interfaces(value, path):
+        if isinstance(value, dict):
+            if value.get('Name') == 'ResolvedDataInterfaces':
+                yield value, path
+            for key, child in value.items():
+                yield from interfaces(child, path + '.' + key)
+        elif isinstance(value, list):
+            for i, child in enumerate(value):
+                yield from interfaces(child, f'{path}[{i}]')
+
+    uses = defaultdict(list)
+    for script, entry in enumerate(exports):
+        for block, path in interfaces(entry.get('Data'), f'Exports[{script}].Data'):
+            for i, row in enumerate(block.get('Value') or []):
+                if not isinstance(row, dict):
+                    continue
+                fields = row.get('Value') or []
+                target = (_gn(fields, 'ResolvedDataInterface') or {}).get('Value')
+                if type(target) is int and 0 < target <= len(exports):
+                    name = (_gn(fields, 'Name') or {}).get('Value')
+                    uses[target-1].append(dict(script_index=script,
+                        property=f'{path}.ResolvedDataInterfaces.Value[{i}].ResolvedDataInterface',
+                        name=name if isinstance(name, str) and name != 'None' else ''))
+    return uses
 
 def _vfx_labels(game_rel, base, *, metadata=False):
     """{exportIndex -> label} from to_json. Two sources, best first:
@@ -119,31 +152,11 @@ def _vfx_labels(game_rel, base, *, metadata=False):
         strip = lambda s: re.sub(r"_\d+$", "", s or "")
 
         # --- source 1: precise binding names via each script's ResolvedDataInterfaces ---
-        def _walk(o, name, acc):
-            if isinstance(o, dict):
-                if o.get("Name") == name: acc.append(o)
-                for v in o.values(): _walk(v, name, acc)
-            elif isinstance(o, list):
-                for v in o: _walk(v, name, acc)
-        def _prop(lst, n):
-            for p in lst or []:
-                if isinstance(p, dict) and p.get("Name") == n: return p
         bind = {}
-        for e in exps:
-            acc = []; _walk(e.get("Data"), "ResolvedDataInterfaces", acc)
-            for a in acc:
-                for entry in (a.get("Value") or []):
-                    if not isinstance(entry, dict): continue
-                    nm = _prop(entry.get("Value"), "Name")
-                    rd = _prop(entry.get("Value"), "ResolvedDataInterface")
-                    if not nm or not rd: continue
-                    tgt = rd.get("Value")
-                    if isinstance(tgt, int) and 0 < tgt <= len(exps):
-                        nv = str(nm.get("Value") or "").strip()
-                        if nv and nv != "None":
-                            names = bind.setdefault(tgt - 1, [])
-                            if nv not in names:
-                                names.append(nv)
+        for index, uses in _binding_uses(exps).items():
+            names = list(dict.fromkeys(use['name'].strip() for use in uses if use['name'].strip()))
+            if names:
+                bind[index] = names
 
         # --- source 2: OuterIndex chain fallback ---
         asset = strip(os.path.basename(game_rel))
@@ -347,6 +360,16 @@ def stage_mpc(stage, game_rel):
 
 # ── read / save / reset ───────────────────────────────────────────────────────
 
+def _niagara_details(base):
+    r = uat(["niagara_details", os.path.abspath(base + ".uasset"), "--usmap", USMAP])
+    try:
+        d = json.loads(r.stdout)
+        if r.returncode or not isinstance(d, dict) or not isinstance(d.get('exports'), list):
+            raise ValueError()
+        return d
+    except (TypeError, ValueError):
+        raise RuntimeError("The original Niagara curves could not be read. Check the game files and try again.") from None
+
 def read_vfx(game_rel, *, original=False):
     """Enumerate supported Niagara LUTs with editing stops, full originals and binding evidence.
     Returns {ok, name, total_exports, color_exports, summary, groups:[{group_id, export_indices,
@@ -357,11 +380,7 @@ def read_vfx(game_rel, *, original=False):
     if is_mpc(game_rel):
         return read_mpc(game_rel)
     base = _ensure_extracted(game_rel)
-    r = uat(["niagara_details", os.path.abspath(base + ".uasset"), "--usmap", USMAP])
-    try:
-        d = json.loads(r.stdout)
-    except Exception:
-        raise RuntimeError("niagara_details failed: " + (((r.stderr or "") + (r.stdout or "")).strip()[-200:] or "no output"))
+    d = _niagara_details(base)
 
     labels = _vfx_labels(game_rel, base, metadata=True)
     order, groups, summary, unsupported = [], {}, {}, []
@@ -451,10 +470,178 @@ def read_vfx(game_rel, *, original=False):
             "unmatched_edits": len(unmatched)}
 
 
-def _valid_stops(stops, channels):
-    return (isinstance(stops, list) and 0 < len(stops) <= 4096 and
-            all(isinstance(s, list) and len(s) == channels and
-                all(type(x) in (int, float) and math.isfinite(x) and abs(x) <= 3.4028234663852886e38 for x in s) for s in stops))
+def _finite_float(value):
+    return type(value) in (int, float) and abs(value) <= 3.4028234663852886e38
+
+
+def _valid_stops(stops, channels, *, limit=4096):
+    return (isinstance(stops, list) and 0 < len(stops) <= limit and
+            all(isinstance(s, list) and len(s) == channels and all(map(_finite_float, s)) for s in stops))
+
+
+# A direct import and a named binding both describe structure. Neither can
+# positively identify a friendly cosmetic channel. No code here grants a write.
+_EXCLUSIONS = {
+    'purpose': 'Friendly cosmetic RGB use has not been verified.',
+    'timing': 'The original curve timing is missing or invalid.',
+    'class': 'The curve class or export identity is unverified.',
+    'unbound': 'No exact script binding was found for this export.',
+    'mixed': 'This curve has mixed, repeated or unbound uses.',
+    'scalar': 'The curve controls a scalar value.',
+    'vector': 'The curve controls a vector.',
+    'neutral': 'The original samples are neutral or grey.',
+    'hdr': 'The curve contains HDR values. Preserve the original intensity.',
+    'team': 'A binding may control a team or enemy colour.',
+    'opacity': 'A binding may control opacity.',
+    'scale': 'A binding may control scale or size.',
+    'intensity': 'A binding may control intensity.',
+    'preview_loss': 'Rebuilding the preview would change untouched samples.',
+    'sidecar': 'Some saved edits do not match these exports. Review them in VFX Motionboard.',
+    'saved': 'The project already has an edit for this curve.',
+}
+
+
+def _binding_evidence(document, entry, uses):
+    from atelier.handlers import gallery_scene
+
+    exports, kind = gallery_scene._sequence_objects(document)
+    index = entry['exportIndex']
+    item = exports[index]
+    names = list(dict.fromkeys(use['name'] for use in uses if use['name']))
+    owner, parent = [], item
+    for _ in range(2):
+        outer = parent.get('OuterIndex')
+        outer = outer.get('Index') if isinstance(outer, dict) else outer
+        if type(outer) is not int or not 0 < outer <= len(exports):
+            break
+        parent = exports[outer-1]
+        if parent.get('ObjectName'):
+            owner.append(parent['ObjectName'])
+    codes = []
+    if (not kind(item) or entry.get('classType') != kind(item) or entry.get('name') != item.get('ObjectName')
+            or entry['channels'] == 4 and kind(item) != 'NiagaraDataInterfaceColorCurve'):
+        codes.append('class')
+    if not names or any(not use['name'] for use in uses):
+        codes.append('unbound')
+    hints = ' '.join(names).casefold()
+    for code, pattern in (('team', 'enemy|team|opponent|hostile'), ('opacity', 'alpha|opacity|mask'),
+                          ('scale', 'scale|size'), ('intensity', 'intensity|brightness')):
+        if re.search(pattern, hints):
+            codes.append(code)
+    return {'export_index': index, 'class': entry.get('classType'), 'name': entry.get('name'),
+            'source': 'binding' if names else ('owner' if owner else 'unknown'), 'uses': uses,
+            'names': names, 'owner': owner, 'label': names[0] if names else ' · '.join(reversed(owner)),
+            'codes': codes, 'action': 'block'}
+
+
+def _curve_evidence(samples, channels, domain):
+    """Compare native float storage, including signed zero, at every original index."""
+    flat = _rebuild_lut(_downsample(samples, PREVIEW_STOPS), len(samples), channels)
+    losses = [c for c in range(channels) if any(struct.pack('<f', row[c]) != struct.pack('<f', flat[i*channels+c])
+                                               for i, row in enumerate(samples))]
+    codes = ['purpose']
+    if domain is None:
+        codes.append('timing')
+    if channels < 4:
+        codes.append('scalar' if channels == 1 else 'vector')
+    else:
+        if all(max(row[:3]) - min(row[:3]) < .02 for row in samples):
+            codes.append('neutral')
+        if any(max(row[:3]) > 1 for row in samples):
+            codes.append('hdr')
+    if losses:
+        codes.append('preview_loss')
+    return dict(channels=channels, sample_count=len(samples), time_range=domain, lossy_channels=losses,
+                export_indices=[], bindings=[], codes=codes)
+
+
+def inspect_bindings(game_rel, document, base):
+    """Summarise one checked stock system, separate from Motionboard's editable projection."""
+    from atelier import jobs
+
+    if is_mpc(game_rel):
+        raise ValueError('Material parameter collections have global scope.')
+    entries = _niagara_details(base)['exports']
+    exports = document['Exports']
+    if len(entries) > 4096 or len(exports) > 65536:
+        raise ValueError('limit')
+    uses = _binding_uses(exports)
+    indices = Counter(e.get('exportIndex') for e in entries)
+    groups, unsupported = {}, []
+    remaining = 1 << 20
+    for entry in entries:
+        jobs.checkpoint()
+        idx = entry.get('exportIndex')
+        lut = entry.get('shaderLut') or {}
+        ch, count, samples = entry.get('channels'), lut.get('sampleCount'), lut.get('samples')
+        if (type(idx) is not int or not 0 <= idx < len(exports) or indices[idx] != 1
+                or type(ch) is not int or not 1 <= ch <= 4 or type(count) is not int
+                or type(lut.get('floatCount')) is not int or lut['floatCount'] != ch*count
+                or not _valid_stops(samples, ch, limit=65536) or len(samples) != count):
+            unsupported.append(dict(export_index=idx if type(idx) is int else None, code='unsupported',
+                                    reason='The export identity, dimensions or samples are unsupported.'))
+            continue
+        remaining -= count*ch
+        if remaining < 0:
+            raise ValueError('limit')
+        start, end = lut.get('minTime'), lut.get('maxTime')
+        domain = [start, end] if _finite_float(start) and _finite_float(end) and start < end else None
+        pack = struct.Struct(f'<{ch}f').pack
+        digest = sha256(b''.join(pack(*row) for row in samples)).hexdigest()
+        # Never fold an unknown domain into another clone.
+        key = (entry.get('classType'), ch, count, tuple(domain) if domain else idx, digest)
+        if key not in groups:
+            group = groups[key] = _curve_evidence(samples, ch, domain)
+            group['samples_sha256'] = digest
+        group = groups[key]
+        group['export_indices'].append(idx)
+        group['bindings'].append(_binding_evidence(document, entry, uses[idx]))
+
+    for group in groups.values():
+        bindings = group['bindings']
+        if (any(len(b['uses']) > 1 for b in bindings) or len({tuple(b['names']) for b in bindings}) > 1
+                or len(bindings) > 1 and any('unbound' in b['codes'] for b in bindings)):
+            group['codes'].append('mixed')
+        for binding in bindings:
+            binding['codes'].extend(group['codes'])
+            binding['reasons'] = [_EXCLUSIONS[c] for c in binding['codes']]
+    partial = not groups or unsupported or any(g['time_range'] is None or any('class' in b['codes'] for b in g['bindings'])
+                                               for g in groups.values())
+    return dict(game_rel=game_rel, eligible=0, action='block', reason=_EXCLUSIONS['purpose'],
+                outcome='partial' if partial else 'complete', groups=list(groups.values()),
+                unsupported_exports=unsupported, total_exports=len(entries))
+
+
+def inspect_sidecar(detail):
+    """Apply request-local status only. A broken saved edit must never look absent."""
+    game_rel = detail['game_rel']
+    detail['sidecar'] = 'absent'
+    saved = set()
+    try:
+        for file in dict.fromkeys((Path(vfx_sidecar(game_rel)), Path(project_base_legacy(game_rel)+'.json'))):
+            if file.is_symlink():
+                raise ValueError()
+            if not file.exists():
+                continue
+            if not file.is_file() or file.stat().st_size > 32 << 20:
+                raise ValueError()
+            document = json.loads(file.read_text(encoding='utf-8-sig'))
+            edits = _clean_vfx_groups(document['vfx_edits'], detail['groups'])
+            saved = {tuple(sorted(e['export_indices'])) for e in edits}
+            if not saved.issubset(tuple(sorted(g['export_indices'])) for g in detail['groups']):
+                raise ValueError()
+            detail['sidecar'] = 'saved' if edits else 'empty'
+            break
+    except (AttributeError, KeyError, OSError, TypeError, ValueError, RecursionError):
+        detail['sidecar'], detail['outcome'] = 'incompatible', 'partial'
+        detail['reason'] = _EXCLUSIONS['sidecar']
+    for group in detail['groups']:
+        code = 'sidecar' if detail['sidecar'] == 'incompatible' else 'saved'
+        if code == 'sidecar' or tuple(sorted(group['export_indices'])) in saved:
+            for binding in group['bindings']:
+                binding['codes'].append(code)
+                binding['reasons'].append(_EXCLUSIONS[code])
+    return detail
 
 
 def _clean_vfx_groups(groups, available):

@@ -1,9 +1,11 @@
 """Exact cooked references and Unreal socket transforms for Blender export."""
 import unittest
+from types import SimpleNamespace
 
 import numpy as np
 
 from atelier.handlers.mesh_sockets import _skeleton_reference, read_weapon_sockets
+from atelier.handlers.meshport import attachment_transform
 
 
 def fields(**values):
@@ -65,6 +67,13 @@ class WeaponSockets(unittest.TestCase):
         rows[3]['Data'][0]['Value'].append({'Name': '3', 'Value': 5})
         rows[0]['Data'][1]['Value'] = 'weapon_r'
         self.assertEqual(read_weapon_sockets(document, 'Body_Skeleton', bones()), {})
+
+    def test_explicit_mismatched_attachment_cannot_fall_back_to_another_hand(self):
+        body = SimpleNamespace(bones=bones())
+        weapon = SimpleNamespace(bones=bones())
+        for socket, anchor in (('missing_hand', 'root'), ('weapon_r', 'missing_grip')):
+            with self.subTest(socket=socket, anchor=anchor), self.assertRaisesRegex(ValueError, socket):
+                attachment_transform(body, weapon, attachment={'socket': socket, 'anchor': anchor})
 
 
 if __name__ == '__main__':

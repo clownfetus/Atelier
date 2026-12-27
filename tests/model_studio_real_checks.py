@@ -9,6 +9,7 @@ import asyncio
 import json
 import io
 from pathlib import Path
+from urllib.parse import urlsplit
 from playwright.async_api import async_playwright
 from dev_session import browser_cookies
 from PIL import Image
@@ -17,7 +18,8 @@ ROOT=Path(__file__).resolve().parents[1]
 HOOK=r"""
 const studioPoint=joint=>new THREE.Vector3().setFromMatrixPosition(joint.node.matrixWorld.clone().multiply(joint.inverseExported).multiply(joint.physical));
 window.__studio={
-  ready:()=>!modelLoading&&!materialTask&&!animation.loading()&&objects.length>0,
+  started:skin=>!!inspection&&!!animation&&meshSkin===skin,
+  ready:()=>!!animation&&!modelLoading&&!materialTask&&!animation.loading()&&objects.length>0,
   state:()=>({project:viewportProject,status:document.getElementById('viewport-status').textContent,animating:!!raf,
     presentation:inspection.presentationState(),
     objects:objects.map(o=>({name:o.name,kind:o.kind,visible:o.root.visible,binding:o.binding?.kind,
@@ -58,15 +60,16 @@ async def main():
     results=[];errors=[]
     request_failures=[]
     async with async_playwright() as p:
-        context=await p.chromium.launch_persistent_context(str(report/'browser-profile'),headless=True,viewport={'width':1400,'height':960})
+        browser=await p.chromium.launch(headless=True)
+        context=await browser.new_context(viewport={'width':1400,'height':960})
         await context.add_cookies(browser_cookies(args.url))
-        page=context.pages[0]
+        page=await context.new_page()
         def page_error(error):
             detail = error.stack or str(error)
             errors.append(detail)
             print('BROWSER ERROR: '+detail, flush=True)
         page.on('pageerror',page_error)
-        page.on('requestfailed',lambda request:request_failures.append({'url':request.url,'failure':request.failure}))
+        page.on('requestfailed',lambda request:request_failures.append({'path':urlsplit(request.url).path,'failure':request.failure}))
         async def source(route):
             await route.fulfill(body=(ROOT/'gui/viewport.js').read_text(encoding='utf-8')+HOOK,content_type='text/javascript')
         await page.route('**/static/viewport.js',source)
@@ -91,7 +94,7 @@ async def main():
                 print('Opening real skin '+skin,flush=True)
                 await control('settings-motion','full')
                 await page.evaluate('skin=>{void AtelierViewport.open(skin);}',skin)
-                await page.wait_for_function('window.__studio&&(!!__studio.state().presentation.assetsLoading||__studio.ready())',timeout=300000)
+                await page.wait_for_function('skin=>window.__studio?.started(skin)&&(!!__studio.state().presentation.assetsLoading||__studio.ready())',arg=skin,timeout=300000)
                 scan=await page.evaluate('__studio.state().presentation')
                 if scan.get('assetsLoading'):
                     await page.screenshot(path=str(folder/'loading-full.png'))
@@ -104,7 +107,12 @@ async def main():
                 assert not state['presentation']['assetsLoading'],state['presentation']
                 assert await page.locator('#viewport-appearance [data-atelier-motion]').count()==0
                 for mode in ('inspect','showcase'):
-                    await page.locator('#viewport-'+mode).click()
+                    showcase=page.locator('#viewport-showcase')
+                    expected=mode=='showcase'
+                    if (await showcase.get_attribute('aria-pressed')=='true')!=expected:
+                        await showcase.click()
+                    await page.wait_for_function('value=>__studio.state().presentation.showcase===value',arg=expected)
+                    assert await showcase.get_attribute('aria-pressed')==str(expected).lower()
                     await page.screenshot(path=str(folder/(mode+'.png')))
                     if args.skip_settings:continue
                     await control('viewport-backdrop','solid')
@@ -128,9 +136,11 @@ async def main():
                     if mode=='showcase':
                         for id in ('viewport-wireframe','viewport-regions'):
                             assert await page.locator('#'+id).is_disabled()
-                            assert 'Inspect' in await page.locator('#'+id).get_attribute('title')
+                            assert 'Turn off Showcase' in await page.locator('#'+id).get_attribute('title')
                     await page.screenshot(path=str(folder/(mode+'-plain.png')))
                     await control('viewport-backdrop','gradient')
+                await showcase.click()
+                await page.wait_for_function('!__studio.state().presentation.showcase')
                 for motion in (() if args.skip_settings else ('calm','off')):
                     await control('settings-motion',motion)
                     await page.evaluate('__studio.loading(true)');await page.wait_for_timeout(100)
@@ -244,6 +254,7 @@ async def main():
                 await page.evaluate('AtelierViewport.close()')
             (report/'results.json').write_text(json.dumps({'results':results,'page_errors':errors,'request_failures':request_failures},indent=2),encoding='utf-8')
             await context.close()
+            await browser.close()
     assert not errors,errors
 
 

@@ -216,7 +216,85 @@ def run_preview_offscreen_return(context, url, checks):
         tab.close()
 
 
+def run_texture_impact_checks(context, url, report, checks):
+    from playwright.sync_api import expect
+    tab = context.new_page()
+    errors, pending, launched = [], [], []
+    tab.on('pageerror', lambda error: errors.append(str(error)))
+    tab.route('**/api/texture_impact', lambda route: pending.append(route))
+    tab.route('**/api/open_with', lambda route: (launched.append(route.request.post_data_json),
+                                               route.fulfill(json={'ok': True})))
+    path = 'Characters/1000/1000001/Texture/T_Equipment'
+    users = [f'Characters/1000/100000{n}/Material/MI_User_{n}' for n in range(1, 9)]
+    answer = dict(ok=True, path=path, ownership='shared', outcome='complete', importer_count=8, importers=users,
+                  scope='Direct imports in the installed package store', reason='Shared by 8 installed packages.',
+                  recovery='Check Make private in Assembly.')
+
+    def next_request():
+        for _ in range(60):
+            if pending:
+                break
+            tab.wait_for_timeout(50)
+        assert len(pending) == 1
+        request = pending.pop()
+        assert request.request.post_data_json == {'game_rel': path}
+        return request
+
+    try:
+        tab.set_viewport_size({'width':900, 'height':600})
+        tab.goto(url)
+        tab.wait_for_function('window.atelierProject?.() && window.AtelierCostumeTextures')
+        assert not pending
+        tab.evaluate("""path => {
+          window.reviewImage = () => {
+            const item = {game_rel:path, file_type:'texture', imported:true};
+            window.answerImage = textureEditorMenuItem(item).action();
+          };
+          reviewImage();
+        }""", path)
+        prompt = tab.locator('#atelier-confirm')
+        accept = prompt.locator('#atelier-confirm-ok')
+        expect(prompt).to_be_visible(timeout=2500)
+        expect(accept).to_be_disabled()
+        first = next_request()
+        tab.keyboard.press('Escape')
+        expect(prompt).to_have_count(0)
+        assert not launched
+        tab.evaluate('reviewImage()')
+        second = next_request()
+        second.fulfill(json=answer)
+        first.fulfill(json=dict(answer, reason='Old reply'))
+        expect(prompt).to_contain_text('8 installed packages')
+        expect(prompt).to_contain_text('Make private')
+        expect(prompt).not_to_contain_text('Old reply')
+        expect(prompt.locator('.ct-users code')).to_have_text(users)
+        expect(accept).to_be_in_viewport(ratio=1)
+        tab.keyboard.press('Tab')
+        expect(prompt.locator('.ct-users')).to_be_focused()
+        tab.keyboard.press('End')
+        tab.wait_for_function("document.querySelector('#atelier-confirm .modal').getAnimations().length === 0")
+        tab.screenshot(path=str(report / 'texture-users-900.png'))
+        tab.keyboard.press('Tab')
+        expect(accept).to_be_focused()
+        assert not launched
+        with tab.expect_response('**/api/open_with'):
+            tab.keyboard.press('Enter')
+        assert len(launched) == 1
+        for reply in (dict(answer, path='Other/Texture'), dict(ok=False, error='Reader unavailable')):
+            tab.evaluate('reviewImage()')
+            next_request().fulfill(json=reply)
+            expect(prompt).to_contain_text('Unknown')
+            expect(prompt).not_to_contain_text(users[0])
+            tab.keyboard.press('Escape')
+            assert len(launched) == 1
+        assert not errors, errors
+        checks.append('Exact texture users precede a direct edit, including cross-costume packages, stale responses, Escape and unknown ownership')
+    finally:
+        tab.close()
+
+
 def run_library_workflow_checks(page, context, url, report, checks):
+    run_texture_impact_checks(context, url, report, checks)
     run_late_thumbnail_focus(context, url, checks)
     run_texture_piece_handoff(context, url, report, checks)
     run_preview_offscreen_return(context, url, checks)
@@ -526,6 +604,7 @@ def run_library_workflow_checks(page, context, url, report, checks):
             item.click(button='right')
             with target.expect_response('**/api/open_with'):
                 menu.click()
+                target.locator('#atelier-confirm-ok').click()
         assert launches == [texture_path,texture_path] and len(imports) == 1
         assert not target.locator('#toggle-import-open').count()
         # Settings → Image editor names the item after the chosen program, as text, never markup.
@@ -536,6 +615,7 @@ def run_library_workflow_checks(page, context, url, report, checks):
             assert not target.locator('#ctx-menu b').count() and not menu.count()
             with target.expect_response('**/api/open_with'):
                 named.click()
+                target.locator('#atelier-confirm-ok').click()
         target.evaluate("_imageEditorName = ''")
         assert launches == [texture_path] * 4 and len(imports) == 1
         checks.append('The texture menu names the image editor chosen in Settings and opens the texture with it')
@@ -807,7 +887,9 @@ def run_library_workflow_checks(page, context, url, report, checks):
 
         def used_textures(route):
             assert parse_qs(urlsplit(route.request.url).query)['skin_id'] == ['1028500']
-            route.fulfill(json={'ok': True, 'partial': False, 'textures': [
+            issue = dict(path='Meshes/SK_Unreadable', code='mesh_layout', reason='Slots could not be read.',
+                         recovery='Review this mesh in Model Studio.')
+            route.fulfill(json={'ok': True, 'partial': True, 'issues': [issue], 'textures': [
                 {'path': shared, 'group': 'Body', 'roles': ['Base colour'], 'materials': ['MI_1028500_Body'], 'shared': True},
                 {'path': local, 'group': 'Head', 'roles': ['Base colour'], 'materials': ['MI_1028500_Head'], 'shared': False},
                 {'path': cube, 'group': 'Equipment', 'roles': ['CubeMap'], 'materials': ['MI_Reflections'], 'shared': True, 'library_link': False},
@@ -822,6 +904,11 @@ def run_library_workflow_checks(page, context, url, report, checks):
         dialog = target.get_by_role('dialog', name='Textures used by this costume', exact=True)
         head = dialog.get_by_role('heading', name='Head', exact=True)
         head.wait_for()
+        problems = dialog.locator('.coverage-issues')
+        problems.locator('summary').click()
+        assert 'Review this mesh in Model Studio.' in problems.inner_text()
+        assert 'Meshes/SK_Unreadable' in problems.inner_text()
+        problems.locator('summary').click()
         dialog.get_by_role('heading', name='Ability equipment', exact=True).wait_for()
         dialog.get_by_text('Not editable in Atelier', exact=True).wait_for()
         assert not dialog.get_by_role('button', name='Open Circus_Maximus in Library, shared texture').count()

@@ -364,10 +364,22 @@
         <div class="mat-tool-label">Material editor</div>
         <h2><i data-lucide="circle-star" size="18"></i> <span id="mat-title">Material</span></h2>
         <div id="mat-sub" class="mat-subpath"></div>
-        <label class="mat-lobby-link" hidden>
-          <input type="checkbox" id="mat-sync-lobby" checked>
-          <i data-lucide="link-2" size="14" aria-hidden="true"></i> Also save to Lobby
-        </label>
+        <div id="mat-pair-review" role="group" aria-label="Lobby material" hidden>
+          <label class="mat-lobby-link" hidden>
+            <input type="checkbox" id="mat-sync-lobby" aria-describedby="mat-pair-message" disabled>
+            <i data-lucide="link-2" size="14" aria-hidden="true"></i> Also save to Lobby
+          </label>
+          <span id="mat-pair-message" role="status"></span>
+          <button type="button" id="mat-pair-single" class="btn">Edit this file</button>
+          <button type="button" id="mat-pair-replace" class="btn" hidden>Replace reviewed fields</button>
+          <button type="button" id="mat-pair-cancel" class="btn" hidden>Cancel check</button>
+          <button type="button" id="mat-pair-retry" class="btn" hidden>Check again</button>
+          <button type="button" id="mat-pair-inspect" class="btn" hidden>Open Lobby material</button>
+          <details id="mat-pair-details" hidden>
+            <summary>Check details</summary>
+            <div id="mat-pair-evidence"></div>
+          </details>
+        </div>
       </div>
       <button class="sb-clear" id="mat-close" aria-label="Close material editor"><i data-lucide="x" size="16"></i></button>
     </div>
@@ -469,9 +481,10 @@
           <option value="top">Top</option><option value="custom" hidden>Free orbit</option>
         </select>
       </label>
+      <button type="button" class="vp-text-button" id="viewport-face" hidden title="Centre this angle on the face. Press F to fit the whole model.">Frame face</button>
       <label class="vp-setting">Lighting
         <select id="viewport-lighting" aria-label="Preview lighting">
-          <option value="studio">Studio</option><option value="hero-gallery">Hero Gallery</option><option value="dramatic" hidden>Dramatic rim</option><option value="warm" hidden>Warm hero</option><option value="flat">Flat albedo</option><option value="emissive">Emissive only</option>
+          <option value="studio">Studio</option><option value="studio-fixed">Studio (fixed)</option><option value="hero-gallery">Hero Gallery</option><option value="dramatic" hidden>Dramatic rim</option><option value="warm" hidden>Warm hero</option><option value="flat">Flat albedo</option><option value="emissive">Emissive only</option>
           <optgroup label="In-game maps">
             <option value="tokyo2099">Tokyo 2099 Neon</option>
             <option value="klyntar">Klyntar Dark</option>
@@ -488,7 +501,7 @@
         <button id="viewport-grid" aria-pressed="true" title="Toggle floor grid (G)"><i data-lucide="layout-grid" size="16"></i> Floor grid</button>
         <button id="viewport-wireframe" aria-pressed="false" title="Toggle wireframe (W)"><i data-lucide="box" size="16"></i> Wireframe</button>
         <button id="viewport-bloom" aria-pressed="false" title="Optional emissive glow; uses more GPU memory">Bloom</button>
-        <button id="viewport-pbr" aria-pressed="false" title="Load Normal and ORM maps (1024px) for metal, leather and surface relief">Surface detail (PBR)</button>
+        <button id="viewport-pbr" aria-pressed="false" title="Preview extra Normal and ORM maps up to 1024 px on Edited and Original. Skips ambiguous masks and side-by-side Showcase.">Surface detail (PBR)</button>
       </div>
       <button id="viewport-regions" aria-pressed="false" disabled title="Project labelled dye regions onto the model">Dye regions</button>
       <button id="viewport-showcase-duo" type="button" aria-pressed="false" hidden title="Place the untouched original costume beside your edited costume in Showcase">Compare side by side</button>
@@ -1040,7 +1053,7 @@
       <p class="setup-note" data-settings-group="behaviour">Hero and skin colours decorate artwork. Controls, selections and text follow your chosen theme.</p>
       <div class="setup-field" data-settings-group="behaviour">
         <label class="toggle-row"><span class="switch"><input type="checkbox" id="settings-blender-project-textures" checked><span class="switch-track"></span></span>Add model textures to the project when opening in Blender</label>
-        <p class="setup-note">Turn this off to keep textures packed in the Blender file. Only the model is added to your project.</p>
+        <p class="setup-note">New texture copies start unticked in the Mod tray. Turn this off to pack the textures in the Blender file and add only the model to your project.</p>
       </div>
       <div class="setup-section" data-settings-group="about">About Atelier</div>
       <div class="setup-field" data-settings-group="about">
@@ -1438,6 +1451,7 @@
 <script src="/static/reference-diagrams.js"></script>
 <script src="/static/material-ball.js"></script>
 <script src="/static/material-ball-ui.js"></script>
+<script src="/static/material-pair.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/curve-vfx-editors.js"></script>
 <script src="/static/setup-settings.js"></script>

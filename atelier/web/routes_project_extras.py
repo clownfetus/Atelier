@@ -86,6 +86,7 @@ def register(app, get_import_root, *, batch_export_handler=None):
                 body.get('name', ''),
                 body.get('deselected') or [],
                 body.get('mod_name', ''),
+                selected=body.get('selected'),
                 paths_at_save=[row['game_rel'] for row in all_imported() if row.get('game_rel')],
             )
             return json.dumps({'ok': True, 'profiles': profiles})

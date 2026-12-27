@@ -32,12 +32,13 @@ window.__materialSaveViewport = {
 def run_material_save_motion_checks(page, context, url, report, checks):
     material_page = context.new_page()
     errors, requests, pending = [], [], []
-    material_page.on('pageerror', lambda error: errors.append(str(error)))
+    material_page.on('pageerror', lambda error: errors.append(error.stack or str(error)))
     material_page.route('**/static/viewport.js', lambda route: route.fulfill(
         body=(ROOT / 'gui/viewport.js').read_text(encoding='utf-8') + VIEWPORT_HOOK,
         content_type='text/javascript'))
     material_page.route('**/api/material_params?*', lambda route: route.fulfill(json={
-        'ok': True, 'colors': [{'name': 'Tint', 'rgba': [.25, .5, .75, 1]}],
+        'ok': True, 'edit_revision': 'fixture-v1', 'inspect': 'MI_Inspect' in route.request.url,
+        'colors': [{'name': 'Tint', 'rgba': [.25, .5, .75, 1]}],
         'scalars': [{'name': 'Roughness', 'value': .35}]}))
     material_page.route('**/api/dye_info?*', lambda route: route.fulfill(json={'dyeable': False}))
     imports = []
@@ -102,10 +103,47 @@ def run_material_save_motion_checks(page, context, url, report, checks):
         wait_editor_closed()
         assert state_toasts('success').count() == 1
         assert requests[-1] == {'project': quote('Save Ω', safe=''), 'body': {
-            'game_rel': 'Fixture/MI_Fixture', 'colors': {'Tint': [.25, .5, .75, 1]},
-            'scalars': {'Roughness': .35}, 'inten': {}}}, requests[-1]
+            'game_rel': 'Fixture/MI_Fixture', 'edit_revision': 'fixture-v1',
+            'colors': {}, 'scalars': {}, 'inten': {}}}, requests[-1]
+
+        # Sending the complete opening snapshot would round unedited values.
+        # Exercise both controls before checking the actual changed-field payload.
+        clear_toasts()
+        open_editor('MI_Changed')
+        material_page.evaluate("matColor(0, '#4080bf'); matScalar(0, '.625', false)")
+        assert material_page.evaluate('materialDirtyCount()') == 2
+        material_page.locator('#mat-save').click()
+        wait_editor_closed()
+        assert state_toasts('success').count() == 1
+        assert requests[-1] == {'project': quote('Save Ω', safe=''), 'body': {
+            'game_rel': 'Fixture/MI_Changed', 'edit_revision': 'fixture-v1',
+            'colors': {'Tint': [64/255, 128/255, 191/255, 1]},
+            'scalars': {'Roughness': .625}, 'inten': {}}}, requests[-1]
+        clear_toasts()
+        open_editor('MI_Inspect')
+        field = material_page.locator('#mathx0')
+        before = len(requests)
+        assert material_page.locator('#mat-save').is_disabled()
+        field.press('Control+s')
+        assert material_page.evaluate('matEditor.previewOnly && !_materialSaving.has(matEditor)')
+        assert len(requests) == before
+        retired = field.element_handle()
+        field.fill('#804020')
+        field.press('Control+s')
+        wait_editor_closed()
+        assert len(requests) == before + 1
+        assert requests[-1]['body'] == {
+            'game_rel': 'Fixture/MI_Inspect', 'edit_revision': 'fixture-v1',
+            'colors': {'Tint': [128/255, 64/255, 32/255, 1]}, 'scalars': {}, 'inten': {}}
+        assert not errors, errors
+        checks.append('Ctrl+S leaves a clean material inspection alone and saves only a newly typed tint before blur')
+
         clear_toasts()
         open_editor('MI_Intensity')
+        retired.evaluate("el=>el.dispatchEvent(new Event('change'))")
+        retired.dispose()
+        assert material_page.evaluate('materialDirtyCount()') == 0
+        assert material_page.evaluate('matEditor.colors[0].rgba') == [.25, .5, .75, 1]
         material_page.evaluate('matEditor.colors[0].inten=4')
         response['payload'] = {'ok': True, 'inten_saved': False}
         material_page.evaluate('saveMaterial()')
@@ -126,26 +164,35 @@ def run_material_save_motion_checks(page, context, url, report, checks):
             assert state_toasts('error').count() >= 1
             response.update(payload={'ok': True, 'inten_saved': True}, abort=False)
             material_page.evaluate('saveMaterial()')
-            assert requests[-1]['body']['colors']['Tint'] == [.8, .2, .1, 1]
+            assert requests[-1] == requests[-2]
+            assert requests[-1]['body']['colors'] == {'Tint': [.8, .2, .1, 1]}
+            assert requests[-1]['body']['scalars'] == {}
+            assert requests[-1]['body']['edit_revision'] == 'fixture-v1'
             wait_editor_closed()
         checks.append('Failed and rejected saves retain dialog drafts and allow retry without replaying stale outcome state')
 
         clear_toasts()
         response['defer'] = True
         open_editor('MI_Changing')
+        material_page.evaluate("matScalar(0, '.6', false)")
         first = start_save()
+        assert requests[-1]['body'] == {
+            'game_rel': 'Fixture/MI_Changing', 'edit_revision': 'fixture-v1',
+            'colors': {}, 'scalars': {'Roughness': .6}, 'inten': {}}
         before = len(requests)
         material_page.evaluate('() => { window.duplicateMaterialDone=false; saveMaterial().then(()=>duplicateMaterialDone=true); }')
         material_page.wait_for_function('duplicateMaterialDone', timeout=2000)
         assert len(requests) == before, 'Duplicate click issued a second request for the same draft'
         material_page.evaluate('matEditor.colors[0].rgba=[0,0,1,1]')
-        first.fulfill(json={'ok': True, 'inten_saved': True})
+        first.fulfill(json={'ok': True, 'inten_saved': True, 'edit_revision': 'fixture-v2'})
         material_page.evaluate('materialSavePending')
         assert material_page.evaluate('matEditor.colors[0].rgba') == [0, 0, 1, 1]
         assert material_page.locator('#material-overlay').evaluate('el=>el.classList.contains("active")')
         assert state_toasts('warning').count() >= 1
         second = start_save()
-        assert requests[-1]['body']['colors']['Tint'] == [0, 0, 1, 1]
+        assert requests[-1]['body'] == {
+            'game_rel': 'Fixture/MI_Changing', 'edit_revision': 'fixture-v2',
+            'colors': {'Tint': [0, 0, 1, 1]}, 'scalars': {}, 'inten': {}}
         second.fulfill(json={'ok': True, 'inten_saved': True})
         material_page.evaluate('materialSavePending')
         wait_editor_closed()

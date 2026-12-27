@@ -309,7 +309,10 @@ class ReviewWorkflows(unittest.TestCase):
         page.route('**/api/texture_png?*', lambda r: r.fulfill(body=png(),content_type='image/png'))
         page.route('**/api/assembly_thumbnail?*', lambda r: r.fulfill(body=png(),content_type='image/png'))
         page.wait_for_function('_captureExportReview().included.length === 1')
-        with patch('atelier.handlers.costume_textures.find', side_effect=[form(),form(ALT, True, slotIndex=0)]):
+        issue = dict(code='mesh_layout', path='Weapons/SK_Other_Lobby', reason='Unknown weapon links.',
+                     recovery='Review the weapon in Model Studio.')
+        second = dict(form(ALT, True, slotIndex=0), partial=True, issues=[issue])
+        with patch('atelier.handlers.costume_textures.find', side_effect=[form(), second]):
             # A watcher refresh can overlap opening Review mod. Hold the real
             # response until coverage has read the bindings for both forms.
             page.evaluate("""async () => {
@@ -338,13 +341,30 @@ class ReviewWorkflows(unittest.TestCase):
             grid = page.get_by_role('table',name='Costume coverage')
             expect(grid).to_contain_text('Separate')
             expect(grid).to_contain_text('Untouched')
+            why = page.locator('#export-review-coverage .coverage-issues')
+            why.locator('summary').click()
+            expect(why).to_contain_text('Lobby')
+            expect(why).to_contain_text(issue['path'])
+            expect(why).to_contain_text(issue['recovery'])
+            why.locator('summary').click()
             grid.scroll_into_view_if_needed()
             self.save_proof(page, 'coverage-table')
             grid.get_by_role('button',name='Open Lobby',exact=False).click()
+            # Torso and two arms share the exact cooked slot. It takes a new hit to choose one.
+            choices = page.locator('#assembly-sections')
+            expect(choices).to_contain_text('Choose a section')
+            expect(choices.locator('.assembly-section')).to_have_count(3)
+            self.assertFalse(page.evaluate('window.__assembly.state().selected'))
+            self.save_proof(page, 'coverage-choose')
+            arm = choices.locator('.assembly-section').nth(2)
+            expect(arm).to_have_attribute('title', re.compile('Arm fixture 1'))
+            section = arm.get_attribute('data-section')
+            arm.press('Enter')
             page.wait_for_function('key => window.__assembly.state().selected === key',
                                    arg=BODY+'_Lobby::0', timeout=15000)
             state = page.evaluate('window.__assembly.state()')
             self.assertEqual((state['mesh'], state['form']), (BODY+'_Lobby', '1'))
+            expect(choices.locator('[aria-pressed=true]')).to_have_attribute('data-section', section)
             expect(page.locator('.assembly-texture-path')).to_have_text(ALT)
             self.save_proof(page, 'coverage-open')
             self.assertEqual([item['game_rel'] for item in routes.all_imported()], [TEX])
@@ -357,6 +377,88 @@ class ReviewWorkflows(unittest.TestCase):
         file.write_bytes(png(width=64))
         page.evaluate('loadSidebar()')
         self.assertFalse(page.evaluate('_exportReviewCurrent(openedReview)'))
+
+    def test_open_profile_cannot_tick_a_later_blender_copy(self):
+        from atelier import project_meta
+        from atelier.handlers import meshmat
+        from atelier import config
+        gr = 'Environment/MaterialLibrary/Textures/Matcap/T_Matcap_002'
+        existing = 'Textures/T_Existing'
+        file = self.root / (existing + '.png')
+        file.parent.mkdir(exist_ok=True, parents=True)
+        file.write_bytes(png())
+        self.addCleanup(file.unlink, missing_ok=True)
+        project_meta.set_deselected(self.root, [existing])
+        self.addCleanup(project_meta.set_deselected, self.root, [])
+        project_meta.save_profile(self.root, 'Existing only', [])
+        self.addCleanup(project_meta.delete_profile, self.root, 'Existing only')
+        page = self.open_page()
+        page.wait_for_function('_captureExportReview().excluded.length === 1')
+        page.evaluate('AtelierTrayFilters.openProfiles()')
+        apply = page.locator('#profiles-list').get_by_role('button', name='Apply')
+        expect(apply).to_be_visible()
+        cached = Path(meshmat.CACHE_3DVIEW) / (gr + '.png')
+        cached.parent.mkdir(exist_ok=True, parents=True)
+        cached.write_bytes(png())
+        self.addCleanup(cached.unlink, missing_ok=True)
+        self.addCleanup((self.root / (gr + '.png')).unlink, missing_ok=True)
+        with config.project_context(str(self.root)):
+            meshmat.extract_textures_to_project([gr])
+        page.evaluate('loadSidebar()')
+        with page.expect_response('**/api/project/asset_selection'):
+            apply.click()
+        self.assertEqual(page.evaluate('_captureExportReview().included.map(row=>row.game_rel)'), [existing])
+        self.assertEqual(project_meta.get_deselected(self.root), {gr})
+
+    def test_shared_texture_notice_follows_included_paths_and_profile_contents(self):
+        from atelier import project_meta
+        shared = 'Characters/Common/Textures/T_Common_Head_D'
+        environment = 'Environment/MaterialLibrary/Textures/Matcap/T_Matcap_002'
+        local = 'Characters/1054/1054504/Textures/T_Common_Head_D'
+        other = 'Characters/Common/Materials/MI_Suit'
+        for path in (shared, environment, local, other):
+            file = self.root / (path + ('.json' if path == other else '.png'))
+            file.parent.mkdir(exist_ok=True, parents=True)
+            file.write_bytes(b'{}' if path == other else png())
+            self.addCleanup(file.unlink, missing_ok=True)
+        project_meta.set_deselected(self.root, [shared, environment])
+        self.addCleanup(project_meta.set_deselected, self.root, [])
+        project_meta.save_profile(self.root, 'Local', [shared, environment])
+        project_meta.save_profile(self.root, 'Head', [environment])
+        for name in ('Local', 'Head'):
+            self.addCleanup(project_meta.delete_profile, self.root, name)
+        page = self.open_page()
+        page.wait_for_function('AtelierTrayFilters.profileCount("Smoke A") === 2 && _captureExportReview().included.length === 2')
+        page.evaluate('doInstallMod()')
+        notice = page.locator('#export-review-shared')
+        expect(notice).to_have_count(0)
+        profile = page.locator('#export-review-profile-shared')
+        expect(profile).to_be_visible()
+        expect(page.locator('#export-review-profiles')).not_to_have_attribute('open', '')
+        expect(profile.locator('code')).to_have_text(shared)
+        expect(profile).to_contain_text('Head')
+        # A path warning must coexist with the stricter dependency gate:
+        # this synthetic material has no verified installed original.
+        expect(page.locator('#export-review-dependencies')).to_have_attribute('data-outcome', 'blocked')
+        expect(page.locator('#export-review-confirm')).to_be_disabled()
+        page.keyboard.press('Escape')
+        page.evaluate("""() => {
+          for (const row of Object.values(sidebarData)) row.selected = row.file_type === 'texture';
+          doInstallMod();
+        }""")
+        expect(notice).to_contain_text('costumes')
+        expect(notice).to_contain_text('mods')
+        expect(page.locator('#export-review-confirm')).to_be_enabled()
+        notice.locator('summary').press('Enter')
+        self.assertCountEqual(notice.locator('code').all_text_contents(), [shared, environment])
+        self.save_proof(page, 'shared-texture-notice')
+        page.set_viewport_size({'width': 640, 'height': 480})
+        self.assertLessEqual(page.locator('.export-review-body').evaluate('n => n.scrollWidth - n.clientWidth'), 1)
+        expect(page.locator('#export-review-confirm')).to_be_in_viewport()
+        page.evaluate("Object.values(sidebarData).forEach(row=>row.selected=row.file_type === 'texture' && !row.game_rel.includes('Environment/'))")
+        page.locator('#export-review-refresh').click()
+        expect(notice.locator('code')).to_have_text(shared)
+        self.save_proof(page, 'shared-texture-notice-compact')
 
     def test_profile_matrix_uses_effective_exact_paths_and_preserves_review(self):
         from atelier import project_meta

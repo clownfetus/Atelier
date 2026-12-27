@@ -34,37 +34,49 @@ def assert_audit_dependency():
     return version
 
 
+def wait_for_theme(page, target, theme):
+    # The finished promise can outlive a completed CSS transition. A second
+    # transition can also replace the first. Observe the live set each frame
+    # so measurements use the requested theme after two quiet frames.
+    page.evaluate("""async ([selector, theme]) => {
+      const scope = document.querySelector(selector);
+      if (!scope) throw Error('Missing audit scope');
+      const active = animation => {
+        if (!(animation instanceof CSSTransition)) return false;
+        const target = animation.effect?.target;
+        if (!target || !(scope.contains(target) || target.contains(scope))) return false;
+        return animation.pending || !['finished', 'idle'].includes(animation.playState);
+      };
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      await new Promise((resolve, reject) => {
+        let frame, quiet = 0;
+        const deadline = setTimeout(() => {
+          cancelAnimationFrame(frame);
+          reject(Error('Scoped theme transitions did not settle'));
+        }, 2000);
+        const observe = () => {
+          quiet = document.getAnimations().some(active) ? 0 : quiet + 1;
+          if (quiet < 2) frame = requestAnimationFrame(observe);
+          else { clearTimeout(deadline); resolve(); }
+        };
+        observe();
+      });
+      if (!scope.isConnected || scope !== document.querySelector(selector) ||
+          (['dark', 'light'].includes(theme) && document.documentElement.dataset.theme !== theme)) {
+        throw Error('Audit scope or theme changed before measurement');
+      }
+    }""", [target, theme.rsplit('-', 1)[-1]])
+    assert page.locator(target).is_visible(), f'Audit target disappeared before measurement: {target}'
+
+
 def run_scoped_a11y_audit(page, report, checks, state, theme='default'):
     version = assert_audit_dependency()
     target = SCOPES[state]
     assert page.locator(target).is_visible(), f'Audit target must be open and visible: {target}'
     if not page.evaluate('!!window.axe?.run'):
         page.add_script_tag(path=str(AXE_DIR / 'axe.min.js'))
-    # Wait for theme colour interpolation to settle; don't audit a single
-    # intermediate frame while foreground and background may change separately.
-    page.evaluate("""async selector => {
-      const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
-      await frame();
-      await frame();
-      const scope = document.querySelector(selector);
-      const related = animation => {
-        const target = animation.effect?.target;
-        return target && (scope.contains(target) || target.contains(scope));
-      };
-      const transitions = document.getAnimations({subtree:true})
-        .filter(animation => animation instanceof CSSTransition && related(animation));
-      if (transitions.length) {
-        let deadline;
-        try {
-          await Promise.race([
-            Promise.allSettled(transitions.map(animation => animation.finished)),
-            new Promise((_, reject) => {
-              deadline = setTimeout(() => reject(Error('Scoped theme transitions did not settle')), 2000);
-            })
-          ]);
-        } finally { clearTimeout(deadline); }
-      }
-    }""", target)
+    wait_for_theme(page, target, theme)
     audit = page.evaluate("""async selector => {
       const config = {
         runOnly: {type:'tag', values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']},

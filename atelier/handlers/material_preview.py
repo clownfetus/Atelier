@@ -448,24 +448,45 @@ def eye_image(iris, sclera, params, size=512):
     def srgb(pixels):
         pixels = np.clip(pixels, 0, 1)
         return np.where(pixels <= .0031308, pixels * 12.92, 1.055 * pixels ** (1 / 2.4) - .055)
-    base = linear(np.asarray(sclera.convert('RGB').resize((size, size), Image.Resampling.BILINEAR), dtype=np.float64) / 255)
-    base *= np.maximum(tint, 0)
-    source = linear(np.asarray(iris.convert('RGB'), dtype=np.float64) / 255)
+    # Keep source layers in bytes. Interpolate in linear light a strip at a time
+    # so the larger close-up doesn't need full-frame floating-point working maps.
+    decode = linear(np.arange(256, dtype=np.float64) / 255)
+    sclera_layer = sclera.convert('RGB').resize((size, size), Image.Resampling.BILINEAR)
+    # A per-channel lookup tints the entire sclera once. Only pixels within
+    # the feathered iris can require the more expensive bilinear sampling.
+    palette = np.rint(255 * srgb(np.maximum(tint, 0)[:, None] * decode)).astype('uint8')
+    output = np.array(sclera_layer.point(palette.ravel().tolist()))
     uv = (np.arange(size) + .5) / size
-    u, v = np.meshgrid(uv, uv)
+    covered = np.flatnonzero(_iris_coverage(uv, .5, radius, border, size))
+    if not len(covered):
+        return Image.fromarray(output)
+    area = slice(covered[0], covered[-1] + 1)
+    u = uv[None, area]
+    base = np.asarray(sclera_layer)
+    source = np.asarray(iris.convert('RGB'))
     # Fit the complete iris image inside its authored small circle. Sampling it
     # with unmodified globe UVs displays just its dark central pupil instead.
     pupil_scale = max(.05, min(pupil_scale, 4))
     scale = max(2 * radius, 1e-6)
     x = np.clip((((u - .5) / scale - shift_x * .5) / pupil_scale + .5) * source.shape[1] - .5, 0, source.shape[1] - 1)
-    y = np.clip((((v - .5) / scale - shift_y * .5) / pupil_scale + .5) * source.shape[0] - .5, 0, source.shape[0] - 1)
-    x0, y0 = x.astype(int), y.astype(int)
-    x1, y1 = np.minimum(x0 + 1, source.shape[1] - 1), np.minimum(y0 + 1, source.shape[0] - 1)
-    fx, fy = (x - x0)[..., None], (y - y0)[..., None]
-    sample = (source[y0, x0] * (1 - fx) + source[y0, x1] * fx) * (1 - fy) + (source[y1, x0] * (1 - fx) + source[y1, x1] * fx) * fy
-    mask = _iris_coverage(u, v, radius, border, size)[..., None]
-    pixels = base * (1 - mask) + sample * max(0, brightness) * mask
-    return Image.fromarray(np.rint(srgb(pixels) * 255).astype('uint8'), 'RGB')
+    x0 = x.astype(int)
+    x1 = np.minimum(x0 + 1, source.shape[1] - 1)
+    fx = (x - x0)[..., None]
+    for start in range(area.start, area.stop, 128):
+        rows = slice(start, min(area.stop, start + 128))
+        v = uv[rows, None]
+        y = np.clip((((v - .5) / scale - shift_y * .5) / pupil_scale + .5) * source.shape[0] - .5, 0, source.shape[0] - 1)
+        y0 = y.astype(int)
+        y1 = np.minimum(y0 + 1, source.shape[0] - 1)
+        fy = (y - y0)[..., None]
+        top = decode[source[y0, x0]] * (1 - fx) + decode[source[y0, x1]] * fx
+        bottom = decode[source[y1, x0]] * (1 - fx) + decode[source[y1, x1]] * fx
+        sample = top * (1 - fy) + bottom * fy
+        mask = _iris_coverage(u, v, radius, border, size)[..., None]
+        sclera_rgb = decode[base[rows, area]] * np.maximum(tint, 0)
+        pixels = sclera_rgb * (1 - mask) + sample * max(0, brightness) * mask
+        output[rows, area] = np.rint(srgb(pixels) * 255).astype('uint8')
+    return Image.fromarray(output)
 
 
 def split_eye_image(left, right, sclera, teeth, params, size=512):

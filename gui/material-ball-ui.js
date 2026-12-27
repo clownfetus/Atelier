@@ -160,7 +160,7 @@
     host.hidden = true;
   }
 
-  function hero(host, {gameRel, project, current, draft}) {
+  function hero(host, {gameRel, project, current, draft, savedSurface}) {
     clearHero(host);
     if (!gameRel || !project) return;
     const stage = document.createElement('section');
@@ -189,7 +189,12 @@
     trial.className = 'btn btn-small material-hero-light';
     trial.hidden = true;
     const retry = retryButton(refresh);
-    controls.append(resetAngle, peek, trial, retry);
+    const inspect = document.createElement('button');
+    inspect.className = 'btn btn-small';
+    inspect.type = 'button';
+    inspect.textContent = 'Inspect saved surface';
+    inspect.hidden = !savedSurface?.current();
+    controls.append(resetAngle, peek, trial, retry, inspect);
     head.append(heading, controls);
     const plate = document.createElement('div');
     plate.className = 'material-hero-plate';
@@ -237,6 +242,7 @@
       document.documentElement?.dataset?.palette !== 'contrast';
     const owner = {project, refresh, snapshot, undoRoughness, snapbackDraft, update(changed) {
       dirty = changed;
+      updateSurface();
       settleLight();
       if (peekMode && peekSignature !== liveSignature(draft())) stopPeek();
       schedule();
@@ -245,6 +251,24 @@
     const owns = () => heroes.get(host) === owner && host.isConnected && current() &&
       window.atelierProject?.() === project;
     const announce = message => { if (status.textContent !== message) status.textContent = message; };
+    function updateSurface() {
+      if (!savedSurface || inspect.hidden) return;
+      inspect.disabled = dirty || !savedSurface.current();
+      inspect.title = dirty ? 'Save or revert your draft to inspect the saved surface.' : '';
+      if (!ready && canvas.hidden) {
+        announce(dirty ? 'Unsaved colour edits stay here. Save or revert them to inspect the saved surface.'
+          : 'Inspect saved values on the selected model section. This preserves its texture coordinates.');
+      }
+    }
+    inspect.addEventListener('click', () => {
+      if (!owns() || !savedSurface || dirty) return;
+      if (!savedSurface.current()) {
+        inspect.disabled = true;
+        announce('This model selection has changed. Select the surface again in Assembly.');
+        return;
+      }
+      savedSurface.inspect();
+    }, events);
     const draftLabel = () => dirty ? 'Live preview · unsaved changes' : 'Live preview · saved values';
     const isRotated = () => Math.abs(yaw - DEFAULT_YAW) > .01 || Math.abs(pitch) > .01;
     function syncResetAngle() {
@@ -492,6 +516,7 @@
       canvas.hidden = true;
       fallback.removeAttribute('hidden');
       announce(message);
+      if (savedSurface && !retryable) updateSurface();
     }
     function beginSnapback(fromState) {
       const next = draft(), toState = liveValues(next);

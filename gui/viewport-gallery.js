@@ -46,6 +46,28 @@ export function galleryShade(info, edits = {}) {
   return {bands, softness, specular, hair};
 }
 
+// Share the authored highlights with Studio, without the Gallery colour
+// grade, shade bands or glass treatment. A filename guess is not a light map.
+export function studioHighlights(info, shade) {
+  if (!shade || info.eye_preview || info.preview_hidden || info.mapping_error || info.material_error || info.material_warning ||
+      info.surface?.preview_omitted || !/^(?:blend_)?(?:opaque|masked)$/i.test(info.surface?.blend_mode)) return null;
+  const detail = characterSurfaceDetails(info);
+  const textures = Object.entries(info.textures || {});
+  function isolated(pattern, path) {
+    if (!path) return false;
+    const inputs = textures.filter(([key]) => pattern.test(key.toLowerCase().replace(/[^a-z0-9]/g,'')));
+    if (inputs.length !== 1 || inputs[0][1] !== path || textures.filter(([,value]) => value === path).length !== 1) return false;
+    const key = inputs[0][0];
+    const type = info.texture_sources?.find(slot => slot.slot === key)?.texture_class || info.texture_classes?.[key];
+    return !type || type === 'Texture2D';
+  }
+  if (detail.hair && shade.hair && isolated(/^anisotropybrightness$/, detail.anisotropy) &&
+      (!detail.shift || isolated(/^specularshift$/, detail.shift)) &&
+      (!detail.noise || isolated(/^anisotropynoise$/, detail.noise))) return {hair:shade.hair};
+  if (shade.specular && isolated(/^specular(?:texture|map)$/, detail.specular)) return {specular:shade.specular};
+  return null;
+}
+
 export function createGalleryShading() {
   const states = new WeakMap();
 

@@ -4,13 +4,13 @@
   "sources": {
     "cue4parse": {
       "repo": "https://github.com/FabianFG/CUE4Parse",
-      "commit": "f2add6564b4b0b0a2e94bec24cdcee25d5281b9c",
+      "commit": "a83db4a449a0b9cad4d500286b37f102077877c0",
       "patches": "toolchain/patches/CUE4Parse",
       "submodules": [
         "CUE4Parse-Natives/ACL/external/acl"
       ],
       "license": "Apache-2.0",
-      "note": "Upstream release 1.2.2.202612. Local patches retain the Atelier glTF material/rig contract and backport CUE4Parse #510 (IoStore package-ID and optional-segment read priority)."
+      "note": "Unreleased upstream asset-index and archive performance commit (26 December 2026), exact pin for compatibility testing. Upstream includes #510; retain the Atelier glTF material/rig contract patch."
     },
     "uassettool": {
       "repo": "https://github.com/X-zant/UAssetToolRivals",
