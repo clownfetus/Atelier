@@ -11,7 +11,7 @@ This update is mostly about making it easier to edit a costume without accidenta
 
 ### Recolouring and materials
 
-- **Gameplay and Lobby recolours can now stay in sync.** When Atelier can verify that two surfaces belong to the same part of a costume, it shows you the matching Lobby material before you save. You can still edit Gameplay alone or keep a separate Lobby colour. If it can't safely match the colour, it'll take you to the Lobby material instead.
+- **Check the matching Lobby material before saving your Gameplay recolour.** When Atelier can verify that two surfaces belong to the same part of a costume, it shows you the match so you can decide whether to sync the change. You can still edit Gameplay alone or keep a separate Lobby colour. If it can't safely match the colour, it'll take you to the Lobby material instead.
 - Shared textures now show which other materials and costumes use them. You'll get a warning before including a shared or Environment texture in a mod, and export checks catch missing required dependencies.
 - Material isolation in Model Studio now follows verified model sections. Original and Edited previews can also use their own surface maps, preserving details such as painted crystal highlights.
 
@@ -24,7 +24,7 @@ This update is mostly about making it easier to edit a costume without accidenta
 
 - **Mesh edits no longer export every copied Blender texture by default.** Textures are still available for painting, but only the ones you intentionally select are included. Existing project selections are left alone.
 - Review mod now makes shared texture, material and dependency conflicts clearer before you export. Saved changes are kept separate from the files selected for export.
-- Interrupted project saves have clearer recovery checks, including when duplicating a project or exporting a project ZIP. Shared ZIPs no longer include trash, unused custom images or saved looks.
+- Interrupted project saves and exports have clearer recovery checks, including when duplicating a project or exporting a project ZIP. Patch Radar and overwrite warnings now recheck actual selected file contents rather than trusting timestamps alone. Shared ZIPs no longer include trash, unused custom images or saved looks.
 
 ### Under the hood
 

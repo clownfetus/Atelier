@@ -201,11 +201,33 @@ def t_the_uassettool_fallback_names_a_plugin_asset_by_its_mount_path():
         assert got == ["--filter", "Marvel/Plugins/MarvelGAS/Content/Marvel/VFX/MI_Ability", "UI/T_Icon"], got
 
 
+def t_late_folder_warmup_cannot_cache_an_old_index():
+    """A new index cannot inherit late folder results from the previous mount."""
+    from unittest.mock import patch
+    with patch.object(IDX, '_INDEX', [('UI/T_Old.uasset', 'old', PLUGIN_MOUNT)]), \
+         patch.object(IDX, '_VIEW', None), patch.object(IDX, '_VIEW_FOR', None), \
+         patch.object(IDX, '_CHILDREN', {}):
+        original = IDX.prefix_entries
+        switched = False
+        def refresh_while_scanning(prefix):
+            nonlocal switched
+            entries = original(prefix)
+            if not switched:
+                switched = True
+                IDX._INDEX = [('Plugins/MarvelGAS/UI/T_Icon.uasset', 'new', PLUGIN_MOUNT)]
+                IDX._view()
+            return entries
+        with patch.object(IDX, 'prefix_entries', refresh_while_scanning):
+            IDX.children('')
+        roots, _ = IDX.children('')
+        assert roots == {'plugins': 'Plugins'}, roots
+
+
 for t in (t_plugin_paths_get_their_own_root, t_plugin_path_rebuilds_to_a_real_pak_path,
           t_non_plugin_mounts_are_unchanged, t_a_plugin_asset_no_longer_shadows_its_twin,
           t_pak_game_path_round_trips_through_the_index, t_the_plugins_folder_is_browsable_and_pinned,
           t_extraction_predicts_the_real_on_disk_path, t_plugin_assets_extract_by_full_path,
-          t_the_uassettool_fallback_names_a_plugin_asset_by_its_mount_path):
+          t_the_uassettool_fallback_names_a_plugin_asset_by_its_mount_path, t_late_folder_warmup_cannot_cache_an_old_index):
     check(t.__doc__.splitlines()[0].strip() if t.__doc__ else t.__name__, t)
 
 

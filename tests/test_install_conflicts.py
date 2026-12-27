@@ -432,7 +432,8 @@ class Install(unittest.TestCase):
         target = self.export / name
         target.write_bytes(b'original')
         stamp = target.stat()
-        with patch.object(routes, 'ASSETS_MODS', str(self.export)):
+        with patch.object(routes, 'ASSETS_MODS', str(self.export)), \
+             patch('atelier.index.file_stamp', return_value=(stamp.st_size, stamp.st_mtime_ns, ('fixed',))):
             review = routes._replacement_stamps(str(self.export), [name])
             guard = routes._export_guard({'export_check': routes._replacement_check(str(self.export), review)}, [name])
             guard()

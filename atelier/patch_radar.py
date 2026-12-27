@@ -4,13 +4,11 @@ Explicit checks compare the selected winners, their immediate imports and direct
 users. The quiet project banner only reads container metadata. Never extract a
 game package into the project or use a suspected move to repair a link.
 """
-from collections import OrderedDict
 from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
 import re
-import threading
 
 from atelier.path_safety import ordinary_location
 from atelier import config
@@ -19,8 +17,6 @@ from atelier.storage import atomic_json, project_transaction
 
 _BASELINE_FILE = os.path.join(".atelier", "patch_baseline.json")
 _LIMIT = 2048
-_digests = OrderedDict()
-_digest_lock = threading.Lock()
 _RISK_BY_TYPE = {
     "mesh": ("high", "Check skeleton, weights and silhouette in Model Studio, then re-export."),
     "material": ("high", "Open in Material Editor or run Repatcher / material check before exporting."),
@@ -69,42 +65,16 @@ def _resolve_entry(game_rel: str, lookup: dict):
     return None
 
 
-def _fingerprints(store, paths, stamp):
-    """Reuse unchanged winning bytes only for advisory Radar checks, never for writes."""
-    from atelier import asset_evidence
-    stamps = {name: signature for name, *signature in stamp[2]}
-    sources = {}
-    for container in store.headers:
-        prefix = Path(container).stem
-        siblings = [(name, *sig) for name, sig in stamps.items()
-                    if name in (container, prefix+'.ucas') or name.startswith(prefix+'_s')]
-        if len(siblings) >= 2 and all(row[-1] is not None for row in siblings):
-            sources[container] = tuple(siblings)
+def _fingerprints(store, paths):
+    """Read the bounded selected closure's exact bytes on each explicit check.
 
-    found, keys = {}, {}
-    for path in sorted(paths):
-        key, position, container, mount = store.package(path)
-        if container not in sources:
-            continue
-        # The private file change IDs never enter the baseline. A source reset
-        # also invalidates this bounded, process-only acceleration.
-        token = (asset_evidence._epoch, sources[container], path, key, position, mount)
-        keys[path] = token
-        with _digest_lock:
-            if token in _digests:
-                found[path] = _digests[token]
-                _digests.move_to_end(token)
-    pending = sorted(set(paths) - found.keys())
-    if pending:
-        assets, _ = asset_evidence._read_assets(store, pending)
-        with _digest_lock:
-            for row in assets:
-                found[row.path] = (row.mount, row.container, row.package_id, row.digest)
-                if row.path in keys:
-                    _digests[keys[row.path]] = found[row.path]
-            while len(_digests) > _LIMIT:
-                _digests.popitem(last=False)
-    return {path: list(value) for path, value in found.items()}
+    Even seemingly strong filesystem change stamps can coalesce successive
+    writes; an old digest must not certify that a tracked target is unchanged.
+    The quiet metadata banner still never takes this path.
+    """
+    from atelier import asset_evidence
+    assets, _ = asset_evidence._read_assets(store, sorted(paths))
+    return {row.path: [row.mount, row.container, row.package_id, row.digest] for row in assets}
 
 
 def _relationships(targets, lookup):
@@ -118,7 +88,7 @@ def _relationships(targets, lookup):
     try:
         generation = asset_evidence.generation()
         stamp = material_owners.installation()
-        store = material_owners.stock(stamp)
+        store = material_owners.stock(stamp, exact=True)
         if store.lookup is not lookup or not store.directory_complete:
             return False
         if not wanted:
@@ -151,8 +121,9 @@ def _relationships(targets, lookup):
         linked = asset_evidence.references_many(sorted(paths - wanted), generation)
         users_by_path = {p: asset_evidence._digest(row.importers)
                          for p, row in {**linked, **references}.items() if row.outcome == 'complete'}
-        fingerprints = _fingerprints(store, paths, stamp)
-        if stamp != material_owners.installation() or generation != asset_evidence.generation():
+        fingerprints = _fingerprints(store, paths)
+        if (stamp != material_owners.installation() or generation != asset_evidence.generation()
+                or not store.unchanged()):
             return False
         for path, (inputs, users) in edges.items():
             if all(p in fingerprints and p in users_by_path for p in (path, *inputs, *users)):

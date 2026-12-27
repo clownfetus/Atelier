@@ -94,7 +94,12 @@ def run_navigation_checks(context, url, report, checks):
 
     def action(name, action):
         target = card(name)
+        target.scroll_into_view_if_needed()
         target.locator('.proj-name').hover()
+        # Scrolling an action into view can move the pointer outside its
+        # card on small Windows viewports. Normal keyboard focus keeps the
+        # real actions exposed without bypassing Playwright's hit testing.
+        target.focus()
         target.locator(f'[data-action={action}]').click()
         page.wait_for_selector('#proj-name-overlay.active')
 

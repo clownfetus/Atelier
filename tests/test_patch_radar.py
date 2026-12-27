@@ -149,13 +149,19 @@ class SimulatedPatch(unittest.TestCase):
         with patch.object(asset_evidence, '_read_assets', capture):
             self.changed('input_changed', self.master)
         self.assertIn(self.master, reads)
-        self.assertNotIn(self.control, reads)
+        self.assertIn(self.control, reads)  # Recheck selected controls, even if metadata looks unchanged.
+        self.assertNotIn(self.other, reads)  # No unrelated package sweep.
 
     def test_selected_material_and_importing_mesh_are_both_rechecked(self):
-        self.rewrite(1)
-        self.changed('importer_changed', self.mesh)
-        self.rewrite(2)
-        self.changed('target_changed', self.owner)
+        from atelier import material_owners
+        stamp = material_owners.installation()
+        # Filesystem ChangeTime can coalesce rapid same-size writes on Windows.
+        # An advisory baseline must still see the actual changed package bytes.
+        with patch.object(material_owners, 'installation', return_value=stamp):
+            self.rewrite(1)
+            self.changed('importer_changed', self.mesh)
+            self.rewrite(2)
+            self.changed('target_changed', self.owner)
 
     def test_winner_changes_and_added_then_removed_user_without_target_change(self):
         _utoc(self.toc, [*self.rows[:-1], (5, self.other, (2,))])
@@ -411,7 +417,7 @@ class PatchSlotReview(unittest.TestCase):
                          (stock._SRC, 'importer_changed', stock._BODY))
         reread = {path for call in reads.call_args_list for path in call.args[1]}
         self.assertIn(stock._BODY, reread)
-        self.assertNotIn(stock._OTHER, reread)
+        self.assertIn(stock._OTHER, reread)  # Selected control is verified, not marked changed.
         with self.assertRaises(ValueError):
             material.save_material(stock._SRC, case.colours, {}, sync_lobby=True, review_id=ticket['review_id'])
         self.assertFalse(any((case.project / (path + '.json')).exists() for path in (stock._SRC, stock._DST)))

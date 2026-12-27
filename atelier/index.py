@@ -276,22 +276,24 @@ def _view():
     open). Sorting once lets a prefix query bisect straight to its subtree, and the basename map
     answers "which assets are called T_X" without a scan."""
     global _VIEW, _VIEW_FOR
-    idx = ensure_index()
-    view = _VIEW
-    if view is not None and _VIEW_FOR is idx:
-        return view
+    # Publish only a view of the currently installed index. A warm worker
+    # may have started before a refresh while waiting for this lock.
     with _VIEW_LOCK:
-        if _VIEW is not None and _VIEW_FOR is idx:
-            return _VIEW
-        entries = sorted(((vp.lower(), vp, cont, pfx) for vp, cont, pfx in idx), key=lambda e: e[0])
-        keys = [e[0] for e in entries]
-        names = {}
-        for low, vp, _cont, _pfx in entries:
-            if low.endswith(".uasset"):
-                names.setdefault(low[low.rfind("/") + 1:-7], []).append(vp[:-7])
-        _CHILDREN.clear()
-        _VIEW, _VIEW_FOR = (keys, entries, names), idx
-        return _VIEW
+        for _ in range(2):
+            idx = ensure_index()
+            if _VIEW is not None and _VIEW_FOR is idx:
+                return _VIEW
+            entries = sorted(((vp.lower(), vp, cont, pfx) for vp, cont, pfx in idx), key=lambda e: e[0])
+            keys = [e[0] for e in entries]
+            names = {}
+            for low, vp, _cont, _pfx in entries:
+                if low.endswith(".uasset"):
+                    names.setdefault(low[low.rfind("/") + 1:-7], []).append(vp[:-7])
+            if ensure_index() is idx:
+                _CHILDREN.clear()
+                _VIEW, _VIEW_FOR = (keys, entries, names), idx
+                return _VIEW
+    raise ValueError("The installed index changed while building views. Try again.")
 
 
 def prefix_entries(prefix):
@@ -322,25 +324,32 @@ def children(rel_path):
     ~0.4s per visit) and the answer cannot change until the paks do."""
     rel = (rel_path or "").strip("/")
     pfx = (rel.lower() + "/") if rel else ""
-    _view()
-    hit = _CHILDREN.get(pfx)
-    if hit is not None:
-        return hit
-    folders, files = {}, {}
-    n = len(pfx)
-    for virt, _cont, _mount in prefix_entries(pfx):
-        rest = virt[n:]
-        if not rest:
-            continue
-        cut = rest.find("/")
-        if cut >= 0:
-            name = rest[:cut]
-            folders.setdefault(name.lower(), name)
-        elif rest.lower().endswith(".uasset"):
-            name = rest[:-7]
-            files.setdefault(name.lower(), name)
-    _CHILDREN[pfx] = (folders, files)
-    return folders, files
+    for _ in range(2):
+        view = _view()
+        with _VIEW_LOCK:
+            if view is not _VIEW or _VIEW_FOR is not ensure_index():
+                continue
+            hit = _CHILDREN.get(pfx)
+            if hit is not None:
+                return hit
+        folders, files = {}, {}
+        n = len(pfx)
+        for virt, _cont, _mount in prefix_entries(pfx):
+            rest = virt[n:]
+            if not rest:
+                continue
+            cut = rest.find("/")
+            if cut >= 0:
+                name = rest[:cut]
+                folders.setdefault(name.lower(), name)
+            elif rest.lower().endswith(".uasset"):
+                name = rest[:-7]
+                files.setdefault(name.lower(), name)
+        with _VIEW_LOCK:
+            if view is _VIEW and _VIEW_FOR is ensure_index():
+                _CHILDREN[pfx] = (folders, files)
+                return folders, files
+    raise ValueError("The installed index changed while listing folders. Try again.")
 
 
 def warm_views():

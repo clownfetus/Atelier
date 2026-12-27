@@ -2066,18 +2066,24 @@ def _install_path_key(path):
 
 def _file_stamp(path):
     from hashlib import file_digest
-    from atelier.index import file_stamp
     from atelier.mod_inputs import _regular_file
 
     info = os.lstat(path)
     identity = info.st_ctime_ns
     if _regular_file(info):
-        # Windows st_ctime may only record creation. Use the change time from
-        # the open handle, including for a same-size edit with a restored mtime.
-        _, _, identity = file_stamp(path, info)
-        if identity is None:
-            with open(path, 'rb') as stream:
-                identity = file_digest(stream, 'sha256').hexdigest()
+        # Overwrite consent binds exact bytes, not an apparently strong
+        # filesystem stamp. Windows ChangeTime can coalesce quick writes.
+        with open(path, 'rb') as stream:
+            before = os.fstat(stream.fileno())
+            if not os.path.samestat(info, before):
+                raise ValueError("The reviewed file changed. Review the filename again.")
+            identity = file_digest(stream, 'sha256').hexdigest()
+            after = os.fstat(stream.fileno())
+        current = os.lstat(path)
+        if (not os.path.samestat(before, current)
+                or (info.st_size, info.st_mtime_ns) != (after.st_size, after.st_mtime_ns)
+                or (after.st_size, after.st_mtime_ns) != (current.st_size, current.st_mtime_ns)):
+            raise ValueError("The reviewed file changed. Review the filename again.")
     return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, identity)
 
 
