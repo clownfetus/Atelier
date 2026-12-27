@@ -181,7 +181,7 @@ class Stock(unittest.TestCase):
         pairs = ((_MAT, _MESH), (_MAT, _MESH))
         def assert_changed(action):
             calls = []
-            def read(*args):
+            def read(*args, **kwargs):
                 calls.append(args)
                 if len(calls) == len(pairs):
                     action()
@@ -198,7 +198,7 @@ class Stock(unittest.TestCase):
     def test_read_only_group_honours_cancellation_after_the_final_owner_check(self):
         stop = threading.Event()
         calls = []
-        def cancel(*args):
+        def cancel(*args, **kwargs):
             calls.append(args)
             if len(calls) == 2:
                 stop.set()
@@ -420,18 +420,40 @@ class Stock(unittest.TestCase):
         _utoc(other, [(12, _OTHER+'2', (7,))], identity=15)
         payload = other.with_suffix('.ucas')
         original = payload.stat()
+        stamp = owners.installation()
+        self.assertTrue(all(row[3] is not None for row in stamp[2]))
+        # ChangeTime can coalesce successive writes on Windows. Freeze the
+        # entire apparent strong stamp, not just mtime, to reproduce that.
+        with patch.object(owners, 'installation', return_value=stamp):
+            self.assertTrue(owners.verify(_MAT, _MESH))
+            for pid in (2, 7):
+                data = bytearray(payload.read_bytes())
+                struct.pack_into('<Q', data, len(b'other:12') + 48, pid)
+                payload.write_bytes(data)
+                os.utime(payload, ns=(original.st_atime_ns, original.st_mtime_ns))
+                self.assertEqual(payload.stat().st_mtime_ns, original.st_mtime_ns)
+                if pid == 2:
+                    with self.assertRaises(ValueError):
+                        owners.verify(_MAT, _MESH)
+                else:
+                    self.assertTrue(owners.verify(_MAT, _MESH))
+
+    def test_read_only_group_discards_same_stamp_header_change_mid_review(self):
+        other = self.root/'other.utoc'
+        _utoc(other, [(12, _OTHER+'2', (7,))], identity=15)
+        payload = other.with_suffix('.ucas')
+        stamp = owners.installation()
         self.assertTrue(owners.verify(_MAT, _MESH))
-        for pid in (2, 7):
+        original = owners._owners
+        def changed(*args, **kwargs):
+            answer = original(*args, **kwargs)
             data = bytearray(payload.read_bytes())
-            struct.pack_into('<Q', data, len(b'other:12') + 48, pid)
+            struct.pack_into('<Q', data, len(b'other:12') + 48, 2)
             payload.write_bytes(data)
-            os.utime(payload, ns=(original.st_atime_ns, original.st_mtime_ns))
-            self.assertEqual(payload.stat().st_mtime_ns, original.st_mtime_ns)
-            if pid == 2:
-                with self.assertRaises(ValueError):
-                    owners.verify(_MAT, _MESH)
-            else:
-                self.assertTrue(owners.verify(_MAT, _MESH))
+            return answer
+        with patch.object(owners, 'installation', return_value=stamp), \
+             patch.object(owners, '_owners', side_effect=changed), self.assertRaises(ValueError):
+            owners.review_group(((_MAT, _MESH), (_MAT, _MESH)))
 
     def _interrupted_publish(self, kind, after_manifest):
         event = threading.Event()

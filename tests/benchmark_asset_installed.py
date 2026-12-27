@@ -131,6 +131,16 @@ def coverage(case, *, cancel=False):
             if time.monotonic() > deadline:
                 raise TimeoutError('The coverage job did not finish.')
             time.sleep(_POLL)
+    # Terminal state is visible before the worker releases its project
+    # reservation and removes its workspace. This in-process benchmark must
+    # measure the finished job, not race the next POST against that cleanup.
+    manager = jobs.manager()
+    with manager.lock:
+        worker = manager.live.get(reply['job_id'])
+    if worker is not None:
+        worker.thread.join(max(0, deadline - time.monotonic()))
+        if worker.thread.is_alive():
+            raise TimeoutError('The coverage worker did not finish cleanup.')
     result = job['result']
     if cancel:
         assert job['state'] == 'cancelled' and result['cancelled'] and not result['ok']

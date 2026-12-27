@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -186,6 +187,36 @@ class MaterialPublication(unittest.TestCase):
         self.assertNotIn(alias, project_meta.get_asset_opts(self.case.project))
         self.assertFalse(result.get('ok'))
         self.assertEqual(self.source.read_bytes(), original)
+
+
+class LinkedPublication(unittest.TestCase):
+    def test_interrupted_posix_link_leaves_exact_destination_for_rollback(self):
+        with tempfile.TemporaryDirectory() as root:
+            staged, target = Path(root)/'staged', Path(root)/'target'
+            staged.write_bytes(b'reviewed export')
+            expected = storage._revision(staged)
+            link = os.link
+            def interrupted(source, destination):
+                link(source, destination)
+                raise OSError('Interrupted after link')
+            with patch.object(storage.os, 'name', 'posix'), patch.object(storage.os, 'link', interrupted):
+                with self.assertRaisesRegex(OSError, 'Interrupted after link'):
+                    storage._place(str(staged), str(target))
+            self.assertFalse(staged.exists())
+            self.assertEqual(storage._revision(target), expected)
+
+    def test_link_recovery_never_unlinks_a_third_party_destination(self):
+        with tempfile.TemporaryDirectory() as root:
+            staged, target, third = [Path(root)/name for name in ('staged', 'target', 'third')]
+            staged.write_bytes(b'reviewed')
+            target.write_bytes(b'independent')
+            self.assertFalse(storage._finish_known_link(staged, target))
+            self.assertEqual(target.read_bytes(), b'independent')
+            target.unlink()
+            os.link(staged, target)
+            os.link(staged, third)
+            self.assertFalse(storage._finish_known_link(staged, target))
+            self.assertTrue(all(path.exists() for path in (staged, target, third)))
 
 
 class ExportPublication(fixture.IsolatedProject):

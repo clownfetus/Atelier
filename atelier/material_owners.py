@@ -381,7 +381,7 @@ def invalidate():
         _cached = None
 
 
-def stock(stamp):
+def stock(stamp, *, exact=False):
     """One builder across *all* materials, reference requests and private edits."""
     global _cached
     with key_lock('stock-package-store'):
@@ -389,9 +389,11 @@ def stock(stamp):
         with _lock:
             epoch = _epoch
             cached = _cached[1] if _cached and _cached[0] == stamp and _cached[1].lookup is lookup else None
-        # Filesystems without a change counter need an exact check before
-        # reuse. Avoid holding the invalidation lock while reading the files.
-        if cached and (all(row[3] is not None for row in stamp[2]) or cached.unchanged()):
+        # File identity and ChangeTime are useful cache hints, but even a
+        # seemingly strong stamp can coalesce consecutive Windows writes.
+        # Ownership gates requesting exact proof always read the header bytes.
+        # Avoid holding the invalidation lock while reading the files.
+        if cached and ((not exact and all(row[3] is not None for row in stamp[2])) or cached.unchanged()):
             with _lock:
                 if epoch != _epoch:
                     raise ValueError(_UNKNOWN)
@@ -432,9 +434,9 @@ def _costume(path):
     return None
 
 
-def _owners(stamp, material, mesh):
+def _owners(stamp, material, mesh, *, store=None):
     # Apply this gate independently of any cached scope or pairing decision.
-    store = stock(stamp)
+    store = store if store is not None else stock(stamp, exact=True)
     key, _, _, mount = store.package(material)
     body, _, _, mesh_mount = store.package(mesh)
     if (store.failed or mount != _MOUNT or mesh_mount != _MOUNT or key == body
@@ -464,6 +466,7 @@ class _Review:
         self.epoch = _epoch
         self.lookup = index.index_lookup()
         self.stamp = installation()
+        self.store = None
 
     def current(self):
         if self.stamp is None or index.index_lookup() is not self.lookup or self.epoch != _epoch:
@@ -490,12 +493,12 @@ def review_group(pairs):
                 results.append(bool(verified))
             except ValueError:
                 results.append(False)
-        if installation() != review.current():
+        if installation() != review.current() or (review.store is not None and not review.store.unchanged()):
             raise ValueError(_UNKNOWN)
         jobs.checkpoint()
         return tuple(results)
     finally:
-        review.stamp = review.lookup = None
+        review.stamp = review.lookup = review.store = None
 
 
 def verify(material, mesh, *, _review=None):
@@ -507,10 +510,14 @@ def verify(material, mesh, *, _review=None):
     try:
         with key_lock('material-owners', mesh, material):
             stamp = installation() if _review is None else _review.current()
-            _owners(stamp, material, mesh)
             if _review is not None:
+                if _review.store is None:
+                    _review.store = stock(stamp, exact=True)
+                _owners(stamp, material, mesh, store=_review.store)
                 return True  # Provisional. Never give a publication receipt to a group.
-            if installation() != stamp:
+            store = stock(stamp, exact=True)
+            _owners(stamp, material, mesh, store=store)
+            if installation() != stamp or not store.unchanged():
                 raise ValueError(_UNKNOWN)
             return stamp
     except (OSError, LookupError, struct.error, OverflowError, RuntimeError) as error:

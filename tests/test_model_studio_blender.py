@@ -414,10 +414,10 @@ class BlenderPort(unittest.TestCase):
             png.parent.mkdir(parents=True, exist_ok=True)
             Image.new('RGB', (32, 32), 'red').save(png)
         write = storage._atomic_bytes
-        def fail_second(path, payload):
+        def fail_second(path, payload, **kwargs):
             if path.endswith('T_B.png'):
                 raise OSError('disk full')
-            write(path, payload)
+            write(path, payload, **kwargs)
         model = types.SimpleNamespace(lods=[{}], materials=[{'slot_name': 'Suit'}])
         with patch.object(meshmat, 'CACHE_3DVIEW', cache), \
              patch.object(meshmat, 'resolve_mesh_materials', return_value=[{'slot':'Suit', 'mi':self.child}]), \

@@ -45,7 +45,10 @@
 
   function sharedTexture(item) {
     return item.file_type === 'texture' && item.game_rel &&
-      (/^Environment\//i.test(item.game_rel) || window.AtelierCostumeTextures.isShared('/' + item.game_rel));
+      // This is a conservative path warning, not proof of asset ownership.
+      // CostumeTextures.isShared now expects verified evidence, not a path.
+      (/^Environment\//i.test(item.game_rel) ||
+       /\/(?:common|commondedup|shared|\d{4}commonmaterial)\//i.test('/' + item.game_rel));
   }
 
   function textureNotice(items, variants) {

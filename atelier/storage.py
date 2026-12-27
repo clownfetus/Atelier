@@ -84,7 +84,8 @@ def _rollback(folder, destination, entries, *, guarded=False):
     if guarded:
         for i, entry in reversed(list(enumerate(entries))):
             target = _filesystem_path(os.path.join(destination, entry["name"]))
-            _recover_entry(folder, i, target, entry)
+            staged = os.path.join(folder, 'new', entry['name'])
+            _recover_entry(folder, i, target, entry, staged=staged)
         return
     # Keep legacy copy-based journals recoverable after an interrupted rollback.
     for entry in entries:
@@ -416,14 +417,38 @@ def _revision(path):
     return [info.st_dev, info.st_ino, digest]
 
 
+def _finish_known_link(source, target):
+    """Finish only our two-name hard-link move, never remove a destination.
+
+    POSIX publication can stop after link() creates the destination but before
+    unlink() removes the staging name. Keep the destination's bytes for the
+    ordinary revision-based rollback, which preserves later writers.
+    """
+    try:
+        a, b = os.lstat(source), os.lstat(target)
+    except FileNotFoundError:
+        return False
+    if (stat.S_ISREG(a.st_mode) and stat.S_ISREG(b.st_mode)
+            and a.st_nlink == b.st_nlink == 2 and os.path.samestat(a, b)):
+        os.unlink(source)
+        return True
+    return False
+
+
 def _place(source, target):
     """Publish only into an empty slot. A competing creator always wins."""
     try:
         if os.name == "nt":
             os.rename(source, target)
         else:
-            os.link(source, target)
-            os.unlink(source)
+            try:
+                os.link(source, target)
+                os.unlink(source)
+            except FileExistsError:
+                raise
+            except OSError:
+                _finish_known_link(source, target)
+                raise
     except FileExistsError:
         raise RuntimeError(_STALE) from None
 
@@ -468,7 +493,7 @@ def _require_recovery_revision(path, revision, label):
             "Keep the original folder and its recovery files intact and seek help.")
 
 
-def _recover_entry(folder, i, target, entry):
+def _recover_entry(folder, i, target, entry, *, staged=None):
     # A receipt is written *before* moving the old file. With no receipt we
     # could not have published anything, even if someone created that path.
     base = os.path.join(folder, str(i))
@@ -483,6 +508,11 @@ def _recover_entry(folder, i, target, entry):
     with open(marker, encoding="utf-8") as stream:
         receipt = json.load(stream)
     expected, prior = receipt["after"], entry["before"]
+    if os.name != 'nt':
+        if not applied and staged is not None and expected is not None:
+            _finish_known_link(staged, target)
+        if receipt.get("restoring") and prior is not None:
+            _finish_known_link(backup, target)
     # A previous attempt may have stopped between moving a file out of the
     # way and checking who owned it. Never clean up a competing writer's file.
     moved = _revision(displaced)

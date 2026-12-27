@@ -437,9 +437,13 @@ class ReviewWorkflows(unittest.TestCase):
         expect(page.locator('#export-review-profiles')).not_to_have_attribute('open', '')
         expect(profile.locator('code')).to_have_text(shared)
         expect(profile).to_contain_text('Head')
+        # A path warning must coexist with the stricter dependency gate:
+        # this synthetic material has no verified installed original.
+        expect(page.locator('#export-review-dependencies')).to_have_attribute('data-outcome', 'blocked')
+        expect(page.locator('#export-review-confirm')).to_be_disabled()
         page.keyboard.press('Escape')
         page.evaluate("""() => {
-          for (const row of Object.values(sidebarData)) row.selected = true;
+          for (const row of Object.values(sidebarData)) row.selected = row.file_type === 'texture';
           doInstallMod();
         }""")
         expect(notice).to_contain_text('costumes')
@@ -451,7 +455,7 @@ class ReviewWorkflows(unittest.TestCase):
         page.set_viewport_size({'width': 640, 'height': 480})
         self.assertLessEqual(page.locator('.export-review-body').evaluate('n => n.scrollWidth - n.clientWidth'), 1)
         expect(page.locator('#export-review-confirm')).to_be_in_viewport()
-        page.evaluate("Object.values(sidebarData).forEach(row=>row.selected=!row.game_rel.includes('Environment/'))")
+        page.evaluate("Object.values(sidebarData).forEach(row=>row.selected=row.file_type === 'texture' && !row.game_rel.includes('Environment/'))")
         page.locator('#export-review-refresh').click()
         expect(notice.locator('code')).to_have_text(shared)
         self.save_proof(page, 'shared-texture-notice-compact')
