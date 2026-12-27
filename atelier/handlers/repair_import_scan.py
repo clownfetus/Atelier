@@ -43,7 +43,12 @@ def is_vfx_only(entries):
 
 
 def imports(data):
-    """Read the import map and package names in a UE5 NoExportInfo header."""
+    """Return distinct imported package names in first-use order."""
+    return tuple(dict.fromkeys(name for name, _, _ in import_objects(data)))
+
+
+def import_objects(data):
+    """Read package names, public hash indices and identities from a Zen import map."""
     if len(data) < 52:
         raise ValueError("Short Zen summary")
     versioned, header = struct.unpack_from("<II", data)
@@ -57,7 +62,7 @@ def imports(data):
     if not count:
         if start != end or names_at + 4 != header:
             raise ValueError("Unresolved Zen imports")
-        return ()
+        return
     if count > 8192 or names_at + 16 + 14 * count > header:
         raise ValueError("Invalid Zen name count")
     size, algorithm = struct.unpack_from("<IQ", data, names_at + 4)
@@ -81,17 +86,16 @@ def imports(data):
         pos += size
     if pos != strings_end:
         raise ValueError("Incomplete Zen package names")
-    result = []
-    for (value,) in struct.iter_unpack("<Q", data[start:end]):
+    for (value,) in struct.iter_unpack("<Q", memoryview(data)[start:end]):
         kind = value >> 62
         if kind == 2:
             package, export = (value >> 32) & 0x3fffffff, value & 0xffffffff
             if package >= count or export >= (start - hashes) // 8:
                 raise ValueError("Unresolved Zen package import")
-            result.append(names[package])
+            key, = struct.unpack_from("<Q", data, hashes + 8 * export)
+            yield names[package], export, key
         elif kind != 1 and value != 0xffffffffffffffff:
             raise ValueError("Unsupported Zen import kind")
-    return tuple(dict.fromkeys(result))
 
 
 def _read(toc, ucas, size, chunk, kind):

@@ -123,6 +123,11 @@ Some mods change the material itself. If the mod uses a different parent materia
 different texture slots, Atelier keeps that setup when it can resolve the references.
 If files are missing, check the note beside the material before exporting.
 
+A material can refer to a texture or parent in another game package. When
+a reader supplies a temporary name, Atelier checks the original object before
+building the material. If that check fails, refresh the game index and review
+the mod again. Leave the affected edit out if its original link remains unknown.
+
 An Atelier project ZIP without a cooked mod opens in **Inspection only**.
 You can check the first 100 file names without extracting them or changing
 your project. Choose a cooked mod to add editable assets instead.

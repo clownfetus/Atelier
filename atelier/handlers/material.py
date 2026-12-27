@@ -1249,8 +1249,10 @@ def stage_material(stage, game_rel, colors, scalars, *, use_project=True, depend
             # Work copies serve previews and may outlive their original winner.
             # Rebase the saved fields on exactly the package checked by Review mod.
             try:
+                from atelier.handlers import material_imports
                 d = read_indexed_material_document(source, *origin[:2], expected=origin[2:])
                 _require_material_owner(d, source)
+                material_imports.restore(d, source, origin)
             except (OSError, ValueError, RuntimeError, LookupError, StructError) as error:
                 raise ValueError(f'Could not verify the reviewed material {source}. '
                                  'Refresh the game index and review the mod again.') from error

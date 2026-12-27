@@ -349,8 +349,12 @@ def _dependencies(store, components):
     return sorted(paths), sorted(requested), sorted(issues, key=lambda i: (i.path, i.code))
 
 
-def _read_assets(store, paths):
-    """Hash each exact Zen export once, grouped by winning TOC."""
+def _read_assets(store, paths, *, inspect=None):
+    """Hash each exact Zen export once, grouped by winning TOC.
+
+    An optional inspector can read the same immutable bytes before release.
+    Only use its observations if all requested assets and digests pass.
+    """
     sources = {os.path.basename(p): (p, digest) for p, digest, _, _ in store.sources}
     groups = defaultdict(list)
     issues = []
@@ -385,6 +389,8 @@ def _read_assets(store, paths):
                 data = io_lib.read_chunk(toc, ucas, pos)
                 if len(data) != size:
                     raise ValueError('bytes')
+                if inspect is not None:
+                    inspect(path, data)
                 assets.append(Asset(path, mount, container, f'{pid:016x}', sha256(data).hexdigest()))
                 del data
             except _READ_ERRORS:

@@ -408,6 +408,24 @@ class Export(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 selection.material_origin(OWNER, path)
 
+    def test_reviewed_export_refuses_an_unproved_numbered_import_before_compile(self):
+        from atelier.handlers.export_dependencies import Selection
+        folder = OWNER.rsplit('/', 1)[0]
+        self.edit(OWNER+'.json', document('MI_Coat', 'material', folder))
+        selection = Selection([OWNER])
+        stock = document('MI_Coat', 'material', folder)
+        stock['Imports'].extend([
+            dict(ObjectName='/Game/Marvel/'+BASE+'Materials/M_Master', ClassName='Package',
+                 ClassPackage='/Script/CoreUObject', OuterIndex=0),
+            dict(ObjectName='Export_0', ClassName='Object', ClassPackage='/Script/CoreUObject',
+                 OuterIndex=-len(stock['Imports'])-1),
+        ])
+        with (patch.object(material, 'read_indexed_material_document', return_value=stock),
+              patch.object(material, '_compile_material', side_effect=AssertionError('Unresolved import compiled'))):
+            with self.assertRaisesRegex(ValueError, 'reviewed material'):
+                self.real_stage(str(self.root/'stage'), OWNER, {}, {}, reviewed_origin=selection.material_origin)
+        self.assertFalse(list((self.root/'stage').rglob('*.uasset')))
+
     def test_build_decodes_the_reviewed_winner_even_with_corrupt_work_bytes(self):
         from added_asset_fixtures import AssetTool
         folder = OWNER.rsplit('/', 1)[0]
