@@ -193,6 +193,18 @@ loader.loadAsync = async url => {
 window.continuityFixture = {
   state: () => ({skin:meshSkin, selection:selectedMaterial, camera:camera.position.toArray(), target:controls.target.toArray()}),
   noDamping: () => { controls.enableDamping=false; },
+  strands: path => {
+    Object.assign(matData.MI_Body, {game_rel:path, hair_swap:true, hair_part:'strands',
+      hair_added:true, slot_index:null, slot_name:'MI_Hair_02_0'});
+    buildPanel();
+  },
+  dye: off => {
+    Object.assign(matData.MI_Body, {dyeable:off !== null, dye_off:off});
+    buildPanel();
+  },
+  editor:()=>pickMaterial('MI_Body',true),
+  dirty:()=>!!edited.MI_Body,
+  supersede:()=>{ materialGeneration++; },
   pendingSave: () => saving,
 };
 """
@@ -269,6 +281,57 @@ window.continuityFixture = {
         tab.locator('#viewport-mat-save').click()
         tab.wait_for_function("!continuityFixture.pendingSave() && document.querySelector('#viewport-status').textContent.includes('Saved recolours')")
         assert len(saves) == 1 and saves[0]['game_rel'] == material(b), saves
+        donor = 'Characters/1029/1029003/Materials/MI_1029003_Hair_02'
+        tab.evaluate('path => continuityFixture.strands(path)', donor)
+        notice = tab.locator('#viewport-material-editor .vp-hair-source')
+        assert 'donor costume' in notice.inner_text() and notice.locator('code').inner_text() == donor
+        assert notice.evaluate('el=>el.scrollWidth <= el.clientWidth + 1')
+        advanced = tab.locator('#viewport-material-editor .vp-advanced')
+        if advanced.count() and not advanced.first.evaluate('el=>el.open'):
+            advanced.first.locator('summary').click()
+        tab.locator('#viewport-material-editor input[type=color]').first.fill('#502578')
+        quick = tab.locator('#viewport-mat-save')
+        quick.click()
+        question = tab.locator('#atelier-confirm-body')
+        assert donor in question.inner_text() and 'facial details' in question.inner_text()
+        tab.keyboard.press('Escape')
+        tab.wait_for_function('!continuityFixture.pendingSave()')
+        assert tab.evaluate('continuityFixture.dirty()') and len(saves) == 1
+        quick.click()
+        tab.evaluate('continuityFixture.supersede()')
+        tab.locator('#atelier-confirm-ok').click()
+        tab.wait_for_function('!continuityFixture.pendingSave()')
+        assert tab.evaluate('continuityFixture.dirty()') and len(saves) == 1
+        quick.click()
+        tab.locator('#atelier-confirm-ok').click()
+        tab.wait_for_function('!continuityFixture.pendingSave() && !continuityFixture.dirty()')
+        assert len(saves) == 2 and saves[-1]['game_rel'] == donor and not saves[-1].get('sync_lobby'), saves
+        for off, label in ((True, 'Download undyed texture'), (False, 'Download dyed texture')):
+            tab.evaluate('off => continuityFixture.dye(off)', off)
+            assert tab.locator('.vp-mat-dl').text_content() == label
+        tab.evaluate('continuityFixture.dye(null)')
+        tab.route('**/api/material_params?*', lambda r: r.fulfill(json={
+            'ok': True, 'edit_revision': 'fixture-strand', 'pair_available': True,
+            'colors': [{'name': 'Tint', 'rgba': [.25, .5, .75, 1]}], 'scalars': [], 'textures': {}}))
+        tab.route('**/api/dye_info?*', lambda r: r.fulfill(json={'dyeable': False}))
+        tab.evaluate('continuityFixture.editor()')
+        tab.locator('#mat-pair-single').wait_for()
+        assert 'donor costume' in tab.locator('#mat-pair-message').inner_text()
+        assert tab.locator('#mat-sync-lobby').is_disabled()
+        _check_shared_hair_options(tab, donor, question)
+        tab.locator('#mat-pair-single').click()
+        tab.evaluate("matColor(0, '#4080bf')")
+        tab.locator('#mat-save').click()
+        assert donor in question.inner_text()
+        tab.locator('#atelier-confirm-cancel').click()
+        tab.wait_for_function('!_materialSaving.has(matEditor)')
+        assert tab.evaluate('materialDirtyCount()') == 1 and len(saves) == 2
+        tab.locator('#mat-save').click()
+        tab.locator('#atelier-confirm-ok').click()
+        tab.wait_for_function("!document.querySelector('#material-overlay.active')")
+        assert len(saves) == 3 and saves[-1]['game_rel'] == donor and not saves[-1].get('sync_lobby'), saves
+        assert not saves[-1].get('review_id') and saves[-1]['edit_revision'] == 'fixture-strand'
+        checks.append('Strand edits name the shared donor, retain cancelled and stale drafts, and save only the confirmed material in both editors')
         assert not errors, errors
         checks.append('Old Studio geometry and Lobby review cannot retake a newer model or save target; a late idle preserves its new orbit and zoom')
     finally:
@@ -276,6 +339,59 @@ window.continuityFixture = {
             try: route.abort()
             except Exception: pass
         tab.close()
+
+
+def _check_shared_hair_options(tab, donor, question):
+    """Saving an image, replacement or dye setting bypasses the ordinary Save button."""
+    writes = []
+
+    def reject(route):
+        writes.append(route.request.url.split('/api/')[1])
+        route.fulfill(json={'ok': False, 'error': 'Fixture stop after confirmation'})
+
+    for endpoint in ('asset_opts', 'material_reset', 'material_replace', 'material_custom_texture',
+                     'material_custom_texture/clear', 'material_custom_texture/location'):
+        tab.route('**/api/'+endpoint, reject)
+    tab.route('**/api/material_custom_texture/preview?*', lambda r: r.fulfill(
+        content_type='image/svg+xml', body='<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>'))
+    tab.evaluate("""() => {
+        Object.assign(matEditor, {dyeable:true,dyeOff:false,dyeMask:'Fixture/T_Mask',
+            textures:{BaseColor:'Fixture/T_Main'},
+            custom:{BaseColor:{name:'T_New', file:'new.png', game_rel:'Fixture/T_New'}}});
+        renderMatEditor();
+        document.getElementById('mat-source-path').value='Fixture/MI_Replacement';
+    }""")
+    upload = """matCustomTextureUpload({editor:matEditor,slot:'BaseColor',project:_activeProjectName},
+        new File(['x'],'fixture.png',{type:'image/png'}))"""
+    location = "matCustomTextureLocation(0,document.querySelector('.mat-texture-location button'))"
+    for task in ('matDyeOff(true)', upload, location, 'matCustomTextureClear(0)',
+                 'resetMaterial()', 'replaceMaterialFromSource()'):
+        tab.evaluate('() => {window.donorOption = '+task+';}')
+        question.wait_for(timeout=3500)
+        body = question.inner_text()
+        assert donor in body and 'donor costume' in body, (task, body)
+        if task == 'matDyeOff(true)':
+            assert 'mask' in body and not tab.locator('#mat-dye-off').is_checked()
+        tab.keyboard.press('Escape')
+        tab.evaluate('window.donorOption')
+        assert not writes and tab.evaluate('!matEditor.dyeOff && !!matEditor.custom.BaseColor'), task
+
+    tab.evaluate('() => {window.donorOption = matCustomTextureClear(0);}')
+    question.wait_for()
+    tab.evaluate("matEditor.editRevision = 'updated-while-open'")
+    tab.locator('#atelier-confirm-ok').click()
+    tab.evaluate('window.donorOption')
+    assert not writes
+    tab.evaluate("matEditor.editRevision = 'fixture-strand'")
+    tab.evaluate('() => {window.donorOption = matCustomTextureClear(0);}')
+    tab.locator('#atelier-confirm-ok').click()
+    tab.evaluate('window.donorOption')
+    assert writes == ['material_custom_texture/clear']
+    assert 'Fixture stop' in tab.locator('#mat-status').text_content()
+    tab.evaluate("""() => {
+        Object.assign(matEditor,{dyeable:false,dyeMask:'',textures:{},custom:{}});
+        renderMatEditor();
+    }""")
 
 
 def run_hero_artwork_checks(page, context, url, report, checks, *, reuse_page=False):

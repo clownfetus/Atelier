@@ -8,6 +8,21 @@
     return node;
   }
 
+  function appendIssues(host, issues) {
+    if (!Array.isArray(issues) || !issues.length) return;
+    const details = el('details', undefined, 'coverage-issues');
+    details.append(el('summary', 'Unverified links (' + issues.length + ')'));
+    const list = el('ul');
+    for (const issue of issues) {
+      const scope = issue.view === 'lobby' ? 'Lobby · ' : issue.view === 'gameplay' ? 'Gameplay · ' : '';
+      const item = el('li', scope + issue.reason);
+      item.append(el('small', issue.path), el('small', issue.recovery));
+      list.append(item);
+    }
+    details.append(list);
+    host.append(details);
+  }
+
   function reviewTable(label, headings) {
     const region = el('div', undefined, 'review-table-scroll');
     region.setAttribute('role', 'region');
@@ -129,6 +144,21 @@
         const surface = el('div',row.slot);
         const names = {shared:'Shared', separate:'Separate', missing:'Missing binding', unknown:'Unknown'};
         surface.append(el('small',(row.parameter || 'Material')+' · '+names[row.status]));
+        const decision = row.pair_decision;
+        if (decision) {
+          const paired = decision.action === 'allow' && row.status === 'separate' &&
+            row.lobby.length === 1 && row.lobby[0].gameRel === decision.target;
+          const verdict = paired ? 'Verified BaseTint pair' : decision.action === 'review'
+            ? 'Review both materials' : row.status === 'shared' ? 'One file affects both forms' : 'No paired save';
+          surface.append(el('small', verdict));
+          if (decision.reason) surface.append(el('small', decision.reason));
+          if (!paired && decision.recovery) surface.append(el('small', decision.recovery));
+          if (paired && row.gameplay.some(link => included.has(link.gameRel)) && !included.has(decision.target)) {
+            surface.append(el('small', row.lobby[0].edited
+              ? 'The saved Lobby edit is excluded from this export.'
+              : 'Gameplay only. Lobby is unchanged.'));
+          }
+        }
         surface.title = row.mesh;
         grid.add(surface, ['gameplay', 'lobby'].map(view => {
           const group = el('div');
@@ -161,6 +191,7 @@
         ' on this costume. Choose a binding to inspect it in Assembly.' : 'No edited surface could be verified for this costume.';
       if (data.partial.length) status.append(' Some '+data.partial.map(v=>v==='lobby'?'Lobby':'Gameplay').join(' and ')+' links are unknown.');
       if (seen.size) host.append(grid.region);
+      appendIssues(host, data.issues);
       if (data.unmatched.length) {
         const other = el('details');
         other.append(el('summary','Other or unresolved edits ('+data.unmatched.length+')'));
@@ -203,5 +234,5 @@
     return details;
   }
 
-  window.AtelierReviewTables = {profiles, coverage};
+  window.AtelierReviewTables = {profiles, coverage, appendIssues};
 })();

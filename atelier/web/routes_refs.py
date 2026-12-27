@@ -1,11 +1,55 @@
 """Shared-asset reference inspection and 1-click Safe Fork routes."""
 import json
+import re
 from bottle import request, response
 
 from atelier import asset_refs
 
 
 def register(app):
+    @app.post('/api/assembly/costume_effects')
+    def api_costume_effects():
+        """Read-only, explicitly requested actor/sequence inspection in the opening project."""
+        from atelier import config
+        from atelier.handlers import assembly
+        from atelier.web.routes import _submit_job
+        body = request.json
+        response.set_header('Cache-Control', 'no-store')
+        if (not isinstance(body, dict) or body.keys() - {'skin_id', 'inspect', 'background'}
+                or type(body.get('background', False)) is not bool
+                or not isinstance(body.get('skin_id'), str) or not re.fullmatch('[0-9]{7}', body['skin_id'])):
+            return {'ok': False, 'error': 'Choose one installed costume to check its effects.'}
+        skin, path = body['skin_id'], body.get('inspect')
+        if 'inspect' in body:
+            try:
+                if not isinstance(path, str) or not path or len(path) > 1024:
+                    raise ValueError()
+                config.validate_game_rel(path)
+            except ValueError:
+                return {'ok': False, 'error': 'Choose an actor effect from this costume.'}
+        return _submit_job('bulk-preview', 'Check effect curves' if path else 'Check costume effects',
+                           lambda job: assembly.costume_effects(skin, inspect=path))
+
+    @app.post('/api/texture_impact')
+    def api_texture_impact():
+        from atelier import config, index
+        from atelier.handlers import costume_textures
+        from atelier.web.browse import stock_texture_has_library_card
+        response.set_header('Cache-Control', 'no-store')
+        body = request.json
+        if not isinstance(body, dict) or body.keys() != {'game_rel'} or not isinstance(body['game_rel'], str):
+            return {'ok': False, 'error': 'Select one installed texture.'}
+        path = body['game_rel']
+        try:
+            config.validate_game_rel(path)
+            row = index.index_lookup().get(path.lower() + '.uasset')
+            if (not row or row[0] != path + '.uasset' or row[2] != 'Marvel/Content/Marvel/'
+                    or not stock_texture_has_library_card(path)):
+                return {'ok': False, 'error': 'Choose the exact installed texture in the main game files.'}
+            return dict(ok=True, path=path, **costume_textures.impact([path], limit=32)[path])
+        except (KeyError, ValueError, OSError, RuntimeError):
+            return {'ok': False, 'error': 'Could not verify the texture users. Refresh the game index and retry.'}
+
     @app.post('/api/project/coverage')
     def api_form_coverage():
         from atelier.handlers.form_coverage import coverage

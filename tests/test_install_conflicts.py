@@ -23,6 +23,7 @@ from atelier import config, legacy_pak
 from fake_paks import serialize_dir_index
 from atelier.web import routes
 from fake_paks import write as write_toc
+from stock_fixtures import original_packages
 
 
 def cleanup():
@@ -426,6 +427,22 @@ class Install(unittest.TestCase):
                 self.assertEqual(wwise_pak.PakReader(folder/(stem+'.pak')).read_file('Marvel/Content/WwiseAudio/123.wem'),
                                  b'synthetic')
 
+    def test_export_guard_rejects_in_place_change_with_restored_size_and_time(self):
+        name = 'Reviewed.pak'
+        target = self.export / name
+        target.write_bytes(b'original')
+        stamp = target.stat()
+        with patch.object(routes, 'ASSETS_MODS', str(self.export)):
+            review = routes._replacement_stamps(str(self.export), [name])
+            guard = routes._export_guard({'export_check': routes._replacement_check(str(self.export), review)}, [name])
+            guard()
+            target.write_bytes(b'preserve')
+            os.utime(target, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+            self.assertEqual(target.stat().st_mtime_ns, stamp.st_mtime_ns)
+            with self.assertRaisesRegex(ValueError, 'changed'):
+                guard()
+            self.assertEqual(target.read_bytes(), b'preserve')
+
     def test_unreviewed_or_changed_companions_are_never_removed(self):
         from atelier.mod_inputs import publish_mod
         pak, toc, payload = self.files
@@ -439,17 +456,60 @@ class Install(unittest.TestCase):
         self.assertEqual(existing[2].read_bytes(), b'later changes')
         self.assertTrue(existing[1].exists())
 
+    def test_unexpected_companion_during_publish_rolls_back_the_output(self):
+        from atelier import storage
+        from atelier.mod_inputs import publish_mod
+        pak = self.files[0]
+        self.mods.mkdir(exist_ok=True)
+        other = self.mods / (pak.stem + '_s2.ucas')
+        def inject(move):
+            def publish(source, target):
+                result = move(source, target)
+                if Path(target) == self.mods / pak.name:
+                    other.write_bytes(b'late')
+                return result
+            return publish
+        with (patch.object(storage.os, 'replace', inject(os.replace)),
+              patch.object(storage.os, 'rename', inject(os.rename)),
+              patch.object(storage.os, 'link', inject(os.link))):
+            with self.assertRaisesRegex(ValueError, 'companion'):
+                publish_mod(self.files, self.mods)
+        self.assertEqual(other.read_bytes(), b'late')
+        self.assertFalse(any((self.mods / path.name).exists() for path in self.files))
+
+    def test_recover_reviewed_output_after_an_interrupted_replacement(self):
+        from atelier import storage
+        from atelier.mod_inputs import publish_mod
+        class Interrupted(BaseException):
+            pass
+
+        old = write_iostore(self.mods / self.files[0].stem, ['Old.uasset'])
+        before = {path: path.read_bytes() for path in old}
+        place = storage._place
+        def stop_after_first(staged, target):
+            place(staged, target)
+            raise Interrupted()
+        with patch.object(storage, '_place', stop_after_first), self.assertRaises(Interrupted):
+            publish_mod(self.files, self.mods, before_replace=lambda: None)
+        self.assertEqual(old[0].read_bytes(), self.files[0].read_bytes())
+        old[1].write_bytes(b'changed independently')
+        storage.recover_publications(self.mods)
+        self.assertEqual(old[0].read_bytes(), before[old[0]])
+        self.assertEqual(old[1].read_bytes(), b'changed independently')
+        self.assertEqual(old[2].read_bytes(), before[old[2]])
+        self.assertFalse(list(self.mods.glob('.atelier-publish-*')))
+
     def test_audio_replacement_rolls_back_all_old_files_on_a_locked_payload(self):
         from atelier.mod_inputs import publish_mod
         pak = self.files[0]
         old = write_iostore(self.mods/pak.stem, ['Old.uasset'])
         before = {path: path.read_bytes() for path in old}
-        remove = os.remove
+        rename = os.rename
         def locked(path, *args, **kwargs):
             if Path(path) == old[2]:
                 raise PermissionError('locked')
-            return remove(path, *args, **kwargs)
-        with patch.object(os, 'remove', locked), self.assertRaisesRegex(PermissionError, 'locked'):
+            return rename(path, *args, **kwargs)
+        with patch.object(os, 'rename', locked), self.assertRaisesRegex(PermissionError, 'locked'):
             publish_mod([pak], self.mods, before_replace=lambda: None)
         self.assertEqual(before, {path: path.read_bytes() for path in old})
 
@@ -490,6 +550,7 @@ class Install(unittest.TestCase):
             late.write_bytes(b'appeared during build')
             return {'ok': True, 'pak': str(built[0])}
 
+        self.enterContext(original_packages('Characters/MI_Chest'))
         with patch.object(routes, 'build_mod', texture.build_mod), patch.object(texture, '_build_mod_staged', staged):
             result = self.build_request(mod_name='Demo_2', export_check=preflight['export_check'])
         self.assertFalse(result['ok'])
@@ -510,6 +571,7 @@ class Install(unittest.TestCase):
             built = write_iostore(Path(out) / (stem + '_9999999_P'), self.entries)
             return {'ok': True, 'pak': str(built[0])}
 
+        self.enterContext(original_packages('Characters/MI_Chest'))
         with patch.object(routes, 'build_mod', texture.build_mod), patch.object(texture, '_build_mod_staged', staged):
             result = self.build_request(mod_name=name, copy_to_mods=False, export_check=preflight['export_check'])
         self.assertTrue(result['ok'], result)
@@ -565,6 +627,7 @@ class Install(unittest.TestCase):
             built = write_iostore(Path(out) / (stem + '_9999999_P'), self.entries)
             return {'ok': True, 'pak': str(built[0])}
 
+        self.enterContext(original_packages('Characters/MI_Chest'))
         with patch.object(routes, 'build_mod', texture.build_mod), patch.object(texture, '_build_mod_staged', staged):
             result = self.build_request(mod_name=name, copy_to_mods=False, release_kit=True,
                                         export_check=preflight['export_check'])

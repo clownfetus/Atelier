@@ -11,6 +11,22 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class StudioPbrTests(unittest.TestCase):
+    def test_studio_distinguishes_original_hair_split_strands_and_shared_edits(self):
+        result = subprocess.run(['node', 'tests/studio_hair.mjs'], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_hair_fits_use_the_reviewed_colour_layers_and_wait_for_coverage(self):
+        result = subprocess.run(['node', 'tests/hair_fit_materials.mjs'], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_studio_tracks_the_view_and_frames_only_visible_eyes(self):
+        result = subprocess.run(['node', 'tests/studio_portrait.mjs'], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_optional_surface_detail_is_scoped_to_the_display_material_and_source(self):
+        result = subprocess.run(['node', 'tests/studio_surface_detail.mjs'], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_rocket_fur_and_sunshine_tank_use_their_own_surface_inputs(self):
         script = """
             import assert from 'node:assert/strict';

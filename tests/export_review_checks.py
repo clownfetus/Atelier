@@ -4,6 +4,19 @@ from urllib.parse import quote
 from playwright.sync_api import expect
 
 
+def synthetic_dependencies(page, handle=None):
+    """Use only in fixtures that replace Mod tray entries with invented paths."""
+    def answer(route):
+        body = route.request.post_data_json
+        assert set(body) == {'items'} and body['items']
+        assert route.request.headers.get('x-atelier-project')
+        data = dict(ok=True, selected=sorted(body['items']), required=[], dependencies=[], issues=[],
+                    action='allow', outcome='complete', dependency_check='d'*64)
+        if not handle or not handle(route, data):
+            route.fulfill(json=data)
+    page.route('**/api/project/export_dependencies', answer)
+
+
 def run_export_review_checks(page, context, url, report, checks, *, audit_only=False):
     review = context.new_page()
     errors, installs, pending, conflicts, reveals, decisions = [], [], [], [], [], []
@@ -11,6 +24,14 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
     hold_check = {'value': False}
     conflict_response = {'default': False, 'mods': False}
     review.on('pageerror', lambda error: errors.append(str(error)))
+    wait_links, held_links = [], []
+
+    def dependencies(route, data):
+        if wait_links:
+            wait_links.pop()
+            held_links.append((route, data))
+            return True
+    synthetic_dependencies(review, dependencies)
 
     def conflict(route):
         conflicts.append(route.request.headers)
@@ -113,6 +134,8 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         slip = overlay.get_by_role('region', name='Package contents')
         expect(slip).to_be_visible()
         expect(overlay.get_by_role('group', name='Mod composition:', exact=False)).to_be_visible()
+        expect(overlay.locator('#export-review-dependencies')).to_have_attribute('data-outcome', 'complete', timeout=3000)
+        expect(confirm).to_be_enabled()
         if audit_only:
             from scoped_a11y_checks import run_scoped_a11y_audit
             for theme in ('dark', 'light'):
@@ -161,6 +184,48 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         assert not overlay.is_visible()
         assert review.locator('#install-btn').evaluate('el => el === document.activeElement')
         checks.append('Export review lists included/excluded types and paths, keeps credentials private and supports keyboard cancellation')
+
+        wait_links.append(True)
+        review.evaluate('doInstallMod()')
+        expect(confirm).to_be_disabled()
+        wait_for_request(held_links, 'selected dependencies')
+        delayed, before = held_links.pop()
+        assert before['selected'] == sorted(expected_included)
+        assert delayed.request.headers['x-atelier-project'] == quote('Review Ω')
+        review.locator('#export-review-kit').check()
+        destination.select_option('export')
+        wait_links.append(True)
+        review.locator('#export-review-refresh').click()
+        wait_for_request(held_links, 'new dependencies')
+        current, data = held_links.pop()
+        issue = dict(code='missing_texture', owner=expected_included[0], path='Fixture/T_Gone',
+                     reason='A required package is missing.', recovery='Restore the texture and review again.')
+        current.fulfill(json=dict(data, action='block', issues=[issue]))
+        notice = overlay.locator('#export-review-dependencies')
+        expect(notice).to_contain_text('Fixture/T_Gone')
+        expect(notice).to_contain_text(issue['owner'])
+        expect(notice).to_contain_text(issue['recovery'])
+        delayed.fulfill(json=before)
+        review.wait_for_timeout(80)
+        expect(confirm).to_be_disabled()
+        expect(notice).to_contain_text('Fixture/T_Gone')
+        assert review.locator('#export-review-kit').is_checked() and destination.input_value() == 'export'
+        for malformed in (dict(outcome='partial'), dict(dependency_check=''), dict(selected=['Other/Asset']),
+                          dict(hair_edits=[{'owner': 'Other/Asset'}])):
+            wait_links.append(True)
+            review.locator('#export-review-refresh').click()
+            wait_for_request(held_links, 'incomplete dependencies')
+            current, data = held_links.pop()
+            current.fulfill(json=dict(data, **malformed))
+            expect(notice).to_contain_text('Refresh review')
+            expect(confirm).to_be_disabled()
+        review.locator('#export-review-refresh').click()
+        expect(confirm).to_be_enabled()
+        review.locator('#export-review-kit').uncheck()
+        destination.select_option('install')
+        review.keyboard.press('Escape')
+        assert not installs and not conflicts and not errors, errors
+        checks.append('Review checks the exact selection, explains missing links and rejects incomplete or superseded replies')
 
         # Folder search only changes which rows are visible. Package review
         # and dispatch must still use the project-wide inclusion selection.
@@ -245,8 +310,10 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         checks.append('Material/viewport drafts and saves block export; material guards recheck confirmation/dispatch, retaining drafts and editor focus')
 
         review.locator('#install-btn').click()
+        # Finish the initial dependency review before testing the project switch.
+        expect(confirm).to_be_enabled()
         review.evaluate("_activeProjectName = 'Other project'")
-        review.locator('#export-review-confirm').click()
+        confirm.click()
         assert 'changed. Refresh the review' in overlay.inner_text()
         assert not installs and not conflicts
         review.evaluate("_activeProjectName = 'Review Ω'; sidebarData.texture.selected = false; sidebarData.audio.selected = false")
@@ -302,7 +369,7 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         assert conflicts[-1]['x-atelier-project'] == quote('Review Ω', safe='')
         assert request['body'] == {
             'mod_name': 'Review renamed', 'items': ['Characters/Fixture/MI_Body'],
-            'copy_to_mods': True, 'background': True,
+            'copy_to_mods': True, 'background': True, 'dependency_check': 'd'*64,
         }
         pending.pop(0).fulfill(json={'ok': True, 'pak_path': 'D:/Fixture/exported/Review.pak',
                                    'installed_dir': 'D:/Fixture/mods', 'applied': ['mat MI_Body'],
@@ -376,6 +443,64 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         assert review.locator('#export-review-reveal').is_visible()
         assert overlay.evaluate("""el => Number(getComputedStyle(el).zIndex) >
           Number(getComputedStyle(document.getElementById('toast-area')).zIndex)"""), 'A toast can cover the retry controls'
+        # Cancelling a retry returns to an editable review. The earlier receipt
+        # must still track its own attempt if the user opens and retries it.
+        previous = installs[-1]
+        before = len(installs)
+        retry = review.locator('#export-review-retry')
+        # A draft can stop Retry before the destination request even starts.
+        conflict_count = len(conflicts)
+        review.evaluate('seedExportDraft()')
+        retry.click()
+        expect(overlay).to_be_hidden()
+        expect(review.locator('#mat-save')).to_be_focused()
+        assert len(installs) == before and len(conflicts) == conflict_count
+        assert review.evaluate('materialDirtyCount()') == 1
+        review.evaluate('clearExportDraft()')
+        receipt.click()
+        expect(overlay).to_contain_text('Fixture copy denied')
+        conflict_response.update(default=True)
+        retry.click()
+        review.wait_for_selector('#confirm-overwrite-overlay.active')
+        wait_links.append(True)
+        review.locator('#confirm-overwrite-cancel').click()
+        wait_for_request(held_links, 'retry dependencies')
+        expect(confirm).to_be_disabled()
+        assert len(installs) == before
+        route, links = held_links.pop()
+        route.fulfill(json=dict(links, dependency_check='e'*64))
+        expect(confirm).to_be_enabled()
+        review.keyboard.press('Escape')
+        receipt.click()
+        expect(overlay).to_contain_text('Fixture copy denied')
+        conflict_response.update(default=False)
+        retry.click()
+        wait_for_request(pending, 'retry from the prior receipt')
+        tracking = review.evaluate('AtelierExportReview.isBusy()')
+        pending.pop().fulfill(json={'ok': False, 'built': True, 'pak_path': 'D:/Fixture/exported/Review.pak',
+                                    'applied': ['mat MI_Body'], 'error': 'Retry copy denied'})
+        assert len(installs) == before + 1 and installs[-1]['body'] == previous['body']
+        assert tracking, 'Reopened receipt submitted a build without tracking its result'
+        expect(overlay).to_contain_text('Retry copy denied')
+        # Keep both changes only the editable filename. The prior receipt
+        # continues to describe the file that was actually built.
+        conflict_response.update(default=True, suggested_name='Review copy')
+        retry.click()
+        review.locator('#confirm-overwrite-both').click()
+        expect(filename).to_have_value('Review copy')
+        expect(confirm).to_be_enabled()
+        review.keyboard.press('Escape')
+        receipt.click()
+        expect(overlay).to_contain_text('Retry copy denied')
+        expect(overlay.locator('.export-review-meta')).to_contain_text('Review renamed')
+        expect(overlay.locator('.export-review-meta')).not_to_contain_text('Review copy')
+        retry.click()
+        expect(overlay).to_contain_text('changed. Refresh the review')
+        assert len(installs) == before + 1
+        review.evaluate("document.getElementById('mod-name-input').value = 'Review renamed'")
+        conflict_response.pop('suggested_name')
+        checks.append('Cancelling a retry preserves the original filename and tracks the next reviewed attempt')
+
         before = len(installs)
         review.evaluate("_activeProjectName = 'Other project'")
         review.locator('#export-review-retry').click()
@@ -392,9 +517,17 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         review.locator('#export-review-refresh').click()
         review.locator('#export-review-confirm').click()
         review.wait_for_selector('#confirm-overwrite-overlay.active')
+        conflict_count = len(conflicts)
+        wait_links.append(True)
         review.locator('#confirm-overwrite-cancel').click()
-        assert overlay.is_visible()
-        assert review.locator('#export-review-confirm').is_enabled()
+        expect(overlay).to_be_visible()
+        wait_for_request(held_links, 'rechecked dependencies after cancelling overwrite')
+        expect(confirm).to_be_disabled()
+        assert len(installs) == before and len(conflicts) == conflict_count
+        route, links = held_links.pop()
+        route.fulfill(json=links)
+        expect(notice).to_have_attribute('data-outcome', 'complete')
+        expect(confirm).to_be_enabled()
         checks.append('Partial installation exposes built files; retry and overwrite revalidate the original project/settings and cancellation restores review')
 
         hold_check['value'] = True
@@ -528,6 +661,7 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         expect(warning).to_have_count(0)
         expect(primary).to_have_text('Export mod')
         expect(include).to_have_count(0)
+        expect(confirm).to_be_enabled()
         review.keyboard.press('Shift+Tab')
         expect(confirm).to_be_focused()
         expect(filename).to_have_value('Linked fixture')
@@ -539,6 +673,33 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         expect(overlay.locator('.export-review-stage svg')).to_have_count(0)
         overlay.locator('.export-review-modal').screenshot(path=str(report / 'linked-texture-included.png'), animations='disabled')
         assert review.evaluate('Object.values(sidebarData).map(i => i.selected)') == [True, False, True, False]
+        # A stock external donor is a valid dependency even if its edited
+        # colours were left out. An advisory must never tick those edits.
+        wait_links.append(True)
+        review.locator('#export-review-refresh').click()
+        wait_for_request(held_links, 'donor scope')
+        current, data = held_links.pop()
+        owner, colour = 'Characters/Fixture/SK_Body', 'Characters/Fixture/MI_Hair'
+        rows = [dict(owner=owner, donor=colour, path=colour, kind='material', selected=False),
+                dict(owner=owner, donor=colour, path='Characters/Fixture/T_Body', kind='texture', selected=True),
+                dict(owner=owner, donor=colour, path='Characters/Fixture/MI_Parent', kind='unknown', selected=False),
+                dict(owner=owner, donor='Characters/Fixture/MI_Body', path='Characters/Fixture/T_Custom',
+                     kind='texture', selected=True, bundled=True)]
+        current.fulfill(json=dict(data, hair_edits=rows))
+        hair = overlay.locator('#export-review-hair')
+        expect(hair).to_contain_text('Some hair colours could not be checked')
+        expect(hair).to_contain_text('Unticked edits use the installed colours')
+        expect(hair).to_contain_text('donor costume')
+        hair.locator('summary').click()
+        expect(hair).to_contain_text('Included with material')
+        expect(hair).to_contain_text('Characters/Fixture/T_Custom')
+        expect(hair).to_contain_text('Characters/Fixture/MI_Parent')
+        expect(hair).to_contain_text(colour)
+        expect(confirm).to_be_enabled()
+        assert review.evaluate('Object.values(sidebarData).map(i => i.selected)') == [True, False, True, False]
+        expect(filename).to_have_value('Linked fixture')
+        assert destination.input_value() == 'export'
+        checks.append('Review mod shows shared, included, omitted and unverified hair edits without changing selection.')
         conflict_response.update(default=False, mods=False)
         confirm.click()
         wait_for_request(pending, 'linked texture export')
@@ -638,6 +799,7 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
 
 def run_linked_texture_feedback_checks(context, url, report, checks):
     tab = context.new_page()
+    synthetic_dependencies(tab)
     errors, held = [], []
     tab.on('pageerror', lambda error: errors.append(str(error)))
     tab.route('**/api/skin_swapper/status*', lambda route: held.append(route))

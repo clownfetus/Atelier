@@ -177,19 +177,21 @@ On Linux: `.venv/bin/python scripts/build.py --platform linux` (see [LINUX.md](L
 
 ### Agent skills and SDK stdio
 
-The [Checks workflow](../.github/workflows/checks.yml) runs these two scripts in
+The [Checks workflow](../.github/workflows/checks.yml) runs these checks in
 **Agent skills and SDK stdio** on Windows. The job checks out and logs the exact PR
 head SHA (or the push SHA on `main`). Install the optional MCP SDK in your source
 venv to repeat the protocol fixture locally.
 
 ```text
 python tests/atelier_agent_skills.py
-python -m pip install -r requirements-mcp.txt
+python tests/atelier_skill_pack.py
+python -m pip install -r requirements.txt -r requirements-mcp.txt
 python tests/mcp_texture_smoke.py --report-dir mcp-sdk-report
 ```
 
 Choose a fresh report path on repeat runs. The first script verifies local links,
-the three skill packages and the tool names in the workflow map. The SDK script
+the three skill packages and the tool names in the workflow map. The second
+round-trips both the combined archive and the standalone skill packs. The SDK script
 starts a local stdio process over an isolated protocol fixture and records the
 result and stderr in the `mcp-sdk-report` artifact. Use the actual run and attempt
 when recording [Agent skill maintenance](../.agents/skills/atelier-release-verification/references/release-gates.md#agent-skill-maintenance).
@@ -203,6 +205,30 @@ gh run view <run-id> --repo clownfetus/Atelier --json jobs
 Use the [native fixture runner](ATELIER_MCP.md#proof-and-limits) for cooked package
 readback and the [local setup](ATELIER_MCP.md#set-up-an-isolated-instance) for a
 Codex client test. Record those results with their platform, client and source SHA.
+
+### Verified material links
+
+`atelier/asset_evidence.py` caches compact installed facts under the configured
+data directory. The project overlay and short-lived reviews stay separate.
+`atelier/handlers/material_pairing.py` checks the installed actors, section use,
+direct package users and exact shader inputs. It supplies the editor, paired
+save and **Review mod**. A matching basename grants no write access.
+
+Use [the resolver fixtures](../tests/test_material_pairing.py) for ambiguous
+slots, changed inputs, independent edits and expiry. Check [publication
+failures and later project changes](../tests/test_asset_final_review.py).
+The two material files are published together. Intensity metadata is a
+separate step. Keep its warnings and check what was saved before retrying.
+
+With isolated game data and a fresh report directory outside the checkout,
+run `python tests/native_material_pairing.py --report-dir <new-report>`.
+[The section check](../tests/asset_surface_real_checks.py) uses the source
+automation server with a separate empty `Pilot-...` project. See the
+[runner map](ATELIER_AGENT_WORKFLOW.md) for its flags. Stop that server
+before reusing its data for native checks. Use a fresh application cache
+per cold trial of [the installed benchmark](../tests/benchmark_asset_installed.py).
+Record warm timings and process starts separately. A read-only native inspection
+or a browser fixture cannot establish in-game parity.
 
 ### Blender export and Live Bridge
 

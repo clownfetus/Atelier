@@ -12,7 +12,7 @@ def register(app, get_import_root, list_project_rels_fn):
         try:
             root = get_import_root()
             items = list_project_rels_fn(root)
-            return json.dumps(patch_radar.scan_project(root, items))
+            return json.dumps(patch_radar.scan_project(root, items, quiet=request.query.get('quiet') == '1'))
         except Exception as exc:
             response.status = 500
             return json.dumps({'ok': False, 'error': str(exc)})

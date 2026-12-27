@@ -309,7 +309,10 @@ class ReviewWorkflows(unittest.TestCase):
         page.route('**/api/texture_png?*', lambda r: r.fulfill(body=png(),content_type='image/png'))
         page.route('**/api/assembly_thumbnail?*', lambda r: r.fulfill(body=png(),content_type='image/png'))
         page.wait_for_function('_captureExportReview().included.length === 1')
-        with patch('atelier.handlers.costume_textures.find', side_effect=[form(),form(ALT, True, slotIndex=0)]):
+        issue = dict(code='mesh_layout', path='Weapons/SK_Other_Lobby', reason='Unknown weapon links.',
+                     recovery='Review the weapon in Model Studio.')
+        second = dict(form(ALT, True, slotIndex=0), partial=True, issues=[issue])
+        with patch('atelier.handlers.costume_textures.find', side_effect=[form(), second]):
             # A watcher refresh can overlap opening Review mod. Hold the real
             # response until coverage has read the bindings for both forms.
             page.evaluate("""async () => {
@@ -338,13 +341,30 @@ class ReviewWorkflows(unittest.TestCase):
             grid = page.get_by_role('table',name='Costume coverage')
             expect(grid).to_contain_text('Separate')
             expect(grid).to_contain_text('Untouched')
+            why = page.locator('#export-review-coverage .coverage-issues')
+            why.locator('summary').click()
+            expect(why).to_contain_text('Lobby')
+            expect(why).to_contain_text(issue['path'])
+            expect(why).to_contain_text(issue['recovery'])
+            why.locator('summary').click()
             grid.scroll_into_view_if_needed()
             self.save_proof(page, 'coverage-table')
             grid.get_by_role('button',name='Open Lobby',exact=False).click()
+            # Torso and two arms share the exact cooked slot. It takes a new hit to choose one.
+            choices = page.locator('#assembly-sections')
+            expect(choices).to_contain_text('Choose a section')
+            expect(choices.locator('.assembly-section')).to_have_count(3)
+            self.assertFalse(page.evaluate('window.__assembly.state().selected'))
+            self.save_proof(page, 'coverage-choose')
+            arm = choices.locator('.assembly-section').nth(2)
+            expect(arm).to_have_attribute('title', re.compile('Arm fixture 1'))
+            section = arm.get_attribute('data-section')
+            arm.press('Enter')
             page.wait_for_function('key => window.__assembly.state().selected === key',
                                    arg=BODY+'_Lobby::0', timeout=15000)
             state = page.evaluate('window.__assembly.state()')
             self.assertEqual((state['mesh'], state['form']), (BODY+'_Lobby', '1'))
+            expect(choices.locator('[aria-pressed=true]')).to_have_attribute('data-section', section)
             expect(page.locator('.assembly-texture-path')).to_have_text(ALT)
             self.save_proof(page, 'coverage-open')
             self.assertEqual([item['game_rel'] for item in routes.all_imported()], [TEX])

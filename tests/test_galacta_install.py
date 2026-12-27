@@ -60,3 +60,7 @@ class GalactaInstall(unittest.TestCase):
     def test_no_game_does_not_claim_it_checked_galacta(self):
         (self.paks / "pakchunkGame.utoc").unlink()
         self.assertEqual(self.problems(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

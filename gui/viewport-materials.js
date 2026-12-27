@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { flowRibbonPreview } from './viewport-ribbon.js';
 
+// Keep the iris coverage mask, colour atlas and interactive edits at one resolution.
+export const eyePreviewSize = 1024;
+
 const aliases = {
   basecolor:['basecolor','base','diffuse','albedo','basecolormap','basecolortexture','diffusemap'],
   emissive:['emissive','emissivemap','emission','emissivetexture','emissivecolor'],
@@ -576,7 +579,36 @@ function crystalEffectTint(info) {
   return costume === '1017002' && !lobby ? [.25, .03027, .00125] : [0, .98606, 1];
 }
 
+// In this masked crystal layout the high dynamic range BaseColor belongs
+// to the effect. Use the declared paint for the solid preview. Original
+// has raw parameters, while Edited may also include a custom texture URL.
+function maskedCrystalPaint(info) {
+  const surface = info.surface;
+  if (!surface || info.preview_game_rel || info.mapping_error || info.material_error || info.material_warning ||
+      (surface.shader_master || surface.parent) !== 'M_Common_Crystal' ||
+      (surface.shader_master ? surface.shader_master_path : surface.parent_path) !== 'Characters/Common/Materials/M_Common_Crystal' ||
+      surface.blend_mode !== 'BLEND_Masked' || surface.preview_omitted) return null;
+  const textures = info.textures || {}, path = textures.DiffuseTex;
+  if (!path || !textures.BaseTex || !textures.DiaColorTex || !textures.RimLine ||
+      Object.keys(textures).some(key => key !== 'DiffuseTex' && (textures[key] === path ||
+        canonical(key) === 'diffusetex' || aliases.basecolor.includes(canonical(key)))) ||
+      (info.texture_roles?.basecolor && info.texture_roles.basecolor !== path) ||
+      info.inherited_textures?.DiffuseTex) return null;
+  if (info.texture_sources) {
+    const matches = info.texture_sources.filter(row => canonical(row.slot) === 'diffusetex');
+    if (matches.length !== 1 || matches[0].slot !== 'DiffuseTex' || matches[0].inferred ||
+        matches[0].preview_role !== 'basecolor' || (matches[0].texture_class && matches[0].texture_class !== 'Texture2D')) return null;
+  }
+  if (info.texture_classes?.DiffuseTex && info.texture_classes.DiffuseTex !== 'Texture2D') return null;
+  const fields = (info.colors || []).filter(field => ['basecolor','basetint'].includes(canonical(field.name)));
+  if (fields.length !== 1 || fields[0].name !== 'BaseColor') return null;
+  const tint = fields[0].rgba;
+  return tint?.length === 4 && tint.every((v,i) => v === (i === 3 ? 0 : 200)) ? path : null;
+}
+
 export function paintedCrystalDiffuse(info) {
+  const paint = maskedCrystalPaint(info);
+  if (paint) return paint;
   const rubyRadiance = /^Characters\/1059\/1059002\/Materials\/(?:Lobby\/)?MI_1059002_Equip_(?:09|10)$/i.test(info.game_rel) &&
     /^m_common_crystal$/i.test(info.surface?.shader_master || info.surface?.parent || '');
   if (!rubyRadiance && !mantisChronalCrystal(info) && !squirrelChronalCrystal(info) && !phoenixPaintedCrystal(info) &&
@@ -593,7 +625,68 @@ const squirrelTailColours = {
   '1032306': {slots: /Equip_0[56]/i, gain: [1.22, 1.12, 1.16]},
 };
 
+export function pickBaseIdx(colors, explicitOnly = false) {
+  if (!colors || !colors.length) return -1;
+  const score = n => {
+    n = (n || '').toLowerCase();
+    // Effects and back-face inputs can be labelled as tints but do not colour the whole surface.
+    if (/emissive|glow|spec|rim|fresnel|subsurf|sss|ambient|shadow|cube[ _-]?map|reflection|_ao\b/.test(n)
+        || /(?:^|[ _-])halo(?:[ _-]|colou?r|tint|$)/.test(n)
+        || /^v?fx[ _-]|^back[ _-]?base[ _-]?(?:color|tint)$/.test(n)) return -10;
+    // A global tint takes precedence over colours for a named material effect,
+    // e.g. Venom's VenousGrowthBaseColor must not replace its white BaseTint.
+    if (/^(?:base[ _-]?(?:color|tint)|albedo|diffuse)(?:[ _-]?color)?$/.test(n)) return 8;
+    if (explicitOnly) return -10;
+    if (/base.?color|albedo|diffuse/.test(n)) return 6;
+    if (/main.?color|body.?color|skin.?color/.test(n)) return 5;
+    if (/^color$|_color\b|tint/.test(n)) return 4;
+    if (/color/.test(n)) return 2;
+    return 0;
+  };
+  let bi = 0, bs = score(colors[0].name);
+  for (let i = 1; i < colors.length; i++) { const s = score(colors[i].name); if (s > bs) { bs = s; bi = i; } }
+  return bs >= 4 ? bi : -1;   // only tint from a genuine base/tint/color param; else leave the map/grey
+}
+
+export function previewBaseIdx(info, colors = info.colors) {
+  const master = info.surface?.shader_master || info.surface?.parent || '';
+  if (/^M_1027301_Gem$/i.test(master)) return (colors || []).findIndex(row => /^Gra_DownColor$/i.test(row.name));
+  // Base_Color belongs to the Torch's heat layer. BaseTint controls the paint.
+  const chronalHair = /^M_1017001_(?:Hair|Translucent)$/i.test(master) &&
+    /^Characters\/1017\/(101700[245])\/Materials\/MI_\1_Hair_0[12]$/i.test(info.game_rel);
+  if (usesTorchHeat(master, info.game_rel) || chronalHair) return (colors || []).findIndex(row => /^BaseTint$/i.test(row.name));
+  // Iron Fist's stars and Reed's defence colour belong to their ability effects.
+  if (/^M_(?:1052_(?:Body|Cape)|1040001_Body)$/i.test(master)) return pickBaseIdx(colors, true);
+  const cosmic = cosmicSurface(info);
+  if (cosmic && cosmic.baseParam !== 'bgtex') return (colors || []).findIndex(row => /^color[_ ]*overlay$/i.test(row.name));
+  // Hellfire Protocol's painted crystal and skin already have the standing
+  // palette. Its purple BaseColor_High is part of the crystal effect.
+  const paintedHellfire = /^Characters\/1053\/1053300\/Materials\/(?:Lobby\/)?MI_1053300_(?:Body|Equip)_01$/i.test(info.game_rel);
+  return pickBaseIdx(colors, paintedHellfire);
+}
+
+export function dyeTextureUrl(info, source, stamp = info.dye_ver || '0') {
+  return '/api/dye_texture?game_rel=' + encodeURIComponent(source) + '&v=' + encodeURIComponent(stamp)
+    + (info.dye_off ? '&dye_off=1' : '');
+}
+
+export function previewTextureUrl(info, role, path, param) {
+  const url = info.texture_roles?.[role] === path && info.texture_urls?.[role];
+  if (url || !info.texture_sources?.length) return url || undefined;
+  const cosmic = cosmicSurface(info);
+  param ||= role === 'basecolor' && (translucentPreview(info)?.crystalMask || paintedCrystalDiffuse(info)) ? 'diffusetex'
+    : role === 'basecolor' && path === cosmic?.base ? cosmic?.baseParam
+    : role === 'emissive' && path === cosmic?.galaxy ? 'xktex2' : null;
+  return param ? info.texture_sources.find(source => source.custom
+    && source.slot.toLowerCase().replace(/[^a-z0-9]/g, '') === param)?.url : undefined;
+}
+
 export function previewPaintTint(info, rgba) {
+  if (maskedCrystalPaint(info)) {
+    // A live edit supplies RGB and an original read can supply RGBA. Keep
+    // every other value, including an artist's deliberate black.
+    return (rgba?.length === 3 || rgba?.length === 4) && rgba.every((v,i) => v === (i === 3 ? 0 : 200)) ? null : rgba;
+  }
   // Use the painted palettes as-is. The tint belongs to the refraction graph.
   if (namorChronalCrystal.test(info.game_rel) ||
       ((mantisChronalCrystal(info) || squirrelChronalCrystal(info) || phoenixPaintedCrystal(info) || whiteFoxCrystalPaint(info)) &&
@@ -623,17 +716,29 @@ export function previewPaintTint(info, rgba) {
   return rgba && (!paintedCrystalDiffuse(info) || rgba.slice(0, 3).some(channel => channel > 0)) ? rgba : null;
 }
 
+export const ringMaster = info => (info.surface?.shader_master_path || info.surface?.parent_path)
+  === 'Characters/1046/1046CommonMaterial/302/M_1046302_Body';
+
 function warlockRing(info, edits) {
-  const shader = info.surface?.shader_master_path || info.surface?.parent_path;
-  if (shader?.toLowerCase() !== 'characters/1046/1046commonmaterial/302/m_1046302_body') return null;
+  if (!ringMaster(info)) return null;
   const colour = name => {
-    const field = info.colors?.find(row => canonical(row.name) === name);
-    return edits?.[field?.name] || surfaceColour(info, name);
+    for (const rows of [info.colors, info.inherited_colors]) {
+      const fields = rows?.filter(row => canonical(row.name) === name);
+      if (!fields?.length) continue;
+      if (fields.length !== 1) return null;
+      const field = fields[0];
+      const rgba = rows === info.colors && edits?.[field.name] || field.rgba;
+      return Array.isArray(rgba) && rgba.length === 4 && rgba.every(Number.isFinite) ? rgba : null;
+    }
+    return null;
   };
   const placement = colour('blackholeos');
   const {GalaxyMask: mask, BaseTexture1: trail} = info.textures || {};
   const dark = colour('blackholecolor'), blue = colour('step2color'), cyan = colour('step3color');
-  if (!placement || !(placement[3] > 0) || !mask || !trail || !dark || !blue || !cyan) return null;
+  const keys = Object.keys(info.textures || {}).map(canonical);
+  if (!placement || !(placement[3] > 0) || !dark || !blue || !cyan ||
+      ![mask, trail].every(path => typeof path === 'string' && path.trim()) ||
+      ['galaxymask', 'basetexture1'].some(key => keys.filter(name => name === key).length !== 1)) return null;
   const motion = colour('uvspeedoffsetbase01');
   return {
     kind: 'warlockRing',
@@ -644,6 +749,16 @@ function warlockRing(info, edits) {
       atelierWarlockRing: [placement[3], motion?.[0] ?? 0, surfaceScalar(info, 'base01strength') ?? 1],
     },
   };
+}
+
+export function ringPreviewNote(info, material, edits) {
+  if (!ringMaster(info)) return '';
+  if (!info.textures?.BaseTexture1) return 'This section has no BaseTexture1 trail. The ring is omitted.';
+  if (!info.textures?.GalaxyMask) return 'This section has no GalaxyMask. The ring is omitted.';
+  if (!warlockRing(info, edits)) return 'The ring needs a positive BlackHole_OS W and unambiguous colour inputs.';
+  if (!material?.translucentMaps?.warlockMask) return 'The ring mask did not load. Reload the model to try again.';
+  if (!material?.translucentMaps?.warlockTrail) return 'The ring trail did not load. Reload the model to try again.';
+  return 'The ring uses the material’s mask and trail. Lighting and motion are approximate.';
 }
 
 function yggrootRunePreview(info) {
@@ -948,6 +1063,15 @@ export function characterSurfaceDetails(info, roles = textureRoles(info)) {
   return {};
 }
 
+export function previewMetalness(info) {
+  const metallic = surfaceScalar(info, 'metallic') ?? surfaceScalar(info, 'metailic') ?? 1;
+  return THREE.MathUtils.clamp(metallic, 0, 1);
+}
+
+export function previewNormalStrength(info) {
+  return Math.max(0, surfaceScalar(info, 'normalintensity') ?? 1);
+}
+
 export function applyPreviewOrm(material, texture, info) {
   if (!material.aoMap?.userData.hairDetail) material.aoMap = texture;
   if (rocketTailOrm.test(characterSurfaceDetails(info).orm || '')) {
@@ -959,8 +1083,7 @@ export function applyPreviewOrm(material, texture, info) {
   }
   material.roughnessMap = material.metalnessMap = texture;
   material.roughness = 1;
-  const metallic = surfaceScalar(info, 'metallic') ?? surfaceScalar(info, 'metailic') ?? 1;
-  material.metalness = THREE.MathUtils.clamp(metallic, 0, 1);
+  material.metalness = previewMetalness(info);
 }
 
 export function discardParallelTangents(geometry) {
@@ -1098,8 +1221,13 @@ export function textureRoles(info) {
   const entries = Object.entries(info.textures || {});
   const master = info.surface?.shader_master || info.surface?.parent || '';
   const hair = usesHairMaster(info);
+  // Original carries raw parameters, so keep the same order as the named
+  // roles supplied for Edited, including a hair DiffuseTex before its parent.
+  const hairDiffuse = (hair || isHairSlot(info)) &&
+    entries.filter(([name,path]) => path && canonical(name) === 'diffusetex').length === 1;
   for (const [name,path] of entries) {
     const canon = canonical(name);
+    if (hairDiffuse && canon === 'diffusetex' && !roles.basecolor) roles.basecolor = path;
     for (const [role,names] of Object.entries(aliases)) if (!roles[role] && names.includes(canon)) roles[role]=path;
   }
   if (usesTransCrystal(info)) {
@@ -1134,18 +1262,57 @@ export function hairTextureRoles(info, roles) {
   return {normal: (roles || textureRoles(info)).normal, ao: shadow};
 }
 
-export function hairShadowSources(materials) {
+export function stockHairMaterial(path) {
+  return typeof path === 'string' && /^Characters\/\d{4}\/\d{7}\/Materials\/(?:\w+\/)*MI_\w+$/.test(path) &&
+    isHairSlot({game_rel:path});
+}
+
+export function retainedHairCard(info) {
+  return !info.hair_swap && stockHairMaterial(info.game_rel) && isHairSlot(info) &&
+    !/(?:^|_)(?:rim|trim|outline)(?:_|$)/i.test(info.slot_name) &&
+    !info.hidden && !info.preview_hidden && !info.material_error && !info.material_warning && !info.preview_omitted &&
+    !info.mapping_error && !info.material_set_override && !info.preview_game_rel &&
+    !info.surface?.preview_omitted && /translucent/i.test(info.surface?.blend_mode) &&
+    (!info.texture_sources || Array.isArray(info.texture_sources) && !info.texture_sources.some(row => row?.custom)) &&
+    !info.dyeable && !info.textures?.DyeingTexture &&
+    !hairTextureRoles(info).ao;
+}
+
+export function hairShadowSources(materials, bindings = materials) {
   const sources = new Map(), pairs = new Map(), pending = [];
-  for (const [name, info] of Object.entries(materials)) {
+  const rows = Object.entries(materials);
+  // Original re-reads material parameters. Keep the evidence only while
+  // both the cut and the retained card still have these exact bindings.
+  const sameSlot = (row, other) => other && row.mesh_game_rel === other.mesh_game_rel &&
+    row.slot_index === other.slot_index && row.slot_name === other.slot_name;
+  const matches = name => sameSlot(materials[name], bindings[name]) && materials[name].game_rel === bindings[name].game_rel;
+  for (const [name, info] of Object.entries(bindings)) {
+    const cut = info.hair_stock_companion;
+    if (cut && info.hair_swap && info.hair_part === 'cut' && !info.hair_added && materials[name]?.hair_swap &&
+        matches(name) && sameSlot(info, cut) && cut.game_rel === info.hair_stock_game_rel) rows.push([null, cut]);
+  }
+  for (const [name, info] of rows) {
     const roles = textureRoles(info);
     const path = hairTextureRoles(info, roles).ao;
     const urls = info.texture_urls;
     const colour = urls?.basecolor || roles.basecolor;
     const opacity = urls?.opacity || roles.opacity;
-    const key = colour && opacity && JSON.stringify([info.mesh_game_rel, colour, opacity]);
+    // Donor and retained face slots can point into the same atlas. A dye
+    // composite is also distinct from its uncoloured input.
+    const key = info.mesh_game_rel && colour && opacity && !info.dyeable && !info.textures?.DyeingTexture &&
+      JSON.stringify([info.mesh_game_rel, Boolean(info.hair_swap), colour, opacity]);
     if (path) {
-      const source = {path, url: urls?.ao, version: info.tex_ver?.[path]};
-      sources.set(name, source);
+      const inputs = Object.keys(info.textures || {}).filter(slot => canonical(slot) === 'shadowcoloruv1');
+      if (inputs.length !== 1) continue;
+      const explicit = info.texture_sources?.find(row => row.slot === inputs[0]);
+      const url = explicit ? (explicit.custom ? explicit.url : undefined)
+        : !info.texture_roles?.ao || info.texture_roles.ao === path ? urls?.ao : undefined;
+      if (explicit?.custom && !url) continue;
+      const source = {path, url, version: info.tex_ver?.[path]};
+      if (name === null) {
+        source.stockOnly = true;
+        source.url = '/api/texture_png?game_rel=' + encodeURIComponent(path) + '&original=1&max_dim=1024';
+      } else sources.set(name, source);
       if (key && /masked/i.test(info.surface?.blend_mode || '')) {
         const previous = pairs.get(key);
         if (!pairs.has(key)) pairs.set(key, source);
@@ -1159,6 +1326,7 @@ export function hairShadowSources(materials) {
   // A hair section with its own shadow input always keeps it.
   for (const [name, key] of pending) {
     const source = pairs.get(key);
+    if (source?.stockOnly && !(matches(name) && retainedHairCard(materials[name]))) continue;
     if (source) sources.set(name, source);
   }
   return sources;
@@ -1334,8 +1502,7 @@ export function applySurface(material, info) {
   material.side=surface.two_sided ? THREE.DoubleSide : THREE.FrontSide;
   material.blending=/additive/i.test(surface.blend_mode || '') ? THREE.AdditiveBlending : THREE.NormalBlending;
   if (details.normal) {
-    const strength = surfaceScalar(info, 'normalintensity');
-    const scale = Number.isFinite(strength) ? Math.max(0, strength) : 1;
+    const scale = previewNormalStrength(info);
     material.normalScale.set(scale, -scale); // DirectX green channel convention
   }
   material.needsUpdate=true;

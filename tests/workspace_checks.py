@@ -92,6 +92,7 @@ def _workspace_theme(page, theme):
 
 
 def run_workspace_checks(context, url, report, checks):
+    from export_review_checks import synthetic_dependencies
     page = context.new_page()
     errors, texture_reads = [], []
     page.on('pageerror', lambda error: errors.append(str(error)))
@@ -147,6 +148,7 @@ def run_workspace_checks(context, url, report, checks):
         route.fulfill(json={'ok': True, 'deleted': 1})
     page.route('**/api/material_save', save)
     page.route('**/api/imported', lambda route: route.fulfill(json=imported))
+    synthetic_dependencies(page)
     page.route('**/api/material_changes?*', lambda route: route.fulfill(json={'ok': True, 'changes': [
         {'name': 'BaseTint', 'before': '#9999e6', 'after': '#9644cc'}, {'name': 'Trim', 'before': None, 'after': '#ffffff'}]}))
     page.route('**/api/delete_imported', delete)
@@ -158,7 +160,8 @@ def run_workspace_checks(context, url, report, checks):
         'ok': True, 'recipe': {k: recolour_saves[-1][k] for k in ('colour', 'mode', 'strength', 'curve')} if recolour_saves else None,
         'edited': bool(recolour_saves), 'hand_edited': False, 'hdr': False, 'token': 'tok-tex'}))
     page.route('**/api/texture_recolour/detect', lambda route: route.fulfill(json={'ok':True, 'colours':['#2050FF','#dd2211']}))
-    page.route('**/api/texture_recolour/preview', lambda route: route.fulfill(body=blue.getvalue(), content_type='image/png'))
+    page.route('**/api/texture_recolour/preview', lambda route: route.fulfill(
+        body=blue.getvalue(), content_type='image/png', headers={'X-Atelier-Recolour': 'a'*64}))
     def recolour_save(route):
         if reject_recolour:
             route.fulfill(json={'ok': False, 'error': 'The fixture could not save the recolour.'})
@@ -490,6 +493,7 @@ def run_workspace_checks(context, url, report, checks):
         assert parse_qs(urlparse(conflict_request.value.url).query)['mod_name'] == ['Magik Midnight']
         assert export_request.value.post_data_json['mod_name'] == 'Magik Midnight'
         assert export_request.value.post_data_json['items'] == [body_edit['game_rel']]
+        assert export_request.value.post_data_json['dependency_check'] == 'd'*64
         checks.append('At 1024×768 the filename edited in Workspace review reaches both conflict checks and the build')
         overlay = page.locator('#export-review-overlay')
         overlay.get_by_role('button', name='Hide', exact=True).click()
@@ -586,6 +590,7 @@ def run_workspace_checks(context, url, report, checks):
         reject_recolour = True
         apply_recolour.focus()
         page.keyboard.press('Enter')
+        page.get_by_role('button', name='Apply everywhere').click()
         footer = page.locator('#viewport-recolour-footer')
         expect(page.locator('#viewport-unsaved')).to_be_in_viewport(ratio=1)
         expect(page.locator('#viewport-unsaved')).to_have_text('Not saved')
@@ -603,9 +608,10 @@ def run_workspace_checks(context, url, report, checks):
         page.screenshot(path=str(report / 'recolour-failed-1024.png'), animations='disabled')
         reject_recolour = False
         page.keyboard.press('Control+s')
+        page.get_by_role('button', name='Apply everywhere').click()
         page.wait_for_selector(f'.workspace-slot[data-game-rel="{texture_rel}"]')
         assert recolour_saves[-1] == {'game_rel': texture_rel, 'colour': '#2050FF', 'mode': 'hue', 'strength': .64,
-                                      'curve': lighter, 'replace': False}
+                                      'curve': lighter, 'replace': False, 'review': 'a'*64}
         assert not page.evaluate('__workspace.recolouring()')
         expect(footer.get_by_role('status')).to_have_text('Applied to project')
         expect(cause).to_be_empty()

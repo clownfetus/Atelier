@@ -127,3 +127,7 @@ class ApprovedMotionTest(unittest.TestCase):
         self.assertEqual(result['modalDur'], 280, result)
         self.assertEqual(result['qDur'], 280, result)
         self.assertTrue(result['qHasScale'], result)
+
+
+if __name__ == "__main__":
+    unittest.main()

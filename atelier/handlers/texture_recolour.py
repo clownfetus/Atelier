@@ -6,7 +6,7 @@ is an ordinary edited PNG in the project: it ships, compares and restores like a
 
 Every bake starts from the game's original texture, never from the project's edited copy, so
 adjusting a recolour replaces it instead of stacking on top of the last one. The recipe is kept in
-project.json with the PNG's stamp; a PNG that no longer matches its recipe was changed some other
+project.json with the PNG's digest. A PNG that no longer matches its recipe was changed some other
 way (painted, replaced) and is not overwritten without the caller saying so.
 
 Blend formulas follow the W3C Compositing and Blending spec, in sRGB, as image editors apply them.
@@ -15,6 +15,7 @@ cubic (Fritsch-Carlson) so it never overshoots between points; gui/viewport-reco
 with the same maths.
 """
 import hashlib
+import io
 import json
 import math
 import os
@@ -352,11 +353,18 @@ def detect_colours(image_or_path, limit=4):
 
 
 def preview(source_png, spec, cache_dir, size=PREVIEW_SIZE, *, source_revision=None):
-    """Path of a reduced-size preview, cached by source stamp and recipe."""
+    """Path of a reduced-size preview, cached by source contents and recipe."""
+    return reviewed_preview(source_png, spec, cache_dir, size, source_revision=source_revision)[0]
+
+
+def reviewed_preview(source_png, spec, cache_dir, size=PREVIEW_SIZE, *, source_revision=None):
+    """Return the preview path and digest of the exact source bytes shown."""
     from PIL import Image
-    st = os.stat(source_png)
+    with open(source_png, "rb") as stream:
+        data = stream.read()
+    digest = hashlib.sha256(data).hexdigest()
     spec_key = json.dumps(spec, sort_keys=True, separators=(",", ":"))
-    identity = (os.path.realpath(source_png), st.st_mtime_ns, st.st_size, size, spec_key)
+    identity = (os.path.realpath(source_png), digest, size, spec_key)
     if source_revision is not None:
         identity += (source_revision,)
     key = hashlib.sha256(repr(identity).encode()).hexdigest()
@@ -364,7 +372,7 @@ def preview(source_png, spec, cache_dir, size=PREVIEW_SIZE, *, source_revision=N
     target = os.path.join(cache_dir, key + ".png")
     if not os.path.isfile(target):
         import tempfile
-        with Image.open(source_png) as source:
+        with Image.open(io.BytesIO(data)) as source:
             source.thumbnail((size, size), Image.Resampling.LANCZOS)
             result = bake(source, spec)
         fd, temporary = tempfile.mkstemp(prefix=".recolour-", suffix=".png", dir=cache_dir)
@@ -377,7 +385,7 @@ def preview(source_png, spec, cache_dir, size=PREVIEW_SIZE, *, source_revision=N
                 try: os.remove(temporary)
                 except OSError: pass
         _trim(cache_dir, keep=target)
-    return target
+    return target, digest
 
 
 def _trim(cache_dir, keep, limit=24):
@@ -397,11 +405,31 @@ def stamp(path):
 
 
 def is_current(path, recipe):
-    """Batch publication gives the final file a new timestamp. Match those bakes by content."""
+    """Read old stamp-only recipes as well as direct and batch bakes identified by content."""
     if recipe.get('sha256'):
         with open(path, 'rb') as stream:
             return hashlib.file_digest(stream, 'sha256').hexdigest() == recipe['sha256']
     return recipe.get('stamp') == stamp(path)
+
+
+def matches_bake(source_bytes, target, digest, saved):
+    """A legacy stamp alone cannot authorise replacement. Recreate that bake only on save."""
+    from PIL import Image
+    if not saved:
+        return False
+    if 'sha256' in saved:
+        return saved['sha256'] == digest
+    if saved.get('stamp') != stamp(target):
+        return False
+    try:
+        spec = recipe(saved.get('colour'), saved.get('mode'), saved.get('strength'),
+                      saved.get('curve'), saved.get('regions'))
+    except ValueError:
+        return False
+    encoded = io.BytesIO()
+    with Image.open(io.BytesIO(source_bytes)) as source:
+        bake(source, spec).save(encoded, 'PNG')
+    return hashlib.sha256(encoded.getbuffer()).hexdigest() == digest
 
 
 def save(source_png, target_png, spec, *, before_replace=None):

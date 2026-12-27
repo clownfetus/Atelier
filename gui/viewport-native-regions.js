@@ -28,7 +28,7 @@ export function createNativeRegions(api) {
     if (scope !== api.scope()) {
       clear(); cache.clear(); scope = api.scope();
     }
-    if (!owns(info) || !api.sourceReady(name, info)) { clear(); return; }
+    if (!owns(info) || info.dye_off || !api.sourceReady(name, info)) { clear(); return; }
     const key = nativeKey(info);
     if (job?.key === key && job.name === name) { job.warm = job.warm && warm; return; }
     clear();
@@ -53,7 +53,7 @@ export function createNativeRegions(api) {
   function section(name, info, colourField) {
     if (!owns(info)) return null;
     const key = nativeKey(info);
-    const cached = scope === api.scope() ? cache.get(key) : undefined;
+    const cached = !info.dye_off && scope === api.scope() ? cache.get(key) : undefined;
     const value = cached === undefined ? undefined : nativeRegionRows(info, cached);
     const node = document.createElement('section'); node.className = 'vp-recolour vp-native-colour-regions';
     node.setAttribute('aria-label', 'Colour regions');
@@ -61,7 +61,9 @@ export function createNativeRegions(api) {
     const title = document.createElement('h4'); title.textContent = 'Colour regions'; heading.append(title);
     node.append(heading, addColourRegionHelp(heading, 'native'));
     const summary = document.createElement('p'); summary.className = 'vp-inspector-hint';
-    if (value === undefined) {
+    if (info.dye_off) {
+      summary.textContent = 'Dyeing is off. Turn it back on in the full material editor to see region colours.';
+    } else if (value === undefined) {
       summary.textContent = api.sourceReady(name, info) ? 'Reading the native Colour ID map.' : 'Waiting for the native Colour ID preview.';
     } else if (!value) {
       summary.textContent = 'The Colour ID map could not be verified. Shader colours are available below.';

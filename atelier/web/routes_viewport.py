@@ -187,6 +187,8 @@ def register(app, R):
             from atelier.handlers.material_preview import standing_body_surface
             from atelier.handlers.meshstudio import material_bindings
             from atelier.handlers.texture import prefetch_exact
+            from atelier import asset_evidence
+            stock = asset_evidence.draft_revision()
             bindings = list(material_bindings(skin_id, body['meshes']))
             from atelier.handlers.hair_swap import preview_bindings
             preview_bindings(bindings)
@@ -203,7 +205,8 @@ def register(app, R):
             def read(gr):
                 try:
                     R.jobs.checkpoint()
-                    return _viewport_material_payload(gr, R.read_material(gr, cache_only=True))
+                    from atelier.web import material_edits
+                    return _viewport_material_payload(gr, material_edits.read(gr, R.read_material, stock=stock))
                 except R.jobs.Cancelled:
                     raise
                 except Exception as exc:
@@ -214,6 +217,8 @@ def register(app, R):
             with ThreadPoolExecutor(max_workers=min(4, max(1, len(paths)))) as pool:
                 pending = {gr: pool.submit(copy_context().run, read, gr) for gr in paths}
                 materials = {gr: future.result() for gr, future in pending.items()}
+            if asset_evidence.draft_revision() != stock:
+                return json.dumps({'ok': False, 'error': 'The installed packages changed. Reopen the model.'})
             # The viewer needs only these channels. Extract them together before its
             # parallel PNG requests, avoiding a whole container scan per cold image.
             textures = []
@@ -247,7 +252,8 @@ def register(app, R):
             seen.add(base)
             gr = R.game_rel_for_skin(skin_id, skin_rel(p, skin_id))
             try:
-                params = R.read_material(gr, cache_only=True)
+                from atelier.web import material_edits
+                params = material_edits.read(gr, R.read_material)
                 R.jobs.checkpoint()
                 # Dyeing materials must render the COMPOSITE, not the raw diffuse. Chromas differ only in
                 # their "Region N" colours over the same mask+diffuse, so handing three.js the BaseColor
@@ -670,17 +676,24 @@ def register(app, R):
 
     # ── texture recolour (bake a colour into a part's base-colour map) ─────────────
 
+    def _recolour_target(gr):
+        from atelier import storage
+        root = R.get_import_root()
+        relative = os.path.relpath(R._import_base(gr) + ".png", root).replace(os.sep, "/")
+        storage._project_target(root, ".atelier/project.json")
+        return relative, storage._project_target(root, relative)
+
+
     def _recolour_state(gr):
         """What the recolour panel needs to know about one texture in the active project."""
         from atelier.handlers import texture_recolour, hdr_texture
-        base = R._import_base(gr)
-        png = base + ".png"
+        _, png = _recolour_target(gr)
         saved = R._project_meta.get_recolour(R.get_import_root(), gr)
         edited = os.path.isfile(png)
         current = edited and saved and texture_recolour.is_current(png, saved)
         return {"recipe": {k: saved[k] for k in ("colour", "mode", "strength", "curve", "regions") if k in saved} if current else None,
                 "edited": edited, "hand_edited": bool(edited and not current), "token": R.token(gr),
-                "hdr": bool(hdr_texture.project_info(base))}
+                "hdr": bool(hdr_texture.project_info(png[:-4]))}
 
 
     @app.get("/api/texture_recolour")
@@ -746,34 +759,111 @@ def register(app, R):
             return json.dumps({"ok": False, "error": str(e)})
 
 
+    def _recolour_project():
+        from atelier import storage
+        root = R.get_import_root()
+        return root, storage.project_identity(root)
+
+
+    def _recolour_review(gr, spec, source_hash, project):
+        """Bind a displayed preview or confirmation to its project, source and current edit."""
+        import hashlib
+        from atelier import storage
+        relative, target = _recolour_target(gr)
+        revision = storage._revision(target)
+        root, directory = project
+        saved = R._project_meta.get_recolour(root, gr)
+        if _recolour_project() != project:
+            raise StaleRecolour(_stale_recolour)
+        identity = [gr, spec, source_hash, directory, target, revision, saved]
+        review = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+        return review, relative, target, revision and revision[-1], saved
+
+
     @app.post("/api/texture_recolour/preview")
     def api_texture_recolour_preview():
         from atelier.handlers import texture_recolour
         try:
+            project = _recolour_project()
             gr, spec, source, _ = _recolour_request()
-            path = texture_recolour.preview(source, spec, os.path.join(R.CACHE_3DVIEW, "recolour"))
+            path, digest = texture_recolour.reviewed_preview(source, spec, os.path.join(R.CACHE_3DVIEW, "recolour"))
+            review, *_ = _recolour_review(gr, spec, digest, project)
+        except OSError:
+            response.status = 400
+            response.content_type = "application/json"
+            return json.dumps({"ok": False, "error": "The texture preview could not be read. Try again."})
         except Exception as e:
             response.status = 400
             response.content_type = "application/json"
             return json.dumps({"ok": False, "error": str(e)})
-        response.set_header("Cache-Control", "no-store")
-        return static_file(os.path.basename(path), root=os.path.dirname(path), mimetype="image/png")
+        result = static_file(os.path.basename(path), root=os.path.dirname(path), mimetype="image/png")
+        result.headers["Cache-Control"] = "no-store"
+        result.headers["X-Atelier-Recolour"] = review
+        return result
 
 
-    def _save_recolour(gr, spec, source, *, replace=False, before_replace=None):
-        from atelier.handlers import texture_recolour
-        state = _recolour_state(gr)
-        if state["hdr"]:
+    _no_review = object()
+    _stale_recolour = "The texture changed. Preview the recolour again before saving."
+
+    class StaleRecolour(ValueError):
+        pass
+
+    def _save_recolour(gr, spec, source, *, replace=False, before_replace=None, review=_no_review):
+        """Older clients without a review token pin their inputs from the start of this save."""
+        import hashlib
+        import io
+        from atelier import jobs, storage
+        from atelier.handlers import hdr_texture, texture_recolour
+
+        project = _recolour_project()
+        root, _ = project
+        with open(source, "rb") as stream:
+            pixels = stream.read()
+        digest = hashlib.sha256(pixels).hexdigest()
+        expected, relative, target, before, saved = _recolour_review(gr, spec, digest, project)
+        same_file = os.path.normcase(os.path.realpath(source)) == os.path.normcase(target)
+        if (same_file and before != digest) or (review is not _no_review and review != expected):
+            return {"ok": False, "stale": True, "error": _stale_recolour}
+        if hdr_texture.project_info(target[:-4]):
             raise ValueError("HDR textures can't be recoloured here.")
-        if state["hand_edited"] and replace is not True:
-            return {"ok": False, "needs_replace": True,
+        if (before and replace is not True
+                and not texture_recolour.matches_bake(pixels, target, before, saved)):
+            return {"ok": False, "needs_replace": True, "review": expected,
                     "error": "This texture has other edits. Recolouring replaces them."}
         cb = R.ensure_work_base(gr)
         if not cb or not os.path.exists(cb + ".uasset"):
             raise ValueError("The game texture could not be extracted, so it can't ship in a mod.")
-        target = R._import_base(gr) + ".png"
-        stamp = texture_recolour.save(source, target, spec, before_replace=before_replace)
-        R._project_meta.set_recolour(R.get_import_root(), gr, {**spec, "stamp": stamp})
+
+        def verify():
+            jobs.checkpoint()
+            # When the source is the target, the transaction checks its old and new bytes itself.
+            if (_recolour_project() != project
+                    or (not same_file and (not os.path.isfile(source) or storage._digest(source) != digest))
+                    or _recolour_target(gr)[1] != target or hdr_texture.project_info(target[:-4])):
+                raise StaleRecolour(_stale_recolour)
+
+        with tempfile.TemporaryDirectory(prefix="atelier-recolour-") as stage:
+            staged = os.path.join(stage, "bake.png")
+            texture_recolour.save(io.BytesIO(pixels), staged, spec)
+            new_recipe = {**spec, "sha256": storage._digest(staged)}
+            with storage.project_transaction():
+                if _recolour_project() != project:
+                    raise StaleRecolour(_stale_recolour)
+                meta_rel = ".atelier/project.json"
+                meta_path = storage._project_target(root, meta_rel)
+                meta_hash = storage._digest(meta_path) if os.path.isfile(meta_path) else None
+                meta = R._project_meta.load(root)
+                if meta["recolours"].get(gr) != saved:
+                    raise StaleRecolour(_stale_recolour)
+                meta["recolours"][gr] = new_recipe
+                R._project_meta._write(stage, meta)
+                # The MCP callback also checks the old destination, so run it once before publication.
+                if before_replace is not None:
+                    before_replace()
+                storage.publish_project_files(root, [
+                    {"path": relative, "before": before, "source": staged},
+                    {"path": meta_rel, "before": meta_hash, "source": os.path.join(stage, meta_rel)},
+                ], verify=verify)
         thumb = os.path.join(R.THUMBS_DIR, *gr.split("/")) + ".png"
         try:
             if os.path.exists(thumb): os.remove(thumb)
@@ -785,10 +875,20 @@ def register(app, R):
 
     @app.post("/api/texture_recolour")
     def api_texture_recolour_save():
+        from atelier import storage
         response.content_type = "application/json"
         try:
             gr, spec, source, body = _recolour_request()
-            return json.dumps(_save_recolour(gr, spec, source, replace=body.get("replace")))
+            return json.dumps(_save_recolour(gr, spec, source, replace=body.get("replace"),
+                                             review=body.get("review", _no_review)))
+        except storage.PublicationRecoveryError:
+            return json.dumps({"ok": False, "error": "Recolour recovery is pending. Reopen the project before saving."})
+        except (OSError, RuntimeError) as e:
+            if str(e) == storage._STALE:
+                return json.dumps({"ok": False, "stale": True, "error": _stale_recolour})
+            return json.dumps({"ok": False, "error": "Could not save the recolour. Check the project folder and try again."})
+        except StaleRecolour:
+            return json.dumps({"ok": False, "stale": True, "error": _stale_recolour})
         except Exception as e:
             return json.dumps({"ok": False, "error": str(e)})
 
@@ -807,6 +907,12 @@ def register(app, R):
         gr = body.get('game_rel') or request.query.get('game_rel', '')
         original = request.query.get('original') == '1'
         emissive = request.query.get('layer') == 'emissive'
+        # Bound the cost and cache cardinality, including three-tile eye atlases.
+        size = body.get('size', request.query.get('size', '512'))
+        if not ((type(size) is int and size in (512, 1024)) or size in ('512', '1024')):
+            response.status = 400
+            return {'ok': False, 'error': 'Eye preview size must be 512 or 1024'}
+        size = int(size)
         try:
             R._c.validate_game_rel(gr)
             params = _preview_surface(R.read_material_original(gr) if original else R.read_material(gr, cache_only=True), original=original)
@@ -838,17 +944,17 @@ def register(app, R):
             stamp = [(os.path.realpath(path), os.stat(path).st_mtime_ns, os.path.getsize(path)) for path in images]
             shade = [params.get(key, []) for key in ('colors', 'scalars', 'inherited_colors', 'inherited_scalars')]
             recipe = 'eye-emissive-v1' if emissive else 'split-eye-v1' if atlas_textures else 'eye-v3'
-            identity = hashlib.sha256(json.dumps([recipe, stamp, shade], sort_keys=True).encode()).hexdigest()
+            identity = hashlib.sha256(json.dumps([recipe, size, stamp, shade], sort_keys=True).encode()).hexdigest()
             directory = os.path.join(R.CACHE_3DVIEW, 'eyes')
             os.makedirs(directory, exist_ok=True)
             target = os.path.join(directory, identity + '.png')
             if not os.path.isfile(target):
                 if emissive:
-                    image = eye_emissive_mask(params)
+                    image = eye_emissive_mask(params, size=size)
                 else:
                     with ExitStack() as stack:
                         layers = [stack.enter_context(Image.open(path)) for path in images]
-                        image = (split_eye_image if atlas_textures else eye_image)(*layers, params)
+                        image = (split_eye_image if atlas_textures else eye_image)(*layers, params, size=size)
                 with tempfile.TemporaryDirectory(prefix='.eye-', dir=directory) as scratch:
                     temporary = os.path.join(scratch, 'eye.png')
                     image.save(temporary, 'PNG')

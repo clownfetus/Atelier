@@ -1,4 +1,5 @@
 import os, re, sys, json, hashlib, threading
+from functools import cache
 from atelier.config import PAKS, _CACHE, dir_glob  # sets MR_TOOLS env var before io_lib reads it
 import io_lib
 
@@ -150,6 +151,68 @@ def _index_utocs():
     # Process all base containers strictly before any _P.utoc patch containers so patches always win.
     return sorted(utocs, key=lambda p: (os.path.basename(p).lower().endswith("_p.utoc"), os.path.basename(p).lower()))
 
+
+@cache
+def _windows_basic_info():
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    class FileBasicInfo(ctypes.Structure):
+        _fields_ = [('created', ctypes.c_int64), ('accessed', ctypes.c_int64),
+                    ('written', ctypes.c_int64), ('changed', ctypes.c_int64),
+                    ('attributes', wintypes.DWORD)]
+
+    read = ctypes.WinDLL('kernel32').GetFileInformationByHandleEx
+    read.argtypes = (wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD)
+    read.restype = wintypes.BOOL
+
+    def identity(path):
+        # On Windows st_ctime has historically meant creation time. Ask
+        # for ChangeTime on the same handle as the file ID instead.
+        info = FileBasicInfo()
+        # A raw descriptor avoids the stream's extra stat on every stock
+        # file. Still open for reading and query both identities on it.
+        fd = os.open(path, os.O_RDONLY | os.O_BINARY | os.O_NOINHERIT)
+        try:
+            stat = os.fstat(fd)
+            handle = msvcrt.get_osfhandle(fd)
+            if read(handle, 0, ctypes.byref(info), ctypes.sizeof(info)) and info.changed and stat.st_ino:
+                return stat.st_dev, stat.st_ino, info.changed
+        finally:
+            os.close(fd)
+        return None
+
+    return identity
+
+
+def file_stamp(path, stat):
+    """Portable public stamp plus a machine-local identity for reuse decisions."""
+    if os.name == 'nt':
+        identity = _windows_basic_info()(path)
+    else:
+        identity = (stat.st_dev, stat.st_ino, stat.st_ctime_ns) if stat.st_ino else None
+    return stat.st_size, stat.st_mtime_ns, identity
+
+
+def stock_signature():
+    """Ordered index inputs plus every sibling the native stock provider can read.
+
+    Only on demand. A new importer or an updated UCAS partition can invalidate
+    ownership even when the directory cache and selected texture are unchanged.
+    """
+    ordered = tuple(_index_utocs())
+    files = []
+    with os.scandir(PAKS) as entries:
+        for entry in entries:
+            stem, ext = os.path.splitext(entry.name.lower())
+            if (ext not in ('.utoc', '.ucas', '.pak') or stem in _MODLOADER_STEMS
+                    or not entry.is_file()):
+                continue
+            files.append((entry.name, *file_stamp(entry.path, entry.stat())))
+    return ordered, tuple(sorted(files))
+
+
 def _aes_fingerprint():
     """Identifies the key an index was built under, without writing the key itself into the cache.
     Read live from io_lib (not captured at import) because config.set_aes_key rewrites it in place."""
@@ -169,6 +232,7 @@ def _utoc_key():
 
 _LOOKUP = None          # virt_lower -> (virt, container, pfx), rebuilt when _INDEX is replaced
 _LOOKUP_FOR = None
+_LOOKUP_LOCK = threading.Lock()
 
 
 def index_lookup():
@@ -180,11 +244,22 @@ def index_lookup():
     index and handed out thereafter.
     """
     global _LOOKUP, _LOOKUP_FOR
-    idx = ensure_index()
-    if _LOOKUP is None or _LOOKUP_FOR is not idx:
-        _LOOKUP = {vp.lower(): (vp, cont, pfx) for vp, cont, pfx in idx}   # later entries win
-        _LOOKUP_FOR = idx
-    return _LOOKUP
+    # Warm-up and the first real request often arrive together. Ownership
+    # checks use the identity of this dict to detect a replaced installation.
+    with _LOOKUP_LOCK:
+        for _ in range(2):
+            idx = ensure_index()
+            if _LOOKUP is not None and _LOOKUP_FOR is idx:
+                lookup = _LOOKUP
+            else:
+                lookup = {vp.lower(): (vp, cont, pfx) for vp, cont, pfx in idx}   # later entries win
+            # Compare with the list that supplied the paths, including on a
+            # cache hit. A refresh may complete just after the first read.
+            if ensure_index() is idx:
+                _LOOKUP, _LOOKUP_FOR = lookup, idx
+                return lookup
+            del lookup  # a refresh won during the scan
+    raise ValueError("The installed index changed during lookup. Try again.")
 
 
 _VIEW = None            # (sorted lower keys, sorted entries, basename map), per index
@@ -300,6 +375,33 @@ def index_warnings():
     return list(_FAILED)
 
 
+class _IndexEncoder(json.JSONEncoder):
+    """Encode the v14 lists in batches without buffering a second full index.
+
+    Normal json.dump streams individual fields for hundreds of thousands
+    of rows. Keep its default separators, escaping and order, but batch the
+    two large lists so the encoder and the file each see fewer calls.
+    """
+
+    def iterencode(self, data, _one_shot=False):
+        batch = 1024
+        yield "{"
+        for number, (key, value) in enumerate(data.items()):
+            if number:
+                yield self.item_separator
+            yield json.dumps(key) + self.key_separator
+            if not isinstance(value, list):
+                yield json.dumps(value)
+                continue
+            yield "["
+            for start in range(0, len(value), batch):
+                if start:
+                    yield self.item_separator
+                yield json.dumps(value[start:start+batch])[1:-1]
+            yield "]"
+        yield "}"
+
+
 def ensure_index():
     global _INDEX, _FAILED, _OPT_MIPS
     # Fast path without the lock: once built, _INDEX is only ever replaced wholesale.
@@ -389,7 +491,7 @@ def ensure_index():
         else:
             from atelier.storage import atomic_json
             atomic_json(_CACHE_FILE, {"key": key, "entries": _INDEX, "failed": [],
-                                      "optional_mips": sorted(_OPT_MIPS)})
+                                      "optional_mips": sorted(_OPT_MIPS)}, cls=_IndexEncoder)
         warm_views()
         return _INDEX
 

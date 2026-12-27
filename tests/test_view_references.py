@@ -67,6 +67,74 @@ class References(unittest.TestCase):
             self.assertIn('.atelier/project.json', archive.namelist())
             self.assertFalse(any(refs.FOLDER in p for p in archive.namelist()))
 
+    def test_reserved_folders_keep_their_zip_privacy_on_case_insensitive_volumes(self):
+        from atelier import project_meta, project_trash
+        # Use the stored spelling returned by the filesystem. On case-sensitive
+        # hosts these reserved directories must retain their canonical names.
+        def folder(parent, name):
+            alternate = parent / name.upper()
+            alternate.mkdir()
+            path = parent / name
+            if not path.is_dir():
+                alternate.rename(path)
+            return path
+
+        meta = folder(self.root, '.atelier')
+        folder(meta, refs.FOLDER)
+        identity = refs.save(self.root, self.body)['id']
+        self.assertEqual(refs.read(*self.args, identity)['name'], self.body['name'])
+        trash = folder(self.root, project_trash.DIRECTORY)
+        (trash / 'removed.png').write_bytes(b'local trash')
+        unused = folder(meta, 'artwork') / ('a' * 64)
+        unused.mkdir()
+        (unused / 'before.png').write_bytes(b'local artwork')
+        store = folder(meta, 'custom_textures')
+        current, undo = 'b' * 20 + '.png', 'c' * 20 + '.png'
+        project_meta.set_asset_opts(str(self.root), 'Characters/MI_Demo',
+                                    {'custom_textures': {'BaseColor': {'file': current}}})
+        (store / current).write_bytes(b'live')
+        (store / undo).write_bytes(b'private')
+        (self.root / 'Content').mkdir()
+        (self.root / 'Content' / 'before.png').write_bytes(b'ordinary edit')
+        with zipfile.ZipFile(routes._build_project_zip([self.root.name])) as archive:
+            files = {name.lower(): name for name in archive.namelist() if not name.endswith('/')}
+            self.assertEqual(archive.read(files['.atelier/custom_textures/' + current]), b'live')
+            self.assertEqual(archive.read(files['content/before.png']), b'ordinary edit')
+            self.assertFalse(any(unused.name in p for p in archive.namelist()))
+            self.assertEqual([p for p in files if refs.FOLDER in p or p.startswith('.atelier-trash/')
+                              or p.startswith('.atelier/artwork/') or p.endswith(undo)], [])
+        self.assertEqual(refs.read(*self.args, identity)['name'], self.body['name'])
+        self.assertEqual((store / undo).read_bytes(), b'private')
+
+    def test_only_live_artwork_and_its_editable_base_enter_the_zip(self):
+        import hashlib
+        import json
+        game_rel = 'Characters/T_Coat'
+        target = Path(config.project_base(game_rel, str(self.root)) + '.png')
+        target.parent.mkdir()
+        target.write_bytes(b'current')
+        digest = hashlib.sha256(game_rel.encode()).hexdigest()
+        folder = self.root / '.atelier' / 'artwork' / digest
+        folder.mkdir(parents=True)
+        (folder.parent / 'undo.png').write_bytes(b'local restore')
+        (folder / 'extra.png').write_bytes(b'discarded')
+        (folder / 'before.png').write_bytes(b'original')
+        layer = dict(game_rel=game_rel, before=hashlib.sha256(b'original').hexdigest(),
+                     after=hashlib.sha256(b'current').hexdigest())
+        (folder / 'layer.json').write_text(json.dumps(layer), encoding='utf-8')
+        with zipfile.ZipFile(routes._build_project_zip([self.root.name])) as archive:
+            files = [name for name in archive.namelist() if not name.endswith('/')]
+            self.assertEqual(archive.read(game_rel + '.png'), b'current')
+            self.assertCountEqual([name for name in files if name.startswith('.atelier/artwork/')],
+                                  [f'.atelier/artwork/{digest}/{name}' for name in ('layer.json', 'before.png')])
+
+    def test_private_image_store_cannot_pack_a_nested_undo_copy(self):
+        nested = self.root / '.atelier' / 'custom_textures' / 'old'
+        nested.mkdir(parents=True)
+        (nested / 'unused.png').write_bytes(b'local undo')
+        with zipfile.ZipFile(routes._build_project_zip([self.root.name])) as archive:
+            self.assertFalse(any(name.endswith('unused.png') for name in archive.namelist()))
+
     def test_malformed_or_mismatched_records_and_invalid_images_are_rejected(self):
         for kwargs in [dict(form='../'),dict(mesh='../escape'),dict(image='data:image/png;base64,aQ=='),
                        dict(name=''),dict(state=None),dict(name='X\nY')]:

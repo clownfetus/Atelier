@@ -455,7 +455,8 @@ def check_asset_package_routes(context, url, report, checks):
     tiny_png = BytesIO()
     Image.new('RGB', (4, 4), '#4488cc').save(tiny_png, 'PNG')
     page.route('**/api/texture_recolour?*', lambda route: route.fulfill(json={'ok': True, 'edited': True, 'recipe': None}))
-    page.route('**/api/texture_recolour/preview', lambda route: route.fulfill(body=tiny_png.getvalue(), content_type='image/png'))
+    page.route('**/api/texture_recolour/preview', lambda route: route.fulfill(
+        body=tiny_png.getvalue(), content_type='image/png', headers={'X-Atelier-Recolour': 'a'*64}))
     page.route('**/api/texture_recolour', lambda route: route.fulfill(json={'ok': True, 'recipe': {'colour': '#3F6FD8', 'mode': 'color', 'strength': 1}, 'token': 'texture-package', 'ver': 'v2'}))
     recolour_check = page.evaluate("""async (texture) => {
       const { createViewportRecolour } = await import('/static/viewport-recolour.js');

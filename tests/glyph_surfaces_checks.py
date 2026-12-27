@@ -59,6 +59,47 @@ def check_interrupted_fold(tab, checks):
     checks.append('Off settles an active fold; reopening and changing OS motion keeps the new menu focused; horizontal edges mirror')
 
 
+def check_empty_grid_hop(tab, selector):
+    # The first animation frame centres the glyph and sets styles on its pieces.
+    # A visible host can precede those writes. Check the Full entrance on the
+    # same grid before measuring the whole drawing at rest (motion spec §8).
+    tab.evaluate("""async selector => {
+      if (!AtelierMotion.isExpressive() || !document.querySelector('#grid-area .card')) {
+        throw Error('Expected a populated grid with Full motion');
+      }
+      buildGrid([]);
+      const host = document.querySelector(selector), svg = host.querySelector('svg');
+      const animations = () => host.getAnimations({subtree: true});
+      await new Promise(requestAnimationFrame);
+      if (!animations().length) await new Promise(requestAnimationFrame); // Bounds may need a second frame.
+      const hop = animations().sort((a, b) => a.effect.getTiming().delay - b.effect.getTiming().delay);
+      const steps = hop.map(a => {
+        const {delay, duration, iterations} = a.effect.getTiming();
+        const lifted = a.effect.getKeyframes().some(f => f.translate === '0px -12px');
+        return [a.effect.target.dataset.piece, delay, duration, iterations, lifted];
+      });
+      if (steps.length !== 3 || steps.some(([piece, delay, duration, iterations, lifted], i) =>
+          piece !== ['teal', 'blue', 'disc'][i] || delay !== 45 * i || duration !== 340 || iterations !== 1 || !lifted)) {
+        throw Error('Unexpected empty grid hop: ' + JSON.stringify(steps));
+      }
+      let timer;
+      try {
+        await Promise.race([
+          Promise.all(hop.map(a => a.finished)),
+          new Promise((_, reject) => { timer = setTimeout(() => reject(Error('Grid hop did not finish')), 1500); }),
+        ]);
+      } finally { clearTimeout(timer); }
+      const first = svg.outerHTML;
+      for (let i = 0; i <= 12; i++) {
+        if (i) await new Promise(resolve => setTimeout(resolve, 50));
+        if (host !== document.querySelector(selector) || svg !== host.querySelector('svg') ||
+            svg.outerHTML !== first || animations().length) {
+          throw Error('Empty grid glyph changed after settling at sample ' + i);
+        }
+      }
+    }""", selector)
+
+
 def run_glyph_surfaces_checks(page, context, url, report, checks):
     tab = context.new_page()
     errors = []
@@ -294,21 +335,11 @@ def run_glyph_surfaces_checks(page, context, url, report, checks):
         }""")
         checks.append('Caption notifications use micro formations; job results settle after one pop and controller failures keep the original icon')
 
-        # Grid empty states keep their text; the glyph is decorative and never moves.
         still_glyph = '#empty-state > .empty-state-glyph[data-atelier-motion=glyph]'
-        tab.evaluate("buildGrid([])")
+        check_empty_grid_hop(tab, still_glyph)
         tab.wait_for_selector(still_glyph + '[data-glyph-state=info]')
         assert tab.locator('#empty-state').inner_text().strip().startswith('Empty folder')
         assert tab.locator('#empty-state svg.lucide').count() == 0
-        assert tab.evaluate("""async selector => {
-          const svg = document.querySelector(selector + ' svg'), first = svg.innerHTML;
-          for (let i = 0; i < 12; i++) {
-            await new Promise(resolve => setTimeout(resolve, 50));
-            if (svg.innerHTML !== first || svg.getAnimations().length) return false;
-          }
-          const host = document.querySelector(selector);
-          return host.getAnimations({subtree: true}).length === 0;
-        }""", still_glyph)
         tab.locator('#search-scope').click()
         tab.locator('#search-input').fill('no such asset anywhere')
         tab.evaluate("buildGrid([_makeCard({type:'folder', name:'Characters', rel_path:'Characters'})])")
@@ -331,7 +362,7 @@ def run_glyph_surfaces_checks(page, context, url, report, checks):
         }""")
         tab.evaluate("renderGrid()")
         tab.wait_for_selector('#grid-area .card')
-        checks.append('Empty folder and no-match grids keep their text with a still glyph at rest, a failed load shows the X, and the drawing is the fallback')
+        checks.append('The empty grid hops once in Full and stays still. Empty folder and no-match grids keep their text, a failed load shows the X and the drawing is the fallback')
 
         # Activity: a counted ring in plain colour; work that can't be counted is the Micro glyph.
         tab.evaluate("""async () => {

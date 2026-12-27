@@ -470,6 +470,7 @@ def stats():
 def reset():
     """Close any running persistent worker so caches/settings can be reset cleanly."""
     global _worker, _source_cache
+    config.invalidate_asset_evidence()
     with _source_cache_lock:
         _source_cache = None
     with _verified_pngs_lock:

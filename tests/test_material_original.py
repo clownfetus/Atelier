@@ -65,7 +65,7 @@ class MaterialOriginal(unittest.TestCase):
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="atelier-original-case-")
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name).resolve()
         self.projects = self.root / "projects"
         for project in ("A", "B"):
             (self.projects / project).mkdir(parents=True)
@@ -91,6 +91,74 @@ class MaterialOriginal(unittest.TestCase):
         self.assertEqual(self.project_bytes(), self.before, "Original comparison changed project files")
         self.stack.close()
         self.temp.cleanup()
+
+    def test_bounded_material_uses_saved_exact_json_then_one_indexed_original(self):
+        from atelier import asset_evidence, index
+        path = self.game_rel + ".uasset"
+        mount = "Marvel/Content/Marvel/"
+        with (patch.object(M, "_import_parameters", return_value=None),
+              patch.object(index, "index_lookup", return_value={path.casefold(): (path, "winner.utoc", mount)}),
+              patch.object(asset_evidence.material_owners, "installation",
+                           return_value=('fixture', ('base',), (('base', 2, 3, (1, 2, 3)),))),
+              patch.object(asset_evidence, "_manifest", return_value={"fixture": True}),
+              patch.object(M, "read_indexed_material_document", return_value=material(.175)) as exact):
+            project = M.read_material(self.game_rel, cache_only=True, bounded=True)
+            self.assertEqual(project["colors"][0]["rgba"][0], .9)
+            exact.assert_not_called()
+            stock = M.read_material_original(self.game_rel, bounded=True)
+            self.assertEqual(stock["colors"][0]["rgba"][0], .175)
+            stock["colors"][0]["rgba"][0] = 1
+            again = M.read_material_original(self.game_rel, bounded=True)
+            self.assertEqual(again["colors"][0]["rgba"][0], .175)
+            exact.assert_called_once_with(self.game_rel, "winner.utoc", mount)
+            asset_evidence.invalidate()
+            M.read_material_original(self.game_rel, bounded=True)
+            self.assertEqual(exact.call_count, 2)
+        self.extract.assert_not_called()
+
+    def test_bounded_material_refuses_an_uncertain_or_failed_container_without_broad_fallback(self):
+        from atelier import asset_evidence, index
+        path = 'Characters/1015/1015502/Materials/MI_New'
+        key = path.casefold() + '.uasset'
+        lookup = {}
+        with (patch.object(M, "_import_parameters", return_value=None),
+              patch.object(index, "index_lookup", return_value=lookup),
+              patch.object(asset_evidence, "reader_revision", return_value=(1, "fixture", "local")),
+              patch.object(M, "read_indexed_material_document", side_effect=ValueError("Unavailable")) as exact):
+            for inputs in (None, (path.swapcase() + '.uasset', 'winner.utoc', 'Marvel/Content/Marvel/'),
+                           (path + '.uasset', 'winner.utoc', 'Plugin/')):
+                lookup[key] = inputs
+                with self.assertRaises(ValueError):
+                    M.read_material(path, cache_only=True, bounded=True)
+            exact.assert_not_called()
+            lookup[key] = (path + '.uasset', "winner.utoc", "Marvel/Content/Marvel/")
+            with self.assertRaisesRegex(ValueError, "Unavailable"):
+                M.read_material(path, cache_only=True, bounded=True)
+            exact.side_effect = None
+            exact.return_value = material(.234)
+            self.assertEqual(M.read_material(path, cache_only=True, bounded=True)["colors"][0]["rgba"][0], .234)
+            self.assertEqual(exact.call_count, 2)
+        self.extract.assert_not_called()
+
+    def test_indexed_document_retains_exact_export_and_rejects_changed_source(self):
+        self.write_json(self.cache / (self.game_rel + ".json"), material(.1))
+        stock = material(.192344789)
+        stock["Imports"].append({"ObjectName": "MaterialInstanceConstant"})
+        stock["Exports"][0].update(ObjectName="MI_Body", OuterIndex=0, ClassIndex=-3)
+        args = self.game_rel, "Fixture.utoc", "Marvel/Content/Marvel/"
+        with patch.object(M, "_indexed_material_source", return_value=("exact.uasset", (1,))), \
+                patch.object(M, "_extract_indexed_material", return_value=str(self.work)), \
+                patch("atelier.added_assets._read_package", return_value=stock), \
+                patch.object(M, "_material_container_stamp", side_effect=((1,), (1,), (2,), (1,))):
+            self.assertEqual(M.read_indexed_material_document(*args), stock)
+            self.assertEqual(M.read_indexed_material_parameters(*args)[0][0]["rgba"][0], .192344789)
+            with self.assertRaisesRegex(ValueError, "changed"):
+                M.read_indexed_material_document(*args)
+            stock["Exports"].insert(0, {"ObjectName": "SomethingElse"})
+            with self.assertRaisesRegex(ValueError, "first export"):
+                M.read_indexed_material_document(*args)
+        with self.assertRaises(ValueError):
+            M.read_indexed_material_document(self.game_rel, "../Fixture.utoc", args[-1])
 
     def test_indexed_retoc_staging_stays_link_free_if_the_worker_stops(self):
         import io_lib
@@ -147,6 +215,206 @@ class MaterialOriginal(unittest.TestCase):
         self.assertEqual(original["textures"], {"BaseColor": "Characters/1015/T_Body"})
         self.extract.assert_not_called()
         self.decode.assert_not_called()
+
+    def test_cache_only_inspection_never_repairs_a_stale_project_in_place(self):
+        stale = {"Exports": [{"$type": "RawExport"}]}
+        for layout, rel in (("nested", self.game_rel + ".json"), ("legacy", "MI_Body.json")):
+            project = self.root / layout
+            path = project / rel
+            self.write_json(path, stale)
+            before = path.read_bytes()
+            with self.subTest(rel=rel), C.project_context(project):
+                inspected = M.read_material(self.game_rel, cache_only=True)
+                self.assertEqual(inspected["colors"][0]["rgba"][0], .1)
+                self.assertEqual(path.read_bytes(), before)
+                self.assertEqual(list(project.rglob("*.json")), [path])
+                self.assertEqual(Path(M.mat_json(self.game_rel, out_dir=self.cache)),
+                                 self.cache / (self.game_rel + ".json"))
+        self.decode.assert_called_once()
+
+    def test_explicit_import_still_repairs_a_stale_project_in_place(self):
+        project = self.root / "isolated"
+        path = project / "MI_Body.json"
+        self.write_json(path, {"Exports": [{"$type": "RawExport"}]})
+
+        def decode(args):
+            self.write_json(Path(args[3]) / "MI_Body.json", material(.6))
+            return SimpleNamespace(returncode=0)
+
+        self.decode.side_effect = decode
+        with C.project_context(project):
+            self.assertEqual(Path(M.mat_json(self.game_rel)), path)
+            self.assertEqual(json.loads(path.read_bytes()), material(.6))
+
+    def test_first_individual_edit_keeps_undisplayed_precision_from_pristine_document(self):
+        project = self.root / "isolated"
+        project.mkdir()
+        stock = material(.31234567)
+        vector, scalar, _ = stock["Exports"][0]["Data"]
+        M._mat_color(vector["Value"][0]).update(G=.215987654, A="+0")
+        scalar["Value"][0]["Value"][1]["Value"] = .123456789
+
+        def decode(args):
+            self.write_json(Path(args[3]) / "MI_Body.json", stock)
+            return SimpleNamespace(returncode=0)
+
+        self.decode.side_effect = decode
+        colors, scalars = M._mat_params(stock)
+        with C.project_context(project), patch.object(M, "_import_parameters",
+                return_value={"colors": colors, "scalars": scalars}):
+            inspected = M.read_material(self.game_rel, cache_only=True)
+            self.assertFalse(list(project.iterdir()))
+            self.decode.assert_not_called()
+            rgba = inspected["colors"][0]["rgba"]
+            rgba[2] = .7
+            M.save_material(self.game_rel, {"Tint": rgba}, {"Roughness": scalars[0]["value"]})
+        self.decode.assert_called_once()
+        M._mat_color(vector["Value"][0]).update(B=.7)
+        vector["Value"][0]["Value"][1]["IsZero"] = False
+        self.assertEqual(json.loads((project / (self.game_rel + ".json")).read_bytes()), stock)
+
+    def test_individual_save_does_not_overwrite_an_intervening_edit_or_changed_layout(self):
+        apply = M._apply_mat_edits
+        for name, existing, changed in (("new", None, "MI_Body.json"),
+                                        ("legacy", "MI_Body.json", self.game_rel + ".json"),
+                                        ("current", self.game_rel + ".json", self.game_rel + ".json")):
+            project = self.root / name
+            project.mkdir()
+            if existing:
+                self.write_json(project / existing, material(.1))
+
+            def edit(*args, **kwargs):
+                changed_values = apply(*args, **kwargs)
+                self.write_json(project / changed, material(.87))
+                return changed_values
+
+            with self.subTest(layout=name), C.project_context(project), patch.object(M, "_apply_mat_edits", edit):
+                with self.assertRaisesRegex(RuntimeError, "changed"):
+                    M.save_material(self.game_rel, {}, {"Roughness": .7})
+                self.assertEqual(json.loads((project / changed).read_bytes()), material(.87))
+                if existing is None:
+                    self.assertFalse((project / (self.game_rel + ".json")).exists())
+                elif existing != changed:
+                    self.assertEqual(json.loads((project / existing).read_bytes()), material(.1))
+
+    def test_individual_save_still_edits_the_existing_legacy_file(self):
+        project = self.root / "legacy"
+        path = project / "MI_Body.json"
+        self.write_json(path, material(.91))
+        with C.project_context(project):
+            M.save_material(self.game_rel, {}, {"Roughness": .7})
+            self.assertEqual(M.read_material(self.game_rel)["scalars"][0]["value"], .7)
+        self.assertEqual(list(project.rglob("*.json")), [path])
+
+    def test_stale_foreign_flat_document_is_not_repaired_during_import_or_save(self):
+        project = self.root / "foreign"
+        flat = project / "MI_Body.json"
+        self.write_json(flat, {"FolderName": "/Game/Marvel/Elsewhere/MI_Body",
+                               "Exports": [{"$type": "RawExport"}]})
+        before = flat.read_bytes()
+        with C.project_context(project), patch("atelier.asset_cache.by_name", return_value=None):
+            for action in (lambda: M.mat_json(self.game_rel),
+                           lambda: M.save_material(self.game_rel, {}, {"Roughness": .8})):
+                with self.subTest(action=action), self.assertRaises(ValueError):
+                    action()
+                self.assertEqual(flat.read_bytes(), before)
+                self.assertFalse((project / (self.game_rel + ".json")).exists())
+        self.extract.assert_not_called()
+
+    def test_flat_material_identity_uses_exact_spelling_and_export_name(self):
+        project = self.root / "legacy"
+        flat = project / "MI_Body.json"
+        for package, name in ((self.game_rel.lower(), "MI_Body"), (self.game_rel, "MI_Other")):
+            data = dict(material(.3), FolderName="/Game/Marvel/" + package)
+            data["Exports"][0]["ObjectName"] = name
+            self.write_json(flat, data)
+            with self.subTest(package=package, name=name), C.project_context(project), self.assertRaises(ValueError):
+                M.save_material(self.game_rel, {}, {"Roughness": .8})
+            self.assertEqual(json.loads(flat.read_bytes()), data)
+
+    def test_matching_legacy_donor_keeps_its_source_and_project_links(self):
+        project = self.root / "legacy"
+        flat = project / "MI_Body.json"
+        data = dict(material(.3), FolderName="/Game/Marvel/" + self.game_rel)
+        data["Exports"][0]["ObjectName"] = "MI_Body"
+        data[M._SOURCE_KEY] = "Characters/Other/MI_Donor"
+        data[M._MOD_TEXTURES_KEY] = {"BaseColor": "Textures/T_Other"}
+        self.write_json(flat, data)
+        with C.project_context(project):
+            M.save_material(self.game_rel, {}, {"Roughness": .8})
+        saved = json.loads(flat.read_bytes())
+        self.assertEqual(saved[M._SOURCE_KEY], data[M._SOURCE_KEY])
+        self.assertEqual(saved[M._MOD_TEXTURES_KEY], data[M._MOD_TEXTURES_KEY])
+        self.assertEqual(M._mat_params(saved)[1][0]["value"], .8)
+
+    def test_individual_save_rejects_a_material_with_another_file_name(self):
+        project = self.root / "aliases"
+        path = project / (self.game_rel + ".json")
+        self.write_json(path, material(.3))
+        legacy = project / "MI_Body.json"
+        os.link(path, legacy)
+        with C.project_context(project), self.assertRaises(ValueError):
+            M.save_material(self.game_rel, {}, {"Roughness": .7})
+        self.assertTrue(path.samefile(legacy))
+        self.assertEqual(json.loads(path.read_bytes()), material(.3))
+
+    def test_rejected_scalar_or_colour_leaves_the_whole_material_untouched(self):
+        project = self.root / "checked"
+        path = project / (self.game_rel + ".json")
+        good = {"Tint": [.1, .2, .3, 1]}
+        invalid = [(good, {"roughness": .1}), (good, {"Roughness": "1"}),
+                   ({"tint": [.3, .4, .5, 1]}, {}), ({"Tint": "1234"}, {}),
+                   ({"Tint": [1, 2, 3]}, {}), ([], {}), ({}, False)]
+        for bad in (True, None, 1e-100, 1e100, float("inf"), float("nan")):
+            invalid.extend(((good, {"Roughness": bad}), ({"Tint": [1, 2, 3, bad]}, {})))
+        for colors, scalars in invalid:
+            with self.subTest(colors=colors, scalars=scalars), C.project_context(project):
+                self.write_json(path, material(.9))
+                before = path.read_bytes()
+                with self.assertRaises(ValueError):
+                    M.save_material(self.game_rel, colors, scalars)
+                self.assertEqual(path.read_bytes(), before)
+
+    def test_ambiguous_or_unreadable_controls_cannot_claim_a_successful_edit(self):
+        project = self.root / "ambiguous"
+        path = project / (self.game_rel + ".json")
+        for issue in ("case", "missing", "zero", "duplicate", "malformed"):
+            with self.subTest(issue=issue), C.project_context(project):
+                data = material(.9)
+                array = data["Exports"][0]["Data"][0]
+                value = array["Value"][0]["Value"]
+                if issue == "case":
+                    other = material(.7)["Exports"][0]["Data"][0]["Value"][0]
+                    other["Value"][0]["Value"][0]["Value"] = "TINT"
+                    array["Value"].append(other)
+                elif issue == "missing":
+                    value.pop()
+                elif issue == "zero":
+                    value[1]["IsZero"] = True
+                elif issue == "duplicate":
+                    value.append(value[1])
+                else:
+                    value[1]["Value"][0]["Value"]["A"] = False
+                self.write_json(path, data)
+                with self.assertRaises(ValueError):
+                    M.save_material(self.game_rel, {"Tint": [.1, .2, .3, 1]}, {"Roughness": .5})
+                self.assertEqual(json.loads(path.read_bytes()), data)
+
+    def test_unchanged_editor_values_preserve_existing_file_bytes_and_first_empty_import(self):
+        project = self.root / "unchanged"
+        project.mkdir()
+        path = project / (self.game_rel + ".json")
+        with C.project_context(project):
+            M.save_material(self.game_rel, {}, {})
+            self.assertEqual(json.loads(path.read_bytes()), material(.1))
+            before = json.dumps(material(.31234567), indent=2).encode("utf-8-sig")
+            path.write_bytes(before)
+            with patch.object(M, "publish_project_json") as publish:
+                for controls in ({}, {"Tint": [.31235, .2, .3, 1]}):
+                    result = M.save_material(self.game_rel, controls, {})
+                    self.assertTrue(result["unchanged"])
+                publish.assert_not_called()
+            self.assertEqual(path.read_bytes(), before)
 
     def test_missing_cache_decodes_once_and_publishes_complete_json(self):
         result = M.read_material_original(self.game_rel)

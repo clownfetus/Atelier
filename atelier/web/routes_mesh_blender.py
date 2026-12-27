@@ -70,18 +70,40 @@ def register(app, R):
         from atelier.handlers.hair_swap import choices
         body = request.json or {}
         return R._submit_job('hair-choices', 'Check compatible hairstyles', lambda job: choices(
-            body.get('game_rel', ''), preferred=body.get('preferred'), selected=body.get('parts')))
+            body.get('game_rel', ''), preferred=body.get('preferred'), selected=body.get('parts'),
+            match_first=body.get('match_first') is True))
 
 
     @app.post('/api/hair_swap/preview')
     def api_hair_preview():
-        from atelier.handlers.hair_swap import preview_selection, find_fit
+        from atelier.handlers import hair_materials, hair_swap, meshfit_preview
         body = request.json or {}
-        if body.get('find_fit') is True:
-            return R._submit_job('mesh-replace', 'Find a hair match',
-                                 lambda job: find_fit(body.get('game_rel', '')))
-        return R._submit_job('mesh-replace', 'Preview hair swap',
-                             lambda job: preview_selection(body.get('game_rel', ''), body.get('donor', ''), body.get('parts')))
+        automatic = body.get('find_fit') is True
+        target = body.get('game_rel', '')
+
+        def prepare(job):
+            fit = (hair_swap.find_fit(target) if automatic else
+                   hair_swap.preview_selection(target, body.get('donor', ''), body.get('parts')))
+            if not fit.get('ok'):
+                return fit
+            # Both ways into the same fit dialogue must resolve the exact GLB
+            # bindings. The transient maps never enter the saved mesh recipe.
+            token = fit['fit_token']
+            try:
+                materials = hair_materials.review(token, R._viewport_material_payload)
+                R.jobs.checkpoint()
+                return {**fit, 'hair_materials': materials}
+            except (Exception, R.jobs.Cancelled) as exc:
+                try:
+                    meshfit_preview.discard(token)
+                except (ValueError, OSError):
+                    pass  # The preview may already have expired.
+                if isinstance(exc, R.jobs.Cancelled):
+                    raise
+                raise ValueError('The hair preview could not be checked. Preview the style again.') from None
+
+        title = 'Find a hair match' if automatic else 'Preview hair swap'
+        return R._submit_job('mesh-replace', title, prepare)
 
 
     @app.post('/api/mesh_replace')

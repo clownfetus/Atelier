@@ -259,6 +259,14 @@ def normalize_aes_key(key):
     return key
 
 
+def invalidate_asset_evidence():
+    """Retire stock facts and pending material reviews without warming the readers."""
+    for name in ("atelier.asset_evidence", "atelier.handlers.material_pairing", "atelier.handlers.hair_layers"):
+        invalidate = getattr(sys.modules.get(name), "invalidate", None)
+        if invalidate is not None:
+            invalidate()
+
+
 def invalidate_index():
     """Drop the in-memory asset index so the next browse rebuilds it.
 
@@ -269,6 +277,7 @@ def invalidate_index():
     idx = sys.modules.get("atelier.index")
     if idx is not None:
         idx._INDEX = None
+    invalidate_asset_evidence()
 
 
 def set_aes_key(key, persist=True):

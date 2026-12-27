@@ -5,12 +5,127 @@ from PIL import Image
 from gltf_fixture import triangle_glb
 
 
+def check_hair_layers(tab, report, checks):
+    from urllib.parse import parse_qs, quote, urlsplit
+    from gltf_fixture import hair_glb
+
+    target = 'Characters/1000/1000001/Meshes/SK_Example'
+    donor = 'Characters/1000/1000002/Meshes/SK_Example'
+    cut, fringe = 'MI_Hair_01', 'MI_Hair_02_0'
+    def source(name, colour, clip):
+        path = 'Characters/1000/1000002/Materials/' + name
+        paths = {'BaseColor':'Fixture/Paint', 'OpacityMask':'Fixture/'+clip}
+        roles = {'BaseColor':'basecolor', 'OpacityMask':'opacity'}
+        if name == cut:
+            paths.update({'ShadowColor(UV1)':'Fixture/Shadow', 'AnisotropyBrightness':'Fixture/Gloss'})
+            roles.update({'ShadowColor(UV1)':'ao','AnisotropyBrightness':'anisotropy'})
+        return dict(game_rel=path,mesh_game_rel=target,slot_name=name,hair_swap=True,textures=paths,
+                    texture_roles={roles[key]:asset for key,asset in paths.items()},
+                    texture_sources=[dict(slot=key,role=roles[key],preview_role=roles[key],game_rel=asset,
+                                          texture_class='Texture2D') for key,asset in paths.items()],
+                    colors=[dict(name='BaseTint',rgba=colour)],
+                    surface=dict(shader_master='M_Test_Hair' if name==cut else 'M_Common_Translucent_Lobby',
+                                 blend_mode='BLEND_Masked' if name==cut else 'BLEND_TranslucentGreyTransmittance',
+                                 two_sided=True, mask_clip=.5))
+    colours = {cut:source(cut,[1,.01,.01,0],'Solid'),fringe:source(fringe,[.01,.01,1,0],'Lace')}
+    proof = dict(ok=True,state='fit-preview',fit_token='colour-fixture',donor=donor,game_rel=target,
+                 validation=dict(hair_swap=True,lods=1,preserved_parts=['MI_Hair_02'],
+                                 material_previews=[{'slot':slot} for slot in colours],
+                                 parts=[dict(id='hair-1',label='Main hair',selected=True),
+                                        dict(id='strands',label='Fine strands',selected=True)]),
+                 hair_materials=colours)
+    received, accepted, discarded = [], [], []
+    expected = quote(tab.evaluate('atelierProject()'),safe="~()*!.'-")
+    def texture(route):
+        query = parse_qs(urlsplit(route.request.url).query)
+        name = query['game_rel'][0]
+        if not name.startswith('Fixture/'):
+            return route.fallback()
+        received.append((name,route.request.headers.get('x-atelier-project'),query.get('max_dim'),query.get('original')))
+        image = Image.new('RGB',(32,32),'white')
+        if name == 'Fixture/Lace':
+            image.paste('black',(0,0,16,32))
+        raw = BytesIO()
+        image.save(raw,'PNG')
+        route.fulfill(body=raw.getvalue(),content_type='image/png')
+    def show(route):
+        assert route.request.post_data_json['parts']==['hair-1','strands']
+        route.fulfill(json=proof)
+    def capture(slot):
+        def receive(route):
+            slot.append(route.request.post_data_json)
+            route.fulfill(json={'ok':True})
+        return receive
+    data = hair_glb()
+    def model(route):
+        route.fulfill(body=data,content_type='model/gltf-binary')
+    routes = {
+        '**/api/hair_swap/choices':lambda route: route.fulfill(json={'ok':True,'form':'Gameplay',
+            'candidates':[{'label':'Test style','game_rel':donor,'parts':['hair-1','strands']}]}),
+        '**/api/hair_swap/preview':show, '**/api/mesh_fit_accept':capture(accepted),
+        '**/api/mesh_fit_discard':capture(discarded), '**/api/texture_png?*':texture,
+        '**/api/mesh_fit_preview/colour-fixture':model, '**/api/model_gltf?*':model,
+        '**/api/idle_animations?*':lambda route:route.fulfill(json={'ok':True,'animations':[]}),
+    }
+    for pattern,handler in routes.items():
+        tab.route(pattern,handler)
+    size = tab.viewport_size
+    tab.set_viewport_size({'width':1024,'height':768})
+    tab.evaluate('''() => {
+        window.restoreHairFetch = window.atelierFetch;
+        window.atelierFetch = async (...args) => {
+          if (String(args[0]).includes('Fixture%2FLace')) await new Promise(resolve => window.finishMask=resolve);
+          return window.restoreHairFetch(...args);
+        };
+    }''')
+    try:
+        tab.evaluate('path => { AtelierMeshEdit.open({game_rel:path},{preserveViewport:true,hairSwap:true}); }', target)
+        dialog = tab.locator('#mesh-edit-overlay.active')
+        dialog.get_by_role('button',name='Preview hair').click()
+        tab.wait_for_function("typeof finishMask==='function'")
+        assert 'Main hair + Fine strands' in dialog.locator('.mesh-fit-labels span').last.text_content()
+        assert dialog.get_by_role('button',name='Use hair swap').is_disabled()
+        assert dialog.locator('.mesh-fit-confirm input').last.is_disabled()
+        tab.evaluate('window.finishMask()')
+        dialog.get_by_text('Colour shown on 2 of 2 layers.',exact=False).wait_for()
+        confirm = dialog.get_by_role('checkbox', name='I checked the fit against the face and shoulders.')
+        assert confirm.is_enabled() and not confirm.is_checked()
+        preview = dialog.locator('.mesh-fit-canvas canvas').first.screenshot()
+        (report/'hair-colours.png').write_bytes(preview)
+        with Image.open(BytesIO(preview)) as im:
+            w,h = im.size
+            assert w>120 and h>60
+            right = im.crop((w//2,0,w,h)).convert('RGB')
+            pixels = right.getcolors(right.width*right.height)
+            for i in (0,2):
+                assert sum(n for n,c in pixels if c[i]>90 and c[i]>2*max(c[1],c[2-i])) > w*h*.001, i
+            # Part of the face must be visible through the fine strands.
+            assert sum(n for n,(r,g,b) in pixels if g>90 and g>1.25*r and g>b)>w*h*.001
+        assert sorted(name for name,*_ in received)==['Fixture/Gloss','Fixture/Lace','Fixture/Paint','Fixture/Shadow','Fixture/Solid']
+        assert all(header==expected and size_limit==['1024'] and original is None for _,header,size_limit,original in received)
+        with tab.expect_response('**/api/mesh_fit_discard'):
+            tab.keyboard.press('Escape')
+        dialog.wait_for(state='hidden')
+        assert not accepted and discarded==[{'fit_token':'colour-fixture'}]
+        assert not dialog.locator('.mesh-fit-canvas canvas').count()
+        checks.append('Hair swap waits for strand transparency and shows separate cut and strand tints over the retained face. Escape discards the fit.')
+    finally:
+        tab.evaluate('''() => {
+          window.finishMask?.(); window.atelierFetch = window.restoreHairFetch;
+          delete window.restoreHairFetch; delete window.finishMask;
+        }''')
+        tab.set_viewport_size(size)
+        for pattern,handler in routes.items():
+            tab.unroute(pattern,handler)
+
+
 def check_hair_forms(tab, report, checks):
     target = 'Characters/1015/1015502/Meshes/SK_1015_1015502'
     donor = 'Characters/1015/1015800/Meshes/SK_1015_1015800'
     cut = donor.replace('1015800','1015001')
     joined = donor.replace('1015800','1015300')
     previews, accepted = [], []
+    reason = 'The donor is missing hair geometry at LOD 2.'
 
     def choices(route):
         body = route.request.post_data_json
@@ -20,12 +135,20 @@ def check_hair_forms(tab, report, checks):
             return route.fulfill(json={'ok':True, 'form':'Gameplay', 'target_label':'1015001', 'checked':3, 'candidates':[]})
         if suffix and len(accepted) == 4 and body['preferred'] == donor+suffix:
             return route.fulfill(json={'ok':False, 'error':'This Lobby body already has a model edit.'})
-        if suffix:
+        if suffix and len(accepted) == 5 and body['preferred'] == donor+suffix:
+            return route.fulfill(json={'ok':True, 'form':'Lobby', 'target_label':'1015502',
+                'checked':2, 'reason':reason, 'candidates':[{'label':'1015001', 'game_rel':cut+suffix}]})
+        assert body['match_first'] is bool(body['preferred'])
+        if suffix and body['preferred']:
             assert body['preferred'] == previews[-1][1]+suffix
-            assert body['parts'] == previews[-1][2]
+            assert body['parts'] == (previews[-1][2] or ['hair-1','strands'])
+            return route.fulfill(json={'ok':True, 'form':'Lobby', 'target_label':'1015502',
+                'checked':1, 'more_styles':True, 'candidates':[{'label':'Matching style',
+                'game_rel':body['preferred'], 'parts':body['parts'], 'layers':body['parts']}]})
         route.fulfill(json={'ok':True, 'form':'Lobby' if suffix else 'Gameplay', 'target_label':'1015502',
                             'checked':5, 'candidates':[{'label':'1015001','game_rel':cut+suffix, 'parts':['hair-1']},
-                                          {'label':'1015800','game_rel':donor+suffix,'parts':body.get('parts')},
+                                          {'label':'1015800','game_rel':donor+suffix,'parts':body.get('parts'),
+                                           'layers':body.get('parts') or ['hair-1','strands']},
                                           {'label':'1015300','game_rel':joined+suffix,'parts':['hair-1']}]})
 
     def preview(route):
@@ -37,7 +160,7 @@ def check_hair_forms(tab, report, checks):
         cut_only = body['donor'].removesuffix('_Lobby') == joined
         parts = [{'id':'hair-1','label':'Main hair','selected':True}]
         if not cut_only:
-            parts.append({'id':'strands','label':'Fine strands','selected':not body.get('parts')})
+            parts.append({'id':'strands','label':'Fine strands','selected':not body.get('parts') or 'strands' in body['parts']})
         route.fulfill(json={'ok':True, 'state':'fit-preview', 'fit_token':'trial-'+str(len(previews)),
                             'donor':body['donor'], 'game_rel':body['game_rel'],
                             'validation':{'hair_swap':True, 'lods':1 if lobby else 4,
@@ -57,7 +180,7 @@ def check_hair_forms(tab, report, checks):
     dialog = tab.locator('#mesh-edit-overlay.active')
     confirm = dialog.get_by_role('checkbox', name='I checked the fit against the face and shoulders.')
     use = dialog.get_by_role('button', name='Use hair swap')
-    for action in ('cancel', 'save', 'blocked'):
+    for action in ('cancel', 'save', 'blocked', 'other-donors'):
         tab.evaluate("""path => {
             window.hairChanges = [];
             AtelierMeshEdit.open({game_rel:path},{preserveViewport:true,hairSwap:true,
@@ -77,13 +200,15 @@ def check_hair_forms(tab, report, checks):
         assert use.is_disabled()
         confirm.check()
         if action == 'cancel':
+            assert 'Main hair + Fine strands' in dialog.locator('.mesh-fit-labels span').last.inner_text()
             tab.screenshot(path=str(report/'hair-gameplay-review.png'))
         use.click()
-        if action == 'blocked':
-            dialog.get_by_text('This Lobby body already has a model edit.', exact=True).wait_for()
+        if action in ('blocked', 'other-donors'):
+            text = 'This Lobby body already has a model edit.' if action == 'blocked' else reason
+            dialog.get_by_text(text, exact=True).wait_for(timeout=5000)
             assert 'Gameplay' in dialog.locator('#mesh-edit-status').inner_text()
             assert 'saved' in dialog.locator('#mesh-edit-status').inner_text()
-            assert previews[-1] == (target,donor,None) and accepted[-1] == 'trial-6'
+            assert previews[-1] == (target,donor,None) and accepted[-1] == ('trial-6' if action == 'blocked' else 'trial-7')
             assert tab.evaluate('window.hairChanges') == [target]
             assert use.is_hidden()
             tab.keyboard.press('Escape')
@@ -92,11 +217,17 @@ def check_hair_forms(tab, report, checks):
         tab.wait_for_function("document.querySelector('#mesh-edit-overlay .mesh-edit-path').textContent.includes('Lobby')")
         confirm.wait_for()
         parts = ['hair-1'] if action == 'save' else None
-        assert previews[-2:] == [(target,donor,parts),(target+'_Lobby',donor+'_Lobby',parts)]
+        assert previews[-2:] == [(target,donor,parts),(target+'_Lobby',donor+'_Lobby',parts or ['hair-1','strands'])]
+        assert dialog.locator('#mesh-hair-donor option').count()==1
         assert accepted[-1] == 'trial-'+str(len(previews)-1)
         assert not confirm.is_checked() and use.is_disabled()
         assert not dialog.get_by_role('checkbox',name='Preview Gameplay after saving Lobby').count()
         if action == 'cancel':
+            main = dialog.get_by_role('checkbox', name='Main hair')
+            main.uncheck()
+            assert 'matching cut' in dialog.locator('.mesh-hair-parts:visible small').inner_text()
+            assert use.is_disabled()
+            main.check()
             strands = dialog.get_by_role('checkbox', name='Fine strands')
             strands.uncheck()
             strands.check()
@@ -134,8 +265,16 @@ def check_hair_forms(tab, report, checks):
     confirm.wait_for()
     assert previews[-2:] == [(target,joined,['hair-1']),(target+'_Lobby',joined+'_Lobby',['hair-1'])]
     assert not confirm.is_checked() and use.is_disabled()
+    count = len(previews)
+    with tab.expect_response('**/api/hair_swap/choices') as full:
+        dialog.get_by_role('button', name='Try another style').click()
+    assert not full.value.request.post_data_json['match_first']
+    select.locator('option').nth(3).wait_for(state='attached')
+    assert select.is_enabled() and select.evaluate('el => el===document.activeElement')
+    assert len(previews)==count and use.is_hidden()
     tab.keyboard.press('Escape')
     dialog.wait_for(state='hidden')
+    checks.append('Lobby checks only the chosen layers first. Trying a different style restores all options without starting a preview.')
     checks.append('A donor with joined facial detail keeps the main cut selection through the separate Lobby review.')
     tab.evaluate('path => AtelierMeshEdit.open({game_rel:path},{preserveViewport:true,hairSwap:true})', cut)
     dialog.get_by_text('No compatible hairstyles found for Gameplay.', exact=True).wait_for()
@@ -149,6 +288,7 @@ def check_hair_forms(tab, report, checks):
     tab.set_viewport_size(original)
     checks.append('The picker labels main cuts, submits their checked parts and clears old options on an empty form.')
     checks.append('Lobby uses the same donor and a separate review. Cancelling or blocking Lobby keeps the Gameplay save.')
+    checks.append('When a preferred style fails and alternatives exist, the chooser retains the exact LOD constraint.')
 
 
 def has_border_of_at_least(locator, px):
@@ -234,7 +374,14 @@ def run_viewer_followup_checks(page,context,url,report,checks,*,reuse_page=False
         assert tab.evaluate("!!vfxEditor && !_vfxSaving.has(vfxEditor) && !document.getElementById('vfx-status').textContent")
         assert tab.locator('#bulk-edit-open').is_hidden();tab.evaluate('closeVfxEditor()')
         checks.append('Meshes have one 3D menu action. Empty effects cannot save with Ctrl+S. Bulk controls require a compatible editor.')
-        tab.route('**/static/mesh-fit-preview.js',lambda route:route.fulfill(content_type='application/javascript',body='export async function showMeshFit(){return {motionAvailable:true}}'))
+        tab.route('**/static/mesh-fit-preview.js', lambda route:route.fulfill(content_type='application/javascript',body='''
+            export async function showMeshFit(options) {
+              if (options.hairMaterials) {
+                const real = await import('/static/mesh-fit-preview.js?hair-test=1');
+                return real.showMeshFit(options);
+              }
+              return {motionAvailable:true};
+            }'''))
         tab.evaluate("AtelierMeshEdit.add({game_rel:'Characters/1057/1057001/Meshes/SK_Test',name:'Test model'})")
         tab.wait_for_selector('#mesh-edit-overlay.active')
         assert added==[{'game_rel':'Characters/1057/1057001/Meshes/SK_Test'}]
@@ -301,6 +448,7 @@ def run_viewer_followup_checks(page,context,url,report,checks,*,reuse_page=False
         checks.append('Replacement warnings use separate list items; multiline preflight errors wrap and scroll by keyboard without hiding retry or Close')
         tab.get_by_role('button',name='Close',exact=True).last.click()
         check_hair_forms(tab, report, checks)
+        check_hair_layers(tab, report, checks)
         imported=[];browse_requests=[]
         textures=[{'type':'asset','file_type':'texture','name':name,'game_rel':'Fixture/'+name,'imported':False} for name in ('T_One','T_Two')]
         tab.unroute('**/api/browse?*')

@@ -74,6 +74,7 @@ class TextureRepairTests(unittest.TestCase):
         self.lookup = mounted(OWNER, LOBBY, SHARED, OTHER)
         self.skips = []
         self.files = []
+        self.enterContext(patch.object(repair.index, "ensure_index", side_effect=lambda: list(self.lookup.values())))
         self.enterContext(patch.object(repair.index, "index_lookup", return_value=self.lookup))
         self.enterContext(patch.object(repair.index, "index_warnings", return_value=[]))
         self.enterContext(patch.object(repair, "_history", return_value=self.history))
@@ -523,6 +524,31 @@ class TextureRepairTests(unittest.TestCase):
         texture_history.compare(mounted(OWNER))
         self.assertEqual(texture_history.retired(), {OLD: [(OWNER, "BaseColor")]})
 
+    def test_case_or_mount_lookalikes_are_not_observed_as_new_bindings(self):
+        self.lookup.update(mounted(OLD))
+        data = {"textures": {"BaseColor": OLD.lower()}, "texture_classes": {"BaseColor": "Texture2D"}}
+        texture_history.observe(PREFIX + OWNER, data)
+        data["textures"]["BaseColor"] = OLD
+        texture_history.observe(PREFIX + OWNER.lower(), data)
+        self.assertNotIn(OWNER, texture_history.material_candidates(OLD, "BaseColor"))
+        texture_history.observe(PREFIX + OWNER, data)
+        self.assertIn(OWNER, texture_history.material_candidates(OLD, "BaseColor"))
+        self.assertNotIn(OWNER, texture_history.material_candidates(OLD.lower(), "BaseColor"))
+
+    def test_returned_texture_needs_a_fresh_observation_before_reuse(self):
+        self.lookup.update(mounted(OLD))
+        data = {"textures": {"BaseColor": OLD}, "texture_classes": {"BaseColor": "Texture2D"}}
+        with patch.object(index, "index_warnings", return_value=[{"container": "partial"}]):
+            texture_history.observe(PREFIX + OWNER, data)
+        texture_history.observe(PREFIX + OWNER, data)
+        texture_history.compare(mounted(OWNER))
+        self.assertEqual(texture_history.retired(), {OLD: [(OWNER, "BaseColor")]})
+        texture_history.compare(self.lookup)
+        self.assertNotIn(OWNER, texture_history.material_candidates(OLD, "BaseColor"))
+        texture_history.observe(PREFIX + OWNER, data)
+        self.assertEqual(texture_history.retired(), {})
+        self.assertIn(OWNER, texture_history.material_candidates(OLD, "BaseColor"))
+
     def test_local_binding_cannot_be_used_to_edit_a_non_material_first_export(self):
         doc = document(OLD)
         doc["Exports"].insert(0, {"ObjectName": "Meta", "Data": []})
@@ -695,7 +721,8 @@ class CatalogueTests(unittest.TestCase):
               patch.object(index, "warm_views"), patch.object(index, "_progress"),
               patch("io_lib.parse_toc"), patch("io_lib.parse_dir_index", return_value=paths),
               patch("atelier.storage.atomic_json") as save):
-            save.side_effect = lambda *_: self.assertEqual(texture_history.retired(), {OLD: [(OWNER, "BaseColor")]})
+            save.side_effect = lambda *_, cls=None: self.assertEqual(
+                texture_history.retired(), {OLD: [(OWNER, "BaseColor")]})
             index.ensure_index()
             save.assert_called_once()
 

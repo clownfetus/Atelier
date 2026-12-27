@@ -10,7 +10,7 @@ import uuid
 
 from atelier import config, jobs
 from atelier.index import ensure_index
-from atelier.storage import atomic_json, publish_project_files
+from atelier.storage import atomic_json, project_transaction, publish_project_files
 from atelier.tools import uat
 from atelier.unreal_names import add_names, is_windows_device_name
 
@@ -239,7 +239,8 @@ def _available(target):
         raise ValueError('An added asset already uses this name and folder.')
 
 
-def add(file_type, folder, name, source='', files=(), *, exact_name=False, prepare_link=None):
+def add(file_type, folder, name, source='', files=(), *, exact_name=False, prepare_link=None,
+        before_publish=None, verify=None):
     """Prepare and verify privately; publish the package, editor files and record together."""
     from atelier.handlers import texture, custom_texture
     from atelier.web.browse import token
@@ -380,5 +381,8 @@ def add(file_type, folder, name, source='', files=(), *, exact_name=False, prepa
         _available(target)
         custom_texture.check_slot_collision(target, root)
         jobs.begin_publication('Adding the asset to your project…')
-        publish_project_files(root, changes)
+        with project_transaction():
+            if before_publish is not None:
+                before_publish()
+            publish_project_files(root, changes, verify=verify)
     return {'ok': True, 'game_rel': target, 'file_type': file_type, 'name': target.rsplit('/', 1)[-1], 'token': token(target)}

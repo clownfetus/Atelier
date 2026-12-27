@@ -401,6 +401,299 @@ class Reliability(unittest.TestCase):
         self.assertTrue(all(Path(p).read_bytes().startswith(b"new") for p in old))
         self.assertEqual(list(self.mods.glob(".atelier-publish-*")), [])
 
+    def _interrupted_pair(self):
+        project = self.projects / "B"
+        first, second = project / "MI_Game.json", project / "MI_Lobby.json"
+        for file in (first, second):
+            file.write_bytes(b'{"tint":1}')
+        changes = [{"path": file.name, "before": S._digest(file), "data": {"tint": 2}}
+                   for file in (first, second)]
+        write = S.atomic_json
+
+        def stop_after_first(path, *args, **kwargs):
+            write(path, *args, **kwargs)
+            if Path(path) == first:
+                raise KeyboardInterrupt()
+
+        with patch.object(S, "atomic_json", stop_after_first), self.assertRaises(KeyboardInterrupt):
+            S.publish_project_json(project, changes)
+        self.assertEqual([json.loads(file.read_bytes())["tint"] for file in (first, second)], [2, 1])
+        self.assertEqual(C.get_active_project(), "A")
+        return project
+
+    def test_lost_backup_keeps_interrupted_pair_blocked_until_recovery(self):
+        self._check_damaged_pair("missing")
+
+    def test_changed_backup_keeps_interrupted_pair_blocked_until_recovery(self):
+        self._check_damaged_pair("changed")
+
+    def _check_damaged_pair(self, damage):
+        project = self._interrupted_pair()
+        folder = next((project / ".atelier/transactions").iterdir())
+        first = project / "MI_Game.json"
+        backup, held = folder / "0.bak", self.root / "original"
+        before = backup.read_bytes()
+        if damage == "missing":
+            backup.rename(held)
+        else:
+            backup.write_bytes(b"unrelated content")
+        status, result = call("/api/project/select", {"name": "B"})
+        self.assertEqual(status, 409, result)
+        self.assertIn("backup", result["error"].lower())
+        self.assertEqual(C.get_active_project(), "A")
+        self.assertEqual(json.loads(first.read_bytes()), {"tint": 2})
+        self.assertTrue((folder / "journal.json").is_file())
+        self.assertEqual(call("/api/project/duplicate", {"name": "B", "new_name": "Copy"})[0], 409)
+        if damage == "missing":
+            held.rename(backup)
+        else:
+            backup.write_bytes(before)
+        self.assertEqual(call("/api/project/select", {"name": "B"})[0], 200)
+        for name in ("MI_Game.json", "MI_Lobby.json"):
+            self.assertEqual((project / name).read_bytes(), before)
+
+    def test_missing_backup_while_undoing_a_placement_cannot_discard_the_last_copy(self):
+        project = self._interrupted_pair()
+        folder = next((project / ".atelier/transactions").iterdir())
+        first = project / "MI_Game.json"
+        backup, held = folder / "0.bak", self.root / "original"
+        backup.rename(held)
+        first.rename(folder / "0.rollback")
+        with self.assertRaisesRegex(S.PublicationRecoveryError, 'backup'):
+            S.recover_project_writes(project)
+        self.assertTrue((folder / "0.rollback").is_file())
+        self.assertFalse(first.exists())
+        held.rename(backup)
+        S.recover_project_writes(project)
+        self.assertEqual(first.read_bytes(), b'{"tint":1}')
+
+    def test_lost_backup_after_claim_leaves_the_pending_receipt_for_retry(self):
+        project = self.projects / "B"
+        first = project / "MI_Game.json"
+        first.write_bytes(b"old")
+        rename = os.rename
+
+        def interrupt(source, dest):
+            rename(source, dest)
+            if Path(source) == first:
+                raise KeyboardInterrupt()
+
+        with patch.object(S.os, "rename", interrupt), self.assertRaises(KeyboardInterrupt):
+            S.publish_project_json(project, [{"path": first.name, "before": S._digest(first), "data": {}}])
+        folder = next((project / ".atelier/transactions").iterdir())
+        backup = folder / "0.bak"
+        held = backup.rename(self.root / "held")
+        with self.assertRaisesRegex(S.PublicationRecoveryError, "backup"):
+            S.recover_project_writes(project)
+        self.assertTrue((folder / "0.pending").exists())
+        self.assertFalse(first.exists())
+        held.rename(backup)
+        S.recover_project_writes(project)
+        self.assertEqual(first.read_bytes(), b"old")
+
+    def test_conflicting_deletion_before_claim_keeps_the_later_deletion(self):
+        project = self.projects / "B"
+        first = project / "MI_Game.json"
+        first.write_bytes(b"old")
+        with self.assertRaisesRegex(RuntimeError, "changed after preview"):
+            S.publish_project_json(project, [{"path": first.name, "before": S._digest(first), "data": {}}],
+                                   verify=lambda: first.rename(self.root / "moved"))
+        self.assertFalse(first.exists())
+        self.assertFalse(list((project / ".atelier/transactions").iterdir()))
+
+    def test_concurrent_change_at_claim_keeps_the_later_revision(self):
+        project = self.projects / "B"
+        first = project / "MI_Game.json"
+        first.write_bytes(b"old")
+        rename = os.rename
+
+        def concurrent(source, dest):
+            if Path(source) == first:
+                first.write_bytes(b"changed")
+            rename(source, dest)
+
+        with patch.object(S.os, "rename", concurrent), self.assertRaisesRegex(RuntimeError, "changed after preview"):
+            S.publish_project_json(project, [{"path": first.name, "before": S._digest(first), "data": {}}])
+        self.assertEqual(first.read_bytes(), b"changed")
+        self.assertFalse(list((project / ".atelier/transactions").iterdir()))
+
+    def test_missing_backup_preserves_a_later_edit_or_completed_rollback(self):
+        for outcome in ("replaced", "restored", "deleted"):
+            with self.subTest(outcome=outcome):
+                project = self._interrupted_pair()
+                folder = next((project / ".atelier/transactions").iterdir())
+                first = project / "MI_Game.json"
+                first.rename(self.root / outcome)
+                if outcome == "restored":
+                    (folder / "0.bak").rename(first)
+                else:
+                    (folder / "0.bak").rename(self.root / (outcome + ".old"))
+                    if outcome == "replaced":
+                        first.write_bytes(b"later edit")
+                revision = S._revision(first)
+                S.recover_project_writes(project)
+                self.assertEqual(S._revision(first), revision)
+                self.assertFalse(folder.exists())
+
+    def test_guarded_export_requires_the_original_backup_for_a_placement_or_removal(self):
+        for phase in ("pending", "applied", "removed"):
+            with self.subTest(phase=phase):
+                out = self.out / phase
+                out.mkdir(parents=True)
+                old = out / "Demo.pak"
+                old.write_bytes(b"original")
+                incoming = self.root / ("New.pak" if phase == "removed" else "Demo.pak")
+                incoming.write_bytes(b"new")
+                remove = [old.name] if phase == "removed" else []
+                with self.assertRaises(KeyboardInterrupt):
+                    S.publish_files([incoming], str(out), remove_names=remove,
+                                    verify_output=self._stop_publication)
+                folder = next(out.glob(".atelier-publish-*"))
+                if phase == "pending":
+                    (folder / "0.applied").rename(folder / "0.pending")
+                backup = folder / ("1.bak" if remove else "0.bak")
+                held = backup.rename(self.root / (phase + ".bak"))
+                with self.assertRaises(S.PublicationRecoveryError):
+                    S.recover_destination(str(out))
+                self.assertTrue((folder / "journal.json").exists())
+                self.assertEqual(old.exists(), not remove)
+                held.rename(backup)
+                S.recover_destination(str(out))
+                self.assertEqual(old.read_bytes(), b"original")
+                self.assertFalse(folder.exists())
+
+    @staticmethod
+    def _stop_publication():
+        raise KeyboardInterrupt()
+
+    def test_duplicate_requires_recovery_in_the_original_project(self):
+        project = self._interrupted_pair()
+        copy = self.projects / "Copied"
+        body = {"name": "B", "new_name": copy.name}
+        status, result = call("/api/project/duplicate", body)
+        self.assertEqual(status, 409, (result, [p.name for p in copy.glob("MI_*.json")]))
+        self.assertIn("Open", result["error"])
+        self.assertIn("B", result["error"])
+        self.assertFalse(copy.exists())
+        self.assertEqual(json.loads((project / "MI_Game.json").read_bytes())["tint"], 2)
+        self.assertTrue(list((project / ".atelier/transactions").glob("*/journal.json")))
+        self.assertEqual(call("/api/project/select", {"name": "B"})[0], 200)
+        self.assertEqual(call("/api/project/duplicate", body), (200, {"ok": True}))
+        for base in (project, copy):
+            for name in ("MI_Game.json", "MI_Lobby.json"):
+                self.assertEqual((base / name).read_bytes(), b'{"tint":1}')
+        self.assertFalse((copy / ".atelier/transactions").exists())
+
+    def test_zip_checks_every_source_before_packing_and_leaves_recovery_local(self):
+        import zipfile
+        project = self._interrupted_pair()
+        (self.projects / "A/marker").write_bytes(b"independent")
+        for names in (["B"], ["A", "B"], ["B", "A"]):
+            with self.subTest(names=names), self.assertRaisesRegex(S.PublicationRecoveryError, "Open.*B"):
+                R._build_project_zip(names)
+        self.assertFalse(list(self.cache.rglob("*.zip")))
+        self.assertTrue(list((project / ".atelier/transactions").glob("*/journal.json")))
+        self.assertEqual(json.loads((project / "MI_Game.json").read_bytes())["tint"], 2)
+        self.assertEqual(C.get_active_project(), "A")
+        self.assertEqual(call("/api/project/select", {"name": "B"})[0], 200)
+        with zipfile.ZipFile(R._build_project_zip(["B", "A"])) as archive:
+            self.assertEqual(archive.read("A/marker"), b"independent")
+            for name in ("MI_Game.json", "MI_Lobby.json"):
+                self.assertEqual(archive.read("B/" + name), b'{"tint":1}')
+            self.assertFalse(any(".atelier/transactions" in name for name in archive.namelist()))
+
+    def test_unreadable_transaction_state_is_not_a_clean_project_copy(self):
+        folder = self.projects / "B/.atelier/transactions"
+        folder.mkdir(parents=True)
+        evidence = folder / "unknown"
+        evidence.write_bytes(b"unresolved publication")
+        for route, body in (("duplicate", {"name": "B", "new_name": "Blocked"}),
+                            ("export", {"names": ["A", "B"]})):
+            with self.subTest(route=route):
+                status, result = call("/api/project/" + route, body)
+                self.assertEqual(status, 409)
+                self.assertFalse(result["ok"])
+                self.assertIn("B", result["error"])
+                self.assertFalse((self.projects / "Blocked").exists())
+                self.assertFalse(list(self.cache.rglob("*.zip")))
+                self.assertEqual(evidence.read_bytes(), b"unresolved publication")
+
+    def test_copy_omits_only_local_write_files_and_the_reserved_directory(self):
+        import zipfile
+        root = self.projects / "B"
+        reserved = root / ".atelier/transactions"
+        reserved.mkdir(parents=True)
+        files = root / "Characters/transactions"
+        files.mkdir(parents=True)
+        (files / "MI_A.json").write_bytes(b"document")
+        (files / ".atelier-write-note.txt").write_bytes(b"unrelated")
+        (files / ".atelier-write-label").mkdir()
+        with tempfile.NamedTemporaryFile(dir=files, prefix=".atelier-write-", delete=False) as staged:
+            staged.write(b"staged only")
+            temporary = Path(staged.name)
+        self.assertEqual(call("/api/project/duplicate", {"name": "B", "new_name": "Copy"})[0], 200)
+        copy = self.projects / "Copy"
+        self.assertEqual((copy / "Characters/transactions/MI_A.json").read_bytes(), b"document")
+        self.assertTrue((copy / "Characters/transactions/.atelier-write-label").is_dir())
+        self.assertEqual((copy / "Characters/transactions/.atelier-write-note.txt").read_bytes(), b"unrelated")
+        self.assertFalse((copy / temporary.relative_to(root)).exists())
+        self.assertFalse((copy / ".atelier/transactions").exists())
+        with zipfile.ZipFile(R._build_project_zip(["B"])) as archive:
+            self.assertEqual(archive.read("Characters/transactions/MI_A.json"), b"document")
+            self.assertEqual(archive.read("Characters/transactions/.atelier-write-note.txt"), b"unrelated")
+            self.assertIn("Characters/transactions/.atelier-write-label/", archive.namelist())
+            self.assertFalse(any(".atelier/transactions" in n or temporary.name in n for n in archive.namelist()))
+        self.assertEqual(temporary.read_bytes(), b"staged only")
+        self.assertTrue(reserved.is_dir())
+
+    def test_copy_fails_closed_when_recovery_state_cannot_be_read(self):
+        txn = self.projects / "B/.atelier/transactions"
+        txn.mkdir(parents=True)
+        scan = os.scandir
+
+        def denied(folder):
+            if not isinstance(folder, int) and Path(folder) == txn:
+                raise PermissionError("Synthetic inaccessible location")
+            return scan(folder)
+        with patch.object(os, "scandir", denied):
+            status, result = call("/api/project/duplicate", {"name": "B", "new_name": "Copy"})
+            self.assertEqual(status, 409)
+            self.assertNotIn(str(self.projects), result["error"])
+            self.assertFalse((self.projects / "Copy").exists())
+            with self.assertRaises(S.PublicationRecoveryError):
+                R._build_project_zip(["A", "B"])
+        self.assertFalse(list(self.cache.rglob("*.zip")))
+
+    def test_copy_refuses_unexpected_recovery_file_without_changing_it(self):
+        txn = self.projects / "B/.atelier/transactions"
+        txn.parent.mkdir()
+        txn.write_bytes(b"unknown state")
+        status, result = call("/api/project/duplicate", {"name": "B", "new_name": "Copy"})
+        self.assertEqual(status, 409)
+        self.assertIn("recovery files", result["error"])
+        self.assertFalse((self.projects / "Copy").exists())
+        with self.assertRaises(S.PublicationRecoveryError):
+            R._build_project_zip(["B"])
+        self.assertEqual(txn.read_bytes(), b"unknown state")
+
+    def test_copy_refuses_a_nested_alias_to_another_projects_backup(self):
+        backup = self.projects / "A/.atelier/transactions/pending/0.bak"
+        backup.parent.mkdir(parents=True)
+        backup.write_bytes(b"original material")
+        alias = self.projects / "B/Characters/MI_Weapon.json"
+        alias.parent.mkdir()
+        os.link(backup, alias)
+        status, result = call("/api/project/duplicate", {"name": "B", "new_name": "Unsafe"})
+        self.assertEqual(status, 409)
+        self.assertIn("linked", result["error"])
+        self.assertNotIn(str(self.projects), result["error"])
+        self.assertFalse((self.projects / "Unsafe").exists())
+        with self.assertRaises(S.PublicationRecoveryError):
+            R._build_project_zip(["B"])
+        self.assertFalse(list(self.cache.rglob("*.zip")))
+        self.assertTrue(os.path.samefile(alias, backup))
+        self.assertEqual(backup.read_bytes(), b"original material")
+
     def test_concurrent_archives_keep_independent_downloads(self):
         import concurrent.futures
         import zipfile

@@ -6,6 +6,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 from unittest.mock import patch
 
 from playwright.sync_api import expect
+from interface_roles_checks import check_focus_ring
 import json
 from PIL import Image
 
@@ -35,7 +36,10 @@ window.__assembly.watchDraw = () => {
     modelRoot.traverseVisible(node => {
       if (node.isMesh && node.layers.test(camera.layers)) {
         names.push(node.name);
+        const material = Array.isArray(node.material) ? node.material : [node.material];
         geometry[node.name] = {mesh:node.uuid, geometry:node.geometry.uuid,
+          pose:node.matrixWorld.toArray(), groups:node.geometry.groups.map(g=>[g.start,g.count,g.materialIndex]),
+          bindings:material.map(m=>[m.uuid,m.map?.uuid,m.normalMap?.uuid,m.visible]),
           uv:Array.from(node.geometry.attributes.uv?.array || [])};
       }
     });
@@ -87,6 +91,15 @@ def check_surface_isolation(tab, report, checks, material_saves):
     tab.keyboard.press('Enter')
     tab.wait_for_function("__assembly.state().surface === 'Torso fixture'")
     before = tab.evaluate('__assembly.state()')
+    expect(tab.get_by_role('button', name='Isolate material preview', exact=True)).to_be_visible()
+    if browse.get_attribute('aria-expanded') != 'true':
+        browse.click()
+    body.click()
+    expect(tab.get_by_role('button', name='Isolate material preview', exact=True)).to_have_count(0)
+    if browse.get_attribute('aria-expanded') == 'true':
+        browse.click()
+    torso.press('Enter')
+    expect(tab.get_by_role('button', name='Isolate material preview', exact=True)).to_be_visible()
     toggle = tab.get_by_role('button', name='Isolate surface in preview', exact=True)
     expect(toggle).to_be_enabled(timeout=4000)
     toggle.focus()
@@ -103,6 +116,7 @@ def check_surface_isolation(tab, report, checks, material_saves):
     expect(restore).to_be_hidden()
     expect(torso).to_be_focused()
     tab.wait_for_function("__assembly.drawn?.includes('Arm fixture 1')")
+    assert tab.evaluate("__assembly.geometry['Torso fixture']") == geometry
     assert tab.locator('#viewport-overlay').evaluate("node => node.classList.contains('active')")
     tab.emulate_media(reduced_motion='reduce')
     material_preview = tab.get_by_role('button', name='Isolate material preview', exact=True)
@@ -119,6 +133,75 @@ def check_surface_isolation(tab, report, checks, material_saves):
     tab.emulate_media(reduced_motion='no-preference')
     tab.evaluate('__assembly.restoreDraw()')
     checks.append('Exact preview-only surface isolation leaves camera, draft, model visibility and saved data unchanged; keyboard and reduced motion can restore it')
+
+
+def check_costume_effects(tab, report, checks):
+    requests, held = [], []
+    path = 'VFX/Particles/Characters/1029/1029001/NS_Cosmetic'
+    name = 'NS_Cosmetic'
+    source = 'Characters/1029/1029001/1029001_ChildBP'
+    system = dict(game_rel=path, name=name, action='block', confidence='verified', outcome='complete',
+                  proof=[dict(source=source, source_class='BlueprintGeneratedClass',
+                              imports=[dict(index=7, name='Export_0', **{'class':'Object'})])])
+    groups = [dict(context='actor', sources=[source], forms=['gameplay', 'lobby'], effects=[system],
+                   reason='Actor link only. Cosmetic purpose is unverified.'),
+              dict(context='sequence', sources=['Animations/LS_Show'], forms=[],
+                   reason='Sequence use is separate.', effects=[dict(system, name='NS_Sequence', game_rel=path+'S')]),
+              dict(context='unobserved', sources=[], forms=[], reason='No direct imports observed.',
+                   effects=[dict(system, name='NS_Other', game_rel=path+'E', confidence='candidate')])]
+    result = dict(ok=True, skin_id='1029001', total=3, eligible=0, groups=groups, generation='b'*64,
+                  scope='Direct package imports only.', outcome='complete', issues=[])
+    detail = dict(game_rel=path, outcome='partial', eligible=0, sidecar='incompatible', action='block',
+                  total_exports=3, reason='Cosmetic RGB is unverified.',
+                  unsupported_exports=[dict(export_index=19, reason='Unsupported channel count.')],
+                  groups=[dict(channels=4, sample_count=33, time_range=[0, 1], lossy_channels=[3],
+                               export_indices=[5, 9], bindings=[
+                                   dict(export_index=5, label='Colour', source='binding', reasons=['Mixed clone group.']),
+                                   dict(export_index=9, label='Unused', source='owner', reasons=['Unbound input.'])])])
+
+    def costume(route):
+        body = route.request.post_data_json
+        requests.append(body)
+        if len(requests) == 1:
+            held.append(route)
+        elif len(requests) == 2:
+            route.fulfill(json=dict(ok=False, error='Actor reader unavailable.'))
+        elif 'inspect' in body:
+            route.fulfill(json=dict(result, inspection=detail, outcome='partial'))
+        else:
+            route.fulfill(json=result)
+
+    tab.route('**/api/assembly/costume_effects', costume)
+    panel = tab.locator('#assembly-costume-effects')
+    expect(panel.get_by_role('button', name='Check costume effects')).to_be_visible(timeout=4000)
+    assert not requests
+    panel.get_by_role('button', name='Check costume effects').click()
+    tab.wait_for_timeout(150)
+    panel.get_by_role('button', name='Cancel check').press('Enter')
+    expect(panel).to_contain_text('Check cancelled')
+    panel.get_by_role('button', name='Check costume effects').click()
+    expect(panel).to_contain_text('Actor reader unavailable')
+    held.pop().fulfill(json=result)
+    expect(panel).not_to_contain_text('NS_Cosmetic')
+    panel.get_by_role('button', name='Check costume effects').press('Enter')
+    expect(panel).to_contain_text('Gameplay and Lobby')
+    expect(panel).to_contain_text('Sequence use is separate')
+    expect(panel).to_contain_text('No direct imports observed')
+    expect(panel).to_contain_text(source)
+    expect(panel).to_contain_text('NS_Sequence')
+    expect(panel.get_by_role('button', name='Inspect curves', exact=False)).to_have_count(1)
+    panel.get_by_role('button', name='Inspect curves', exact=False).press('Enter')
+    expect(panel).to_contain_text('Mixed clone group')
+    expect(panel).to_contain_text('Unbound input')
+    expect(panel).to_contain_text('Unsupported channel count')
+    expect(panel).to_contain_text('incompatible')
+    expect(panel).to_contain_text('Partial')
+    assert not tab.locator('#vfx-overlay.active').count()
+    assert requests == [dict(skin_id='1029001', background=True)]*3 + [
+        dict(skin_id='1029001', background=True, inspect=path)]
+    assert panel.evaluate('e=>e.scrollWidth<=e.clientWidth+1')
+    tab.locator('#assembly-geometry').screenshot(path=str(report/'assembly-costume-effects.png'))
+    checks.append('Costume effects separate actors, sequences and unobserved systems, reject stale checks and explain mixed or unsupported curves without editing')
 
 
 def run_assembly_checks(context, url, report, checks, *, audit_only=False, isolation_only=False):
@@ -173,7 +256,7 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False, isola
         material_saves.append(route.request.post_data_json)
         route.fulfill(json={'ok':True})
     tab.route('**/api/material_save', save_material)
-    tab.route('**/api/material_params?*', lambda route: route.fulfill(json={'ok':True,'colors':[{'name':'BaseTint','rgba':[.1,.3,.65,1]}],'scalars':[],'textures':{'Normal':'Textures/T_Normal'},'texture_classes':{'Normal':'Texture2D'}}))
+    tab.route('**/api/material_params?*', lambda route: route.fulfill(json={'ok':True,'inspect':True,'colors':[{'name':'BaseTint','rgba':[.1,.3,.65,1]}],'scalars':[],'textures':{'Normal':'Textures/T_Normal'},'texture_classes':{'Normal':'Texture2D'}}))
     tab.route('**/api/texture_recolour?*', lambda route: route.fulfill(json={'ok':True,'recipe':None,'edited':False}))
     tab.route('**/api/texture_recolour/detect', lambda route: route.fulfill(json={'ok':True,'colours':['#2D67A3']}))
     tab.route('**/api/dye_info?*', lambda route: route.fulfill(json={'dyeable':False}))
@@ -528,9 +611,23 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False, isola
             material_editor.screenshot(path=str(report/f'assembly-material-edge-{theme}.png'), animations='disabled')
         assert gradients[0] != gradients[1]
         checks.append('The material editor renders a different three-pixel copper-to-peach edge in light and dark')
-        tab.locator('#mat-close').click()
+        inspect_saved = material_editor.get_by_role('button', name='Inspect saved surface', exact=True)
+        expect(inspect_saved).to_be_visible()
+        colour = material_editor.locator('.mat-hex').first
+        colour.fill('#996655')
+        colour.press('Tab')
+        expect(inspect_saved).to_be_disabled()
+        expect(material_editor.locator('.material-ball-caption')).to_contain_text('Unsaved colour edits')
+        expect(colour).to_have_value('#996655')
+        material_editor.get_by_role('button', name='Undo', exact=True).click()
+        expect(inspect_saved).to_be_enabled()
+        inspect_saved.press('Enter')
         tab.wait_for_selector('#viewport-overlay.active')
         tab.wait_for_function("document.getElementById('viewport-canvas').getAttribute('aria-busy')==='false'")
+        restore = tab.get_by_role('button', name='Restore view', exact=True)
+        expect(restore).to_be_visible()
+        expect(tab.locator('#assembly-isolation-status')).to_contain_text('Saved')
+        restore.press('Enter')
         after = tab.evaluate('__assembly.state()')
         assert before['selected'] == after['selected'] and before['surface'] == after['surface']
         assert before['decodes'] == after['decodes']
@@ -630,12 +727,13 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False, isola
         tab.locator('#assembly-textures-collapse').click()
         handle = tab.get_by_role('separator',name='Resize material panel'); handle.focus(); handle.press('ArrowLeft')
         assert int(handle.get_attribute('aria-valuenow')) > 292
-        assert handle.evaluate('el=>getComputedStyle(el).outlineWidth') == '2px'
+        check_focus_ring(handle)
         checks.append('Geometry and Effects open over the model at narrow widths, and panels resize from the keyboard at desktop widths')
         texture_card = tab.locator('.assembly-texture-card[data-slot="BaseColor"]')
         texture_card.click(button='right')
         with tab.expect_response('**/api/open_with'):
             tab.get_by_role('button',name='Open in default image app').click()
+            tab.locator('#atelier-confirm-ok').click()
         assert image_actions == [('prepare',texture), ('open',texture)]
         tab.wait_for_function("document.querySelector('.assembly-texture-card[data-slot=BaseColor]').textContent.includes('In project')")
         checks.append('Assembly texture clicks select a slot. The context menu prepares the project image before opening it')
@@ -738,11 +836,17 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False, isola
         before = tab.evaluate('__assembly.state()')
         effects_tab.click()
         effect_panel = tab.get_by_role('tabpanel', name='Effects', exact=True)
+        check_costume_effects(tab, report, checks)
         effect_panel.get_by_role('button', name='Inspect references', exact=True).click()
         last_effect = effect_panel.get_by_role('button', name=effects[-1]['name'], exact=True)
         last_effect.wait_for()
         assert effect_panel.evaluate('el=>el.scrollHeight>el.clientHeight && el.scrollWidth<=el.clientWidth')
         last_effect.focus()
+        tab.keyboard.press('Shift+Tab')
+        expect(last_effect).not_to_be_focused()
+        tab.keyboard.press('Tab')
+        expect(last_effect).to_be_focused()
+        assert last_effect.evaluate("el => el.matches(':focus-visible')")
         assert last_effect.evaluate('''el=>{
           const button=el.getBoundingClientRect(),panel=el.closest('[role="tabpanel"]').getBoundingClientRect();
           return button.top>=panel.top && button.bottom<=panel.bottom && panel.bottom<=innerHeight;
@@ -777,6 +881,9 @@ def check_target_discovery(tab, report, checks):
     def defer(route):
         pending.append(route)
 
+    # A visible Library card can still be under the launch overlay. Capture
+    # the actual target and footer while discovery is pending and after it resolves.
+    tab.locator('#atelier-boot-stage').wait_for(state='detached')
     tab.route(pattern, defer)
     try:
         for width, height in [(900, 600), (1024, 768), (1600, 1000)]:
@@ -794,6 +901,10 @@ def check_target_discovery(tab, report, checks):
             after = choose.bounding_box()
             assert abs(after['y'] - before['y']) <= 1, (width, before, after)
             expect(target).to_be_focused()
+            tab.keyboard.press('Tab')
+            check_focus_ring(tab.locator('#mesh-edit-weapons button').first)
+            tab.keyboard.press('Shift+Tab')
+            check_focus_ring(target)
             expect(choose).to_be_in_viewport(ratio=1)
             tab.screenshot(path=str(report / f'assembly-replace-ready-{width}.png'), animations='disabled')
             # Move off the asset path tooltip before testing the dialog's Escape handler.
@@ -815,8 +926,9 @@ def check_texture_shelf(tab, report, checks):
         if width == 900:
             expect(tab.locator('#assembly-geometry')).to_be_hidden()
             shelf = tab.locator('#assembly-textures-collapse')
-            if shelf.get_attribute('aria-expanded') == 'false':
-                shelf.click()
+            # CSS can hide Geometry before the short-height listener runs.
+            expect(shelf).to_have_attribute('aria-expanded', 'false')
+            shelf.click()
             expect(shelf).to_have_attribute('aria-expanded', 'true')
             reopen.click()
         tab.locator('.assembly-section').filter(has_text='Trim').click()
@@ -952,7 +1064,8 @@ def run_library_roundtrip_checks(tab, report, checks, texture, binding, reply_ma
     tab.route('**/api/check_mod_conflict?*', lambda route: route.fulfill(json={'default':False,'mods':False}))
     tab.route('**/api/install_mod', dispatch)
     tab.route('**/api/texture_recolour?*', lambda route: route.fulfill(json={'ok': True, 'recipe':None}))
-    tab.route('**/api/texture_recolour/preview', lambda route: route.fulfill(body=authored_pixels, content_type='image/png'))
+    tab.route('**/api/texture_recolour/preview', lambda route: route.fulfill(
+        body=authored_pixels, content_type='image/png', headers={'X-Atelier-Recolour': 'a'*64}))
     tab.set_viewport_size({'width': 1024, 'height': 768})
     tab.emulate_media(reduced_motion='reduce')
     tab.evaluate('loadSidebar()')
@@ -1011,7 +1124,10 @@ def run_library_roundtrip_checks(tab, report, checks, texture, binding, reply_ma
         expect(review.get_by_text('Included changes · 1', exact=True)).to_be_visible()
         expect(review.get_by_text('Excluded changes · 1', exact=True)).to_be_visible()
         review.get_by_role('button', name='Export mod', exact=True).click()
-        expect(review.get_by_role('heading', name='Mod exported', exact=True)).to_be_visible(timeout=15000)
+        # The real Radar sees an empty synthetic game index. The PNG was
+        # exported but this fixture cannot establish a patch baseline.
+        expect(review.get_by_role('heading', name='Mod exported with warnings', exact=True)).to_be_visible(timeout=15000)
+        expect(review.locator('.export-review-notice')).to_contain_text('Could not update Game Patch Radar.')
         tab.keyboard.press('Escape')
         expect(review).to_be_hidden()
 
@@ -1022,6 +1138,29 @@ def run_library_roundtrip_checks(tab, report, checks, texture, binding, reply_ma
     reveal_material.press('Enter')
     material_card = tab.locator(f'#grid-area .card[data-library-path="{material}"]')
     expect(material_card).to_be_focused()
+    parked = tab.evaluate('__assembly.state()')
+    material_card.press('Enter')
+    model = tab.locator('#material-overlay.active').get_by_role('button', name='Inspect saved surface', exact=True)
+    expect(model).to_be_enabled()
+    model.press('Enter')
+    restore = tab.get_by_role('button', name='Restore view', exact=True)
+    expect(restore).to_be_visible()
+    tab.evaluate('() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
+    expect(restore).to_be_focused()
+    resumed = tab.evaluate('__assembly.state()')
+    for key in ('instance', 'surface', 'mesh', 'form', 'selected', 'camera', 'target', 'draft', 'visible'):
+        assert parked[key] == resumed[key], (key, parked[key], resumed[key])
+    restore.press('Enter')
+    # Restoration queues an Assembly paint that replaces the details control.
+    after_two_frames()
+    expect(restore).to_be_hidden()
+    details = tab.locator('.assembly-material-details')
+    if not details.evaluate('el=>el.open'):
+        details.locator('summary').press('Enter')
+    expect(reveal_material).to_be_visible()
+    reveal_material.press('Enter')
+    expect(material_card).to_be_focused()
+    checks.append('Library opens the saved material on the parked draw group and preserves the exact instance, draft and camera')
     material_card.press('Shift+F10')
     tab.emulate_media(reduced_motion='no-preference')
     show.press('Enter')

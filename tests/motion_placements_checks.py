@@ -540,14 +540,21 @@ def run_editor_motion_placements_checks(context, url, report, checks):
             tab.evaluate('__mode', mode)
             tab.evaluate("""async () => {
               const {createViewportRecolour} = await import('/static/viewport-recolour.js');
-              const state = window.__recolour = {posts: []};
+              const state = window.__recolour = {posts: [], writes: [], verified: false};
               const reply = body => ({ok: true, json: async () => body});
               const api = {
                 fetch(path, options = {}) {
-                  if (path.startsWith('/api/texture_recolour/preview')) return Promise.resolve({ok: false, json: async () => ({error: 'Preview held for the check.'})});
-                  if (options.method === 'POST') return new Promise(resolve => state.posts.push(body => resolve(reply(body))));
+                  if (path.startsWith('/api/texture_recolour/preview')) {
+                    if (!state.verified) return Promise.resolve({ok:false, json:async () => ({error:'Preview held for the check.'})});
+                    return Promise.resolve(new Response(new Blob(), {headers:{'X-Atelier-Recolour':'a'.repeat(64)}}));
+                  }
+                  if (options.method === 'POST') {
+                    state.writes.push(JSON.parse(options.body));
+                    return new Promise(resolve => state.posts.push(body => resolve(reply(body))));
+                  }
                   return Promise.resolve(reply({ok: true}));
                 },
+                loader: {loadAsync: async () => ({dispose() {}})},
                 materials: () => [], retint() {}, applied: async () => {}, note() {}, reload() {},
                 rebuild() { host.replaceChildren(editor.section('Body', {texture_roles: {basecolor: 'Fixture/T_Body_D'}})); },
               };
@@ -560,7 +567,16 @@ def run_editor_motion_placements_checks(context, url, report, checks):
             tab.locator('#motion-recolour').get_by_role('tab', name='Whole texture').click()
             tab.locator('#motion-recolour input[type=color]').fill('#c04020')
             tab.wait_for_function("document.querySelector('#motion-recolour .vp-recolour-status').textContent==='Preview held for the check.'")
-            tab.evaluate("document.querySelector('#motion-recolour .vp-recolour-apply').click()")
+            apply = tab.locator('#motion-recolour .vp-recolour-apply')
+            apply.click()
+            tab.wait_for_function("document.querySelector('#motion-recolour .vp-recolour-status').textContent === "
+                                  "'Preview the current texture again before applying this recolour.'")
+            assert tab.evaluate('__recolour.writes.length') == 0
+            gone('#motion-recolour .material-save-badge')
+            tab.evaluate('__recolour.verified = true')
+            apply.click()
+            tab.wait_for_function('__recolour.posts.length === 1')
+            assert tab.evaluate('__recolour.writes[0].review') == 'a'*64
             shown = tab.locator('#motion-recolour .vp-recolour-feedback .material-save-badge')
             assert shown.get_attribute('data-glyph-state') == 'busy' and shown.get_attribute('data-glyph-asset') == 'texture'
             assert shown.get_attribute('data-glyph-tier') == 'inline'
@@ -573,18 +589,23 @@ def run_editor_motion_placements_checks(context, url, report, checks):
             # Asking to replace other edits ends this wait; the replacing save is its own.
             tab.evaluate("""() => {
               window.AtelierDialog={confirm:()=>new Promise(resolve=>window.__confirm=resolve)};
-              const apply=document.querySelector('#motion-recolour .vp-recolour-apply'); apply.disabled=false; apply.click();
             }""")
+            apply.click()
+            tab.wait_for_function("__recolour.posts.length === 1")
             assert shown.count() == 1
-            tab.evaluate("window.__confirm=null;__recolour.posts.shift()({needs_replace:true})")
+            tab.evaluate("window.__confirm=null;__recolour.posts.shift()({needs_replace:true,review:'b'.repeat(64)})")
             tab.wait_for_function('!!window.__confirm')
             assert shown.count() == 0
             tab.evaluate('__confirm(true)')
             tab.wait_for_function("__recolour.posts.length===1")
+            writes = tab.evaluate('__recolour.writes')
+            assert [w['review'] for w in writes] == ['a'*64, 'a'*64, 'b'*64]
+            assert [w['replace'] for w in writes] == [False, False, True]
             assert shown.count() == 1
             tab.evaluate("__recolour.posts.shift()({ok:false,error:'Fixture recolour failed.'})")
             gone('#motion-recolour .material-save-badge')
             tab.evaluate("window.AtelierDialog={confirm:async()=>true};document.getElementById('motion-recolour').remove()")
+        checks.append('A failed preview sends no recolour. Retry and replacement carry their own verified identities')
         checks.append('Saving a recolour shows the texture loader beside its status, ends it for the replace question and on failure, in Full, Calm and Off')
 
         tray = '#tray-progress .export-feedback-toast'

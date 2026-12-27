@@ -18,6 +18,7 @@ from atelier import changelog
 from atelier import updates
 from atelier import retired_cache
 from atelier.storage import publish_files, container_files, publication_scope, PublicationRecoveryError
+from atelier.storage import check_project_copy, project_copy_exclusions
 from atelier.inflight import key_lock
 from contextlib import ExitStack
 from functools import wraps
@@ -95,7 +96,8 @@ _GLOBAL_API_PREFIXES = (
     "/api/validate_", "/api/catalogue/", "/api/mod_repair/",
 )
 _READONLY_POST_ROUTES = frozenset({
-    "/api/thumb_status", "/api/prefetch_thumbs", "/api/skin_materials",
+    "/api/thumb_status", "/api/prefetch_thumbs", "/api/skin_materials", "/api/material_pair",
+    "/api/project/export_dependencies", "/api/texture_impact",
     "/api/eye_preview", "/api/dye_preview", "/api/audio/wem/decode", "/api/audio/mix",
     "/api/open_explorer", "/api/open_with", "/api/open_blend", "/api/usmap_update_check",
 })
@@ -1548,8 +1550,10 @@ def api_project_duplicate():
     if os.path.exists(dst_dir):
         response.content_type = "application/json"
         return json.dumps({"ok": False, "error": "name already taken"})
+    check_project_copy(src_dir)
     _project_meta.load(src_dir)  # Do not start a duplicate that cannot be opened safely.
-    shutil.copytree(src_dir, dst_dir)
+    shutil.copytree(src_dir, dst_dir, ignore=lambda directory, names:
+                    project_copy_exclusions(src_dir, directory, names))
     _project_meta.mark_opened(dst_dir, reset=True)
     response.content_type = "application/json"
     return json.dumps({"ok": True})
@@ -1620,6 +1624,7 @@ def _build_project_zip_reserved(names):
         d = _safe_project_dir(name)
         if not d:
             raise ValueError(f"project not found: {name}")
+        check_project_copy(d)
         dirs.append((name, d))
     if not dirs:
         raise ValueError("no projects given")
@@ -1643,18 +1648,31 @@ def _build_project_zip_reserved(names):
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
         for name, d in dirs:
             prefix = "" if len(dirs) == 1 else name + "/"
-            image_store = _custom_tex.store_dir(d)
+            # Windows can return different casing for the same local folders.
+            # Compare the reserved directories, preserving the actual archive paths.
+            metadata = os.path.normcase(os.path.join(d, '.atelier'))
+            artwork_store = os.path.join(metadata, 'artwork')
+            image_store = os.path.normcase(_custom_tex.store_dir(d))
             for root, _subdirs, files in os.walk(d):
-                _subdirs[:] = [part for part in _subdirs if part != project_trash.DIRECTORY]
-                if root == os.path.join(d, '.atelier'):
-                    _subdirs[:] = [part for part in _subdirs if part != view_references.FOLDER]
-                if os.path.dirname(root) == os.path.join(d, '.atelier', 'artwork'):
+                directory = os.path.normcase(root)
+                excluded = project_copy_exclusions(d, root, _subdirs + files)
+                _subdirs[:] = [part for part in _subdirs if part not in excluded
+                               and os.path.normcase(part) != project_trash.DIRECTORY]
+                if directory == metadata:
+                    _subdirs[:] = [part for part in _subdirs if os.path.normcase(part) != view_references.FOLDER]
+                elif directory == artwork_store:
+                    files = []  # Only an active layer folder can own shareable artwork.
+                elif os.path.dirname(directory) == artwork_store:
                     _subdirs.clear()
                     files = artwork.archive_files(d, root)
-                if root == image_store:
+                    if not files:
+                        continue  # No active layer, including no folder identifying its target.
+                elif directory == image_store:
                     # The private store also holds images kept solely for local Undo.
+                    _subdirs.clear()
                     live = _custom_tex.stored_images(_project_meta.get_asset_opts(d).values())
                     files = [name for name in files if name in live]
+                files = [part for part in files if part not in excluded]
                 rel_root = os.path.relpath(root, d)
                 if not files and rel_root != ".":
                     z.writestr(prefix + rel_root.replace(os.sep, "/") + "/", b"")
@@ -2044,8 +2062,20 @@ def _install_path_key(path):
 
 
 def _file_stamp(path):
+    from hashlib import file_digest
+    from atelier.index import file_stamp
+    from atelier.mod_inputs import _regular_file
+
     info = os.lstat(path)
-    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+    identity = info.st_ctime_ns
+    if _regular_file(info):
+        # Windows st_ctime may only record creation. Use the change time from
+        # the open handle, including for a same-size edit with a restored mtime.
+        _, _, identity = file_stamp(path, info)
+        if identity is None:
+            with open(path, 'rb') as stream:
+                identity = file_digest(stream, 'sha256').hexdigest()
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, identity)
 
 
 def _replacement_stamps(destination, names):
@@ -2329,6 +2359,23 @@ def api_first_recolour():
     return _submit_job('bulk-preview', 'First recolour checklist', lambda job: checklist(enable))
 
 
+@app.post("/api/project/export_dependencies")
+def api_export_dependencies():
+    """Review the selected saved inputs against the pinned project's actual tray."""
+    from atelier.handlers import texture
+    response.set_header('Cache-Control', 'no-store')
+    body = request.json
+    if (not isinstance(body, dict) or body.keys() != {'items'} or not isinstance(body['items'], list)
+            or not body['items'] or not all(isinstance(path, str) and path for path in body['items'])):
+        return {'ok': False, 'error': 'Choose the saved edits to review.'}
+    try:
+        return texture.review_export(body['items'], imported=all_imported())
+    except ValueError as error:
+        return {'ok': False, 'error': str(error)}
+    except (OSError, RuntimeError):
+        return {'ok': False, 'error': 'Could not check the selected files. Refresh the review before exporting.'}
+
+
 @app.post("/api/install_mod")
 def api_install_mod():
     """Build the selected edits, and check for package overlaps before an optional install."""
@@ -2368,9 +2415,11 @@ def _install_mod_payload(body):
                                curve_items=curve_items, vfx_items=vfx_items,
                                mesh_items=mesh_items, audio_items=audio_items,
                                asset_opts=_project_meta.get_asset_opts(get_import_root()),
+                               dependency_check=body.get("dependency_check"),
                                relay_assets=True)
             if not result.get("ok"):
-                return {"ok": False, "error": result.get("error", "build failed")}
+                return {"ok": False, "error": result.get("error", "build failed"),
+                        **{key: result[key] for key in ("issues", "skipped") if key in result}}
             pak = result.get("pak")
             # Keep per-item build warnings alongside the resulting files.
             from atelier.release_kit import applied_paths
@@ -2833,7 +2882,8 @@ def _batch_export_payload(body):
     export_root = os.path.abspath(ASSETS_MODS)
     os.makedirs(export_root, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=f".{base_name[:64]}_Profiles-", dir=export_root) as staged:
-        result = _build_profile_batch(body, root, base_name, items, plan, staged)
+        verified = []
+        result = _build_profile_batch(body, root, base_name, items, plan, staged, verified)
         if not result["ok"]:
             return result
         out_dir = os.path.join(export_root, os.path.basename(staged)[1:])
@@ -2855,6 +2905,15 @@ def _batch_export_payload(body):
                     variant[key] = published_path(variant[key])
             variant["artifacts"] = [published_path(path) for path in variant["artifacts"]]
 
+        # No review identities in the release kit, job history or public response.
+        # An early variant may have changed while the later ones were built.
+        from atelier.handlers.texture import verify_review
+        try:
+            for selected, receipt in verified:
+                jobs.checkpoint()
+                verify_review(selected, receipt)
+        except (ValueError, OSError) as error:
+            return {"ok": False, "error": str(error)}
         jobs.begin_publication("Publishing profile variants…")
         os.rename(staged, out_dir)
 
@@ -2862,7 +2921,7 @@ def _batch_export_payload(body):
     return result
 
 
-def _build_profile_batch(body, root, base_name, items, plan, out_dir):
+def _build_profile_batch(body, root, base_name, items, plan, out_dir, verified):
     from atelier import release_kit
 
     asset_opts = _project_meta.get_asset_opts(root)
@@ -2889,6 +2948,8 @@ def _build_profile_batch(body, root, base_name, items, plan, out_dir):
                 asset_opts=asset_opts, private_output=True,
             )
             ok = bool(res.get("ok") and res.get("pak"))
+            if ok and res.get("dependency_check"):
+                verified.append((spec["items"], res["dependency_check"]))
             pak = res.get("pak")
             if ok and not first_pak:
                 first_pak = pak.replace("\\", "/")
@@ -3074,14 +3135,23 @@ def api_asset_opts_save():
             return json.dumps({"ok": False, "error": "unknown texture group: " + str(g)})
         clean["lod_group"] = g
     try:
+        from atelier import storage
+        from atelier.web import material_edits
         new_material = None
+        opening = material_edits.checked(gr, body) if "edit_revision" in body else None
         if clean.get("dye_off") and is_material(gr):
             from atelier.handlers.dye import MASK_SLOT
             new_material = _material_mod.first_edit_document(gr)
             if new_material is not None and not _material_mod._mat_textures(new_material).get(MASK_SLOT):
                 raise ValueError("This material has no Colour ID texture.")
-        cur = _project_meta.set_asset_opts(get_import_root(), gr, clean, new_material=new_material)
-        return json.dumps({"ok": True, "opts": _project_meta.effective_asset_opts(cur, gr)})
+        with storage.project_transaction():
+            if opening is not None:
+                opening.verify()
+            change = material_edits.OptionChange(opening, new_material)
+            cur = _project_meta.set_asset_opts(get_import_root(), gr, clean, new_material=new_material,
+                                               verify=change.verify)
+            advance = change.result()
+        return json.dumps({"ok": True, "opts": _project_meta.effective_asset_opts(cur, gr), **advance})
     except Exception as e:
         return json.dumps({"ok": False, "error": str(e)})
 

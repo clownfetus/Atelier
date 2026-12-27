@@ -43,6 +43,16 @@ window.__viewCues = {
       distance:camera.position.distanceTo(controls.target),zoom:camera.zoom,
       moving:inspection.presentationState().moving,focus:document.activeElement.id};
   },
+  posterRig() {
+    const render = renderer.render;
+    let rig;
+    renderer.render = (...args) => {
+      if (args[0] === scene) rig = this.rig();
+      return render.apply(renderer, args);
+    };
+    try { inspection.render(true, true, true); return rig; }
+    finally { renderer.render = render; }
+  },
   cancelOrbit() { controls.dispatchEvent({type:'start'}); },
 };
 """
@@ -75,6 +85,9 @@ class StudioViewCues(unittest.TestCase):
               frame(0,true); const captured=p.rig();
               select('lighting','flat'); const noPipelineCue=p.rig();
               select('lighting','tokyo2099'); const exact=p.rig();
+              // A hidden rim must not retain the colour or position of a previous rig.
+              select('lighting','studio-fixed'); frame(0,true);
+              select('lighting','tokyo2099'); frame(0,true); const fromFixed=p.rig();
               select('lighting','studio'); frame(80); const retargetFrom=p.rig();
               select('lighting','wakanda'); const retargetAt=p.rig();
               frame(220); const final=p.rig();
@@ -85,13 +98,14 @@ class StudioViewCues(unittest.TestCase):
               frame(291); const cameraEnd=p.camera();
               select('view','right'); frame(75); const beforeDrag=p.camera();
               p.cancelOrbit(); frame(300); const afterDrag=p.camera();
-              return {studio,before,middle,captured,noPipelineCue,exact,retargetFrom,retargetAt,final,reference,
+              return {studio,before,middle,captured,noPipelineCue,exact,fromFixed,retargetFrom,retargetAt,final,reference,
                 cameraStart,cameraMiddle,cameraEnd,beforeDrag,afterDrag};
             })""")
             self.assertEqual(result['before'], result['studio'])
             self.assertNotEqual(result['middle'], result['studio'])
             self.assertNotEqual(result['middle'], result['exact'])
             self.assertEqual(result['captured'], result['exact'])
+            self.assertEqual(result['fromFixed'], result['exact'])
             self.assertEqual(result['noPipelineCue'][0], result['studio'][0])
             self.assertEqual(result['retargetFrom'], result['retargetAt'])
             self.assertEqual(result['final'], result['reference'])
@@ -145,6 +159,19 @@ class StudioViewCues(unittest.TestCase):
               return {flagged: btn.dataset.confirmed || null};
             }""")
             self.assertEqual(confirm['flagged'], 'true', confirm)
+            # Flat and Emissive still use a lit toon material in the mod-card poster.
+            posters = page.evaluate("""() => __viewCues.clock(frame => {
+              const p = __viewCues;
+              return ['studio-fixed', 'studio', 'flat', 'emissive'].map(mode => {
+                p.select('viewport-lighting', mode); frame(0, true);
+                const before = p.rig(), poster = p.posterRig();
+                return {mode, before, poster, after:p.rig()};
+              });
+            })""")
+            fixed = posters[0]['before']
+            for row in posters:
+                self.assertEqual(row['before'], row['after'], row['mode'])
+                self.assertEqual(row['poster'], fixed, row['mode'])
             self.assertEqual(errors, [])
 
 if __name__ == '__main__':

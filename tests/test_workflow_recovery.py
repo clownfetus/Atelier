@@ -1,5 +1,6 @@
 """Browser interactions against isolated projects and controlled replies."""
 import unittest
+from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect
 
@@ -116,10 +117,15 @@ class WorkflowRecovery(BrowserRecovery):
         page = self.page
         # Start a Library import before choosing the material we want to edit.
         held = []
-        page.route('**/api/material_params?*MI_First*', lambda route: held.append(route))
-        with page.expect_request('**/api/material_params?*preview_dye=1'):
+        first_request = '**/api/material_params?*MI_First*'
+        page.route(first_request, lambda route: held.append(route))
+        with page.expect_request(first_request) as first:
             page.evaluate("""handleAssetClick({name:'MI_First',file_type:'material',
                 game_rel:'Characters/1029/1029001/Materials/MI_First'})""")
+        query = parse_qs(urlsplit(first.value.url).query)
+        self.assertEqual(query['game_rel'], ['Characters/1029/1029001/Materials/MI_First'])
+        self.assertEqual(query['preview_dye'], ['1'])
+        self.assertEqual(query['inspect'], ['1'])
         page.route('**/api/material_params?*MI_Body*',lambda route:route.fulfill(json={
             'ok':False,'error':'Could not read MI_Body'}),times=1)
         self.open_material()

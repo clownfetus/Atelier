@@ -86,7 +86,9 @@
         if (event.key==='Escape') { event.preventDefault(); finish(false); }
         else if (event.key==='Tab') {
           event.preventDefault();
-          (document.activeElement===cancel && !accept.disabled ? accept : cancel).focus();
+          const stops = [cancel, ...panel.querySelectorAll('[tabindex="0"]'), ...(!accept.disabled ? [accept] : [])];
+          const index = stops.indexOf(document.activeElement);
+          stops[(index + (event.shiftKey ? -1 : 1) + stops.length) % stops.length].focus();
         }
       };
       active={overlay,finish};

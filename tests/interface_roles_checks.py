@@ -7,7 +7,7 @@ from playwright.sync_api import expect
 
 # Resolve computed color(srgb ...), rgba and system colours through the same
 # sRGB target. Reading a root token misses opacity, state selectors and overrides.
-CONTROL = """el => {
+CONTROL = """(el, pseudo) => {
   const ctx = document.createElement('canvas').getContext('2d', {willReadFrequently:true});
   const paint = colour => { ctx.fillStyle = colour; ctx.fillRect(0, 0, 1, 1); };
   const pixel = () => Array.from(ctx.getImageData(0, 0, 1, 1).data).slice(0, 3);
@@ -22,7 +22,8 @@ CONTROL = """el => {
   ctx.globalAlpha = Number(s.opacity);
   paint(s.backgroundColor);
   const bg = pixel();
-  paint(s.color);
+  if (pseudo) ctx.globalAlpha *= Number(getComputedStyle(el, pseudo).opacity);
+  paint(pseudo ? getComputedStyle(el, pseudo).color : s.color);
   const ink = pixel();
   ctx.globalAlpha = 1;
   paint(s.outlineColor);
@@ -31,6 +32,36 @@ CONTROL = """el => {
     height:el.getBoundingClientRect().height, radius:s.borderTopLeftRadius, outline:s.outlineStyle,
     focus:ratio(outline, surface), active:el.matches(':active'), hover:el.matches(':hover')};
 }"""
+
+
+def check_focus_ring(item):
+    """Check the real keyboard outline against the viewport and each scroll container."""
+    expect(item).to_be_focused()
+    clip = item.evaluate("""el => {
+      const style = getComputedStyle(el), r = el.getBoundingClientRect();
+      const line = parseFloat(style.outlineWidth);
+      // interface-roles.css widens the outline away from native scale.
+      const scaled = matchMedia('(min-resolution: 1.01dppx), (max-resolution: .99dppx)').matches;
+      if (!el.matches(':focus-visible') || style.outlineStyle !== 'solid' || line !== (scaled ? 3 : 2))
+        return 'Missing or wrong-sized outline';
+      const ink = document.createElement('canvas').getContext('2d');
+      ink.fillStyle = style.outlineColor;
+      ink.fillRect(0, 0, 1, 1);
+      if (!ink.getImageData(0, 0, 1, 1).data[3]) return 'Transparent outline';
+      const edge = Math.max(0, line + parseFloat(style.outlineOffset)) - .5;
+      if (r.left < edge || r.right > innerWidth - edge ||
+          r.top < edge || r.bottom > innerHeight - edge) return 'Viewport';
+      for (let p = el.parentElement; p; p = p.parentElement) {
+        const s = getComputedStyle(p), b = p.getBoundingClientRect();
+        const left = b.left + p.clientLeft, top = b.top + p.clientTop;
+        if ((s.overflowX !== 'visible' && (r.left < left + edge || r.right > left + p.clientWidth - edge))
+            || (s.overflowY !== 'visible' && (r.top < top + edge || r.bottom > top + p.clientHeight - edge))) {
+          return p.id || p.className || p.tagName;
+        }
+      }
+      return null;
+    }""")
+    assert clip is None, (item, clip)
 
 
 def _point(page, target):

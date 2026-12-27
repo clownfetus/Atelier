@@ -361,6 +361,7 @@
 }
 .vp-part-picker { display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--muted);font-size:var(--studio-text-detail);margin:-8px 0 24px; }
 #viewport-box .vp-part-picker select { max-width:70%;font-size:var(--studio-text-detail); }
+.vp-hair-source code { overflow-wrap:anywhere; }
 .vp-inspector-hint { font-size:var(--studio-text-label);line-height:1.7;color:var(--muted);margin-bottom:24px; }
 #viewport-material-no-results { padding:12px 12px;color:var(--muted);font-size:var(--studio-text-detail); }
 .vp-editor-title h3 { margin:0; font:var(--studio-type-title); flex:1; min-width:0; overflow-wrap:anywhere; }

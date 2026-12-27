@@ -16,10 +16,11 @@ _data = tempfile.TemporaryDirectory(prefix='atelier-added-assets-tests-')
 os.environ['ATELIER_DATA_DIR'] = _data.name
 atexit.register(_data.cleanup)
 
-from atelier import added_assets as A, config as C, project_trash, storage
+from atelier import added_assets as A, asset_evidence, config as C, index, project_trash, storage
 from atelier.handlers import custom_texture as CT, material as M, texture as T, meshreplace, projectedit
 from atelier.web import browse as B
 from added_asset_fixtures import AssetTool, decode_png, image_bytes, package, mesh_probe
+from stock_fixtures import _utoc
 
 
 class AddedAssets(unittest.TestCase):
@@ -28,8 +29,10 @@ class AddedAssets(unittest.TestCase):
         self.root = Path(self.temp.name); self.project = self.root / 'A'; self.project.mkdir()
         self.stack = ExitStack(); self.addCleanup(self.stack.close)
         self.stack.enter_context(C.project_context(str(self.project)))
+        # The real index keeps one list until a refresh replaces it.
         self.entries = []
-        self.stack.enter_context(patch('atelier.index.ensure_index', side_effect=lambda: list(self.entries)))
+        self.index_reader = index.ensure_index
+        self.stack.enter_context(patch('atelier.index.ensure_index', side_effect=lambda: self.entries))
         self.stack.enter_context(patch.object(A, 'ensure_index', side_effect=lambda: self.entries))
         self.stack.enter_context(patch.object(B, 'ensure_index', side_effect=lambda: self.entries))
         self.tool = AssetTool()
@@ -42,6 +45,19 @@ class AddedAssets(unittest.TestCase):
 
     def source(self, kind, name=None):
         return package(self.root / 'input' / ((name or A.PREFIXES[kind] + 'Source') + '.uasset'), kind)
+
+    def export_stock(self):
+        """The exporter needs a verified directory before it can use a free package name."""
+        paks = self.root/'paks'
+        paks.mkdir()
+        _utoc(paks/'base.utoc', [(1, 'Fixtures/T_Source', ())])
+        (self.root/'mapping.usmap').write_bytes(b'synthetic')
+        self.stack.enter_context(patch.multiple(index, ensure_index=self.index_reader, PAKS=str(paks),
+                                                _INDEX=None, _CACHE_FILE=str(self.root/'index.json')))
+        self.stack.enter_context(patch.multiple(C, PAKS=str(paks), USMAP=str(self.root/'mapping.usmap'),
+                                                TOOLS=str(self.root/'tools')))
+        self.stack.enter_context(patch.object(index, 'warm_views'))
+        self.addCleanup(asset_evidence.invalidate)
 
     def add(self, kind='texture', name='Custom', folder='MyAssets', source=None, *, exact_name=False):
         source = source or self.source(kind)
@@ -122,7 +138,7 @@ class AddedAssets(unittest.TestCase):
         target = self.add()['game_rel']; before = Path(C.project_base(target) + '.png').read_bytes()
         with self.assertRaisesRegex(ValueError, 'already exists'): self.add()
         self.assertEqual(Path(C.project_base(target) + '.png').read_bytes(), before)
-        self.entries.append(('MyAssets/T_Vanilla.uasset', 'fixture.utoc', 'Marvel/Content/Marvel/'))
+        self.entries = [*self.entries, ('MyAssets/T_Vanilla.uasset', 'fixture.utoc', 'Marvel/Content/Marvel/')]
         with self.assertRaisesRegex(ValueError, 'already exists in the game'): self.add(name='Vanilla')
         with self.assertRaisesRegex(ValueError, 'supported material'): self.add('material', source=self.source('texture'))
         self.assertEqual(len(B.all_imported()), 1)
@@ -170,6 +186,7 @@ class AddedAssets(unittest.TestCase):
 
     def test_skipped_texture_and_its_lq_copy_never_reach_the_packer(self):
         failed, good = (self.add(name=name)['game_rel'] for name in ('Failed', 'Good'))
+        self.export_stock()
         def validate(args):
             if args[0] == 'to_json' and Path(args[1]).name == 'T_Failed.uasset':
                 return SimpleNamespace(returncode=1, stderr='Invalid tail', stdout='')
@@ -204,6 +221,7 @@ class AddedAssets(unittest.TestCase):
 
     def test_native_failure_after_writing_does_not_publish(self):
         gr = self.add()['game_rel']
+        self.export_stock()
         def broken(args):
             self.tool(args)
             return SimpleNamespace(returncode=1, stderr='Injection failed', stdout='')
@@ -270,7 +288,7 @@ class AddedAssets(unittest.TestCase):
 
     def test_folder_browser_includes_project_folders_and_filters_source_types(self):
         self.add('material', folder='Custom/Materials'); self.add('texture', folder='Custom/Textures')
-        self.entries += [('Characters/Hero/Textures/T_Game.uasset', 'fixture.utoc', 'Marvel/Content/Marvel/'),
+        self.entries = [*self.entries, ('Characters/Hero/Textures/T_Game.uasset', 'fixture.utoc', 'Marvel/Content/Marvel/'),
                          ('Characters/Hero/Materials/MI_Game.uasset', 'fixture.utoc', 'Marvel/Content/Marvel/')]
         self.assertEqual([row['name'] for row in A.browse()['items']], ['Characters', 'Custom'])
         self.assertEqual([row['name'] for row in A.browse('Custom')['items']], ['Materials', 'Textures'])
@@ -284,9 +302,9 @@ class AddedAssets(unittest.TestCase):
         self.assertEqual(B.all_imported(), [])
         self.tool.fail = None
         original_write = storage._atomic_bytes
-        def fail_marker(path, payload):
+        def fail_marker(path, payload, **options):
             if str(path).endswith('.asset.json'): raise OSError('fixture locked marker')
-            return original_write(path, payload)
+            return original_write(path, payload, **options)
         with patch.object(storage, '_atomic_bytes', side_effect=fail_marker), self.assertRaises(OSError): self.add()
         self.assertEqual(B.all_imported(), [])
         self.assertFalse(list(self.project.rglob('*.uasset')))

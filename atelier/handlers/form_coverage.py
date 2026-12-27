@@ -16,7 +16,7 @@ def _cell(slot, param, view, edits):
     path = slot['textures'].get(param) if param else slot['material']
     if not path:
         return None
-    return dict(mesh=slot['mesh'], slot=slot['slot'], slotIndex=slot['slotIndex'],
+    return dict(kind=slot['kind'], mesh=slot['mesh'], slot=slot['slot'], slotIndex=slot['slotIndex'],
                 material=slot['material'], shape=slot.get('shape'), view=view,
                 textureSlot=param, gameRel=path, fileType='texture' if param else 'material',
                 edited=path in edits)
@@ -81,6 +81,41 @@ def compare(gameplay, lobby, edits):
                 partial=[side for side, result in sides.items() if result['partial']])
 
 
+def _material_decisions(skin, rows):
+    """Keep positional suggestions informational and recheck named surface pairs together."""
+    from atelier import asset_evidence
+    from atelier.handlers import material_pairing
+
+    pending = []
+    for row in rows:
+        if row['parameter'] is not None:
+            continue
+        jobs.checkpoint()
+        status = row['status']
+        if status == 'separate':
+            a, b = row['gameplay'][0], row['lobby'][0]
+            if a['slot'] == b['slot'] and material_pairing.eligible(a['gameRel']):
+                pending.append((row, (a, b)))
+                continue
+            row['status'] = status = 'unknown'
+        reason = {'shared': 'One material affects both forms.',
+                  'missing': 'The other form has no matching material.',
+                  'unknown': 'A named surface could not be verified in both forms.'}[status]
+        row['pair_decision'] = dict(action='block', code=status, reason=reason, target=None,
+                                    inspectable=False, recovery='Check the visible sections in Model Studio.')
+
+    if pending:
+        forms = ('gameplay', 'lobby')
+        stock = asset_evidence.recent_snapshot(skin, forms)
+        if stock is None:
+            stock = asset_evidence.snapshot(skin, forms, generation=asset_evidence.generation())
+        decisions = material_pairing.check_coverage(stock, [cells for _, cells in pending])
+        for (row, _), result in zip(pending, decisions, strict=True):
+            row['pair_decision'] = result
+            if not result['inspectable']:
+                row['status'] = 'unknown'
+
+
 def coverage(skin):
     from atelier.web.browse import all_imported
     if not isinstance(skin, str) or not re.fullmatch('[0-9]{7}', skin):
@@ -89,6 +124,12 @@ def coverage(skin):
     sides = []
     for i, side in enumerate(('gameplay', 'lobby')):
         jobs.checkpoint()
-        jobs.progress('Checking ' + side.title() + ' surfaces…', i, 2)
+        jobs.progress('Checking ' + side.title() + ' surfaces…', i, 2, live_only=True)
         sides.append(costume_textures.find(skin, side, project_slots=True))
-    return dict(ok=True, skin_id=skin, **compare(*sides, edits))
+    result = compare(*sides, edits)
+    issues = [dict(issue, view=view) for view, side in zip(('gameplay', 'lobby'), sides)
+              for issue in side.get('issues', ())]
+    if issues:
+        result['issues'] = issues
+    _material_decisions(skin, result['rows'])
+    return dict(ok=True, skin_id=skin, **result)

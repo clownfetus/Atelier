@@ -63,6 +63,7 @@
     preview.dataset.intakePreview = '';
     details.setAttribute('role', 'status');
     details.append(preview, state, message);
+    const impact = window.AtelierCostumeTextures.impactReview(target, project);
     let url, disposed = false;
     const review = {
       element: details,
@@ -91,7 +92,11 @@
         } else {
           message.textContent = 'No browser preview. Atelier will check the original file when you replace it.';
         }
-        if (project !== window.atelierProject()) {
+        if (disposed) return false;
+        details.append(impact.element);
+        const current = await impact.prepare();
+        if (disposed) return false;
+        if (!current || project !== window.atelierProject()) {
           mark(state, 'failed');
           message.textContent = 'Project changed. Choose the texture in the current project.';
           return false;
@@ -101,6 +106,7 @@
       },
       dispose() {
         disposed = true;
+        impact.dispose();
         preview.removeAttribute('src');
         if (url) URL.revokeObjectURL(url);
       },
@@ -110,7 +116,8 @@
       body: project + ' · ' + target + '\n' + file.name + '\n' +
         (nameplateRole === 'static_fallback' ? 'Only the static fallback changes. The animated nameplate uses a separate atlas.\n' : '') +
         (adding ? 'Adds this texture to your project and replaces it with the selected image.' :
-          'This overwrites your current edit and cannot be undone.'),
+          'This overwrites your current edit and cannot be undone.') +
+        '\nEvery surface that uses the texture will change.',
       confirmLabel: adding ? 'Add and replace' : 'Replace', tone: 'danger', review,
     });
     return accepted && project === window.atelierProject();

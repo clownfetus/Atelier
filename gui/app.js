@@ -262,7 +262,7 @@ function toastMaterialSave(msg, state = "success", duration = 4000) {
   try {
     if (window.AtelierMaterialSaveFeedback) return window.AtelierMaterialSaveFeedback.toast(msg, state, duration);
   } catch (error) { console.warn("Material save feedback unavailable", error); }
-  try { toast(msg, state === "error" ? "warning" : state, duration); }
+  try { return toast(msg, state === "error" ? "warning" : state, duration); }
   catch (error) { console.warn("Material save notification unavailable", error); }
   return null;
 }
@@ -382,6 +382,16 @@ async function revealLibraryAsset(target, project) {
   const canFocus = !interacted && !document.querySelector('.overlay.active, dialog[open]');
   const asset = exactLibraryAsset(target.gameRel, target.fileType);
   if (_gridStatus !== 'ready' || !asset) return canFocus ? 'unavailable' : 'superseded';
+  if (target.moved && target.fileType === 'texture') {
+    const card = [...document.querySelectorAll('#grid-area .card')].find(node =>
+      node.dataset.libraryPath === (asset.rel_path || asset.game_rel));
+    const meta = card?.querySelector('.card-specimen-meta');
+    if (meta && !meta.querySelector('.texture-link-icon')) {
+      const icon = AtelierCostumeTextures.linkIcon('Current location of a moved texture');
+      meta.append(icon);
+      lucide.createIcons({nodes:[icon]});
+    }
+  }
   if (canFocus) focusLibraryAsset(asset.rel_path || asset.game_rel);
   return 'found';
 }
@@ -640,7 +650,7 @@ function textureLinkLabel(item) {
   if (item.file_type !== 'texture' || !item.game_rel) return '';
   if (linkedTexturePaths.has(item.game_rel)) return 'Linked to a material in the Mod tray';
   if (isColourId(item)) return 'Open linked material';
-  if (window.AtelierCostumeTextures?.isShared(item.game_rel)) return 'Shared game texture';
+  if (window.AtelierCostumeTextures?.isShared(item)) return 'Shared game texture';
   return '';
 }
 function libraryAssetCaption(card) {
@@ -819,7 +829,7 @@ async function renderGrid(focusPath = null, direction = 'forward', savedPosition
       renderBreadcrumbs();
       _gridRenderedPath = path;
       window.AtelierCostumeTextures?.showMoved?.(path, current, gameRel =>
-        revealLibraryAsset({gameRel, fileType:'texture'}, project));
+        revealLibraryAsset({gameRel, fileType:'texture', moved:true}, project));
       area.setAttribute('aria-busy', 'false');
       window.AtelierPolish?.startupDone();
       return bannerReady;
@@ -1575,7 +1585,7 @@ async function editAsset(item) {
   try {
     let res;
     if (item.file_type === "material") {
-      res = await api(`/api/material_params?game_rel=${encodeURIComponent(item.game_rel)}&preview_dye=1`);
+      res = await api(`/api/material_params?game_rel=${encodeURIComponent(item.game_rel)}&preview_dye=1&inspect=1`, {project});
     } else if (item.file_type === "curve") {
       // curves: api_curve_params triggers extraction + to_json for any game_rel path
       res = await api(`/api/curve_params?game_rel=${encodeURIComponent(item.game_rel)}`);
@@ -1589,7 +1599,7 @@ async function editAsset(item) {
     if (project !== _activeProjectName) { loadingToast.remove(); return; }
     if (res.ok) {
       suppressedImportGameRels.delete(key);
-      if (res.preview_dye) {
+      if (res.preview_dye || res.inspect) {
         loadingToast.remove();
         if (_requestedEdit !== key) return;
         clearPreparation();
@@ -1856,10 +1866,10 @@ function _matRefreshDirty() {
     badge.classList.toggle("dirty", n > 0);
   }
   const save = document.getElementById("mat-save");
-  save.disabled = busy || (matEditor.previewDye && !n);
+  const reviewed = window.AtelierMaterialPair.ready(matEditor);
+  save.disabled = busy || !reviewed || (matEditor.previewOnly && !n);
   save.textContent = busy ? "Saving…" : n ? `Save changes (${n})` : "Save";
   document.getElementById("mat-reset").disabled = busy;
-  document.getElementById("mat-sync-lobby").disabled = busy;
   bodyMaterialBusy(busy);
   const revert = document.getElementById("mat-revert");
   if (revert) revert.disabled = busy || !n;
@@ -2080,6 +2090,9 @@ async function openMaterialEditor(item, prepared = null) {
   _syncBulkEditorAction();
   const revision = ++_materialOpenRevision, project = _activeProjectName;
   const current = () => revision === _materialOpenRevision && project === _activeProjectName;
+  const surface = item.savedSurface || (item.file_type === 'material' &&
+    window.AtelierViewport?.libraryMaterialSurface?.(item, libraryAssetVisit(item)));
+  window.AtelierMaterialPair.close();
   matEditor = null;
   window.AtelierAssetRefs?.clearMaterialBanner();
   clearTimeout(_dyeTimer); ++_dyePreviewRevision;
@@ -2088,8 +2101,6 @@ async function openMaterialEditor(item, prepared = null) {
   document.getElementById("mat-body").inert = false;
   document.getElementById("mat-title").textContent = item.partLabel || item.name;
   document.getElementById("mat-sub").textContent = item.game_rel || "";
-  const lobby = document.getElementById("mat-sync-lobby");
-  lobby.parentElement.hidden = true;
   _beginEditorRead("mat");
   _decorateMaterialHead(item.game_rel);
   document.getElementById("mat-body").innerHTML = '<div class="spinner" style="margin:48px auto"></div>';
@@ -2098,7 +2109,7 @@ async function openMaterialEditor(item, prepared = null) {
   const stopWorking = editorWorking('material-overlay', current, 'loading');
   let res;
   const mask = item.colourId ? "&colour_id=" + encodeURIComponent(item.colourId) : "";
-  try { res = prepared || await api(`/api/material_params?game_rel=${encodeURIComponent(item.game_rel)}${mask}`, {project}); }
+  try { res = prepared || await api(`/api/material_params?game_rel=${encodeURIComponent(item.game_rel)}${mask}&inspect=1`, {project}); }
   catch (e) { res = {ok:false, error:e.message}; }
   if (!current()) { stopWorking(); return; }
   if (!res?.ok) {
@@ -2107,21 +2118,22 @@ async function openMaterialEditor(item, prepared = null) {
     stopWorking('error');
     return;
   }
-  matEditor = { game_rel: item.game_rel, name: item.name, previewDye: res.preview_dye,
+  matEditor = { game_rel: item.game_rel, name: item.name, hairSwap:!!item.hairSwap, previewOnly: res.preview_dye || res.inspect,
+                editRevision: res.edit_revision,
                 dyeable: !!res.textures?.DyeingTexture, dyeOff: !!res.dye_off, dyeMask: res.textures?.DyeingTexture,
                 colors: _seedColors(res.colors, res.inten), scalars: _seedScalars(res.scalars), compareMode: "saved",
                 textures: res.textures || {}, textureClasses: res.texture_classes || {},
                 custom: res.custom_textures || {}, materialSource: res.material_source || "",
                 materialParent: res.material_parent || "" };
-  if (res.lobby_material) {
-    matEditor.lobbyMaterial = res.lobby_material;
-    lobby.checked = true;
-    lobby.parentElement.title = "Save changed colours and scalars to " + res.lobby_material;
-    lobby.parentElement.hidden = false;
-  }
   _matRemember(matEditor, res.original);
+  if (res.pair_available) window.AtelierMaterialPair.open(matEditor, item, project);
   const openedEditor = matEditor;
   window.AtelierMaterialBallUI?.hero(document.getElementById('mat-stage'), {gameRel:item.game_rel, project,
+    savedSurface:surface && Object.values(res.textures || {}).some(Boolean) ? {
+      current:() => current() && surface.current() && !_materialSaving.has(openedEditor),
+      inspect:() => surface.open(() => current() && matEditor === openedEditor &&
+        !_materialSaving.has(openedEditor) && !materialDirtyCount() && closeMaterialEditor())
+    } : null,
     draft:() => ({colors:openedEditor.colors, scalars:openedEditor.scalars}),
     current:() => matEditor === openedEditor && ov.classList.contains('active')});
   renderMatEditor();
@@ -2330,10 +2342,34 @@ async function refreshSavedMaterial(editor, lobby, options) {
   return refreshed;
 }
 
+async function confirmMaterialAction(editor, body, title, label) {
+  const project = _activeProjectName, path = editor.game_rel, revision = editor.editRevision;
+  if (matEditor !== editor || _materialSaving.has(editor)) return false;
+  if (editor.hairSwap) {
+    body += '\n\nThis also affects the donor costume and any other swaps using this material. '
+      + 'On some costumes this includes facial details.\n\n' + path;
+  }
+  if (!(await _confirmAction(body, title, label))) return false;
+  return matEditor === editor && project === _activeProjectName && !_materialSaving.has(editor)
+    && editor.game_rel === path && editor.editRevision === revision;
+}
+
 async function matDyeOff(on) {
   if (!matEditor) return;
-  const editor = matEditor, project = _activeProjectName, prev = !!editor.dyeOff, seq = ++_matDyeOffSeq;
+  const editor = matEditor, project = _activeProjectName, prev = !!editor.dyeOff;
+  if (editor.hairSwap) {
+    const toggle = document.getElementById('mat-dye-off');
+    if (toggle) toggle.checked = prev;
+    const seq = _matDyeOffSeq;
+    const message = on
+      ? 'Turning dyeing off exports a neutral ColorID mask. This can change other materials using that mask.'
+      : 'Turning dyeing on restores the region colours for this material.';
+    if (!(await confirmMaterialAction(editor, message, 'Change shared hair dyeing?', 'Change dyeing'))
+        || seq !== _matDyeOffSeq) return;
+  }
+  const seq = ++_matDyeOffSeq;
   editor.dyeOff = !!on;
+  window.AtelierMaterialPair.changed(editor, 'The dye settings changed. Check the material again.');
   renderMatEditor();
   dyeRefresh(0);
   const st = document.getElementById("mat-status");
@@ -2342,7 +2378,7 @@ async function matDyeOff(on) {
     // material parameter edits the Save button writes into the material JSON.
     const res = await api("/api/asset_opts", {
       project, method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ game_rel: editor.game_rel, opts: { dye_off: !!on } }),
+      body: JSON.stringify({ game_rel: editor.game_rel, opts: { dye_off: !!on }, edit_revision: editor.editRevision }),
     });
     if (res.ok && project === _activeProjectName) refreshSavedMaterial(editor);
     if (seq !== _matDyeOffSeq || matEditor !== editor || project !== _activeProjectName) return;
@@ -2353,6 +2389,9 @@ async function matDyeOff(on) {
       st.textContent = "Error: " + (res.error || "could not save");
       return;
     }
+    if (res.edit_revision) editor.editRevision = res.edit_revision;
+    window.AtelierMaterialPair.changed(editor, 'The dye settings changed. Check the material again.');
+    if (res.partial) { st.textContent = res.warning; return; }
     st.textContent = on ? "Dyeing off — your painted BaseColor will ship as painted."
                         : "Dyeing on — your region colours apply again.";
   } catch (e) {
@@ -2384,7 +2423,7 @@ function _matTexturesHtml(m, expanded) {
   let h = `<details class="mat-parameter-group mat-textures" data-mat-group="Textures" ${open ? "open" : ""}>
     <summary>Texture slots<span>${used ? `${used} of ${slots.length} using your images` : slots.length}</span><span class="mat-immediate-tag">Saves immediately</span></summary>
     <p class="mat-texture-help">Give a slot your own image and it ships as a <b>new texture</b> that only this
-      material uses. The game texture stays as it is, so other skins that share it don't change. For 2D slots,
+      material uses. The game texture stays as it is. ${m.hairSwap ? 'The donor costume and all swaps using this material will show the new image.' : "Other skins that only share the game texture don't change."} For 2D slots,
       Atelier keeps the slot's texture format and each side must be a power of two, such as 1024 or 2048.</p>`;
   slots.forEach((slot, i) => {
     const own = custom[slot], cls = (m.textureClasses || {})[slot] || "Texture2D", is2d = cls === "Texture2D", isCube = cls === 'TextureCube';
@@ -2425,15 +2464,21 @@ async function matCustomTextureLocation(i, button) {
   const editor=matEditor,project=_activeProjectName,slot=_matTextureSlots(editor)[i];
   if(!editor.custom?.[slot])return;
   const name=document.getElementById(`mattex-name-${i}`).value,folder=document.getElementById(`mattex-folder-${i}`).value;
+  if (editor.hairSwap && !(await confirmMaterialAction(editor,
+    `Save the new package location for ${slot} as ${folder}/${name}?`, 'Move shared hair image?', 'Save location'))) return;
   const status=document.getElementById('mat-status');button.disabled=true;
   let result;
   try{result=await api('/api/material_custom_texture/location',{project,method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({game_rel:editor.game_rel,slot,name,folder})});}
+    body:JSON.stringify({game_rel:editor.game_rel,slot,name,folder,edit_revision:editor.editRevision})});}
   catch(error){result={ok:false,error:error.message};}
   if(editor!==matEditor||project!==_activeProjectName)return;
   button.disabled=false;
   if(!result.ok){status.textContent='Error: '+(result.error||'Could not save the package location.');return;}
-  editor.custom=result.custom_textures||{};renderMatEditor();dyeRefresh(0);
+  if (result.edit_revision) editor.editRevision = result.edit_revision;
+  editor.custom=result.custom_textures||{};
+  window.AtelierMaterialPair.changed(editor, 'The texture location changed. Check the material again.');
+  renderMatEditor();dyeRefresh(0);
+  if (result.partial) { status.textContent = result.warning; return; }
   status.textContent='Texture will ship as /Game/Marvel/'+editor.custom[slot].game_rel;loadSidebar();
 }
 
@@ -2441,7 +2486,7 @@ function matCustomTexturePick(i) {
   if (!matEditor) return;
   const slot = _matTextureSlots(matEditor)[i];
   if (!slot) return;
-  _matTexTarget = { editor: matEditor, slot, project: _activeProjectName };
+  _matTexTarget = { editor: matEditor, slot, project: _activeProjectName, revision: matEditor.editRevision };
   _matTexInput.accept = matEditor.textureClasses?.[slot] === 'TextureCube' ? '.hdr,.exr,.dds' : '.png,.jpg,.jpeg,.tga,.bmp,.tif,.tiff,.webp';
   _matTexInput.value = "";
   _matTexInput.click();
@@ -2454,12 +2499,16 @@ _matTexInput.addEventListener("change", () => {
   _matTexInput.value = "";
 });
 
-async function matCustomTextureUpload({ editor, slot, project }, file) {
+async function matCustomTextureUpload({ editor, slot, project, revision = editor.editRevision }, file) {
   const current = () => matEditor === editor && project === _activeProjectName;
+  if (!current() || editor.editRevision !== revision) return;
+  if (editor.hairSwap && !(await confirmMaterialAction(editor,
+    `Use ${file.name} in ${slot}? This saves the image immediately.`, 'Change shared hair image?', 'Use image'))) return;
   const st = document.getElementById("mat-status");
   st.textContent = `Adding ${file.name} to ${slot}…`;
   const fd = new FormData();
   fd.append("game_rel", editor.game_rel);
+  if (editor.editRevision) fd.append("edit_revision", editor.editRevision);
   fd.append("slot", slot);
   fd.append("file", file);
   const stopWorking = editorWorking('material-overlay', current, 'saving', 'texture');
@@ -2471,9 +2520,12 @@ async function matCustomTextureUpload({ editor, slot, project }, file) {
   if (res.ok && project === _activeProjectName) refreshSavedMaterial(editor);
   if (!current()) return;
   if (!res.ok) { st.textContent = "Error: " + (res.error || "could not add the image"); return; }
+  if (res.edit_revision) editor.editRevision = res.edit_revision;
   editor.custom = res.custom_textures || {};
+  window.AtelierMaterialPair.changed(editor, 'The texture assignment changed. Check the material again.');
   renderMatEditor();
   dyeRefresh(0);
+  if (res.partial) { st.textContent = res.warning; return; }
   const name = (editor.custom[slot] || {}).name || file.name;
   st.textContent = `${slot} now uses ${name}. It ships as a new texture when this material is exported.`;
   toast(`${slot}: using ${name}`, "success");
@@ -2484,19 +2536,23 @@ async function matCustomTextureClear(i) {
   const editor = matEditor, project = _activeProjectName, slot = _matTextureSlots(editor)[i];
   const own = slot && (editor.custom || {})[slot];
   if (!own) return;
-  if (!(await _confirmAction(`Use the game texture in ${slot} again? Your image ${own.source || own.name} is removed from this material.`, 'Remove custom texture?', 'Remove'))) return;
+  if (!(await confirmMaterialAction(editor, `Use the game texture in ${slot} again? Your image ${own.source || own.name} is removed from this material.`, 'Remove custom texture?', 'Remove'))) return;
+  if (editor.custom?.[slot] !== own) return;
   const st = document.getElementById("mat-status");
   let res;
   try {
     res = await api("/api/material_custom_texture/clear", { project, method: "POST",
-      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ game_rel: editor.game_rel, slot }) });
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ game_rel: editor.game_rel, slot, edit_revision: editor.editRevision }) });
   } catch (e) { res = { ok: false, error: e.message }; }
   if (matEditor !== editor || project !== _activeProjectName) return;
   if (!res.ok) { st.textContent = "Error: " + (res.error || "could not remove the image"); return; }
   window.AtelierMaterialBall?.invalidate(project);
+  if (res.edit_revision) editor.editRevision = res.edit_revision;
   editor.custom = res.custom_textures || {};
+  window.AtelierMaterialPair.changed(editor, 'The texture assignment changed. Check the material again.');
   renderMatEditor();
   dyeRefresh(0);
+  if (res.partial) { st.textContent = res.warning; return; }
   st.textContent = `${slot} uses the game texture again.`;
   loadSidebar();
 }
@@ -2917,7 +2973,7 @@ async function replaceMaterialFromSource() {
   ];
   if (customSlots.length) consequences.push(`Clears custom images from these slots: ${customSlots.join(', ')}.`);
   if (materialDirtyCount()) consequences.push("Unsaved parameter changes will be discarded.");
-  if (!(await _confirmAction(consequences.join(' '), 'Replace material?', 'Replace'))) return;
+  if (!(await confirmMaterialAction(editor, consequences.join(' '), 'Replace material?', 'Replace'))) return;
   if (matEditor !== editor || project !== _activeProjectName || _materialSaving.has(editor)) return;
   const current = () => matEditor === editor && project === _activeProjectName;
   _materialSaving.add(editor); _matRefreshDirty();
@@ -2927,7 +2983,7 @@ async function replaceMaterialFromSource() {
   try {
     const res = await api("/api/material_replace", { project, method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ game_rel: editor.game_rel, source_game_rel: source }) });
+      body: JSON.stringify({ game_rel: editor.game_rel, source_game_rel: source, edit_revision: editor.editRevision }) });
     if (!res.ok) throw new Error(res.error || "Replacement failed");
     window.AtelierMaterialBall?.invalidate(project);
     if (project === _activeProjectName) {
@@ -2936,6 +2992,7 @@ async function replaceMaterialFromSource() {
     }
     if (!current()) { toast(`${project}: Replaced ${editor.name}`, "success"); return; }
     const revision = ++_materialOpenRevision;
+    editor.editRevision = res.edit_revision;
     editor.colors = _seedColors(res.colors, res.inten); editor.scalars = _seedScalars(res.scalars);
     editor.textures = res.textures || {}; editor.textureClasses = res.texture_classes || {};
     editor.custom = res.custom_textures || {}; editor.materialSource = res.material_source || "";
@@ -2943,6 +3000,7 @@ async function replaceMaterialFromSource() {
     editor.sourceDraft = editor.materialSource; editor.compareMode = "saved";
     editor.dyeable = false; editor.dyeOff = false; editor.dyeMask = "";
     _matRemember(editor);
+    window.AtelierMaterialPair.changed(editor, 'The material was replaced. Check its Lobby link again.');
     renderMatEditor();
     document.getElementById("mat-status").textContent = "Replacement saved. Export this material to apply it in game.";
     loadMaterialDye({ game_rel: editor.game_rel }, () => current() && revision === _materialOpenRevision, project);
@@ -2994,6 +3052,9 @@ function matColor(i, hex, historyKey = "color:" + i) {
 
 const matColourError = "Enter a hex colour or three RGB values before saving.";
 function matColorText(i, el, typing = false) {
+  // Ctrl+S can retire the editor before the focused input fires change.
+  // Ignore a late commit from a closed panel or a previous row.
+  if (!matEditor?.colors?.[i] || el.isConnected === false) return;
   _setMatActiveColor(i);
   const rgb = parseColor01(el.value);
   if (!rgb) {
@@ -3068,20 +3129,43 @@ async function saveMaterial() {
     matColorText(Number(invalid.closest("[data-color-index]").dataset.colorIndex), invalid);
     return;
   }
-  if (matEditor.previewDye && !materialDirtyCount()) return;
+  if (matEditor.previewOnly && !materialDirtyCount()) return;
+  if (!window.AtelierMaterialPair.ready(matEditor)) {
+    if (!materialDirtyCount()) return;
+    document.getElementById('mat-status').textContent = 'Check Lobby or choose which file to edit.';
+    document.querySelector('#mat-pair-review button:not([hidden]):enabled')?.focus();
+    return;
+  }
   const editor = matEditor, project = _activeProjectName, name = editor.name;
   const hadChanges = materialDirtyCount() > 0;
   const submitted = materialSaveSnapshot(editor);
+  if (editor.hairSwap) {
+    _materialSaving.add(editor);
+    let approved = false;
+    try {
+      const {confirmHairEdit} = await import('/static/viewport-hair.js');
+      if (editor !== matEditor || project !== _activeProjectName) return;
+      approved = await confirmHairEdit([submitted.game_rel]);
+    } catch (_) {
+      if (editor === matEditor) toast('Could not review the shared hair material. Try saving again.', 'error');
+    } finally {
+      _materialSaving.delete(editor);
+      if (editor === matEditor) _matRefreshDirty();
+    }
+    if (!approved || editor !== matEditor || project !== _activeProjectName) return;
+    if (!window.AtelierMaterialPair.ready(editor) ||
+        JSON.stringify(materialSaveSnapshot(editor)) !== JSON.stringify(submitted)) {
+      document.getElementById('mat-status').textContent = 'The material changed. Review your edits and save again.';
+      return;
+    }
+  }
   const hadStill = window.AtelierMaterialBall?.cached(submitted.game_rel, project)?.hasColourId === false;
   _matHistory?.endStep();
   const body = JSON.stringify(submitted);
-  // The native preview and the editable JSON can differ in float precision.
-  // Send only the user's edits for a paired save, never reapply a whole preview.
-  const changed = (kind, fields) => Object.fromEntries(editor[kind].flatMap(({name}, index) =>
-    _matIsChanged(kind, index) ? [[name, fields[name]]] : []));
-  const payload = submitted.sync_lobby ? JSON.stringify({...submitted,
-    colors: changed("colors", submitted.colors), scalars: changed("scalars", submitted.scalars),
-  }) : body;
+  // Keep preview rounding out of unchanged fields in both forms. The opaque
+  // approval belongs only to this submission, never to the editor history.
+  const payload = JSON.stringify({...submitted, edit_revision:editor.editRevision, ...window.AtelierMaterialPair.draft(editor),
+    ...window.AtelierMaterialPair.approval(editor)});
   const isCurrent = () => matEditor === editor && project === _activeProjectName;
   const notify = (msg, state, duration) => toastMaterialSave(
     project === _activeProjectName ? msg : `${project}: ${msg}`, state, duration);
@@ -3101,16 +3185,20 @@ async function saveMaterial() {
     if (res?.ok) {
       const newerEdits = isCurrent() && JSON.stringify(materialSaveSnapshot(editor)) !== body;
       const n = Object.keys(submitted.inten).length;
-      const intenLost = n > 0 && res.inten_saved !== true;
+      const intenLost = res.inten_saved === false || (n > 0 && res.inten_saved !== true);
       stopWorking();
       const status = "Submitted changes saved; newer edits remain unsaved.";
       let message = newerEdits ? `${name}: ${status}` : `Saved: ${name}`;
-      if (res.lobby_saved) message += "\nAlso saved to Lobby.";
+      if (res.lobby_saved) message += "\nAlso saved to Lobby · " + res.lobby_saved.split('/').pop();
+      else if (res.lobby_unchanged) message += "\nLobby already matched.";
+      else if (submitted.sync_lobby === false) message += "\nSaved only the selected material file.";
       if (res.lobby_skipped) message += "\nLobby has no match for " + res.lobby_skipped + (res.lobby_skipped === 1 ? " change." : " changes.");
+      if (res.keep_lobby_intensity != null) message += "\nKept the saved Lobby intensity of " + res.keep_lobby_intensity + ".";
       if (res.lobby_inten_saved === false) message += "\nLobby colours saved, but their intensity settings could not be stored.";
-      if (intenLost) message += `\nColour intensities could not be saved for this project — ${n} colour${n === 1 ? "" : "s"} ` +
-        `will reopen with the intensity folded in (same colour in game, different numbers).`;
-      const warning = intenLost || newerEdits || res.lobby_skipped || res.lobby_inten_saved === false;
+      if (intenLost) message += "\nThe colour values were saved. Their intensity settings could not be updated.";
+      if (res.partial && submitted.sync_lobby && !res.undo_id) message += "\nUndo is unavailable. Review both files.";
+      if (res.warning) message += "\n" + res.warning;
+      const warning = res.partial || intenLost || newerEdits || res.lobby_skipped || res.lobby_inten_saved === false;
       const closeRevision = _materialOpenRevision + 1;
       let receipt, trayUpdate;
       if (hadChanges && isCurrent() && !warning) {
@@ -3120,8 +3208,11 @@ async function saveMaterial() {
               !document.getElementById('material-overlay').classList.contains('active'));
         } catch (_) { /* A missing preview must not affect saving. */ }
       }
-      if (receipt) toast(message, "success", 3200);
-      else notify(message, warning ? "warning" : "success", warning ? 8000 : 3200);
+      const duration = res.undo_id ? 15000 : warning ? 8000 : 3200;
+      const notice = receipt ? toast(message, "success", duration)
+        : notify(message, warning ? "warning" : "success", duration);
+      if (res.undo_id && !newerEdits && project === _activeProjectName)
+        window.AtelierMaterialPair.offerUndo(notice, project, res.undo_id);
       if (project === _activeProjectName) {
         trayUpdate = refreshSavedMaterial(editor, res.lobby_saved, {
           quietTrayPath:receipt ? submitted.game_rel : undefined,
@@ -3131,12 +3222,16 @@ async function saveMaterial() {
         if (res.lobby_swatches?.length) _refreshEditedSwatches(res.lobby_saved, res.lobby_swatches.map(c => c.rgba));
       }
       if (isCurrent()) {
+        editor.editRevision = res.edit_revision;
         const refs = _materialReferences.get(editor);
         if (refs) refs.saved = {
           colors: _seedColors(Object.entries(submitted.colors).map(([name, rgba]) => ({ name, rgba })), intenLost ? res.inten : submitted.inten),
           scalars: _seedScalars(Object.entries(submitted.scalars).map(([name, value]) => ({ name, value })))
         };
-        if (newerEdits) document.getElementById("mat-status").textContent = status;
+        if (newerEdits) {
+          window.AtelierMaterialPair.changed(editor, 'The saved values changed. Check your new draft.');
+          document.getElementById("mat-status").textContent = status;
+        }
         else {
           closeMaterialEditor(true, receipt);
           if (receipt) Promise.resolve(trayUpdate).then(refreshed => {
@@ -3159,6 +3254,8 @@ async function saveMaterial() {
     } else {
       stopWorking('error');
       const message = "Error: " + (res?.error || "save failed");
+      if (isCurrent() && submitted.sync_lobby)
+        window.AtelierMaterialPair.changed(editor, res?.error || 'Check Lobby again before saving.');
       if (isCurrent()) document.getElementById("mat-status").textContent = message;
       notify(`${name} — ${message}`, "error", 6000);
     }
@@ -3169,7 +3266,7 @@ async function resetMaterial() {
   if (!matEditor || _materialSaving.has(matEditor)) return;
   const editor = matEditor, project = _activeProjectName;
   const ownTextures = Object.keys(matEditor.custom || {}).length;
-  if (!(await _confirmAction("Restore this material's original game values? This replaces the project's saved material parameters and discards the current draft."
+  if (!(await confirmMaterialAction(editor, "Restore this material's original game values? This replaces the project's saved material parameters and discards the current draft."
                + (ownTextures ? ` Your ${ownTextures === 1 ? "image is" : "images are"} also removed from its texture slots.` : ""), 'Restore game values?', 'Restore'))) return;
   if (matEditor !== editor || project !== _activeProjectName || _materialSaving.has(editor)) return;
   const structural = !!(editor.materialSource || editor.materialParent);
@@ -3183,12 +3280,13 @@ async function resetMaterial() {
     const res = await api("/api/material_reset", {
       project,
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ game_rel: editor.game_rel }),
+      body: JSON.stringify({ game_rel: editor.game_rel, edit_revision: editor.editRevision }),
     });
     if (res.ok) window.AtelierMaterialBall?.invalidate(project);
     if (!current()) return;
     if (res.ok) {
       const newer = !structural && JSON.stringify(materialSaveSnapshot(editor)) !== submitted;
+      editor.editRevision = res.edit_revision;
       if (!newer) { editor.colors = _seedColors(res.colors, res.inten); editor.scalars = _seedScalars(res.scalars); }
       const original = { colors: _seedColors(res.colors, res.inten), scalars: _seedScalars(res.scalars) };
       _materialReferences.set(editor, { saved: original, original });
@@ -3198,6 +3296,7 @@ async function resetMaterial() {
       editor.materialSource = "";
       editor.materialParent = "";
       editor.dyeable = false; editor.dyeOff = false; editor.dyeMask = "";
+      window.AtelierMaterialPair.changed(editor, 'The original values are back. Check the Lobby material again.');
       if (res.textures) { editor.textures = res.textures; editor.textureClasses = res.texture_classes || {}; }
       renderMatEditor();
       dyeRefresh(0); refreshSavedMaterial(editor);
@@ -3219,6 +3318,7 @@ async function closeMaterialEditor(force = false, receipt = null) {
   if (force !== true && materialDirtyCount() && !(await _discardUnsaved(true, 'material edits',
     document.querySelector('#material-overlay .mat-modal')))) return false;
   _requestedEdit = null;
+  window.AtelierMaterialPair.close();
   ++_materialOpenRevision; ++_dyePreviewRevision; clearTimeout(_dyeTimer);
   const img = document.getElementById("dye-prev");
   if (img?.dataset.url) URL.revokeObjectURL(img.dataset.url);
@@ -4600,6 +4700,12 @@ function _blockExportForDrafts(snapshot = null) {
 async function _confirmExportReview(snapshot, extra = null) {
   if (_exportReviewChecking || _exportRunningCount) return;
   if (_blockExportForDrafts(snapshot)) return;
+  if (!extra && !snapshot.dependency_check) {
+    const message = 'Refresh review to check the selected files before exporting.';
+    if (window.AtelierExportReview) window.AtelierExportReview.notice(message);
+    else toast(message, 'warning');
+    return;
+  }
   if (!extra && snapshot.missingLinks?.length) {
     const message = "Include the linked textures or untick the affected material before exporting.";
     if (window.AtelierExportReview) window.AtelierExportReview.notice(message);
@@ -4624,6 +4730,7 @@ async function _confirmExportReview(snapshot, extra = null) {
     _exportReviewChecking = false;
     const mergedExtra = {...extra, body: {
       ...extra?.body,
+      ...(!extra ? {dependency_check: snapshot.dependency_check} : {}),
       ...(snapshot.releaseKit && !extra ? {release_kit: true} : {}),
       ...(conflict.export_check ? {export_check: conflict.export_check} : {}),
     }};
@@ -4775,7 +4882,7 @@ async function doInstallMod({linkedFrom, returnToActivity} = {}) {
   if (_blockExportForDrafts()) return;
   const snapshot = _captureExportReview();
   if (!window.AtelierExportReview) {
-    if (snapshot.included.length) await _confirmExportReview(snapshot);
+    toast('Review mod could not open. Reopen Atelier to check the selected files.', 'error');
     return;
   }
   const profileCount = window.AtelierTrayFilters?.profileCount(snapshot.project) || 0;
@@ -4801,6 +4908,14 @@ async function doInstallMod({linkedFrom, returnToActivity} = {}) {
     returnToActivity,
     confirm: reviewed => _confirmExportReview(reviewed),
     includeLinkedTextures: _includeLinkedTextures,
+    dependencies: async (items, signal) => {
+      const result = await api('/api/project/export_dependencies', {
+        method: 'POST', project: snapshot.project, signal,
+        headers: {'Content-Type': 'application/json'}, body: JSON.stringify({items}),
+      });
+      if (result?.ok && _sidebarRequest !== _sidebarSettled) await _sidebarRefresh;
+      return result;
+    },
     batchExport: reviewed => _runBatchProfileExport(reviewed),
     compareProfiles: _compareProfiles,
     coverage: async (skin, onUpdate) => {
@@ -5818,6 +5933,7 @@ function resetLibraryTrail() {
 function _applyActiveProject(name) {
   window.AtelierEmptyAssetsUI?.begin();
   if (name !== _activeProjectName) {
+    if (matEditor) window.AtelierMaterialPair.changed(matEditor, 'The project changed. Check the material again.');
     _requestedEdit = null;
     _reviewIntent++;
     _sbMarked.clear();
@@ -5830,6 +5946,7 @@ function _applyActiveProject(name) {
     window.AtelierTrayFilters?.closeProfiles();
   }
   _activeProjectName = name;
+  if (matEditor) _matRefreshDirty();
   window.AtelierMaterialBallUI?.projectChanged(name);
   window.AtelierJobs?.projectChanged?.();
   window.AtelierExportReview?.projectChanged?.(name);

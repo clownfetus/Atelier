@@ -3,7 +3,11 @@
 /* Keep the action row anchored as targets arrive. Only the middle pane scrolls;
    the review screen still sizes itself to its own comparison and warnings. */
 .mesh-edit-modal:has(> .mesh-edit-content:not([hidden])) { height:min(664px,calc(100dvh - 40px)); }
-.mesh-edit-modal > .mesh-edit-content { flex:1;scrollbar-gutter:stable; }
+.mesh-edit-modal > .mesh-edit-content {
+  flex:1;scrollbar-gutter:stable;
+  /* Keep targets aligned with the title and make room for the focus outline. */
+  margin-inline-start:-6px;padding-inline-start:6px;scroll-padding-block:6px;
+}
 .mesh-edit-content > .mesh-edit-targets { flex:1 0 auto; }
 .vp-swap-hair { width:100%; margin-bottom:12px; }
 .mesh-edit-modal.mesh-hair-only:has(> .mesh-edit-content:not([hidden])) { height:auto; }

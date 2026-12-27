@@ -37,6 +37,29 @@ export function libraryBinding(section, info, texture = null) {
     gameRel:texture?.game_rel || info.game_rel, fileType:texture ? 'texture' : 'material'};
 }
 
+// A reviewed slot may be drawn by several independent groups.
+export function reviewedSections(sections, data, target) {
+  const matches = [];
+  for (const section of sections) {
+    if (section.mesh_game_rel !== target.mesh) continue;
+    const info = data[section.name];
+    if (info?.slot_name !== target.slot || info.slot_index !== target.slotIndex) continue;
+    const source = target.textureSlot && boundTextures(info).find(item =>
+      item.slot === target.textureSlot && item.game_rel === target.gameRel);
+    if (target.textureSlot && !source) continue;
+    const actual = libraryBinding(section, info, source || null);
+    if (!actual || actual.material !== target.material || actual.gameRel !== target.gameRel ||
+        actual.fileType !== target.fileType || actual.textureSlot !== (target.textureSlot ?? null)) continue;
+    matches.push({section, source});
+  }
+  return matches;
+}
+
+export function reviewedBinding(sections, data, target) {
+  const matches = reviewedSections(sections, data, target);
+  return matches.length === 1 ? matches[0] : null;
+}
+
 export function relatedMaterials(data, path) {
   const key = assetKey(path);
   return Object.keys(data).filter(name => verifiedBinding(data[name]) && assetKey(data[name].game_rel) === key);
@@ -76,8 +99,10 @@ export function modelSections(objects, metadata) {
 
 export function isolatedMaterialSection(sections, name, info, hit = null) {
   // A texture source is evidence that this surface depends on authored UVs.
-  if (!Object.values(info?.textures || {}).some(Boolean) && !info?.texture_sources?.length) return null;
-  const matches = sections.filter(section => section.name === name && libraryBinding(section, info));
+  if (info?.hidden || (!Object.values(info?.textures || {}).some(Boolean) && !boundTextures(info).length)) return null;
+  const matches = sections.filter(section => section.name === name && libraryBinding(section, info) &&
+    !section.material.userData?.heldDuplicate && Number.isInteger(section.start) && section.start >= 0 &&
+    Number.isInteger(section.end) && section.end > section.start && !(section.start % 3) && !(section.end % 3));
   if (hit) {
     const picked = hitSection(matches, hit);
     return picked || null;
@@ -87,7 +112,10 @@ export function isolatedMaterialSection(sections, name, info, hit = null) {
 }
 
 export function hitSection(sections, hit) {
-  if (!hit) return null;
-  return sections.find(section => section.object === hit.object && section.face.materialIndex === (hit.face?.materialIndex || 0)
-    && hit.faceIndex * 3 >= section.start && hit.faceIndex * 3 < section.end) || null;
+  if (!hit?.object || !Number.isInteger(hit.faceIndex) || hit.faceIndex < 0 ||
+      !Number.isInteger(hit.face?.materialIndex) || hit.face.materialIndex < 0) return null;
+  const matches = sections.filter(section => section.object === hit.object &&
+    section.face.materialIndex === hit.face.materialIndex &&
+    hit.faceIndex * 3 >= section.start && hit.faceIndex * 3 < section.end);
+  return matches.length === 1 ? matches[0] : null;
 }

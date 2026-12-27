@@ -94,8 +94,8 @@ class Cases(unittest.TestCase):
         path.write_text(json.dumps(data), encoding="utf-8")
         return path
 
-    def wait(self, record):
-        deadline = time.monotonic() + 5
+    def wait(self, record, *, timeout=5):
+        deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             row = self.manager.snapshot(record["id"], "A")
             if row["state"] not in J.ACTIVE:
@@ -154,6 +154,153 @@ class Cases(unittest.TestCase):
 
     def submit(self, work, kind="export"):
         return self.manager.submit(kind, "Test job", str(self.project), "A", work)
+
+    def test_coverage_progress_is_live_with_durable_start_and_completion(self):
+        from atelier.handlers import costume_textures, form_coverage
+        writes, seen = [], []
+        save = self.manager.save
+
+        def record(row):
+            writes.append((row["state"], row["stage"]))
+            save(row)
+
+        def review(job):
+            def find(skin, view, **kwargs):
+                current = self.manager.snapshot(job.id, "A")
+                persisted = json.loads((self.manager.directory / (job.id + ".json")).read_bytes())
+                seen.append((view, current, persisted))
+                return dict(slots=[], partial=False)
+            with (patch.object(costume_textures, 'find', side_effect=find),
+                  patch('atelier.web.browse.all_imported', return_value=[])):
+                return form_coverage.coverage("1001001")
+
+        with patch.object(self.manager, "save", side_effect=record):
+            done = self.wait(self.submit(review, "bulk-preview"))
+        self.assertEqual(done["state"], "succeeded", done.get("error"))
+        self.assertEqual([view for view, _, _ in seen], ["gameplay", "lobby"])
+        for i, (view, live, saved) in enumerate(seen):
+            self.assertEqual(live["stage"], "Checking " + view.title() + " surfaces…")
+            self.assertEqual((live["current"], live["total"]), (i, 2))
+            self.assertTrue(live["can_cancel"])
+            self.assertEqual(saved["state"], "running")
+            self.assertGreater(live["updated"], saved["updated"])
+        self.assertGreater(seen[1][1]["updated"], seen[0][1]["updated"])
+        self.assertEqual([state for state, _ in writes], ["queued", "running", "succeeded"])
+        restart = self.root / "restart"
+        restart.mkdir()
+        (restart / (done["id"] + ".json")).write_text(json.dumps(seen[-1][2]), encoding="utf8")
+        restored = J.JobManager(restart).snapshot(done["id"], "A")
+        self.assertEqual(restored["state"], "interrupted")
+        self.assertFalse(restored["can_cancel"])
+        saved = json.loads((self.manager.directory / (done["id"] + ".json")).read_bytes())
+        self.assertEqual(saved["state"], "succeeded")
+        self.assertEqual(saved["result"], done["result"])
+
+    def test_detailed_progress_and_status_after_publication_stay_durable(self):
+        def work(job):
+            path = self.manager.directory / (job.id + ".json")
+            J.progress("Details", folder_check={"checked": 3}, live_only=True)
+            self.assertEqual(json.loads(path.read_bytes())["folder_check"], {"checked": 3})
+            J.begin_publication("Publishing")
+            J.progress("Published", live_only=True)
+            current = json.loads(path.read_bytes())
+            self.assertFalse(current["can_cancel"])
+            self.assertEqual(current["stage"], "Published")
+            return {"ok": True}
+
+        done = self.wait(self.submit(work, "bulk-preview"))
+        self.assertEqual(done["state"], "succeeded", done.get("error"))
+
+    def test_a_cancelled_queue_entry_cannot_restart_or_enter_the_review(self):
+        checked, resume = threading.Event(), threading.Event()
+        calls, states = [], []
+        checkpoint = J.Job.checkpoint
+        persist = self.manager.save
+
+        def pause(job):
+            checkpoint(job)
+            if job.record["state"] == "queued" and not checked.is_set():
+                checked.set()
+                self.assertTrue(resume.wait(5))
+
+        def work(job):
+            calls.append(job.record["state"])
+            return {"ok": True}
+
+        def save(record):
+            states.append(record["state"])
+            persist(record)
+
+        with (patch.object(J.Job, "checkpoint", pause), patch.object(self.manager, "save", side_effect=save)):
+            record = self.submit(work, "bulk-preview")
+            try:
+                self.assertTrue(checked.wait(5))
+                self.assertTrue(self.manager.cancel(record["id"], "A"))
+            finally:
+                resume.set()
+            done = self.wait(record)
+        self.assertEqual(done["state"], "cancelled")
+        self.assertFalse(calls)
+        self.assertEqual(states, ["queued", "cancelling", "cancelled"])
+
+    def test_late_progress_cannot_replace_stopping_while_waiting_for_the_manager(self):
+        for live_only in (True, False):
+            ready, start, checked = (threading.Event() for _ in range(3))
+            stopping = []
+            persist = self.manager.save
+
+            def save(record):
+                if record["state"] == "cancelling":
+                    stopping.append(record["stage"])
+                persist(record)
+
+            def work(job):
+                original = job.checkpoint
+
+                def checkpoint():
+                    original()
+                    checked.set()
+
+                ready.set()
+                self.assertTrue(start.wait(5))
+                with patch.object(job, "checkpoint", side_effect=checkpoint):
+                    J.progress("Checking Lobby surfaces…", 1, 2, live_only=live_only)
+                return {"ok": True}
+
+            with self.subTest(live_only=live_only), patch.object(self.manager, "save", side_effect=save):
+                record = self.submit(work, "bulk-preview")
+                self.assertTrue(ready.wait(5))
+                with self.manager.lock:
+                    start.set()
+                    self.assertTrue(checked.wait(5))
+                    self.assertTrue(self.manager.cancel(record["id"], "A"))
+                done = self.wait(record)
+                self.assertEqual(done["state"], "cancelled")
+                self.assertEqual(stopping, ["Stopping…"])
+
+    def test_live_progress_still_persists_cancellation_failure_and_other_job_types(self):
+        for outcome in ("cancelled", "failed", "export"):
+            def work(job):
+                J.progress("Checking surfaces", 1, 2, live_only=True)
+                if outcome == "cancelled":
+                    self.manager.cancel(job.id, "A")
+                    J.checkpoint()
+                if outcome == "failed":
+                    raise ValueError("Failed review")
+                persisted = json.loads((self.manager.directory / (job.id + ".json")).read_bytes())
+                self.assertEqual(persisted["stage"], "Checking surfaces")
+                return {"ok": True}
+
+            with self.subTest(outcome=outcome):
+                kind = "export" if outcome == "export" else "bulk-preview"
+                done = self.wait(self.submit(work, kind))
+                expected = "succeeded" if outcome == "export" else outcome
+                self.assertEqual(done["state"], expected, done.get("error"))
+                saved = json.loads((self.manager.directory / (done["id"] + ".json")).read_bytes())
+                self.assertEqual(saved["state"], expected)
+                self.assertEqual(saved["result"], done["result"])
+                if outcome == "failed":
+                    self.assertIn("Failed review", done["error"])
 
     def test_job_keeps_its_project_and_persists_result(self):
         record = self.submit(lambda job: {"ok": True, "root": C.get_import_root()})
@@ -572,11 +719,15 @@ class Cases(unittest.TestCase):
             code,_=call('/api/jobs/'+result['id'],method='GET',project='B')
             self.assertEqual(code,400)
 
-    def submit_batch_export(self, build_variant, *, release_kit=False):
+    def submit_batch_export(self, build_variant, *, release_kit=False, missing=False):
         from contextlib import ExitStack
+        from PIL import Image
 
         project_root = str(self.project.parent)
         self.batch_output = self.root / 'exported'
+        if not missing:
+            (self.project / 'UI').mkdir(exist_ok=True)
+            Image.new('RGBA', (2, 2), (28, 56, 109, 255)).save(self.project / 'UI/T_Edit.png')
         R._project_meta.save_profile(self.project, 'First', [], 'First')
         R._project_meta.save_profile(self.project, 'Second', [], 'Second')
         changes = self.enterContext(ExitStack())
@@ -597,9 +748,20 @@ class Cases(unittest.TestCase):
             base.with_suffix(extension).write_bytes(name.encode())
         return {'ok': True, 'pak': str(base.with_suffix('.pak')), 'applied': [name]}
 
+    def test_batch_refuses_a_missing_project_edit_before_building_variants(self):
+        def unexpected(*args, **kwargs):
+            self.fail('A missing selection cannot reach the builder')
+        result = self.wait(self.submit_batch_export(unexpected, missing=True), timeout=20)
+        self.assertEqual(result['state'], 'failed')
+        self.assertEqual(len(result['result']['skipped']), 2)
+        self.assertTrue(all('UI/T_Edit' in detail for detail in result['result']['skipped']))
+        self.assertFalse(any(self.batch_output.rglob('*.pak')))
+
     def test_background_batch_builds_all_variants_and_returns_published_paths(self):
         record = self.submit_batch_export(self.build_profile_fixture, release_kit=True)
-        result = self.wait(record)
+        # Each real profile, progress update and release kit is flushed to
+        # disk. Synchronise on the terminal job state on slower volumes.
+        result = self.wait(record, timeout=20)
         self.assertEqual(result['state'], 'succeeded', result['error'])
         built = result['result']
         self.assertEqual(built['built_count'], 2)
@@ -623,7 +785,7 @@ class Cases(unittest.TestCase):
             pak = str(base.with_suffix('.pak'))
             return {'ok': True, 'pak': pak, 'world_mods': [pak], 'applied': [name]}
 
-        result = self.wait(self.submit_batch_export(build_world, release_kit=True))
+        result = self.wait(self.submit_batch_export(build_world, release_kit=True), timeout=20)
         self.assertEqual(result['state'], 'succeeded', result['error'])
         built = result['result']
         for row in built['release_kit']['variants']:
@@ -647,7 +809,7 @@ class Cases(unittest.TestCase):
 
         record = self.submit_batch_export(build_variant)
         try:
-            self.assertTrue(second.wait(2), self.manager.snapshot(record['id'], 'A'))
+            self.assertTrue(second.wait(20), self.manager.snapshot(record['id'], 'A'))
             self.assertTrue(self.manager.cancel(record['id'], 'A'))
         finally:
             resume.set()

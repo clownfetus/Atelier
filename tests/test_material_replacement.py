@@ -20,6 +20,8 @@ os.environ["ATELIER_DATA_DIR"] = _data.name
 from atelier import config as C, project_meta
 from atelier.handlers import material as M, texture as T
 from atelier.web import routes as R
+from material_pair_fixture import StockPair
+from test_asset_contract import _SRC as PLAY, _DST as LOBBY, _WRONG as SIBLING
 
 atexit.register(lambda: (R._observer.stop(), R._observer.join(), _data.cleanup()))
 TARGET = "Characters/1001/1001001/Materials/MI_Body"
@@ -131,69 +133,114 @@ class ReplacementTests(unittest.TestCase):
             if hasattr(response, "close"):
                 response.close()
 
-    def paired_index(self, target=TARGET):
-        lobby = target.replace("/MI_", "/Lobby/MI_")
-        self.docs[lobby] = document(lobby, .85)
-        entries = {gr.lower() + ".uasset": (gr + ".uasset", "pak", "Marvel/Content/Marvel/")
-                   for gr in (target, lobby)}
-        self.stack.enter_context(patch("atelier.index.index_lookup", return_value=entries))
-        return lobby
+    def pair(self):
+        pair = self.stack.enter_context(StockPair())
+        self.docs.update(pair.documents)
+        self.write_project(PLAY, pair.documents[PLAY])
+        return pair
+
+    def opening(self):
+        _, result = self.call("/api/material_params", query={"game_rel": PLAY, "inspect": "1"})
+        self.assertTrue(result["ok"], result)
+        return {"game_rel": PLAY, "edit_revision": result["edit_revision"]}
+
+    def proposal(self, **extra):
+        body = {**self.opening(), "colors": {"BaseTint": [1.2, 0, 0, 0]}, **extra}
+        _, review = self.call("/api/material_pair", body)
+        self.assertTrue(review["ok"] and review["review_id"], review)
+        return {**body, "sync_lobby": True, "review_id": review["review_id"]}
 
     def test_material_editor_saves_only_changed_matching_values_to_lobby(self):
-        lobby = self.paired_index()
-        _, preview = self.call("/api/material_params", query={"game_rel": TARGET})
-        self.assertEqual(preview["lobby_material"], lobby)
-        self.assertFalse(self.path(lobby).exists())
-        _, result = self.call("/api/material_save", {"game_rel": TARGET, "sync_lobby": True,
-                              "colors": {"Tint": [.5, .3, .4, 1]}, "scalars": {"Speed": 0}})
-        self.assertTrue(result["ok"], result)
-        self.assertEqual(result["lobby_saved"], lobby)
-        self.assertEqual(M.read_material(lobby)["scalars"][0]["value"], 0)
-        self.assertEqual(M.read_material(lobby)["colors"][0]["rgba"][0], .85)
-        self.assertEqual(json.loads(self.path(lobby).read_bytes())["FolderName"], "/Game/Marvel/" + lobby)
-        self.assertFalse(self.path(lobby, self.projects / "B").exists())
-        _, result = self.call("/api/material_save", {"game_rel": TARGET, "sync_lobby": True,
-                              "colors": {"Tint": [1.2, 0, 0, .7]}, "inten": {"Tint": 2}})
-        self.assertEqual(result["lobby_saved"], lobby)
-        self.assertEqual(M.read_material(lobby)["colors"][0]["rgba"], [1.2, 0, 0, .7])
-        self.assertEqual(project_meta.get_asset_opts(str(self.project), lobby)["color_inten"], {"Tint": 2})
+        self.pair()
+        _, preview = self.call("/api/material_params", query={"game_rel": PLAY})
+        self.assertTrue(preview["pair_available"])
+        self.assertNotIn("lobby_material", preview)
+        self.assertFalse(self.path(LOBBY).exists())
+        before = self.path(PLAY).read_bytes()
+        project_meta.set_asset_opts(str(self.project), LOBBY, {"color_inten": {"Glow": 3}})
+        request = self.proposal(scalars={"Speed": .70263})  # Unchanged display precision.
+        _, result = self.call("/api/material_save", {**request, "inten": {"BaseTint": 2}})
+        self.assertTrue(result["ok"] and not result["partial"], result)
+        self.assertEqual(result["lobby_saved"], LOBBY)
+        self.assertEqual(M.read_material(LOBBY)["scalars"][0]["value"], .70263)
+        self.assertEqual(M.read_material(LOBBY)["colors"][0]["rgba"], [1.2, 0, 0, .13795])
+        self.assertEqual(json.loads(self.path(LOBBY).read_bytes())["FolderName"], "/Game/Marvel/" + LOBBY)
+        self.assertFalse(self.path(LOBBY, self.projects / "B").exists())
+        self.assertFalse(self.path(SIBLING).exists())
+        self.assertEqual(project_meta.get_asset_opts(str(self.project), LOBBY)["color_inten"],
+                         {"Glow": 3, "BaseTint": 2})
+        _, restored = self.call("/api/material_pair_undo", {"undo_id": result["undo_id"]})
+        self.assertTrue(restored["ok"], restored)
+        self.assertFalse(self.path(LOBBY).exists())
+        self.assertEqual(self.path(PLAY).read_bytes(), before)
+        self.assertEqual(project_meta.get_asset_opts(str(self.project), LOBBY)["color_inten"], {"Glow": 3})
 
     def test_material_lobby_is_one_way_optional_and_exact(self):
-        lobby = self.paired_index()
-        self.assertFalse(M.lobby_material(lobby))
-        self.assertFalse(M.lobby_material(TARGET.replace("1001001", "1001002")))
-        self.assertFalse(M.lobby_material(TARGET.replace("/Materials/", "/Weapons/Materials/")))
-        _, result = self.call("/api/material_save", {"game_rel": TARGET, "sync_lobby": False,
+        self.pair()
+        self.assertFalse(M.lobby_material(LOBBY))
+        self.assertFalse(M.lobby_material(PLAY.replace("1001001", "1001002")))
+        self.assertFalse(M.lobby_material(PLAY.replace("/Materials/", "/Weapons/Materials/")))
+        self.assertEqual(M.lobby_material(PLAY), LOBBY)
+        _, result = self.call("/api/material_save", {**self.opening(), "sync_lobby": False,
                               "scalars": {"Speed": 0}})
         self.assertTrue(result["ok"], result)
-        self.assertFalse(self.path(lobby).exists())
-        other = self.paired_index(TARGET.replace("/Materials/", "/Weapons/Material/10010/"))
-        self.assertEqual(M.lobby_material(other.replace("Lobby/", "")), other)
+        self.assertEqual(M.read_material(PLAY)["scalars"][0]["value"], 0)
+        self.assertFalse(self.path(LOBBY).exists())
 
-    def test_lobby_sync_skips_wrong_layer_and_unchanged_fields(self):
-        lobby = self.paired_index()
-        data = self.docs[lobby]["Exports"][0]["Data"]
-        speed = M._gn(data, "ScalarParameterValues")["Value"][0]
-        speed["Value"][0]["Value"].append({"Name": "Index", "Value": 2})
-        result = M.save_material(TARGET, {}, {"Speed": .1}, sync_lobby=True)
-        self.assertFalse(result.get("lobby_saved"))
-        self.assertFalse(self.path(lobby).exists())
-        self.assertEqual(M.read_material(TARGET)["scalars"][0]["value"], .1)
+    def test_lobby_sync_refuses_wrong_layer_and_requires_an_explicit_single_form_choice(self):
+        self.pair()
+        data = self.docs[LOBBY]["Exports"][0]["Data"]
+        tint = M._gn(data, "VectorParameterValues")["Value"][0]
+        tint["Value"][0]["Value"][1]["Value"] = "LayerParameter"
+        _, review = self.call("/api/material_pair", {**self.opening(), "colors": {"BaseTint": [.5, .2, .2, 0]}})
+        self.assertEqual(review["action"], "block")
+        self.assertFalse(review["review_id"])
+        with self.assertRaises(ValueError):
+            M.save_material(PLAY, {}, {"Speed": .1}, sync_lobby=True)
+        self.assertFalse(self.path(LOBBY).exists())
+        self.assertEqual(M.read_material(PLAY)["scalars"][0]["value"], .70263)
+        M.save_material(PLAY, {}, {"Speed": .1})
+        self.assertEqual(M.read_material(PLAY)["scalars"][0]["value"], .1)
 
     def test_lobby_save_rolls_back_both_materials_on_second_write_failure(self):
-        lobby = self.paired_index()
-        self.write_project(lobby, self.docs[lobby])
-        before = [self.path(gr).read_bytes() for gr in (TARGET, lobby)]
+        self.pair()
+        self.write_project(LOBBY, self.docs[LOBBY])
+        before = [self.path(gr).read_bytes() for gr in (PLAY, LOBBY)]
         from atelier import storage
         original = storage.atomic_json
         def fail_lobby(path, *args, **kwargs):
-            if Path(path) == self.path(lobby):
+            if Path(path) == self.path(LOBBY):
                 raise OSError("Lobby write failed")
             return original(path, *args, **kwargs)
+        request = self.proposal()
         with patch.object(storage, "atomic_json", side_effect=fail_lobby):
-            with self.assertRaisesRegex(OSError, "Lobby write failed"):
-                M.save_material(TARGET, {}, {"Speed": .5}, sync_lobby=True)
-        self.assertEqual([self.path(gr).read_bytes() for gr in (TARGET, lobby)], before)
+            _, result = self.call("/api/material_save", request)
+        self.assertFalse(result["ok"])
+        self.assertIn("Lobby write failed", result["error"])
+        self.assertEqual([self.path(gr).read_bytes() for gr in (PLAY, LOBBY)], before)
+
+    def test_partial_metadata_and_later_edits_are_not_reported_as_a_clean_save_or_undo(self):
+        self.pair()
+        request = self.proposal()
+        with patch.object(project_meta, "set_asset_opts", side_effect=OSError("Read only")):
+            _, result = self.call("/api/material_save", {**request, "inten": {"BaseTint": 2}})
+        self.assertTrue(result["partial"] and result["undo_id"], result)
+        self.assertFalse(result["inten_saved"] or result["lobby_inten_saved"])
+        self.assertTrue(self.path(LOBBY).is_file())
+        M.save_material(LOBBY, {}, {"Speed": .02})
+        _, undo = self.call("/api/material_pair_undo", {"undo_id": result["undo_id"]})
+        self.assertFalse(undo["ok"])
+        self.assertEqual(M.read_material(LOBBY)["scalars"][0]["value"], .02)
+
+    def test_a_client_cannot_direct_the_write_to_a_sibling_or_another_project(self):
+        self.pair()
+        request = self.proposal()
+        for extra, project in (({"target": SIBLING}, "A"), ({"replace_lobby": "true"}, "A"), ({}, "B")):
+            with self.subTest(extra=extra, project=project):
+                _, result = self.call("/api/material_save", {**request, **extra}, project=project)
+                self.assertFalse(result["ok"])
+                for gr in (LOBBY, SIBLING):
+                    self.assertFalse(self.path(gr, self.projects / project).exists())
 
     def test_replace_preserves_donor_graph_shader_and_target_identity(self):
         result = M.replace_material(TARGET, "/Game/Marvel/" + SOURCE + ".MI_Galaxy")
@@ -207,6 +254,28 @@ class ReplacementTests(unittest.TestCase):
         self.assertEqual(result["colors"][0]["rgba"][0], .9)  # donor project .6 is deliberately ignored
         self.assertEqual(result["textures"], {"BaseColor": TEX})
         self.assertEqual(result["material_source"], SOURCE)
+
+    def test_legacy_snapshot_for_another_form_never_supplies_export_parameters(self):
+        self.write_project(Path(PLAY).name, document(SIBLING, .9))
+        self.docs[PLAY] = document(PLAY, .2)
+        with patch("atelier.asset_cache.by_name", return_value=None), self.assertRaisesRegex(ValueError, "package"):
+            M.stage_material(str(self.stage), PLAY, {}, {})
+        self.assertFalse(self.calls)
+
+    def test_explicit_export_parameters_are_subject_to_editor_validation(self):
+        for issue in ("case", "range", "type"):
+            self.docs[TARGET] = document(TARGET)
+            value = .4
+            if issue == "case":
+                rows = self.docs[TARGET]["Exports"][0]["Data"][3]["Value"]
+                other = deepcopy(rows[0])
+                other["Value"][0]["Value"][0]["Value"] = "SPEED"
+                rows.append(other)
+            else:
+                value = 1e100 if issue == "range" else False
+            with self.subTest(issue=issue), self.assertRaises(ValueError):
+                M.stage_material(str(self.stage), TARGET, {}, {"Speed": value}, use_project=False)
+        self.assertFalse(list(self.stage.rglob("*.uasset")))
 
     def test_export_uses_current_donor_and_retains_saved_edits(self):
         M.replace_material(TARGET, SOURCE)

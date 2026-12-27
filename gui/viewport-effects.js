@@ -164,8 +164,8 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
     for (; object; object = object.parent) if (!object.visible) return false;
     return true;
   }
-  function tint(display, source, instant=false, emissiveOnly=false, useGallery=false, mesh) {
-    gallery.update(display, useGallery ? source.userData.galleryShade : null);
+  function tint(display, source, instant=false, emissiveOnly=false, shade=null, mesh) {
+    gallery.update(display, shade);
     const eyelid = source.userData.eyeShadowHeight;
     let shadowUniforms = eyeShadows.get(display);
     if (eyelid) {

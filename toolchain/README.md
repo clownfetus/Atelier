@@ -13,7 +13,7 @@ step) and in CI.
 | **UAssetTool** | built from [UAssetToolRivals](https://github.com/X-zant/UAssetToolRivals) at a pinned commit + [`patches/UAssetToolRivals`](patches/UAssetToolRivals) | with app releases |
 | **retoc** (container unpack/pack) | upstream [repak-rivals](https://github.com/natimerry/repak-rivals) release, hash-pinned | **yes**: Settings → Export & tools → Tools |
 | **retoc-shaders** (shader dump/extract/patch, Windows) | built from [`native/AtelierShader`](../native/AtelierShader) on pinned upstream retoc-rivals with a pinned Rust (see below) | with app releases |
-| **dxc**, **texconv**, **UAssetGUI** | official releases, hash-pinned (Windows) | with app releases |
+| **texconv** | official Windows release pinned by SHA-256 | with app releases |
 | **vgmstream** (Wwise audio preview) | official [vgmstream r2168](https://github.com/vgmstream/vgmstream/releases/tag/r2168) command-line builds, hash-pinned (Windows and Linux) | with app releases |
 | **Oodle** | as redistributed by repak-rivals, hash-pinned | with app releases |
 | **libooz** (Linux Oodle fallback) | built from [ooz](https://github.com/powzix/ooz) at a pinned commit | with app releases |

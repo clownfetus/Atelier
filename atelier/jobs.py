@@ -110,11 +110,12 @@ def cancellable_lock(lock):
         lock.release()
 
 
-def progress(stage, current_count=None, total=None, *, folder_check=None, export_asset=None, continuing_asset=None):
+def progress(stage, current_count=None, total=None, *, folder_check=None, export_asset=None,
+             continuing_asset=None, live_only=False):
     job = current()
     if job:
         job.update(stage, current_count, total, folder_check=folder_check,
-                   export_asset=export_asset, continuing_asset=continuing_asset)
+                   export_asset=export_asset, continuing_asset=continuing_asset, live_only=live_only)
 
 
 def export_phase(phase):
@@ -182,9 +183,11 @@ class Job:
             raise Cancelled()
 
     def update(self, stage, current_count=None, total=None, *, folder_check=None,
-               export_asset=None, continuing_asset=None):
+               export_asset=None, continuing_asset=None, live_only=False):
         self.checkpoint()
         with self.manager.lock:
+            # Cancellation may have won the lock while this label was waiting.
+            self.checkpoint()
             if not (self.record.get("skip_mod") or {}).get("pending"):
                 self.record["stage"] = stage
             # A detail level can replace the start label before the first poll.
@@ -203,7 +206,15 @@ class Job:
                 self.record["total"] = total
             if folder_check is not None:
                 self.record["folder_check"] = folder_check
-            self.manager.save(self.record)
+            # Display-only stages of a read-only review can change several
+            # times a second. The running record already supports recovery.
+            # Always persist cancellation, publication and the final outcome.
+            if (live_only and self.record["kind"] == "bulk-preview"
+                    and self.record["state"] == "running" and self.record["can_cancel"]
+                    and folder_check is None and export_asset is None and continuing_asset is None):
+                _bump_updated(self.record)
+            else:
+                self.manager.save(self.record)
 
     def begin_publication(self, stage):
         with self.manager.lock:
@@ -305,6 +316,8 @@ class JobManager:
             with operations.project_use(job.root, write=True), config.project_context(job.root):
                 job.checkpoint()
                 with self.lock:
+                    # Never restart an entry cancelled while waiting to start.
+                    job.checkpoint()
                     job.record.update(state="running", stage="Starting…")
                     self.save(job.record)
                 result = work(job)

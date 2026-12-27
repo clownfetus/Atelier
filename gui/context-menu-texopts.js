@@ -202,6 +202,7 @@ function textureEditorMenuItem(item) {
   return {icon:'image', label:editor ? `Open in ${editor}` : 'Open in default image app', action:async () => {
     const project = _activeProjectName, gameRel = item.game_rel;
     const name = item.name || item.label || gameRel.split('/').pop();
+    if (!(await window.AtelierCostumeTextures.confirmImpact(gameRel, project))) return;
     if (!(await prepareTextureForOpen(item, project))) return;
     try {
       const result = await api("/api/open_with", {project, method:"POST", body:JSON.stringify({game_rel:gameRel})});

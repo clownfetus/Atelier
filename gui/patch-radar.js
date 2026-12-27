@@ -42,7 +42,10 @@
     if (project && project === dismissedProject) return;
     const summaryEl = document.getElementById('patch-radar-banner-summary');
     if (summaryEl) {
-      summaryEl.textContent = `${count} edited asset${count === 1 ? '' : 's'} changed in the latest game files.`;
+      const incomplete = data.outcome === 'partial' || data.outcome === 'unverified';
+      summaryEl.textContent = incomplete
+        ? data.summary || `${count} edited asset${count === 1 ? '' : 's'} to check.`
+        : `${count} edited asset${count === 1 ? '' : 's'} changed in the latest game files.`;
     }
     setBannerVisible(banner, true);
     window.lucide?.createIcons({ nodes: [banner] });
@@ -67,7 +70,7 @@
     trackProject(project);
     const revision = ++scanRevision;
     try {
-      const data = await request('/api/patch_radar', project);
+      const data = await request('/api/patch_radar?quiet=1', project);
       if (data?.ok) publishScan(data, project, revision);
     } catch (_) { /* Advisory check; never interrupt startup or project switches. */ }
   }
@@ -137,7 +140,7 @@
   function openAssetFromRadar(item) {
     if (dialog?.open) dialog.close();
     const assets = window.AtelierAssetEditors?.projectAssets?.() || [];
-    const match = assets.find(a => (a.game_rel || '').toLowerCase() === (item.game_rel || '').toLowerCase());
+    const match = assets.find(a => a.game_rel === item.game_rel);
     if (match && window.handleImportedFileAction) {
       window.handleImportedFileAction(match);
       return;
@@ -170,21 +173,24 @@
       stats.append(el);
     };
     if (data.has_baseline) {
-      addStat(`${data.changed?.length || 0} changed`, (data.changed?.length || 0) ? 'is-warn' : 'is-ok');
+      addStat(`${data.changed?.length || 0} changed`, data.changed?.length ? 'is-warn' : '');
       if (data.removed?.length) addStat(`${data.removed.length} missing`, 'is-warn');
-      addStat(`${data.unchanged_count || 0} unchanged`, 'is-ok');
+      if (data.outcome === 'partial') addStat('Check incomplete', 'is-warn');
+      else addStat(`${data.unchanged_count || 0} unchanged`, 'is-ok');
       if (data.untracked_count) addStat(`${data.untracked_count} untracked`, 'is-warn');
     } else {
       addStat(`${data.unchanged_count || 0} project edits ready to track`);
     }
     body.append(stats);
-    if (data.has_baseline && data.untracked?.length) {
+    for (const [paths, label] of [[data.untracked, 'Show untracked edits'],
+                                  [data.unverified, 'Show links without a previous reading']]) {
+      if (!data.has_baseline || !paths?.length) continue;
       const detail = document.createElement('details');
       detail.className = 'pr-card';
       const summary = document.createElement('summary');
-      summary.textContent = 'Show untracked edits';
+      summary.textContent = label;
       detail.append(summary);
-      for (const path of data.untracked) {
+      for (const path of paths) {
         const line = document.createElement('div');
         line.textContent = path;
         detail.append(line);
@@ -196,11 +202,13 @@
     if (!allFlagged.length) {
       const ok = document.createElement('div');
       ok.className = 'pr-card';
-      ok.textContent = data.has_baseline
+      ok.textContent = data.outcome === 'partial'
+        ? 'Check the game files and linked packages before marking this patch reviewed.'
+        : data.has_baseline
         ? data.untracked_count
           ? 'Export these edits or record a baseline to track their game files. Added packages without a game original stay untracked.'
           : 'All tracked game files match their recorded versions. Check the result in game after a patch.'
-        : 'Once you export a mod (or click Record baseline now), Atelier tracks lightweight pak fingerprints for your edited targets so future game updates flag only what actually changed.';
+        : 'Export a mod or record a baseline to check these edits and their installed links after a game update.';
       body.append(ok);
       return;
     }
