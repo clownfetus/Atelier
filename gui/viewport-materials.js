@@ -1262,9 +1262,36 @@ export function hairTextureRoles(info, roles) {
   return {normal: (roles || textureRoles(info)).normal, ao: shadow};
 }
 
-export function hairShadowSources(materials) {
+export function stockHairMaterial(path) {
+  return typeof path === 'string' && /^Characters\/\d{4}\/\d{7}\/Materials\/(?:\w+\/)*MI_\w+$/.test(path) &&
+    isHairSlot({game_rel:path});
+}
+
+export function retainedHairCard(info) {
+  return !info.hair_swap && stockHairMaterial(info.game_rel) && isHairSlot(info) &&
+    !/(?:^|_)(?:rim|trim|outline)(?:_|$)/i.test(info.slot_name) &&
+    !info.hidden && !info.preview_hidden && !info.material_error && !info.material_warning && !info.preview_omitted &&
+    !info.mapping_error && !info.material_set_override && !info.preview_game_rel &&
+    !info.surface?.preview_omitted && /translucent/i.test(info.surface?.blend_mode) &&
+    (!info.texture_sources || Array.isArray(info.texture_sources) && !info.texture_sources.some(row => row?.custom)) &&
+    !info.dyeable && !info.textures?.DyeingTexture &&
+    !hairTextureRoles(info).ao;
+}
+
+export function hairShadowSources(materials, bindings = materials) {
   const sources = new Map(), pairs = new Map(), pending = [];
-  for (const [name, info] of Object.entries(materials)) {
+  const rows = Object.entries(materials);
+  // Original re-reads material parameters. Keep the evidence only while
+  // both the cut and the retained card still have these exact bindings.
+  const sameSlot = (row, other) => other && row.mesh_game_rel === other.mesh_game_rel &&
+    row.slot_index === other.slot_index && row.slot_name === other.slot_name;
+  const matches = name => sameSlot(materials[name], bindings[name]) && materials[name].game_rel === bindings[name].game_rel;
+  for (const [name, info] of Object.entries(bindings)) {
+    const cut = info.hair_stock_companion;
+    if (cut && info.hair_swap && info.hair_part === 'cut' && !info.hair_added && materials[name]?.hair_swap &&
+        matches(name) && sameSlot(info, cut) && cut.game_rel === info.hair_stock_game_rel) rows.push([null, cut]);
+  }
+  for (const [name, info] of rows) {
     const roles = textureRoles(info);
     const path = hairTextureRoles(info, roles).ao;
     const urls = info.texture_urls;
@@ -1282,7 +1309,10 @@ export function hairShadowSources(materials) {
         : !info.texture_roles?.ao || info.texture_roles.ao === path ? urls?.ao : undefined;
       if (explicit?.custom && !url) continue;
       const source = {path, url, version: info.tex_ver?.[path]};
-      sources.set(name, source);
+      if (name === null) {
+        source.stockOnly = true;
+        source.url = '/api/texture_png?game_rel=' + encodeURIComponent(path) + '&original=1&max_dim=1024';
+      } else sources.set(name, source);
       if (key && /masked/i.test(info.surface?.blend_mode || '')) {
         const previous = pairs.get(key);
         if (!pairs.has(key)) pairs.set(key, source);
@@ -1296,6 +1326,7 @@ export function hairShadowSources(materials) {
   // A hair section with its own shadow input always keeps it.
   for (const [name, key] of pending) {
     const source = pairs.get(key);
+    if (source?.stockOnly && !(matches(name) && retainedHairCard(materials[name]))) continue;
     if (source) sources.set(name, source);
   }
   return sources;

@@ -54,6 +54,103 @@ assert.equal(hairColourScope(dyed,[withMap({...cut,mesh_game_rel:'different'})])
 assert.equal(hairColourScope(dyed,[withMap({...cut,texture_urls:{basecolor:'/api/custom'}})]),null);
 assert.equal(hairColourScope(dyed,[outfit,other,cut]),null);
 assert.equal(hairColourScope(dyed,[dyed]),null);
+// A translucent brow can borrow its shadow from the masked cut. The
+// original colour and opacity survive the swap even when its cut is gone.
+{
+  const {loadStockHairCompanion} = await import('../gui/viewport-hair.js');
+  const {hairShadowSources} = await import('../gui/viewport-materials.js');
+  const maps = {BaseColor:'Characters/Common/T_D', AlphaMask:'Characters/Common/T_M'};
+  const original = {ok:true, game_rel:cut.hair_stock_game_rel,
+    surface:{parent:'M_Common_Hair',blend_mode:'BLEND_Masked'},
+    textures:{...maps,'ShadowColor (UV1)':'Characters/Common/T_Stock_AO'}};
+  // Even identical colour and mask paths must not leak the new AO onto the face.
+  const brow = {...retained,surface:{blend_mode:'BLEND_TranslucentGreyTransmittance'},textures:maps};
+  const donor = {...cut,surface:original.surface,textures:{...maps,ShadowColorUV1:'Characters/Common/T_Donor_AO'}};
+  const edge = {...fringe,surface:brow.surface,textures:maps};
+  const live = {retained:brow,cut:{...donor},fringe:edge};
+  const stock = hairShadowSources({retained:brow,cut:{...original,mesh_game_rel:mesh}});
+  assert.equal(stock.get('retained').path, original.textures['ShadowColor (UV1)']);
+  const reads = [];
+  await loadStockHairCompanion(live,byName,mesh,async path=>{reads.push(path);return original;},()=>true);
+  const sources = hairShadowSources(live);
+  const borrowed = {...stock.get('retained'),stockOnly:true,
+    url:'/api/texture_png?game_rel=Characters%2FCommon%2FT_Stock_AO&original=1&max_dim=1024'};
+  assert.deepEqual(sources.get('retained'),borrowed,'the retained brow keeps its stock shadow');
+  assert.equal(sources.get('cut').url,undefined,'the active cut still uses its own project texture');
+  assert.deepEqual(reads,[cut.hair_stock_game_rel]);
+  assert.equal(sources.get('fringe').path,donor.textures.ShadowColorUV1);
+  assert.equal(sources.get('cut').path,donor.textures.ShadowColorUV1);
+  assert.deepEqual([...sources.keys()].sort(),['cut','fringe','retained']);
+
+  // Original and the wipe load a fresh, unedited set. Only reuse this
+  // preview's companion while its original donor slot still matches.
+  const clean = {cut:{...donor},retained:{...brow},fringe:{...edge}};
+  assert.deepEqual(hairShadowSources(clean,live).get('retained'),borrowed);
+  assert.equal(hairShadowSources({...clean,cut:{...donor,game_rel:'Other'}},live).has('retained'),false);
+  assert.equal(hairShadowSources({...clean,cut:{...donor,slot_index:1}},live).has('retained'),false);
+  for (const change of [{game_rel:'Other'}, {slot_index:5}, {slot_name:'MI_Hair_03'}]) {
+    assert.equal(hairShadowSources({...clean,retained:{...brow,...change}},live).has('retained'),false);
+  }
+  for (const change of [{mesh_game_rel:'Other'}, {slot_name:'MI_Coat'}, {slot_name:'MI_Hair_Trim'},
+      {textures:{...maps,BaseColor:'Other'}}, {textures:{...maps,AlphaMask:'Other'}}, {dyeable:true},
+      {textures:{...maps,DyeingTexture:'Dye'}}, {texture_urls:{opacity:'/custom'}},
+      {texture_sources:[{slot:'BaseColor',custom:true}]}, {hidden:true}, {preview_hidden:true},
+      {mapping_error:'missing'}, {material_set_override:true}, {preview_game_rel:'Override'}]) {
+    assert.equal(hairShadowSources({...live,retained:{...brow,...change}}).has('retained'),false);
+  }
+  const {optionalSurfaceMaps} = await import('../gui/viewport-detail.js');
+  const {preparePreviewTexture,hairShadowShaderKey} = await import('../gui/viewport-materials.js');
+  const {Texture} = await import('three');
+  const aoMap = preparePreviewTexture(new Texture(),'aoMap');
+  assert.deepEqual(optionalSurfaceMaps({...brow,textures:{...maps,ORM:'Packed'}}),[]);
+  assert.equal(hairShadowShaderKey({aoMap,userData:{hasShadowUV:false}}),'hair-shadow-average');
+  aoMap.dispose();
+  const explicit = {...brow,textures:{...maps,ShadowColorUV1:'Own'}};
+  assert.equal(hairShadowSources({...live,retained:explicit}).get('retained').path,'Own');
+  const conflict = {...donor,hair_swap:false};
+  assert.equal(hairShadowSources({...live,conflict}).has('retained'),false);
+
+  async function attempt(change={}, answer=original, current=()=>true) {
+    const rows = {cut:{...donor},retained:brow,...change};
+    const calls = [];
+    await loadStockHairCompanion(rows,byName,mesh,async path=>{calls.push(path);return answer;},current);
+    assert.equal(hairShadowSources(rows).has('retained'),false);
+    return calls;
+  }
+  for (const change of [{cut:{...donor,hair_swap:false,textures:{}}}, {cut:{...donor,hair_part:'outline'}},
+      {cut:{...donor,hair_stock_game_rel:'Atelier/Private/MI_Hair_01'}},
+      {cut:{...donor,game_rel:'Atelier/Private/MI_Hair_01'}}, {cut:{...donor,game_rel:null}},
+      {retained:{...brow,game_rel:'Atelier/Private/MI_Hair_02'}}, {retained:{...brow,preview_hidden:true}},
+      {cut:{...donor,hair_stock_game_rel:'Characters/1000/1000001/Materials/../MI_Hair_01'}},
+      {cut:{...donor,slot_index:brow.slot_index}}, {cut:{...donor,mapping_via:'name'}},
+      {cut:{...donor,material_set_override:true}}, {other:{...donor,slot_index:20}},
+      {retained:{...brow,mesh_game_rel:'Another mesh'}}, {retained:{...brow,slot_name:'MI_Hair_Trim'}}]) {
+    assert.deepEqual(await attempt(change),[],'no read without a verified pair of slots');
+  }
+  for (const change of [{ok:false}, {game_rel:donor.game_rel}, {material_error:'missing'}, {preview_omitted:true},
+      {surface:{...original.surface,preview_omitted:true}}, {surface:{blend_mode:'BLEND_Translucent'}},
+      {textures:maps}, {textures:{...maps,ShadowColorUV1:'../../Other'}},
+      {textures:{...original.textures,ShadowColorUV1:'Other'}}, {textures:{...original.textures,AlphaMask:null}},
+      {texture_sources:[{custom:true}]}, {dyeable:true}, {ok:1},
+      {texture_sources:{}}, {texture_urls:{ao:'/mod'}}, {material_warning:'substitute'}, {preview_game_rel:'Other'},
+      {textures:{...original.textures,AlphaMask:maps.BaseColor}}, {textures:undefined}]) {
+    assert.deepEqual(await attempt({},{...original,...change}),[cut.hair_stock_game_rel]);
+  }
+  for (const failure of [null,{ok:false},{...original,material_error:'failed'}]) {
+    assert.equal(await loadStockHairCompanion(clean,byName,mesh,async()=>failure,()=>true),false,
+      'a missing stock read needs a metadata retry');
+  }
+  assert.equal(await loadStockHairCompanion(clean,byName,mesh,async()=>{throw Error('connection');},()=>true),false);
+  assert.notEqual(await loadStockHairCompanion(clean,byName,mesh,async()=>({...original,textures:maps}),()=>true),
+    false,'a verified cut without a shadow map does not need a retry');
+  let active = true;
+  const stale = attempt({},Promise.resolve().then(()=>{active=false;return original;}),()=>active);
+  assert.deepEqual(await stale,[cut.hair_stock_game_rel]);
+  assert.deepEqual(await attempt({},Promise.reject(Error('missing'))),[cut.hair_stock_game_rel]);
+  await assert.rejects(loadStockHairCompanion(clean,byName,mesh,async()=>{
+    throw new DOMException('Cancelled','AbortError');
+  },()=>true),{name:'AbortError'});
+}
 const notices = [];
 globalThis.window = {AtelierDialog:{confirm:async opts=>{ notices.push(opts); return false; }}};
 assert.equal(await confirmHairEdit([cut.game_rel,fringe.game_rel]),false);

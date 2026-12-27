@@ -933,13 +933,13 @@ export function createViewportInspection(api) {
               result.preview_omitted || result.surface?.preview_omitted)) {
             throw Error('Cannot verify the original hair material.');
           }
-          return {...result, mesh_game_rel, slot_name, hair_swap:!!data[name].hair_swap};
+          return {...result, mesh_game_rel, slot_name, slot_index:data[name].slot_index, hair_swap:!!data[name].hair_swap};
         });
       return [name, read];
     }));
     const entries = [];
     const originalShadows = Promise.allSettled(Array.from(reads, async ([name, read]) => [name, await read]))
-      .then(results => hairShadowSources(Object.fromEntries(results.filter(read => read.status === 'fulfilled').map(read => read.value))));
+      .then(results => hairShadowSources(Object.fromEntries(results.filter(read => read.status === 'fulfilled').map(read => read.value)), data));
     const textureReads = new Map();
     const originalMap = (rel, slot, limit = '') => {
       if (!rel) return null;
@@ -992,6 +992,8 @@ export function createViewportInspection(api) {
       if (stamp !== revision) return;
       const requiredFailure = layers.slice(0, 3).find(layer => layer.status === 'rejected');
       if (requiredFailure) throw requiredFailure.reason;
+      if (layers[4].status === 'rejected' && (shadows.get(name)?.stockOnly ||
+          (stock && hairShadowSources(current).get(name)?.stockOnly))) throw layers[4].reason;
       const [map, emissiveMap, alphaMap, normalMap, aoMap, orm, specular, hair, shift, noise, ...effectTextures] = layers.map(layer => layer.value ?? null);
       const translucentMaps = Object.fromEntries(effectMaps.map(([key], index) => [key, effectTextures[index]]));
       for (const material of materials) {

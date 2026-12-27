@@ -9,7 +9,7 @@ import { studioEnvironment, studioRoom } from './studio-environment.js';
 import './viewport-skinning.js';
 import { createPreviewGltfLoader } from './viewport-preview-gltf.js';
 import { isRimShell, presentationClock } from './viewport-preparation.js';
-import { confirmHairEdit, donorPaths, hairColourScope, selectionAfterSwap } from './viewport-hair.js';
+import { confirmHairEdit, donorPaths, hairColourScope, loadStockHairCompanion, selectionAfterSwap } from './viewport-hair.js';
 import { createViewportInspection } from './viewport-inspection.js';
 import { createSurfaceDetail, optionalSurfaceMaps } from './viewport-detail.js';
 import { createViewportIsolation } from './viewport-isolation.js';
@@ -2225,6 +2225,17 @@ async function loadMaterialSet(skinId, load, additions=null) {
     const name = resolveSlot(matName);
     if (name && slots.includes(name)) matched[name] = info;
   }
+  let missingStockHair = false;
+  if (Object.values(matched).some(info => info.hair_swap)) {
+    const read = path => materialFetch('/api/material_original?game_rel=' + encodeURIComponent(path), {}, load)
+      .then(response => response.ok ? response.json() : null);
+    for (const [index, object] of objects.entries()) {
+      if (object.kind !== 'body' || !object.loaded || object.attachment) continue;
+      const loaded = await loadStockHairCompanion(matched, matsByName, meshMeta[index].game_rel, read, current);
+      if (loaded === false) missingStockHair = true;
+      if (!current()) return;
+    }
+  }
   const hairShadows = hairShadowSources({...matData, ...matched});
   // With no part selected, only warm an unambiguous diffuse. Never select a part
   // for the user or scan every file on a multi-material model.
@@ -2311,6 +2322,9 @@ async function loadMaterialSet(skinId, load, additions=null) {
   if (!additions && selectionCurrent()) selectedMaterial = pendingSelection;
   buildPanel();   // parameters are ready; textures may still be in flight
 
+  const showReadiness = () => missingStockHair
+    ? offerMaterialRetry('Original hair shading could not be loaded.', current, retryMetadata)
+    : showMaterialReadiness();
   if (!texJobs.length) {
     if (spinner) spinner.remove();
     // Materials are matched to the mesh by NAME (glTF slot == MI name). A chroma authored with
@@ -2321,7 +2335,7 @@ async function loadMaterialSet(skinId, load, additions=null) {
         ? `${chromaSkin}: no materials match this mesh's slot names`
         : 'no materials matched';
     } else if (gen === generation && matGen === materialGeneration) {
-      showMaterialReadiness();
+      showReadiness();
       if (pbrDetailOn) applyPbrDetail(true);
     }
     return;
@@ -2369,16 +2383,16 @@ async function loadMaterialSet(skinId, load, additions=null) {
         if (remaining.length) showFailures(remaining);
         else {
           $('viewport-material-retry').hidden = true;
-          showMaterialReadiness();
-          inspection?.materialize();
+          showReadiness();
+          if (!missingStockHair) inspection?.materialize();
         }
       });
     };
     const failed = listFailures(texJobs, results);
     if (failed.length) showFailures(failed);
-    else showMaterialReadiness();
+    else showReadiness();
     if (pbrDetailOn) applyPbrDetail(true);
-    return !failed.length;
+    return !failed.length && !missingStockHair;
   }
 }
 
@@ -3708,7 +3722,7 @@ async function hotReloadTexture(gameRel, ver, project, fromRecolour = false) {
       [detail.orm, 'roughnessMap', urls.orm], [detail.specular, 'gallerySpecularMap', urls.specular],
       [detail.anisotropy, 'galleryHairMap', urls.anisotropy], [detail.shift, 'galleryHairShift', urls.anisotropy_rotation],
       [detail.noise, 'galleryHairNoise', urls.anisotropy_noise], [shadow?.path, 'aoMap', shadow?.url], ...translucentTextures(info)]) {
-      if (!matches(path)) continue;
+      if (!matches(path) || (slot === 'aoMap' && shadow?.stockOnly)) continue;
       info.tex_ver = {...(info.tex_ver || {}), [path]: stamp};
       jobs.push(applyMatTexture(name, path, slot, stamp, url));
       updatedSlot = true;

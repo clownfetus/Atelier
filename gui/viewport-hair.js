@@ -1,4 +1,4 @@
-import {isHairSlot, previewTextureUrl, textureRoles} from './viewport-materials.js';
+import {hairTextureRoles, isHairSlot, previewTextureUrl, retainedHairCard, stockHairMaterial, textureRoles} from './viewport-materials.js';
 
 const hair = info => info.hair_swap || isHairSlot(info) ||
   (/^MI_\d+_Highpoly$/i.test(info.slot_name) && isHairSlot({game_rel:info.game_rel}));
@@ -28,6 +28,39 @@ export function stockHairRows(data, byName, mesh) {
     result.byName[name] = byName[name];
   }
   return result;
+}
+
+// Keep the removed cut as evidence for the face, never as a drawable slot.
+// A comparison uses the same original material for this preview only.
+export async function loadStockHairCompanion(data, byName, mesh, read, current) {
+  const rows = Object.values(data).filter(row => row.mesh_game_rel === mesh);
+  const cuts = rows.filter(row => row.hair_swap && !row.hair_added && row.hair_part === 'cut');
+  if (!mesh || cuts.length !== 1 || !rows.some(retainedHairCard) || !current()) return;
+  const [cut] = cuts;
+  let stock;
+  try { stock = stockHairRows(data, byName, mesh); }
+  catch { return; } // A partial binding cannot prove the original companion.
+  const slot = Object.values(stock.data).find(row => row.slot_index === cut.slot_index);
+  if (!slot || !stockHairMaterial(slot.game_rel) || !stockHairMaterial(cut.game_rel) || slot.game_rel === cut.game_rel) return;
+  let result;
+  try { result = await read(slot.game_rel); }
+  catch (error) {
+    if (current() && error?.name === 'AbortError') throw error;
+    return false;
+  }
+  if (!current()) return;
+  // Only an unavailable read needs a retry. A verified cut may legitimately
+  // have no shadow, or use a different atlas from the retained hair.
+  if (result?.ok !== true || result.game_rel !== slot.game_rel || result.material_error) return false;
+  if (result.preview_omitted || result.surface?.preview_omitted || !/^(?:BLEND_)?Masked$/i.test(result.surface?.blend_mode) ||
+      result.material_warning || result.preview_game_rel || result.dyeable || result.textures?.DyeingTexture ||
+      (result.texture_sources && (!Array.isArray(result.texture_sources) || result.texture_sources.some(row => row?.custom))) ||
+      Object.keys(result.texture_urls || {}).length) return;
+  const companion = {...slot, surface:result.surface, textures:result.textures};
+  const {basecolor, opacity} = textureRoles(companion);
+  const maps = [basecolor, opacity, hairTextureRoles(companion).ao];
+  if (new Set(maps).size !== 3 || !maps.every(path => /^Characters\/(?:\w+\/)+T_\w+$/.test(path))) return;
+  cut.hair_stock_companion = companion;
 }
 
 // A split can leave face triangles in the previous hair slot. Avoid putting
