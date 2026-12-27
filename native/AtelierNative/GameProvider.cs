@@ -2,6 +2,8 @@ using CUE4Parse.Encryption.Aes;
 using CUE4Parse.FileProvider;
 using CUE4Parse.FileProvider.Objects;
 using CUE4Parse.MappingsProvider.Usmap;
+using CUE4Parse.UE4.IO.Objects;
+using CUE4Parse.UE4.VirtualFileSystem;
 using CUE4Parse.UE4.Objects.Core.Misc;
 using CUE4Parse.UE4.Versions;
 
@@ -28,21 +30,7 @@ static class GameProvider
                     && !Path.GetFileNameWithoutExtension(file.Name).Equals(GalactaLoader, StringComparison.OrdinalIgnoreCase))
                     provider.RegisterVfs(file);
             provider.SubmitKey(new FGuid(), new FAesKey(aesHex));
-            // CUE4Parse mounts containers concurrently. Its generic patch parser
-            // gives Rivals' dotted build names (1.1.3962284, 1.1.3984769, ...)
-            // the same priority, so completion order can select an older asset.
-            // Its package-ID index also ignores read priority. Rebuild both from
-            // one deterministic set before any packages are decoded, matching
-            // atelier.index's filename ordering within each engine priority.
-            var files = new Dictionary<string, GameFile>(StringComparer.OrdinalIgnoreCase);
-            foreach (var reader in provider.MountedVfs.OrderBy(reader => reader.ReadOrder)
-                         .ThenBy(reader => reader.Name, StringComparer.OrdinalIgnoreCase))
-                foreach (var (path, file) in reader.Files)
-                    files[path] = file;
-            provider.Files.Clear();
-            // A single index gives path and package-ID lookups the same winner.
-            // Leave its priority at zero so VerifyCommand can mount a mod over it.
-            provider.Files.AddFiles(files);
+            RebuildIndex(provider);
             if (!string.IsNullOrEmpty(usmap))
                 provider.MappingsContainer = new FileUsmapTypeMappingsProvider(usmap);
             return provider;
@@ -52,6 +40,54 @@ static class GameProvider
             provider.Dispose();
             throw;
         }
+    }
+
+    /// <summary>
+    /// CUE4Parse mounts concurrently, and Rivals' dotted build filenames can
+    /// have equal engine priority. Select winners before any package reads.
+    /// Verification can supply the original stock reader set: explicitly
+    /// mounted mod archives take precedence over stock, including by ID.
+    /// </summary>
+    internal static void RebuildIndex(DefaultFileProvider provider, IReadOnlySet<IAesVfsReader>? stockReaders = null)
+    {
+        var readers = provider.MountedVfs
+            .OrderBy(reader => stockReaders is not null && !stockReaders.Contains(reader) ? 1 : 0)
+            .ThenBy(reader => reader.ReadOrder)
+            .ThenBy(reader => reader.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(reader => reader.Name, StringComparer.Ordinal)
+            .ToArray();
+        var rank = new Dictionary<IVfsReader, int>();
+        var files = new GameFileSet(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < readers.Length; i++)
+        {
+            var reader = readers[i];
+            rank[reader] = i;
+            // The new set keeps shared folder/name strings instead of building
+            // and retaining a second full path string for every mounted file.
+            foreach (var file in reader.Files.Values)
+                files.Set(file);
+        }
+
+        // Reader-local ID dictionaries are released on mount upstream. Rebuild
+        // both indexes from the surviving files, using the same archive rank.
+        // Optional package chunks (including hidden .o.uasset) must be routed
+        // separately: they share a package ID with the normal package.
+        var packages = new Dictionary<FPackageId, GameFile>();
+        var optional = new Dictionary<FPackageId, GameFile>();
+        foreach (var file in files.Values)
+        {
+            if (file is not FIoStoreEntry { IsPackageData: true } io) continue;
+            var index = io.IsOptionalSegmentPackage || io.IsOptionalPackage ? optional : packages;
+            var id = io.ChunkId.AsPackageId();
+            if (!index.TryGetValue(id, out var existing) ||
+                rank[io.Vfs] > rank[((VfsEntry)existing).Vfs] ||
+                rank[io.Vfs] == rank[((VfsEntry)existing).Vfs] &&
+                StringComparer.Ordinal.Compare(io.Path, existing.Path) > 0)
+                index[id] = io;
+        }
+
+        provider.Files.Clear();
+        provider.Files.AddFiles(files, packageFiles: packages, optionalSegmentPackageFiles: optional);
     }
 
     /// <summary>Whether CUE4Parse-Natives (ACL animation decompression) loaded beside the executable.</summary>
