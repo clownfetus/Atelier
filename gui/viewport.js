@@ -8,7 +8,7 @@ import { GLTFLoader }    from 'three/addons/loaders/GLTFLoader.js';
 import { studioEnvironment, studioRoom } from './studio-environment.js';
 import './viewport-skinning.js';
 import { createPreviewGltfLoader } from './viewport-preview-gltf.js';
-import { presentationClock } from './viewport-preparation.js';
+import { isRimShell, presentationClock } from './viewport-preparation.js';
 import { confirmHairEdit, donorPaths, hairColourScope, selectionAfterSwap } from './viewport-hair.js';
 import { createViewportInspection } from './viewport-inspection.js';
 import { createSurfaceDetail, optionalSurfaceMaps } from './viewport-detail.js';
@@ -1470,9 +1470,7 @@ function buildObjectPanel() {
 // register it under its MI slot name so we can tint it from material params later.
 function prepMaterial(m, meta, parser) {
   if (!m || !m.isMeshStandardMaterial) return;
-  // Lobby meshes include a separate Unreal rim shell. Rendering it as an opaque
-  // standard material hides the textured character underneath.
-  if (/(?:^|_)rim(?:light)?(?:_|$)/i.test(m.name || '')) { m.visible=false; return; }
+  if (isRimShell(m.name)) { m.visible=false; return; }
   m.metalness = 0.0;
   m.roughness = 0.85;
   m.color.setHex(0xb8b8c0);

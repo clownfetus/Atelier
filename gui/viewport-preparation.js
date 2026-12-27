@@ -1,3 +1,9 @@
+// Lobby rim shells carry effect data in vertex colours. Rendering the raw
+// mesh as an opaque surface covers the textured model underneath.
+export function isRimShell(name) {
+  return /(?:^|_)rim(?:light)?(?:_|$)/i.test(name || '');
+}
+
 // A cold driver can take several refreshes to submit the first frame.
 // Charge long gaps as a single step so the next visible pose cannot jump
 // across the whole gesture. Real work, input and reduced motion never wait.

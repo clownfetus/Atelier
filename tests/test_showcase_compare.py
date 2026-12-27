@@ -57,6 +57,11 @@ class ShowcaseCompareTests(unittest.TestCase):
                 { name: 'Coat', extras: { atelier_slot_index: 0 } },
                 { name: 'Glove' },
                 { name: 'Belt' },
+                // Lobby rim shells have no editable row. Raw vertex data is not a visible surface.
+                { name: 'MI_Example_Rim_HeroDetails', extras: { atelier_slot_index: 12 } },
+                { name: 'MI_RIMLIGHT' },
+                { name: 'MI_Trim', extras: { atelier_slot_index: 14 } },
+                { name: 'MI_Unknown', extras: { atelier_slot_index: 15 } },
             ];
             const associations = new Map();
             definitions.forEach(({name}, index) => {
@@ -80,6 +85,8 @@ class ShowcaseCompareTests(unittest.TestCase):
             assert.equal(await comparison.toggle(), true);
             assert.deepEqual(selected, ['coat', 'boots', 'boots', 'belt']);
             assert.deepEqual(repairs, original.children.map(mesh => [mesh.geometry, body]));
+            assert.deepEqual(original.children.map(mesh => mesh.material.visible),
+                [true, true, true, true, true, false, false, true, true]);
             comparison.clear();
         """
         proc = subprocess.run(

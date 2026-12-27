@@ -4,7 +4,7 @@
  *   2. Client-side WebM turntable video capture (Discord / Nexus ready)
  */
 import {createComparisonTextures, createCompressedTextureLoader} from './showcase-texture.js';
-import {presentationClock} from './viewport-preparation.js';
+import {isRimShell, presentationClock} from './viewport-preparation.js';
 import {bindComparisonPose} from './viewport-comparison-pose.js';
 
 // The native glTF writer can label a material with its imported object name
@@ -306,6 +306,10 @@ export function createShowcaseDuo({
             const index = parser?.associations?.get(origMat)?.materials;
             const definition = parser?.json?.materials?.[index];
             const name = (definition?.name ?? origMat?.name ?? '').toLowerCase();
+            if (isRimShell(name)) {
+              origMat.visible = false;
+              return origMat;
+            }
             const slot = definition?.extras?.atelier_slot_index;
             const hasCookedSlot = Number.isInteger(slot);
             const info = hasCookedSlot ? byCookedSlot.get(slot) : byName.get(name);
