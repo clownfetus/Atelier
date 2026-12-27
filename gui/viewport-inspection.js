@@ -1386,7 +1386,10 @@ export function createViewportInspection(api) {
     if (rim) {
       rim.visible = Boolean(preset.rim);
       rim.intensity = preset.rim?.[1] ?? 0;
-      if (preset.rim) { rim.color.setHex(preset.rim[0]); rim.position.set(...preset.rim.slice(2)); }
+      // Keep a disabled rim deterministic across captures and preset changes.
+      const edge = preset.rim ?? LIGHT_PRESETS.studio.rim;
+      rim.color.setHex(edge[0]);
+      rim.position.set(edge[2], edge[3], edge[4]);
     }
     followCamera = preset.camera ?? 0;
     scene.environmentIntensity = preset.env;
@@ -1443,7 +1446,7 @@ export function createViewportInspection(api) {
     if (mode === 'hero-gallery' && backdrops.value === 'gradient') backdrops.value = 'game';
     else if (lighting === 'hero-gallery' && mode !== 'hero-gallery' && backdrops.value === 'game') backdrops.value = 'gradient';
     lighting = mode;
-    writeLightPreset(LIGHT_PRESETS[mode] || LIGHT_PRESETS['studio-fixed']);
+    writeLightPreset(LIGHT_PRESETS[mode] || LIGHT_PRESETS.studio);
     if (from) {
       lightingMove = {from,to:readLighting(),start:performance.now()};
       drawLighting(from, from, 1);

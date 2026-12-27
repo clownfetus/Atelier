@@ -75,6 +75,9 @@ class StudioViewCues(unittest.TestCase):
               frame(0,true); const captured=p.rig();
               select('lighting','flat'); const noPipelineCue=p.rig();
               select('lighting','tokyo2099'); const exact=p.rig();
+              // A hidden rim must not retain the colour or position of a previous rig.
+              select('lighting','studio-fixed'); frame(0,true);
+              select('lighting','tokyo2099'); frame(0,true); const fromFixed=p.rig();
               select('lighting','studio'); frame(80); const retargetFrom=p.rig();
               select('lighting','wakanda'); const retargetAt=p.rig();
               frame(220); const final=p.rig();
@@ -85,13 +88,14 @@ class StudioViewCues(unittest.TestCase):
               frame(291); const cameraEnd=p.camera();
               select('view','right'); frame(75); const beforeDrag=p.camera();
               p.cancelOrbit(); frame(300); const afterDrag=p.camera();
-              return {studio,before,middle,captured,noPipelineCue,exact,retargetFrom,retargetAt,final,reference,
+              return {studio,before,middle,captured,noPipelineCue,exact,fromFixed,retargetFrom,retargetAt,final,reference,
                 cameraStart,cameraMiddle,cameraEnd,beforeDrag,afterDrag};
             })""")
             self.assertEqual(result['before'], result['studio'])
             self.assertNotEqual(result['middle'], result['studio'])
             self.assertNotEqual(result['middle'], result['exact'])
             self.assertEqual(result['captured'], result['exact'])
+            self.assertEqual(result['fromFixed'], result['exact'])
             self.assertEqual(result['noPipelineCue'][0], result['studio'][0])
             self.assertEqual(result['retargetFrom'], result['retargetAt'])
             self.assertEqual(result['final'], result['reference'])
