@@ -1,4 +1,5 @@
 using CUE4Parse.FileProvider;
+using CUE4Parse.FileProvider.Vfs;
 using CUE4Parse.UE4.Assets.Exports.Engine;
 using CUE4Parse.UE4.Assets.Exports.Internationalization;
 using CUE4Parse.UE4.Assets.Objects;
@@ -46,12 +47,16 @@ sealed class HeroVoiceLookup(DefaultFileProvider provider)
         return matches;
     }
 
+    // Values are visible winners; filter names before materialising full paths.
+    internal static IEnumerable<string> TablePaths(FileProviderDictionary files) =>
+        files.Values.Where(file => file.Name.EndsWith("_HeroVoice.uasset", StringComparison.OrdinalIgnoreCase)
+            || file.Folder.Length > 0 && file.Name.Equals("MarvelHeroVoiceTable.uasset", StringComparison.OrdinalIgnoreCase))
+        .Select(file => file.Path).Order(StringComparer.OrdinalIgnoreCase);
+
     Dictionary<string, List<Line>> ReadTables()
     {
         var result = new Dictionary<string, List<Line>>(StringComparer.OrdinalIgnoreCase);
-        var paths = provider.Files.Keys.Where(path => path.EndsWith("_HeroVoice.uasset", StringComparison.OrdinalIgnoreCase)
-            || path.EndsWith("/MarvelHeroVoiceTable.uasset", StringComparison.OrdinalIgnoreCase));
-        foreach (var path in paths.Order(StringComparer.OrdinalIgnoreCase))
+        foreach (var path in TablePaths(provider.Files))
         {
             string stem = Path.GetFileNameWithoutExtension(path);
             if (!provider.TryLoadPackageObject<UDataTable>($"{path[..^7]}.{stem}", out var table)) continue;

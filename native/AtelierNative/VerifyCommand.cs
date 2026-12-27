@@ -7,7 +7,7 @@ using Serilog.Events;
 namespace Atelier.Native;
 
 /// <summary>
-/// Read a built mod back the way the game will: mount the game's containers plus the mod's, load
+/// Read a staged mod against the game's stock dependencies: mount the game's containers plus the mod's, load
 /// each named package, and report every export that does not consume exactly its declared size.
 /// That mismatch is what the engine's AsyncLoading2 turns into "ObjectSerializationError: Serial
 /// size mismatch" and a crash on load, so catching it here keeps a broken mod from being shipped.
@@ -34,11 +34,15 @@ static class VerifyCommand
             var collector = new Collector();
             Log.Logger = new LoggerConfiguration().MinimumLevel.Warning().WriteTo.Sink(collector).CreateLogger();
             using var provider = GameProvider.Open(options["paks"], options["aes"], options.GetValueOrDefault("usmap"));
+            var stockReaders = provider.MountedVfs.ToHashSet();
             foreach (var file in new DirectoryInfo(options["mod"]).EnumerateFiles("*", SearchOption.TopDirectoryOnly))
                 if (file.Extension.Equals(".utoc", StringComparison.OrdinalIgnoreCase)
                     || file.Extension.Equals(".pak", StringComparison.OrdinalIgnoreCase) && !File.Exists(Path.ChangeExtension(file.FullName, ".utoc")))
                     provider.RegisterVfs(file);
             provider.Mount();
+            // Validate the explicitly supplied candidate, not a stock package.
+            // This does not establish actual in-game loader conflict priority.
+            GameProvider.RebuildIndex(provider, stockReaders);
             var results = new List<object>();
             bool ok = true;
             foreach (var asset in options["assets"].Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
