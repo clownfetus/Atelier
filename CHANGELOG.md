@@ -6,6 +6,7 @@ The app, installers and update checker identify each release by its full number,
 ## Unreleased
 
 - Fixed Atelier opening as a plain white page when another program had changed how Windows identifies its interface files.
+- Fixed Repatch and **Repair mods folder** failing with “The system cannot find the path specified” when a Windows username and mod name made the working path too long.
 
 ## 1.3.0 - 2026-12-27
 

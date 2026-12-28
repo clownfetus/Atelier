@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import struct
 import tempfile
 import uuid
@@ -12,7 +13,7 @@ import zipfile
 
 from atelier import config, index, jobs, mod_archive, mod_inputs
 from atelier.handlers import repair_history, repair_import_scan, repatch
-from atelier.storage import PUBLICATION_PREFIX
+from atelier.storage import PUBLICATION_PREFIX, _filesystem_path
 from atelier.texture_history import MOUNT
 
 
@@ -103,8 +104,12 @@ def _repair(package, row, lookup, materials, scratch, output):
     stem = re.sub(r'[/\\:*?"<>|.\x00-\x1f]', '', Path(package.name).stem).strip()[:60] or "Mod"
     base = output / f"{stem}_{package.id[:10]}_Repatched_9999999_P"
     source = package.archive or package.files[".utoc"]
-    result = repatch.repatch_mod(source, str(base), package=package, links_only=True,
-                                 work_dir=str(scratch / "repatch"))
+    work = scratch / "repatch"
+    try:
+        result = repatch.repatch_mod(source, str(base), package=package, links_only=True, work_dir=str(work))
+    finally:
+        # The caller's temporary folder cannot remove files beyond Windows' path limit itself.
+        shutil.rmtree(_filesystem_path(work, force=True), ignore_errors=True)
     row["issues"].extend(result.get("skipped", []))
     if not result["ok"]:
         row["issues"].append(result["error"])

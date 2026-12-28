@@ -15,7 +15,7 @@ from atelier.handlers.material_rebuild import (MATERIAL_BATCH, decode_source, de
                                                save_rebuilt_material, stage_rebuilt_material)
 from atelier.paths import pak_game_path
 from atelier.repair_mappings import OlderMappings
-from atelier.storage import publish_files
+from atelier.storage import _filesystem_path, publish_files
 from atelier.tools import SHADER_RETOC, container_retoc, retoc_key_invocation, retoc_unpack_failures, uat
 
 _PREFIX = "Marvel/Content/Marvel/"
@@ -35,6 +35,13 @@ def _game_rel(asset_path):
         return None
     gr = p[i + len(_PREFIX):]
     return gr[:-7] if gr.lower().endswith(".uasset") else gr
+
+
+def _unpacked_assets(root):
+    """Find assets beyond Windows' path limit, but give the native tools ordinary paths."""
+    extended = _filesystem_path(root, force=True)
+    return sorted({root + path[len(extended):] for path in dir_glob(extended, "**/*.uasset", recursive=True)})
+
 
 _MAX_ZIP_BYTES = 2 * 1024 * 1024 * 1024  # 2 GiB total extracted container cap
 _CONTAINER_EXTS = (".pak", ".ucas", ".utoc")
@@ -103,14 +110,14 @@ def repatch_mod(mod_source, out_base, unlock=None, stage_as_project=False, work_
         dir=os.path.join(_CACHE, "repatch") if os.makedirs(os.path.join(_CACHE, "repatch"), exist_ok=True) is None else _CACHE,
     )
     if not own_work:
-        shutil.rmtree(work, ignore_errors=True); os.makedirs(work)
+        shutil.rmtree(_filesystem_path(work, force=True), ignore_errors=True); os.makedirs(work)
     try:
         return _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project,
                                     cooked_args, package, unlock, before_project_save,
                                     texture_options=cooked_repair, links_only=links_only)
     finally:
         if own_work:
-            shutil.rmtree(work, ignore_errors=True)
+            shutil.rmtree(_filesystem_path(work, force=True), ignore_errors=True)
 
 
 def _unpack(reader, container, output, aes, *, include_shaders=False):
@@ -309,7 +316,7 @@ def _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project, cook
             _unpack(reader, utoc, unpacked, aes, include_shaders=combined)
     except (OSError, RuntimeError, ValueError, SubprocessError) as error:
         return {"ok": False, "error": str(error)}
-    assets = sorted(set(dir_glob(unpacked, "**/*.uasset", recursive=True)))
+    assets = _unpacked_assets(unpacked)
     if not assets:
         return {"ok": False, "error": "retoc could not unpack the mod's assets"}
 
@@ -393,9 +400,9 @@ def _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project, cook
                 if links and not links.mounted(gr):
                     continue  # The cooked texture remains in the package with all its mip data.
                 mod_png = os.path.join(work, "tex", *parts) + ".png"
-                os.makedirs(os.path.dirname(mod_png), exist_ok=True)
+                os.makedirs(_filesystem_path(os.path.dirname(mod_png), force=True), exist_ok=True)
                 uat(["extract_texture", os.path.abspath(asset), os.path.abspath(mod_png), "--usmap", USMAP])
-                if not os.path.exists(mod_png):
+                if not os.path.exists(_filesystem_path(mod_png)):
                     skipped.append(f"{base}: mod texture decode failed")
                     continue
                 vanilla = _vanilla_base(gr)
@@ -403,10 +410,10 @@ def _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project, cook
                     skipped.append(f"{base}: current vanilla texture not found")
                     continue
                 out_ua = os.path.join(stage, *pak_game_path(gr).split("/")) + ".uasset"
-                os.makedirs(os.path.dirname(out_ua), exist_ok=True)
+                os.makedirs(_filesystem_path(os.path.dirname(out_ua), force=True), exist_ok=True)
                 uat(["inject_texture", os.path.abspath(vanilla + ".uasset"), os.path.abspath(mod_png),
                      os.path.abspath(out_ua), "--usmap", USMAP])
-                if not os.path.exists(out_ua):
+                if not os.path.exists(_filesystem_path(out_ua)):
                     skipped.append(f"{base}: inject failed")
                     continue
                 if stage_as_project:

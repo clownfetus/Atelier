@@ -6,6 +6,7 @@ import tempfile
 
 from atelier import config, import_server, index, jobs, texture_history
 from atelier.handlers import material, material_rebuild, texture
+from atelier.storage import _filesystem_path
 from atelier.texture_history import MOUNT, stock_bindings as _history
 from atelier.unreal_names import add_names
 
@@ -67,7 +68,7 @@ class TextureRepair:
                 continue
             from atelier.handlers.mesh import find_name_table
             try:
-                with open(asset, "rb") as stream:
+                with open(_filesystem_path(asset), "rb") as stream:
                     _, names = find_name_table(stream.read(1024 * 1024), min_run=6)
                 if not {GAME + path, "Texture2D", "Default__Texture2D"}.issubset(names):
                     raise ValueError("The package does not identify this 2D texture.")

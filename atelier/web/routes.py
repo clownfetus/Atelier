@@ -17,7 +17,7 @@ from atelier import import_server
 from atelier import changelog
 from atelier import updates
 from atelier import retired_cache
-from atelier.storage import publish_files, container_files, publication_scope, PublicationRecoveryError
+from atelier.storage import _filesystem_path, publish_files, container_files, publication_scope, PublicationRecoveryError
 from atelier.storage import check_project_copy, project_copy_exclusions
 from atelier.inflight import key_lock
 from contextlib import ExitStack
@@ -2707,7 +2707,7 @@ def _run_repatch(body):
         return {"ok": False, "error": str(e)}
     finally:
         if work:
-            shutil.rmtree(work, ignore_errors=True)
+            shutil.rmtree(_filesystem_path(work, force=True), ignore_errors=True)
         _build_lock.release()
 
 from atelier.web import mod_repair

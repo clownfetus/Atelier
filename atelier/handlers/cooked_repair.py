@@ -8,7 +8,7 @@ import shutil
 
 from atelier import hostos, jobs, mod_inputs
 from atelier.config import TOOLS, validate_game_rel
-from atelier.storage import publish_files
+from atelier.storage import _filesystem_path, publish_files
 
 _TOOL = os.path.join(TOOLS, "asset-repair", "AtelierAssetRepair.exe")
 _STATS = ("assets_changed", "visited_anim_nodes", "ported_anim_nodes",
@@ -81,12 +81,14 @@ def overlay_rebuilt_assets(source, stage, rebuilt):
     """Replace full loose package sets for successful material and texture rebuilds."""
     for asset in rebuilt:
         relative = Path(asset).relative_to(source)
-        destination = Path(stage, relative)
+        # A long username and mod name can push the private copy past Windows' path limit.
+        source_file = Path(_filesystem_path(asset, force=True))
+        destination = Path(_filesystem_path(Path(stage, relative), force=True))
         destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(asset, destination)
+        shutil.copyfile(source_file, destination)
         for extension in _SIDECARS:
             old_sidecar = destination.with_suffix(extension)
-            new_sidecar = Path(asset).with_suffix(extension)
+            new_sidecar = source_file.with_suffix(extension)
             if new_sidecar.is_file():
                 shutil.copyfile(new_sidecar, old_sidecar)
             else:
@@ -101,7 +103,7 @@ def isolate_optional_mips(container, root):
     """
     import io_lib
 
-    root = Path(root)
+    root = Path(_filesystem_path(root, force=True))
     optional = list(root.rglob("*.uptnl"))
     if not optional:
         return
@@ -143,6 +145,7 @@ def isolate_optional_mips(container, root):
 
 def _packed_inventory(root):
     inventory = {}
+    root = Path(_filesystem_path(root, force=True))
     for path in root.rglob("*"):
         if not path.is_file() or not path.name.lower().endswith(_PACKED_TYPES):
             continue

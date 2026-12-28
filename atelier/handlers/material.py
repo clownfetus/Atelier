@@ -5,7 +5,7 @@ from pathlib import Path
 from struct import error as StructError
 from atelier.path_safety import ordinary_location
 from atelier.added_assets import recorded_file_type
-from atelier.storage import atomic_json, publish_files, publish_project_json
+from atelier.storage import _filesystem_path, atomic_json, publish_files, publish_project_json
 from atelier.config import (WORK_IMPORT_ROOT, PAKS, USMAP, _CACHE, CACHE_3DVIEW, get_import_root, validate_game_rel,
                             project_base, project_base_legacy)
 from atelier.tools import uat
@@ -1183,16 +1183,16 @@ def reset_material(game_rel, *, verify=None, before_publish=None):
 def _compile_material(document, json_path, compiled, mapping):
     with open(json_path, "w", encoding="utf-8") as stream:
         json.dump(document, stream)
-    os.makedirs(os.path.dirname(compiled), exist_ok=True)
+    os.makedirs(_filesystem_path(os.path.dirname(compiled), force=True), exist_ok=True)
     result = uat(["from_json", json_path, compiled, mapping])
-    if result.returncode != 0 or not os.path.isfile(compiled):
+    if result.returncode != 0 or not os.path.isfile(_filesystem_path(compiled)):
         raise RuntimeError("Material build failed: " +
                            ((result.stderr or result.stdout or "from_json produced no uasset").strip()[-500:]))
 
 
 def _publish_material(compiled, destination):
     sources = [compiled[:-7] + ext for ext in (".uasset", ".uexp", ".ubulk", ".uptnl")
-               if os.path.isfile(compiled[:-7] + ext)]
+               if os.path.isfile(_filesystem_path(compiled[:-7] + ext))]
     publish_files(sources, destination)
 
 

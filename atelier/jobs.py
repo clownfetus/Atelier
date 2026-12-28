@@ -20,7 +20,7 @@ import time
 import uuid
 
 from atelier import operations
-from atelier.storage import atomic_json
+from atelier.storage import _filesystem_path, atomic_json
 
 ACTIVE = {"queued", "running", "cancelling"}
 _EXPORT_PHASES = {"prepare", "build", "pack", "publish", "kit", "install-check"}
@@ -274,7 +274,7 @@ class JobManager:
     def cleanup(self, job_id):
         path = self.workspace(job_id)
         if os.path.isdir(path):
-            shutil.rmtree(path, ignore_errors=True)
+            shutil.rmtree(_filesystem_path(path, force=True), ignore_errors=True)
 
     def submit(self, kind, label, root, project, work, on_finish=None):
         release = operations.reserve(root)
