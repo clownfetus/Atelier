@@ -493,15 +493,22 @@ def catalogue_thumbnail(key, kind='thumbnail', sharp=False):
 
 @app.route("/")
 def index():
-    r = static_file("index.html", root=GUI_DIR)
+    r = static_file("index.html", root=GUI_DIR, mimetype="text/html")
     r.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
     r.headers["Content-Security-Policy"] = "frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
     r.headers["Referrer-Policy"] = "no-referrer"
     return r
 
+# Python reads file types from the Windows registry, where another program can change them.
+# Browsers reject a stylesheet or module script that arrives with the wrong type.
+_STATIC_TYPES = {".css": "text/css", ".js": "text/javascript", ".mjs": "text/javascript",
+                 ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png",
+                 ".webp": "image/webp", ".wav": "audio/wav", ".woff2": "font/woff2"}
+
+
 @app.route("/static/<path:path>")
 def static(path):
-    r = static_file(path, root=GUI_DIR)
+    r = static_file(path, root=GUI_DIR, mimetype=_STATIC_TYPES.get(os.path.splitext(path)[1].lower(), True))
     r.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
     r.headers["Content-Security-Policy"] = "frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
     return r

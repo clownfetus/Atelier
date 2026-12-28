@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from wsgiref.util import setup_testing_defaults
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -61,6 +62,21 @@ class FrontendCache(unittest.TestCase):
         self.assertEqual(status, 304)
         self.assertIn('no-store', headers['Cache-Control'])
         self.assertEqual(body, b'')
+
+    def test_interface_types_ignore_the_windows_registry(self):
+        """Another program can register .css or .js as plain text, which leaves the page unstyled."""
+        import mimetypes
+        expected = {'/static/style.css': 'text/css', '/static/app.js': 'text/javascript'}
+        wrong = {suffix: 'text/plain' for suffix in ('.css', '.js')}
+        mimetypes.init()
+        with mock.patch.dict(mimetypes.types_map, wrong), \
+                mock.patch.dict(mimetypes._db.types_map[True], wrong):
+            self.assertEqual(mimetypes.guess_type('style.css')[0], 'text/plain')
+            for path, kind in expected.items():
+                with self.subTest(path=path):
+                    status, headers, _ = get(path)
+                    self.assertEqual(status, 200)
+                    self.assertEqual(headers['Content-Type'].split(';')[0], kind)
 
     def test_stylesheets_prevent_storage(self):
         for path in ('/static/tokens.css', '/static/style.css'):

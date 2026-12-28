@@ -5,6 +5,8 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+- Fixed Atelier opening as a plain white page when another program had changed how Windows identifies its interface files.
+
 ## 1.3.0 - 2026-12-27
 
 This update is mostly about making it easier to edit a costume without accidentally changing the wrong part of it, or another costume entirely.
