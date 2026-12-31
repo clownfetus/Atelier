@@ -983,8 +983,9 @@ const matsuri = {
  colors:[{name:'UV_TilingR_Mask',rgba:[1,1,90,0]},{name:'UV_S_O_Mask',rgba:[0,0,.1,0]},
   {name:'Step1Color',rgba:[2,.36,.032,1]},{name:'Step2Color',rgba:[4,1.6,.4,1]}],
 };
-for(const suffix of ['', '_Lobby']) for(const id of [1,3,4,6]){
- const fire=previewEffects({...matsuri,mesh_game_rel:matsuri.mesh_game_rel+suffix,game_rel:matsuri.game_rel.slice(0,-1)+id});
+for(const [suffix,folder] of [['',''],['_Lobby','Lobby/']]) for(const id of [1,3,4,6]){
+ const game_rel='VFX/Materials/Characters/1042/Materials/1042003/'+folder+'MI_Fire_46_00'+id;
+ const fire=previewEffects({...matsuri,mesh_game_rel:matsuri.mesh_game_rel+suffix,game_rel});
  assert.deepEqual(fire.fireWidth,[.15,1.2,.3,2],'Expand the narrow Matsuri fire strips in metres');
  assert.equal(fire.maps.flipbookMask,'falloff');
  assert.deepEqual(fire.fireMaskUV,[1,1,.1,0]);

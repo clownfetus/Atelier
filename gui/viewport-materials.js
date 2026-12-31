@@ -963,7 +963,7 @@ export function translucentPreview(info) {
   // Matsuri Mech's fire strips rely on vertex expansion. Width is in Unreal
   // centimetres, while the preview mesh and its skinning transforms use metres.
   const matsuriFire = fireCard && /^Characters\/1042\/1042003\/Meshes\/SK_1042_1042003(?:_Lobby)?$/i.test(info.mesh_game_rel) &&
-    /^VFX\/Materials\/Characters\/1042\/Materials\/1042003\/MI_Fire_46_00[1346]$/i.test(materialPath);
+    /^VFX\/Materials\/Characters\/1042\/Materials\/1042003\/(?:Lobby\/)?MI_Fire_46_00[1346]$/i.test(materialPath);
   const width = matsuriFire ? scalar('width') : 0;
   const shapedMask = (shoulderFire || matsuriFire) && textures.has('mask');
   const shoulderDissolve = shoulderFire && shapedMask && textures.get('dissolve01');
