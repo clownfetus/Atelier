@@ -32,7 +32,8 @@ static class ImportServer
         var protocol = Console.Out;
         Console.SetOut(Console.Error);
         using var service = new ImportService();
-        while (Console.ReadLine() is { } line)
+        bool trimPending = false;
+        while (ReadRequest(ref trimPending) is { } line)
         {
             string? id = null;
             try
@@ -43,8 +44,11 @@ static class ImportServer
                 id = request.GetProperty("id").GetString();
                 var timer = Stopwatch.StartNew();
                 var data = service.Handle(request);
-                if (request.GetProperty("action").GetString() == "mesh")
-                    GC.Collect(2, GCCollectionMode.Aggressive, true, true);
+                trimPending |= request.GetProperty("action").GetString() == "mesh";
+                // Leave a quarter of the desktop worker's normal 1.5 GiB heap
+                // for the next decode, even during a continuous preview burst.
+                if (trimPending && GC.GetTotalMemory(false) >= 1152L * 1024 * 1024)
+                    TrimPreviewMemory(ref trimPending);
                 protocol.WriteLine(JsonSerializer.Serialize(new { id, ok = true, data, elapsed_ms = timer.ElapsedMilliseconds }));
             }
             catch (Exception error)
@@ -55,6 +59,26 @@ static class ImportServer
             protocol.Flush();
         }
         return 0;
+    }
+
+    static string? ReadRequest(ref bool trimPending)
+    {
+        if (!trimPending) return Console.ReadLine();
+
+        // Compaction walks the whole mounted index. Coalesce previews and their
+        // follow-up material/texture requests, then release scratch space at idle.
+        // Console.In can read synchronously even through ReadLineAsync. Only the
+        // pipe read runs off-thread, never the provider or a second request.
+        var next = Task.Run(Console.ReadLine);
+        if (!next.Wait(TimeSpan.FromSeconds(2)))
+            TrimPreviewMemory(ref trimPending);
+        return next.GetAwaiter().GetResult();
+    }
+
+    static void TrimPreviewMemory(ref bool trimPending)
+    {
+        GC.Collect(2, GCCollectionMode.Aggressive, true, true);
+        trimPending = false;
     }
 }
 

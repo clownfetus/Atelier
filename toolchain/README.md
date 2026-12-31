@@ -96,7 +96,12 @@ normal and optional package-ID indexes from the winning files. Stock reads
 exclude the Project Galacta loader and VFX Lab add-on.
 Run `python scripts/check_native_index.py` for managed archive-index fixture checks (also run in Windows/Linux PR CI).
 Run the real-game comparison in `tests/native_cue_compatibility.py` before
-accepting the pin. Use `tests/benchmark_native_index.py` for alternating fresh-process mount time and memory measurements; the upstream Fortnite memory result is not a Rivals benchmark.
+accepting the pin. Use `tests/benchmark_native_index.py` for alternating
+fresh-process mount time and memory measurements. Add `--previews --repeats 4`
+to compare the ten compatibility meshes with the desktop worker's heap limit.
+This stricter comparison checks GLB and metadata hashes. It reports per-mesh
+times, total process time and the largest private memory sample taken after a
+preview. The latter measures active use and excludes the idle trim.
 
 ## Patches to UAssetToolRivals
 

@@ -29,6 +29,11 @@ def mesh(skin, lobby=False):
     return f'{LOKI}{skin}/Meshes/SK_1016_{skin}{suffix}'
 
 
+def preview_assets():
+    return [mesh(skin, lobby) for skin in ('1016001', *LADY)
+            for lobby in (False, True)] + [MAGIK_MESH, STATIC]
+
+
 def idle(skin, lobby=False):
     if skin == '1016001':
         return (f'{LOKI}{skin}/Animations/HeroDetails/Lobby_Stand_Idle' if lobby
@@ -99,8 +104,7 @@ def snapshot(argv, config, root):
                 init, cold = call(process, action='initialize', paks=config['paks'], aes=config['aes_key'],
                                   usmap=config['usmap'], cache_root=str(root / 'cache'))
                 previews, warm = {}, []
-                for asset in [mesh(skin, lobby) for skin in ('1016001', *LADY)
-                              for lobby in (False, True)] + [MAGIK_MESH, STATIC]:
+                for asset in preview_assets():
                     data, millis = call(process, action='mesh', asset=ROOT + asset)
                     warm.append(millis)
                     model = root / 'cache' / 'gltf' / (ROOT + asset + '.glb')
