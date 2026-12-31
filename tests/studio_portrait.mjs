@@ -133,7 +133,7 @@ for (const id of ['1050004','1050005']) for (const folder of ['Material','Materi
   const surface=folder==='Material'?coat.surface:{...skin.surface,shader_master:'M_Common_Body'};
   for (const slot of ['01','02']) {
     const info={...coat,surface,game_rel:equip+slot};
-    assert.equal(sheen(info).specular.tintFromPaint,true,'Dyed coat keeps the highlight strength without the stock blue');
+    assert.equal(sheen(info).specular.tintFromPaint,'colour','Dyed coat keeps the paint value as well as the hue');
     assert.equal(sheen({...info,dyeable:false}).specular.tintFromPaint,undefined);
     assert.equal(sheen({...info,surface:skin.surface}).specular.tintFromPaint,undefined);
   }

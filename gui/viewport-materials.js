@@ -847,7 +847,11 @@ export function capeLiningSlot(info) {
   const sublimeHeraldCape = /^M_Common_Cape$/i.test(master) &&
     /^Characters\/1039\/1039500\/Meshes\/SK_1039_1039500(?:_Lobby)?$/i.test(mesh) &&
     /^Characters\/1039\/1039007\/Materials\/(?:Lobby\/)?MI_1039007_Equip_04_FX02$/i.test(info.game_rel);
-  if (!cloak && !moonKnightCape && !warlockCape && !hoodCape && !sublimeHeraldCape && !usesRogueSeasonTwoCape(info)) return null;
+  const blackQueenCape = /^M_(?:1054002|Common)_Cape$/i.test(master) &&
+    /^Characters\/1054\/1054002\/Meshes\/SK_1054_1054002(?:_Lobby)?$/i.test(mesh) &&
+    /^Characters\/1054\/1054002\/Materials\/(?:Lobby\/)?MI_1054002_Equip_03$/i.test(info.game_rel);
+  if (!cloak && !moonKnightCape && !warlockCape && !hoodCape && !sublimeHeraldCape &&
+      !blackQueenCape && !usesRogueSeasonTwoCape(info)) return null;
   return Object.entries(info.textures || {}).find(([name, path]) => path && canonical(name) === 'backbasecolor')?.[0] || null;
 }
 
@@ -956,14 +960,20 @@ export function translucentPreview(info) {
   const headFire = hatFire || helmetFire;
   const shoulderFire = fireOnly && rebornVenomShoulder.test(materialPath) &&
     /^M_(?:1035301_Fire|StdMoAni)$/i.test(master);
-  const shoulderMask = shoulderFire && textures.has('mask');
-  const shoulderDissolve = shoulderMask && textures.get('dissolve01');
-  const fireMask = (headFire || phoenixForce || foxTail || shoulderMask) && textures.has('mask') ? 'mask'
+  // Matsuri Mech's fire strips rely on vertex expansion. Width is in Unreal
+  // centimetres, while the preview mesh and its skinning transforms use metres.
+  const matsuriFire = fireCard && /^Characters\/1042\/1042003\/Meshes\/SK_1042_1042003(?:_Lobby)?$/i.test(info.mesh_game_rel) &&
+    /^VFX\/Materials\/Characters\/1042\/Materials\/1042003\/MI_Fire_46_00[1346]$/i.test(materialPath);
+  const width = matsuriFire ? scalar('width') : 0;
+  const shapedMask = (shoulderFire || matsuriFire) && textures.has('mask');
+  const shoulderDissolve = shoulderFire && shapedMask && textures.get('dissolve01');
+  const fireMask = (headFire || phoenixForce || foxTail || shapedMask) && textures.has('mask') ? 'mask'
     : textures.has('fxlobbymask') ? 'fxlobbymask' : 'dissolve01';
   const opaqueTint = colour('color2', [0, .08, .10]);
   const brightTint = colour('color1', [0, .7, .43]);
-  const fireTint = colour('step1color', [1, .34, .06]);
-  const fireHot = colour('step2color', [1, .86, .43]);
+  const fireColour = (key, fallback) => matsuriFire ? forceColour(colour(key, fallback)) : colour(key, fallback);
+  const fireTint = fireColour('step1color', [1, .34, .06]);
+  const fireHot = fireColour('step2color', [1, .86, .43]);
   // The neutral atlas levels control coverage. The liner colours provide
   // the core and tip colours on Phoenix's flame cards.
   const forceAtlas = phoenixForce && fireOnly;
@@ -973,8 +983,8 @@ export function translucentPreview(info) {
   const tailTint = foxTail && forceColour(colour('step3color', fireTint));
   const tailRim = foxTail && forceColour(colour('linercolor02', fireHot));
   const fireOffset = colour('uvoffsetrbasetexture', [0, 0]);
-  const maskTiling = shoulderMask && colour('uvtilingrmask', [1, 1, 0]);
-  const maskOffsets = shoulderMask && colour('uvsomask', [0, 0, 0, 0]);
+  const maskTiling = shapedMask && colour('uvtilingrmask', [1, 1, 0]);
+  const maskOffsets = shapedMask && colour('uvsomask', [0, 0, 0, 0]);
   const flowUV = colour('flowtexuvtile', cloak ? [1.5, 1.5, 0, -.2] : [1, 1, 0, -.12]);
   const paintedFlow = /^M_1024303_Glass$/i.test(master) && queenInBlackCape.test(info.game_rel);
   const visor = frozenDemonVisor(master, info.game_rel);
@@ -997,10 +1007,16 @@ export function translucentPreview(info) {
     fireOnly, forceAtlas, foxTail,
     fireUV: [...colour('uvsbasetexture', [1, 1]).slice(0, 2), ...fireOffset.slice(0, 2)],
     fireTint: tailTint || forceTip || (hatFire ? colour('linercolor01', fireTint) : fireTint),
-    fireHot: tailRim || forceCore || colour(hatFire ? 'linercolor02' : helmetFire ? 'step3color' : 'step2color', fireHot),
+    fireHot: tailRim || forceCore || (hatFire ? colour('linercolor02', fireHot)
+      : helmetFire ? colour('step3color', fireHot) : fireHot),
     fireCoverage: helmetFire ? 8 : hatFire ? 6 : forceAtlas ? 2.1 : foxTail ? 1.9
+      : matsuriFire ? THREE.MathUtils.clamp(scalar('step2alpha') ?? 1, 0, 1)
       : shoulderFire ? THREE.MathUtils.clamp(scalar('step1alpha') ?? 1, 0, 1) : 1,
-    ...(shoulderMask ? {
+    ...(width > 0 ? {
+      fireWidth: [Math.min(width, 100) / 100, THREE.MathUtils.clamp(scalar('widthbase') ?? 1, 0, 4),
+        THREE.MathUtils.clamp(scalar('widthtip') ?? 1, 0, 4), THREE.MathUtils.clamp(scalar('widthcurvity') ?? 1, .1, 8)],
+    } : {}),
+    ...(shapedMask ? {
       fireMaskUV: [...maskTiling.slice(0, 2), ...maskOffsets.slice(2, 4)],
       fireMaskShape: [THREE.MathUtils.degToRad(maskTiling[2] ?? 0),
         Math.max(.05, scalar('maskpower') ?? 1), Math.max(0, scalar('maskstrength') ?? 1)],

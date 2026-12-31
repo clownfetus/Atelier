@@ -591,6 +591,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {attachmentRig,bindWeapon,updateWeapon,physicalWorld,pairedWeapon,embeddedWeaponMaterials,weaponSide,showDaredevilShortClub} from 'ATTACHMENT';
 import * as surfaceTools from 'SURFACE';
+import {createTranslucentShading} from 'TRANSLUCENCY';
 import {applySurface,textureRoles,emissiveColorIndex,applyEmissive,previewEffects,previewPaintTint,discardParallelTangents,repairCollapsedPreviewNormals} from 'SURFACE';
 import {loadWarlockStar,compileWarlockRing} from 'WARLOCK';
 import {loadStrangeWristRings} from 'STRANGE';
@@ -972,6 +973,42 @@ applySurface(flameMaterial,forceFlame);
 assert.equal(flameMaterial.depthWrite,false);
 assert.deepEqual(flameMaterial.translucency.fireHot,[1,.4,.05]);
 assert.equal(flameMaterial.translucency.maps.flipbook,'atlas');
+const matsuri = {
+ mesh_game_rel:'Characters/1042/1042003/Meshes/SK_1042_1042003',
+ game_rel:'VFX/Materials/Characters/1042/Materials/1042003/MI_Fire_46_001',
+ surface:{parent:'M_StdMoAni',blend_mode:'BLEND_TranslucentGreyTransmittance'},
+ textures:{SequencesTex:'atlas',Mask:'falloff'},
+ scalars:Object.entries({USequences:5,VSequences:5,Width:15,WidthBase:1.2,WidthTip:.3,WidthCurvity:2,Mask_Power:2,Step2_Alpha:.6})
+  .map(([name,value])=>({name,value})),
+ colors:[{name:'UV_TilingR_Mask',rgba:[1,1,90,0]},{name:'UV_S_O_Mask',rgba:[0,0,.1,0]},
+  {name:'Step1Color',rgba:[2,.36,.032,1]},{name:'Step2Color',rgba:[4,1.6,.4,1]}],
+};
+for(const suffix of ['', '_Lobby']) for(const id of [1,3,4,6]){
+ const fire=previewEffects({...matsuri,mesh_game_rel:matsuri.mesh_game_rel+suffix,game_rel:matsuri.game_rel.slice(0,-1)+id});
+ assert.deepEqual(fire.fireWidth,[.15,1.2,.3,2],'Expand the narrow Matsuri fire strips in metres');
+ assert.equal(fire.maps.flipbookMask,'falloff');
+ assert.deepEqual(fire.fireMaskUV,[1,1,.1,0]);
+ assert.deepEqual(fire.fireMaskShape,[Math.PI/2,2,1]);
+ assert.deepEqual(fire.fireTint,[1,.18,.016]);
+ assert.deepEqual(fire.fireHot,[1,.4,.1]);
+ assert.equal(fire.fireCoverage,.6);
+}
+const fireShader = createTranslucentShading();
+function compileFire(overrides){
+ applySurface(flameMaterial,{...matsuri,...overrides});
+ flameMaterial.translucentMaps={flipbook:new THREE.Texture(),flipbookMask:new THREE.Texture()};
+ fireShader.update(flameMaterial,flameMaterial,0);
+ const shader={vertexShader:THREE.ShaderLib.standard.vertexShader,fragmentShader:THREE.ShaderLib.standard.fragmentShader,uniforms:{}};
+ fireShader.compile(shader,flameMaterial);
+ return shader;
+}
+const mechShader=compileFire({});
+assert.deepEqual(mechShader.uniforms.atelierFireWidth.value.toArray(),[.15,1.2,.3,2]);
+assert.match(mechShader.vertexShader,/transformed \+= tangent\.xyz[^]*#include <skinning_vertex>/);
+for(const other of [{game_rel:matsuri.game_rel.replace('001','002')},{mesh_game_rel:matsuri.mesh_game_rel+'_Girl'},
+ {scalars:matsuri.scalars.filter(row=>row.name!=='Width')},{surface:{...matsuri.surface,parent:'M_Std'}}]){
+ assert.doesNotMatch(compileFire(other).vertexShader,/atelierFireWidth/);
+}
 const iceSurface={blend_mode:'BLEND_Masked'};
 const iceLegs=new THREE.MeshStandardMaterial();
 const iceRoot='Characters/1054/1054301/Materials/';
@@ -1078,6 +1115,21 @@ for (const [folder, suffix] of [['Materials', ''], ['Materials/Lobby', '_Lobby']
   assert.deepEqual(lining.uniforms.atelierLiningTint, [2, 2, 2]);
   assert.equal(previewEffects({...thor, game_rel: thor.game_rel.replaceAll('1039007', '1039500')}), null);
 }
+for (const [folder, suffix, master] of [['Materials', '', 'M_1054002_Cape'], ['Materials/Lobby', '_Lobby', 'M_Common_Cape']]) {
+  const queen = {
+    game_rel: 'Characters/1054/1054002/' + folder + '/MI_1054002_Equip_03',
+    mesh_game_rel: 'Characters/1054/1054002/Meshes/SK_1054_1054002' + suffix,
+    surface: {parent: master, blend_mode: 'BLEND_Masked', two_sided: true},
+    textures: {BaseColor: 'T_1054002_Equip_03_D', BackBaseColor: 'T_1054002_Equip_04_D'},
+  };
+  const lining = previewEffects(queen);
+  assert.equal(lining?.kind, 'capeLining', 'Black Queen has a separate red inner surface');
+  assert.deepEqual(lining.maps, {liningColour: queen.textures.BackBaseColor});
+  assert.deepEqual(previewEffects(queen, {BackBaseTint: [.8, .5, .6, 1]}).uniforms.atelierLiningTint, [.8, .5, .6]);
+  assert.equal(previewEffects({...queen, game_rel: queen.game_rel.replace('Equip_03', 'Equip_04')}), null);
+  assert.equal(previewEffects({...queen, mesh_game_rel: queen.mesh_game_rel.replaceAll('1054002', '1054001')}), null);
+  assert.equal(previewEffects({...queen, textures: {BaseColor: 'exterior'}}), null);
+}
 const capeGlass = new THREE.MeshStandardMaterial();
 applySurface(capeGlass, {
   game_rel: 'Characters/1066/1066500/Materials/Lobby/MI_1066500_Equip_07',
@@ -1121,6 +1173,7 @@ console.log('PASS physical reference, animated socket, shared rig, independent d
 '''
             source=source.replace('ATTACHMENT',(ROOT/'gui/viewport-attachments.js').as_uri()).replace('SURFACE',(ROOT/'gui/viewport-materials.js').as_uri())
             source=source.replace('WARLOCK',(ROOT/'gui/viewport-warlock.js').as_uri()).replace('STRANGE',(ROOT/'gui/viewport-strange.js').as_uri())
+            source=source.replace('TRANSLUCENCY',(ROOT/'gui/viewport-translucency.js').as_uri())
             script.write_text(source,encoding='utf-8')
             result=subprocess.run([shutil.which('node'),'--no-warnings','--experimental-loader',loader.as_uri(),str(script)],capture_output=True,text=True,encoding='utf-8',timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+'\n'+result.stderr)

@@ -23,11 +23,12 @@ export function galleryShade(info, edits = {}) {
   const roughness = surfaceScalar(info, 'extraspecularroughness');
   const specular = tint?.length === 3 && tint.every(Number.isFinite) && roughness !== undefined
     ? {tint, roughness: THREE.MathUtils.clamp(roughness, .0525, 1)} : null;
-  // The weapons retain red highlights and the dyed coats retain blue.
-  // Keep the mapped strength and take the hue from the visible paint.
-  if (specular && ((/^M_1034001_Weapon01$/i.test(master) && ironPharaohWeapon.test(info.game_rel || '')) ||
-      (info.dyeable && /^M_(?:1050001|Common)_Body$/i.test(master) && dyedMirageCoat.test(info.game_rel || '')))) {
-    specular.tintFromPaint = true;
+  // Take the hue from the weapon paint. Dyed coats also need its value:
+  // normalising dark paint turns Noir Nightfall's black cloth silver.
+  if (specular && /^M_1034001_Weapon01$/i.test(master) && ironPharaohWeapon.test(info.game_rel || '')) {
+    specular.tintFromPaint = 'hue';
+  } else if (specular && info.dyeable && /^M_(?:1050001|Common)_Body$/i.test(master) && dyedMirageCoat.test(info.game_rel || '')) {
+    specular.tintFromPaint = 'colour';
   }
   if (translucent) return specular ? {specular} : null;
   const authored = [0, 1, 2].map(i => colours.get(`mcshade${i}`));
@@ -82,7 +83,7 @@ export function createGalleryShading() {
     const shift = hair ? material.galleryHairShift ?? null : null;
     const noise = hair ? material.galleryHairNoise ?? null : null;
     const hairUV1 = Boolean(brightness) && material.userData.hasShadowUV !== false;
-    const coat = specular ? (shade.specular.tintFromPaint ? 'paint' : 'rgb') : false;
+    const coat = specular ? (shade.specular.tintFromPaint || 'rgb') : false;
     const flags = [Boolean(shade?.bands), coat, shade?.glassOpacity !== undefined,
       hair, Boolean(brightness), Boolean(shift), Boolean(noise), hairUV1].join(':');
     if ((!shade && !state) || (state?.flags === flags && state.shade === shade && state.uniforms.atelierExtraSpecularMap.value === specular &&
@@ -170,7 +171,7 @@ export function createGalleryShading() {
          vec3 coatSample = texture2D(atelierExtraSpecularMap, vAtelierSpecularUv).rgb;
          ${state.shade.specular.tintFromPaint ? `
          vec3 coatPaintColour = material.diffuseColor + .02;
-         coatSample = max3(coatSample) * coatPaintColour / max3(coatPaintColour);
+         coatSample = max3(coatSample) * coatPaintColour${state.shade.specular.tintFromPaint === 'hue' ? ' / max3(coatPaintColour)' : ''};
          ` : ''}
          coat.specularColorBlended = saturate(coatSample * atelierExtraSpecularTint);
          coat.specularF90 = max3(coat.specularColorBlended);

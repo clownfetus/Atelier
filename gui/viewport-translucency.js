@@ -571,7 +571,7 @@ export function createTranslucentShading() {
     const mapNames = effect ? Object.keys(effect.maps).sort() : [];
     const keys = mapNames.filter(name => maps?.[name]);
     const flags = effect ? JSON.stringify([effect.cloak, effect.optics, effect.paintedFlow, effect.fireOnly,
-      effect.forceAtlas, effect.foxTail, Boolean(effect.fireMaskUV), effect.kind, mapNames, keys]) : '';
+      effect.forceAtlas, effect.foxTail, Boolean(effect.fireMaskUV), Boolean(effect.fireWidth), effect.kind, mapNames, keys]) : '';
     if ((previous?.flags || '') !== flags) material.needsUpdate = true;
     const uniforms = previous?.uniforms || {atelierFxTime: time};
     const set = (name, value) => { (uniforms[name] ||= {}).value = value; };
@@ -591,6 +591,7 @@ export function createTranslucentShading() {
     if (effect.sequence) {
       set('atelierFireCoverage', effect.fireCoverage ?? 1);
       set('atelierFireRotation', effect.fireRotation ?? 0);
+      if (effect.fireWidth) set('atelierFireWidth', new THREE.Vector4().fromArray(effect.fireWidth));
       if (effect.fireMaskUV) {
         set('atelierFireMaskUV', new THREE.Vector4().fromArray(effect.fireMaskUV));
         set('atelierFireMaskShape', new THREE.Vector3().fromArray(effect.fireMaskShape));
@@ -687,6 +688,20 @@ export function createTranslucentShading() {
         + atelierHighlightTint * glassHighlight * ${maskedGlint ? '1.0' : '.25'};\n`;
     }
     if (has('flipbook')) {
+      if (effect.fireWidth) {
+        // Spread each strip along its authored U direction before skinning, so
+        // a posed forearm carries its own flame. Keep the source mesh intact.
+        vertexDeclarations += `#ifndef USE_TANGENT
+          attribute vec4 tangent;
+          #endif
+          uniform vec4 atelierFireWidth;
+        `;
+        shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `$&
+          float fireTaper = pow(clamp(1. - uv.y, 0., 1.), atelierFireWidth.w);
+          float fireSpan = atelierFireWidth.x * mix(atelierFireWidth.y, atelierFireWidth.z, fireTaper);
+          transformed += tangent.xyz * ((uv.x - .5) * fireSpan);
+        `);
+      }
       declarations += 'uniform vec4 atelierFlipbook, atelierFireUV;\nuniform vec3 atelierFireTint, atelierFireHot;\nuniform float atelierFireCoverage, atelierFireRotation;\n';
       const shapedMask = has('flipbookMask') && effect.fireMaskUV;
       const fireAlpha = effect.forceAtlas || effect.foxTail || shapedMask
