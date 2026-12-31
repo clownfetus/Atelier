@@ -19,6 +19,30 @@ const string Target = "CUE4ParseFixtures/Content/PatchFixtures/DA_PatchTarget.ua
 const string Package = "/Game/PatchFixtures/DA_PatchTarget";
 var id = FPackageId.FromName(Package);
 
+foreach (var extension in new[] { ".utoc", ".pak" })
+{
+    Check(!GameProvider.IsStockArchive("!ProjectGalacta_9999999_P" + extension), "exclude Galacta loader");
+    Check(!GameProvider.IsStockArchive("!PG_VFXLab-Addon_9999999_P" + extension), "exclude VFX Lab");
+    Check(GameProvider.IsStockArchive("pakchunkVFX-Windows" + extension), "keep game VFX");
+}
+
+using (var scratch = new Scratch())
+{
+    // A later filename must not outrank IoStore at equal engine priority.
+    var utoc = CopyPair(scratch.Directory, "CUE4ParseFixtures-PatchBase_0_P", "A");
+    var pak = Path.Combine(scratch.Directory, "Z.pak");
+    File.Copy(Path.Combine(fixtures, "Patch", "Pak", "CUE4ParseFixtures-PatchBase.pak"), pak);
+    using var provider = Provider(scratch.Directory);
+    provider.RegisterVfs(utoc);
+    provider.RegisterVfs(pak);
+    Check(provider.Mount() == 2, "mixed archives mounted");
+    var readers = provider.MountedVfs.Where(r => r.Files.ContainsKey(Target)).ToArray();
+    Check(readers.Length == 2 && readers[0].ReadOrder == readers[1].ReadOrder, "both archives contain the same path at equal priority");
+    GameProvider.RebuildIndex(provider);
+    Check(provider.Files[Target] is FIoStoreEntry entry && ReferenceEquals(entry, provider.FilesById[id]),
+        "IoStore wins over pak for both path and ID");
+}
+
 foreach (bool reverse in new[] { false, true })
 {
     // These are upstream's small, unencrypted test packages, not game assets.

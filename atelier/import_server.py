@@ -84,7 +84,7 @@ def _source():
                 continue
             if name[dot:].lower() not in ('.utoc', '.ucas', '.pak'):
                 continue
-            if name[:dot].lower() == '!projectgalacta_9999999_p':
+            if name[:dot].lower() in config.MODLOADER_STEMS:
                 continue
             if not entry.is_file():
                 continue

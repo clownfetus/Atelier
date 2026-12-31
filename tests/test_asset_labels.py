@@ -388,6 +388,7 @@ class InstalledAssetLabelsTest(unittest.TestCase):
             usmap.write_bytes(b'usmap')
             (paks_dir / 'pakchunk0-Windows.pak').write_bytes(b'pak')
             (paks_dir / '!projectgalacta_9999999_p.pak').write_bytes(b'loader')
+            (paks_dir / '!PG_VFXLab-Addon_9999999_P.pak').write_bytes(b'optional lab')
             (paks_dir / 'folder.pak').mkdir()
             with (patch.object(asset_labels.config, 'PAKS', str(paks_dir)),
                   patch.object(asset_labels.config, 'USMAP', str(usmap)),

@@ -2,7 +2,7 @@ diff --git a/XzoundLogic/GameSession.cs b/XzoundLogic/GameSession.cs
 index fc514af..08cc255 100644
 --- a/XzoundLogic/GameSession.cs
 +++ b/XzoundLogic/GameSession.cs
-@@ -225,9 +225,23 @@ public sealed class GameSession
+@@ -225,9 +225,24 @@ public sealed class GameSession
          Provider = new DefaultFileProvider(s.PaksDir, SearchOption.TopDirectoryOnly,
                                            new VersionContainer(EGame.GAME_MarvelRivals),
                                            StringComparer.OrdinalIgnoreCase);
@@ -11,7 +11,8 @@ index fc514af..08cc255 100644
 +        foreach (var file in new DirectoryInfo(s.PaksDir).EnumerateFiles("*", SearchOption.TopDirectoryOnly))
 +            if ((file.Extension.Equals(".pak", StringComparison.OrdinalIgnoreCase)
 +                 || file.Extension.Equals(".utoc", StringComparison.OrdinalIgnoreCase))
-+                && !Path.GetFileNameWithoutExtension(file.Name).Equals("!projectgalacta_9999999_p", StringComparison.OrdinalIgnoreCase))
++                && !Path.GetFileNameWithoutExtension(file.Name).Equals("!projectgalacta_9999999_p", StringComparison.OrdinalIgnoreCase)
++                && !Path.GetFileNameWithoutExtension(file.Name).Equals("!pg_vfxlab-addon_9999999_p", StringComparison.OrdinalIgnoreCase))
 +                Provider.RegisterVfs(file);
          Provider.SubmitKey(new FGuid(), new FAesKey(s.AesKey));
  

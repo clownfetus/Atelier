@@ -84,12 +84,13 @@ The Linux sources also include the Ubuntu Jammy glibc and Opus packages used by 
 
 `0001` preserves Atelier's glTF material-slot metadata and rig contract.
 
-The CUE4Parse source pin is the unreleased 26 December asset-index rework
-([a83db4a](https://github.com/FabianFG/CUE4Parse/commit/a83db4a449a0b9cad4d500286b37f102077877c0)).
-It includes [CUE4Parse #510](https://github.com/FabianFG/CUE4Parse/pull/510),
-so the previous backport has been retired. Atelier rebuilds the stock path,
-normal package-ID and optional-segment indexes together, with deterministic
-archive priority; verification mounts explicit mod archives above stock.
+Atelier pins unreleased CUE4Parse source at
+[ac8482f](https://github.com/FabianFG/CUE4Parse/commit/ac8482f23c91523823581990b7c150f9830c8301).
+The provider uses upstream read order, then prefers IoStore over pak, then
+compares archive names. Atelier resolves paths once in that order, with
+explicit mod archives above stock during verification. CUE4Parse builds the
+normal and optional package-ID indexes from the winning files. Stock reads
+exclude the Project Galacta loader and VFX Lab add-on.
 Run `python scripts/check_native_index.py` for managed archive-index fixture checks (also run in Windows/Linux PR CI).
 Run the real-game comparison in `tests/native_cue_compatibility.py` before
 accepting the pin. Use `tests/benchmark_native_index.py` for alternating fresh-process mount time and memory measurements; the upstream Fortnite memory result is not a Rivals benchmark.

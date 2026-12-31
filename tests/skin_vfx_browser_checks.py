@@ -211,6 +211,7 @@ def run_skin_vfx_checks(context, url, report, checks):
         checks.append('Effect search, bone placement, form switching, duplication and mirroring produce the expected Galacta VFX Lab JSON')
 
         assert 'steamapps/compatdata/2767030' in panel.locator('.skin-vfx-handoff').inner_text()
+        assert 'VFX Lab 1.8' in panel.locator('.skin-vfx-handoff').inner_text()
         toggle.click()
         (library / steamuser).mkdir(parents=True)
         toggle.click()

@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from atelier import config
+from atelier import config, index
 
 STEM = "!ProjectGalacta_9999999_P"
 EXTENSIONS = (".pak", ".utoc", ".ucas")
@@ -42,6 +42,18 @@ class GalactaInstall(unittest.TestCase):
         self.package(folder)
         self.assertTrue(self.problems())
         self.assertEqual(self.problems(folder), [])
+
+    def test_vfx_lab_is_optional_and_never_part_of_the_stock_index(self):
+        with patch.object(index, "PAKS", str(self.paks)):
+            stock = index.stock_signature()
+            for ext in EXTENSIONS:
+                (self.paks / ("!PG_VFXLab-Addon_9999999_P" + ext)).write_bytes(b"lab")
+            self.assertTrue(self.problems())  # The add-on alone is not the loader.
+            self.package(self.paks)
+            self.assertEqual(self.problems(), [])
+            self.assertEqual(index.stock_signature(), stock)
+            (self.paks / "pakchunkVFX-Windows.utoc").write_bytes(b"game")
+            self.assertNotEqual(index.stock_signature(), stock)
 
     def test_malformed_config_does_not_break_the_prereq_check(self):
         for value in (123, ["invalid"], "bad\x00path"):

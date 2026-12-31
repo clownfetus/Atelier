@@ -9,6 +9,10 @@ ROOT        = (os.path.dirname(sys.executable) if getattr(sys, "frozen", False)
 DATA_ROOT = os.path.realpath(os.environ["ATELIER_DATA_DIR"]) if os.environ.get("ATELIER_DATA_DIR") else ROOT
 CONFIG_FILE = os.path.join(DATA_ROOT, "mr_config.json")
 
+# Official Galacta archives can sit beside stock packages in legacy installs.
+# Keep these exact stems in sync with AtelierNative's GameProvider.IsStockArchive.
+MODLOADER_STEMS = frozenset({"!projectgalacta_9999999_p", "!pg_vfxlab-addon_9999999_p"})
+
 _cfg_lock = threading.RLock()
 
 def _load_config():

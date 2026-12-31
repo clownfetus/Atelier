@@ -141,7 +141,7 @@ def _manifest(stamp, readers=None, *, fresh=False):
                 game_build=max(map(config._pak_build, ordered), default=-1),
                 mapping_build=config._usmap_build(config.USMAP or ''),
                 inputs=inputs, versions=versions, index=index._CACHE_VER, mounts=index._CONTENT_PREFIXES,
-                excluded=sorted(index._MODLOADER_STEMS), containers=[row[:3] for row in containers],
+                excluded=sorted(config.MODLOADER_STEMS), containers=[row[:3] for row in containers],
                 priority=[os.path.basename(p) for p in ordered],
                 capture='IoStore directory, package-store imports and winning export bytes')
 

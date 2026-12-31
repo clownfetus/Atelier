@@ -1,6 +1,6 @@
 import os, re, sys, json, hashlib, threading
 from functools import cache
-from atelier.config import PAKS, _CACHE, dir_glob  # sets MR_TOOLS env var before io_lib reads it
+from atelier.config import MODLOADER_STEMS, PAKS, _CACHE, dir_glob  # sets MR_TOOLS env var before io_lib reads it
 import io_lib
 
 _INDEX      = None
@@ -135,10 +135,6 @@ def _virtual_path(raw):
         return ((root + "/" + sub) if root else sub), mount
     return None, None
 
-# Containers a mod loader drops into Paks. They are not game content: indexing them would let a
-# loader's own assets shadow vanilla paths, and every loader update would invalidate the cache.
-_MODLOADER_STEMS = {"!projectgalacta_9999999_p"}
-
 def _index_utocs():
     # Ascending ASCII/Unicode order (case-insensitive): '-' (45) before '_' (95), so base paks
     # (pakchunkFoo-Windows) sort before patch paks (Patch_-Windows_YYYYMMDD_P), and patch paks
@@ -147,7 +143,7 @@ def _index_utocs():
     # match zero containers and index nothing, silently.
     utocs = dir_glob(PAKS, "*.utoc")
     utocs = [f for f in utocs
-             if os.path.splitext(os.path.basename(f))[0].lower() not in _MODLOADER_STEMS]
+             if os.path.splitext(os.path.basename(f))[0].lower() not in MODLOADER_STEMS]
     # Process all base containers strictly before any _P.utoc patch containers so patches always win.
     return sorted(utocs, key=lambda p: (os.path.basename(p).lower().endswith("_p.utoc"), os.path.basename(p).lower()))
 
@@ -206,7 +202,7 @@ def stock_signature():
     with os.scandir(PAKS) as entries:
         for entry in entries:
             stem, ext = os.path.splitext(entry.name.lower())
-            if (ext not in ('.utoc', '.ucas', '.pak') or stem in _MODLOADER_STEMS
+            if (ext not in ('.utoc', '.ucas', '.pak') or stem in MODLOADER_STEMS
                     or not entry.is_file()):
                 continue
             files.append((entry.name, *file_stamp(entry.path, entry.stat())))

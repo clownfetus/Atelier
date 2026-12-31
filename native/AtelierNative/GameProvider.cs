@@ -2,7 +2,6 @@ using CUE4Parse.Encryption.Aes;
 using CUE4Parse.FileProvider;
 using CUE4Parse.FileProvider.Objects;
 using CUE4Parse.MappingsProvider.Usmap;
-using CUE4Parse.UE4.IO.Objects;
 using CUE4Parse.UE4.VirtualFileSystem;
 using CUE4Parse.UE4.Objects.Core.Misc;
 using CUE4Parse.UE4.Versions;
@@ -16,7 +15,16 @@ namespace Atelier.Native;
 /// </summary>
 static class GameProvider
 {
-    const string GalactaLoader = "!projectgalacta_9999999_p";
+    // Keep in sync with atelier.config.MODLOADER_STEMS.
+    internal static bool IsStockArchive(string name)
+    {
+        var extension = Path.GetExtension(name);
+        if (!extension.Equals(".pak", StringComparison.OrdinalIgnoreCase)
+            && !extension.Equals(".utoc", StringComparison.OrdinalIgnoreCase)) return false;
+        var stem = Path.GetFileNameWithoutExtension(name);
+        return !stem.Equals("!ProjectGalacta_9999999_P", StringComparison.OrdinalIgnoreCase)
+            && !stem.Equals("!PG_VFXLab-Addon_9999999_P", StringComparison.OrdinalIgnoreCase);
+    }
 
     public static DefaultFileProvider Open(string paks, string aesHex, string? usmap)
     {
@@ -25,9 +33,7 @@ static class GameProvider
         try
         {
             foreach (var file in new DirectoryInfo(paks).EnumerateFiles("*", SearchOption.TopDirectoryOnly))
-                if ((file.Extension.Equals(".pak", StringComparison.OrdinalIgnoreCase)
-                     || file.Extension.Equals(".utoc", StringComparison.OrdinalIgnoreCase))
-                    && !Path.GetFileNameWithoutExtension(file.Name).Equals(GalactaLoader, StringComparison.OrdinalIgnoreCase))
+                if (IsStockArchive(file.Name))
                     provider.RegisterVfs(file);
             provider.SubmitKey(new FGuid(), new FAesKey(aesHex));
             RebuildIndex(provider);
@@ -52,42 +58,19 @@ static class GameProvider
     {
         var readers = provider.MountedVfs
             .OrderBy(reader => stockReaders is not null && !stockReaders.Contains(reader) ? 1 : 0)
-            .ThenBy(reader => reader.ReadOrder)
-            .ThenBy(reader => reader.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(reader => (IVfsReader)reader)
             .ThenBy(reader => reader.Name, StringComparer.Ordinal)
             .ToArray();
-        var rank = new Dictionary<IVfsReader, int>();
+        // CUE4Parse compares read order, then IoStore over pak, then name.
+        // Combine paths first so an explicit verification overlay also wins by ID.
         var files = new GameFileSet(StringComparer.OrdinalIgnoreCase);
-        for (int i = 0; i < readers.Length; i++)
-        {
-            var reader = readers[i];
-            rank[reader] = i;
-            // The new set keeps shared folder/name strings instead of building
-            // and retaining a second full path string for every mounted file.
+        foreach (var reader in readers)
             foreach (var file in reader.Files.Values)
                 files.Set(file);
-        }
 
-        // Reader-local ID dictionaries are released on mount upstream. Rebuild
-        // both indexes from the surviving files, using the same archive rank.
-        // Optional package chunks (including hidden .o.uasset) must be routed
-        // separately: they share a package ID with the normal package.
-        var packages = new Dictionary<FPackageId, GameFile>();
-        var optional = new Dictionary<FPackageId, GameFile>();
-        foreach (var file in files.Values)
-        {
-            if (file is not FIoStoreEntry { IsPackageData: true } io) continue;
-            var index = io.IsOptionalSegmentPackage || io.IsOptionalPackage ? optional : packages;
-            var id = io.ChunkId.AsPackageId();
-            if (!index.TryGetValue(id, out var existing) ||
-                rank[io.Vfs] > rank[((VfsEntry)existing).Vfs] ||
-                rank[io.Vfs] == rank[((VfsEntry)existing).Vfs] &&
-                StringComparer.Ordinal.Compare(io.Path, existing.Path) > 0)
-                index[id] = io;
-        }
-
+        // AddFiles now constructs both normal and hidden optional package indexes.
         provider.Files.Clear();
-        provider.Files.AddFiles(files, packageFiles: packages, optionalSegmentPackageFiles: optional);
+        provider.Files.AddFiles(files);
     }
 
     /// <summary>Whether CUE4Parse-Natives (ACL animation decompression) loaded beside the executable.</summary>

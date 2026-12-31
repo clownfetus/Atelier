@@ -447,7 +447,7 @@ def _source(language):
             return None, []
         paks = sorted(
             (path for path in root.glob('*.pak')
-             if path.is_file() and path.stem.lower() not in index._MODLOADER_STEMS),
+             if path.is_file() and path.stem.lower() not in config.MODLOADER_STEMS),
             key=lambda path: (path.stem.lower().endswith('_p'), path.name.casefold()),
         )
         archive_stamps = [(pak.name, (stat := pak.stat()).st_mtime_ns, stat.st_size) for pak in paks]

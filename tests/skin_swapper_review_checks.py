@@ -178,5 +178,33 @@ def run_skin_swapper_review_checks(page, context, url, report, checks):
         assert len(builds) == 1 and not errors, (builds, errors)
         checks.append('Skin Swapper review shows hero/skin read-only from the mesh, gates Build on live rule checks, '
                       'reads Cloak form 1 and Dagger form 0 from the server without a dropdown or caller-supplied IDs/forms, and explains a revoked switch')
+
+        def icon_export(paths, **result):
+            return tab.evaluate("""([paths, result]) => {
+              const included = paths.map(game_rel => ({game_rel, file_type:'texture', name:game_rel.split('/').pop()}));
+              const snapshot = {project:atelierProject(), modName:'Icons', included, items:included,
+                excluded:[], groups:[], profiles:[], skipped:0, copyToMods:false};
+              AtelierExportReview.open(snapshot, {});
+              const panel = document.getElementById('export-review-overlay');
+              const offered = panel.innerText.includes('Hero UI');
+              AtelierExportReview.start(snapshot);
+              AtelierExportReview.finish(snapshot, {ok:true, pak_path:'D:/Fixture/Icons_P.pak', applied_paths:paths, ...result});
+              return [offered, panel.innerText.includes('Hero UI')];
+            }""", [paths, result])
+
+        square = 'UI/Textures/HeroPortrait/SquareHeroHead/img_squarehead_10160010_avatar'
+        wide = 'UI/Textures/HeroPortrait/TransverseHeroHead/Proficiency/img_commontransverse_21016020_avatar'
+        assert icon_export([square, wide]) == [True, True]
+        tab.get_by_role('button', name='Copy hero icon mod path').click()
+        assert tab.evaluate('window.copiedPath') == 'D:/Fixture/Icons_P.pak'
+        tab.screenshot(path=str(report / 'galacta-hero-ui.png'))
+        assert icon_export([square, 'Characters/1016/1016001/Textures/T_Body_D']) == [False, False]
+        assert icon_export(['UI/Other/img_squarehead_10160010_avatar']) == [False, False]
+        assert icon_export([wide], skipped=['missing icon']) == [True, False]
+        assert icon_export([square, wide], applied_paths=[wide]) == [True, False]
+        assert icon_export([square], installed_dir='D:/Fixture/Mods') == [True, False]
+        assert icon_export([square], ok=False, error='Fixture failure') == [True, False]
+        assert not errors, errors
+        checks.append('Galacta Hero UI handoff copies only a clean, export-only icon mod path and leaves mixed or incomplete results alone')
     finally:
         tab.close()

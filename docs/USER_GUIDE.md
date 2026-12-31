@@ -1046,14 +1046,31 @@ a cooked portrait or an asset automatically included in the mod.
 [Project Galacta Skin Swapping guide](https://projectgalacta.dev/docs/skin-swapping/) ·
 [Skin Swapper integration testing](skin-swapper-testing.md)
 
+## Hero icons for Project Galacta
+
+For costume-specific icons in [Galacta 1.8](https://projectgalacta.dev/technical/changelog/),
+edit the square or wide hero head textures under `UI/Textures/HeroPortrait`
+in the Library. Include only those icons in **Review mod** and choose
+**Export only**. Installing the original texture replacement can affect other costumes.
+
+After a successful export, choose **Copy path** beside the exported file.
+In Galacta Companion, open **Convert** and select the exported mod. Check
+which icons Companion recognises and confirm the costume and form there.
+Manage converted packs under **Heroes → Hero UI**. Atelier leaves conversion
+and the game manifest to Companion. The 684 × 684 Skin Swapper portrait is
+separate artwork.
+
 ## Skin VFX attachments
 
-With Project Galacta v1.6.0, open a rigged costume in **Model Studio → Skin VFX**.
+Open a rigged costume in **Model Studio → Skin VFX**.
 Search for a Niagara system or paste its object path, then choose a target bone.
 From the Library, right-click a Niagara system and choose **Copy object path**
 to paste its reference into the **Niagara system** field or Project Galacta’s VFX Lab.
 Expand **Placement and playback** to set the bone-local offset, rotation, scale,
-loop and form. Use VFX Lab in game to preview the particles.
+loop and form. For in-game previews with Galacta 1.8, install the
+[matching VFX Lab add-on](https://github.com/0xSaturno/ProjectGalacta/releases/tag/v1.8.0).
+Older versions of the add-on no longer work with this release. You can
+still edit and export the JSON in Atelier without VFX Lab.
 
 To limit effects to one custom mesh, copy its path from **Mesh paths for Skin VFX**
 in the Skin Swapper export result and paste it under **Limit to a Skin Swapper mesh**.

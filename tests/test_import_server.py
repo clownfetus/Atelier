@@ -203,7 +203,9 @@ class PersistentImports(unittest.TestCase):
         (Path(config.PAKS)/'~mods').mkdir()
         (Path(config.PAKS)/'~mods/mod.utoc').write_bytes(b'not a game container')
         (Path(config.PAKS)/'!ProjectGalacta_9999999_P.utoc').write_bytes(b'not a game container either')
+        (Path(config.PAKS)/'!PG_VFXLab-Addon_9999999_P.ucas').write_bytes(b'optional VFX Lab')
         self.assertEqual(S.stats()['pid'],previous)
+        self.assertEqual(S._source()[1],root)
 
     def test_published_mesh_and_material_caches_do_not_repeat_native_requests(self):
         mesh=S.mesh('Characters/Test/SK_Body')

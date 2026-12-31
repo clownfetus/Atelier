@@ -1122,6 +1122,14 @@
     build.disabled = false;
   }
 
+  // Companion decides which costumes and forms it can convert. Only offer
+  // the handoff for the game's hero head textures, never a whole UI folder.
+  const heroIcon = /^UI\/Textures\/HeroPortrait\/(?:SquareHeroHead\/(?:Proficiency\/)?img_squarehead|TransverseHeroHead\/(?:Proficiency\/)?img_commontransverse)_\d{8}_avatar$/i;
+  function heroIconsOnly(items) {
+    return items.length > 0 && items.every(item =>
+      item.file_type === 'texture' && heroIcon.test(item.game_rel));
+  }
+
   function renderReview(note, linked) {
     const { snapshot, callbacks } = current; busy = false;
     const offer = callbacks.skinSwapper, swapper = !!offer && current.format === 'skin-swapper';
@@ -1129,6 +1137,9 @@
     renderTargetCostume(swapper ? offer.meshes : snapshot.included);
     if (offer) formatChoice(offer);
     if (swapper) { renderSkinSwapper(offer, note); return; }
+    if (!snapshot.batch && heroIconsOnly(snapshot.included)) {
+      body.append(el('p', 'For costume-specific icons in Galacta Hero UI, choose Export only. Convert the mod in Companion before installing it.'));
+    }
     if (snapshot.missingLinks?.length) linkedTextureWarning(snapshot.missingLinks);
     const shared = window.AtelierReviewTables.textureNotice(snapshot.included);
     if (shared) body.append(shared);
@@ -1314,27 +1325,27 @@
     report.append(build, copy, copied);
     report.hidden = false;
   }
-  function meshPathRow(mesh) {
+  function copyablePath(label, path, copyLabel) {
     const row = document.createDocumentFragment();
     const controls = el('div', undefined, 'skin-swapper-mesh');
     const copy = el('button', 'Copy path', 'btn');
     copy.type = 'button';
-    copy.setAttribute('aria-label', 'Copy mesh path for form ' + mesh.form);
+    copy.setAttribute('aria-label', copyLabel);
     const status = el('span');
     status.setAttribute('role', 'status');
     copy.addEventListener('click', async () => {
-      try { await navigator.clipboard.writeText(mesh.path); }
+      try { await navigator.clipboard.writeText(path); }
       catch {
         if (!copy.isConnected || !overlay.classList.contains('active')) return;
-        if (!copyWithSelection(mesh.path)) {
+        if (!copyWithSelection(path)) {
           status.textContent = 'Select the path below to copy it.';
           return;
         }
       }
       status.textContent = 'Copied.';
     });
-    controls.append(el('strong', 'Form ' + mesh.form), status, copy);
-    row.append(controls, el('code', mesh.path, 'export-review-path'));
+    controls.append(el('strong', label), status, copy);
+    row.append(controls, el('code', path, 'export-review-path'));
     return row;
   }
 
@@ -1406,9 +1417,17 @@
       ['Installed to', result.installed_dir],
       ['Release kit', result.release_kit?.kit_dir],
     ].filter(([, path]) => path);
+    const heroUI = result.ok && !warning && !result.batch && !result.galacta_folder && !result.installed_dir &&
+      heroIconsOnly(included) && Array.isArray(result.applied_paths) && result.applied_paths.length === included.length &&
+      included.every(item => result.applied_paths.includes(item.game_rel));
     for (const [label, path] of paths) {
       const output = el('div', undefined, 'export-review-output');
-      output.append(el('p', label), el('code', path, 'export-review-path'));
+      if (heroUI && path === result.pak_path) {
+        output.append(copyablePath(label, path, 'Copy hero icon mod path'),
+          el('p', 'Open Convert in Galacta Companion 1.8 and select this mod. Check the costume and form, then manage the pack under Heroes → Hero UI.'));
+      } else {
+        output.append(el('p', label), el('code', path, 'export-review-path'));
+      }
       body.append(output);
     }
     if (result.batch && Array.isArray(result.variants) && result.variants.length) {
@@ -1425,7 +1444,8 @@
         body.append(el('p', install + 'Scan mods in the Galacta Companion App, then choose Write to game in Manifest. ' +
           'Equip ' + costume + ' and select your mod in the Skin Swapper.'));
       }
-      list('Mesh paths for Skin VFX', result.galacta_meshes || [], meshPathRow);
+      list('Mesh paths for Skin VFX', result.galacta_meshes || [], mesh =>
+        copyablePath('Form ' + mesh.form, mesh.path, 'Copy mesh path for form ' + mesh.form));
     }
     if (installWarning?.conflicts?.length) {
       body.append(el('p', 'Other enabled mods contain the same packages. The game may load a different version of these packages.'));

@@ -5,6 +5,9 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+- Export hero icons on their own to copy the mod path for Project Galacta 1.8’s Hero UI converter. Skin VFX also points you to the matching VFX Lab add-on.
+- Updated CUE4Parse so that IoStore assets take priority over equally ranked pak files. Atelier keeps Galacta’s VFX Lab files out of the game asset library.
+
 ## 1.3.0 - 2026-12-27
 
 This update is mostly about making it easier to edit a costume without accidentally changing the wrong part of it, or another costume entirely.
