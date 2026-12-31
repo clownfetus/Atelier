@@ -100,7 +100,7 @@ using (var scratch = new Scratch())
     provider.RegisterVfs(stock);
     Check(provider.Mount() == 1, "stock mounted");
     GameProvider.RebuildIndex(provider);
-    var original = provider.Files[Target];
+    var original = (FIoStoreEntry)provider.Files[Target];
     var stockReaders = provider.MountedVfs.ToHashSet();
     provider.RegisterVfs(mod);
     Check(provider.Mount() == 1, "mod mounted");
@@ -111,6 +111,16 @@ using (var scratch = new Scratch())
     Check(ReferenceEquals(selected, provider.FilesById[id]), "mod path and package ID agree");
     Check(provider.LoadPackageObject<CUE4Parse.UE4.Assets.Exports.UObject>(Package + ".DA_PatchTarget").Get<int>("BaseMarker") == 0x22222222,
         "mod bytes are decoded rather than the stock asset");
+
+    // An alternate stock path can survive path merging with the same chunk ID.
+    // Both paths remain readable, but hard imports still need the staged data.
+    var stockReader = original.IoStoreReader;
+    int chunk = Array.FindIndex(stockReader.TocResource.ChunkIds, x => x.Equals(original.ChunkId));
+    string alias = Target.Replace("DA_PatchTarget", "StockAlias");
+    stockReader.Files.Set(new FIoStoreEntry(stockReader, alias, (uint)chunk));
+    GameProvider.RebuildIndex(provider, stockReaders);
+    Check(provider.Files.ContainsKey(alias) && ReferenceEquals(selected, provider.FilesById[id]),
+        "mod wins by ID even when stock has a second path");
 }
 
 var voiceFiles = new GameFileSet(StringComparer.OrdinalIgnoreCase);
@@ -121,7 +131,7 @@ var index = new FileProviderDictionary();
 index.AddFiles(voiceFiles);
 Check(HeroVoiceLookup.TablePaths(index).SequenceEqual(new[] { "A/1025001_HEROVOICE.UASSET", "A/MarvelHeroVoiceTable.uasset", "Z/1053001_HeroVoice.uasset" }),
     "voice table scan preserves exact suffix, folder requirement and sorted order");
-Console.WriteLine("PASS: dotted patch order (both mount orders), path/ID/optional routing, mod overlay, decoded fixture data, and voice table path selection");
+Console.WriteLine("PASS: Galacta isolation, IoStore over pak, dotted patches, path/ID/optional routing, aliased mod overlay, decoded fixture data and voice tables");
 
 DefaultFileProvider Provider(string directory)
 {

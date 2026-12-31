@@ -533,7 +533,7 @@ def extract_via_retoc(game_rels, *, stage_output=False):
     --filter flags, so a whole batch is one call, and the index already knows which container each
     asset lives in, so there is nothing to scan.
     """
-    from atelier.config import get_aes_key, dir_glob
+    from atelier.config import MODLOADER_STEMS, get_aes_key, dir_glob
     from atelier.tools import container_retoc, retoc_key_invocation
     from atelier import hostos
     RETOC = container_retoc()
@@ -549,7 +549,8 @@ def extract_via_retoc(game_rels, *, stage_output=False):
     sweep = by_cont.pop(None, [])
     if sweep:
         # Patch containers override base chunks in-game, so they must win here too.
-        utocs = sorted(dir_glob(PAKS, "*.utoc"))
+        utocs = sorted(path for path in dir_glob(PAKS, "*.utoc")
+                       if Path(path).stem.lower() not in MODLOADER_STEMS)
         utocs.sort(key=lambda p: 0 if "patch" in os.path.basename(p).lower() else 1)
         for utoc in utocs:
             by_cont.setdefault(utoc, []).extend(sweep)

@@ -10,7 +10,7 @@
         "CUE4Parse-Natives/ACL/external/acl"
       ],
       "license": "Apache-2.0",
-      "note": "Unreleased upstream revision with archive ordering, package scanning and curve fixes. Retain the Atelier glTF material/rig contract patch."
+      "note": "Unreleased upstream revision with archive ordering, package scanning and curve fixes. Atelier patches preserve glTF material slots and rigs, and explicit mod priority during verification."
     },
     "uassettool": {
       "repo": "https://github.com/X-zant/UAssetToolRivals",

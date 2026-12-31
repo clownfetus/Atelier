@@ -56,13 +56,15 @@ static class GameProvider
     /// </summary>
     internal static void RebuildIndex(DefaultFileProvider provider, IReadOnlySet<IAesVfsReader>? stockReaders = null)
     {
-        var readers = provider.MountedVfs
-            .OrderBy(reader => stockReaders is not null && !stockReaders.Contains(reader) ? 1 : 0)
-            .ThenBy(reader => (IVfsReader)reader)
-            .ThenBy(reader => reader.Name, StringComparer.Ordinal)
-            .ToArray();
-        // CUE4Parse compares read order, then IoStore over pak, then name.
-        // Combine paths first so an explicit verification overlay also wins by ID.
+        // A stock alias can share a package ID with a staged package even
+        // after merging paths. Both lookups must use the same reader priority.
+        var mounted = provider.MountedVfs.ToArray();
+        foreach (var reader in mounted)
+            if (reader is AbstractVfsReader archive)
+                archive.MountPriority = stockReaders is not null && !stockReaders.Contains(reader) ? 1 : 0;
+
+        var readers = mounted.OrderBy(reader => (IVfsReader)reader)
+            .ThenBy(reader => reader.Name, StringComparer.Ordinal);
         var files = new GameFileSet(StringComparer.OrdinalIgnoreCase);
         foreach (var reader in readers)
             foreach (var file in reader.Files.Values)

@@ -61,6 +61,23 @@ class GalactaInstall(unittest.TestCase):
                 self.assertEqual(config.get_mods_folder(), "")
                 self.assertTrue(config._galacta_install_issues(self.paks))
 
+    def test_stock_audio_and_unindexed_texture_search_skip_galacta(self):
+        from atelier.handlers import audio, texture
+
+        self.package(self.paks)
+        for ext in EXTENSIONS:
+            (self.paks / ("!PG_VFXLab-Addon_9999999_P" + ext)).write_bytes(b"lab")
+        game = self.paks / "pakchunkGame.pak"
+        game.write_bytes(b"audio")
+        with self.subTest("audio"):
+            self.assertEqual(audio._pak_files(self.paks), [game])
+        with self.subTest("texture"), patch.object(texture, "PAKS", str(self.paks)), \
+                patch.object(texture, "_retoc_container", return_value=None), \
+                patch("atelier.tools.container_retoc", return_value="fixture-retoc"), \
+                patch("atelier.tools.retoc_key_invocation", side_effect=RuntimeError("stop before unpack")):
+            (self.paks / "pakchunkGame.utoc").unlink()
+            self.assertEqual(texture.extract_via_retoc(["UI/T_Missing"]), {})
+
     def test_split_or_empty_bundle_still_warns(self):
         mods = self.paks / "~mods"
         self.package(self.paks, EXTENSIONS[:1])

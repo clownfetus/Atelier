@@ -1,0 +1,21 @@
+diff --git a/CUE4Parse/UE4/VirtualFileSystem/AbstractVfsReader.cs b/CUE4Parse/UE4/VirtualFileSystem/AbstractVfsReader.cs
+--- a/CUE4Parse/UE4/VirtualFileSystem/AbstractVfsReader.cs
++++ b/CUE4Parse/UE4/VirtualFileSystem/AbstractVfsReader.cs
+@@ -16,6 +16,9 @@
+         public string Path { get; }
+         public string Name { get; }
+         public long ReadOrder { get; private set; }
++
++        // Atelier sets this before rebuilding the path and package indexes for mod verification.
++        public int MountPriority { get; set; }
+ 
+         public GameFileSet Files { get; protected set; }
+         public int FileCount => Files.Count;
+@@ -154,5 +157,7 @@
+         public int CompareTo(IVfsReader? other)
+         {
+             if (other is null) return 1;
++            if (other is AbstractVfsReader reader && MountPriority != reader.MountPriority)
++                return MountPriority.CompareTo(reader.MountPriority);
+             var result = ReadOrder.CompareTo(other.ReadOrder);
+             if (result == 0) result = (this is IoStoreReader).CompareTo(other is IoStoreReader); // utoc wins over pak if same read order

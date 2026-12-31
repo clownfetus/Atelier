@@ -1417,7 +1417,7 @@
       ['Installed to', result.installed_dir],
       ['Release kit', result.release_kit?.kit_dir],
     ].filter(([, path]) => path);
-    const heroUI = result.ok && !warning && !result.batch && !result.galacta_folder && !result.installed_dir &&
+    const heroUI = !current.history && result.ok && !warning && !result.batch && !result.galacta_folder && !result.installed_dir &&
       heroIconsOnly(included) && Array.isArray(result.applied_paths) && result.applied_paths.length === included.length &&
       included.every(item => result.applied_paths.includes(item.game_rel));
     for (const [label, path] of paths) {

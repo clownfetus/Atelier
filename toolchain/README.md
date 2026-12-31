@@ -83,6 +83,9 @@ The Linux sources also include the Ubuntu Jammy glibc and Opus packages used by 
 ## Patches to CUE4Parse
 
 `0001` preserves Atelier's glTF material-slot metadata and rig contract.
+`0002` lets verification rank a staged archive above stock for both paths
+and package IDs, including IDs shared by different paths. Ordinary mounts
+leave every archive at the default priority.
 
 Atelier pins unreleased CUE4Parse source at
 [ac8482f](https://github.com/FabianFG/CUE4Parse/commit/ac8482f23c91523823581990b7c150f9830c8301).

@@ -188,6 +188,7 @@ def run_skin_swapper_review_checks(page, context, url, report, checks):
               const panel = document.getElementById('export-review-overlay');
               const offered = panel.innerText.includes('Hero UI');
               AtelierExportReview.start(snapshot);
+              AtelierExportReview.attachJob(snapshot, {id:paths.join('|'), project:snapshot.project, kind:'export', state:'running'});
               AtelierExportReview.finish(snapshot, {ok:true, pak_path:'D:/Fixture/Icons_P.pak', applied_paths:paths, ...result});
               return [offered, panel.innerText.includes('Hero UI')];
             }""", [paths, result])
@@ -199,6 +200,11 @@ def run_skin_swapper_review_checks(page, context, url, report, checks):
         assert tab.evaluate('window.copiedPath') == 'D:/Fixture/Icons_P.pak'
         tab.screenshot(path=str(report / 'galacta-hero-ui.png'))
         assert icon_export([square, 'Characters/1016/1016001/Textures/T_Body_D']) == [False, False]
+        tab.evaluate("""id => AtelierExportReview.openResult({
+          id, project:atelierProject(), kind:'export', state:'succeeded'
+        }, () => {})""", '|'.join([square, wide]))
+        assert 'D:/Fixture/Icons_P.pak' in tab.locator('#export-review-overlay').inner_text()
+        assert not tab.get_by_role('button', name='Copy hero icon mod path').count()
         assert icon_export(['UI/Other/img_squarehead_10160010_avatar']) == [False, False]
         assert icon_export([wide], skipped=['missing icon']) == [True, False]
         assert icon_export([square, wide], applied_paths=[wide]) == [True, False]

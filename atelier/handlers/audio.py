@@ -114,7 +114,8 @@ def _pak_files(paks_dir: str | Path | None = None) -> list[Path]:
     if not (paks_dir if paks_dir is not None else config.PAKS) or not root.is_dir():
         return []
     # Sort ASCII ascending so base paks come before _P patch paks (later overrides earlier).
-    paks = [p for p in root.iterdir() if p.is_file() and p.suffix.lower() == ".pak"]
+    paks = [p for p in root.iterdir() if p.is_file() and p.suffix.lower() == ".pak"
+            and p.stem.lower() not in config.MODLOADER_STEMS]
     return sorted(paks, key=lambda p: p.name.casefold())
 
 
