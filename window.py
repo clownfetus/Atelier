@@ -59,10 +59,13 @@ def _show_launch_toast():
 
 
 def _setup_logging():
+    from atelier import diagnostics
     logs_dir = os.path.join(_DATA_ROOT, "_logs")
     os.makedirs(logs_dir, exist_ok=True)
-    ts = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-    lf = open(os.path.join(logs_dir, f"{ts}.txt"), "w", encoding="utf-8", buffering=1)
+    diagnostics.prune_logs(logs_dir)
+    now = datetime.datetime.now()
+    lf = open(os.path.join(logs_dir, diagnostics.session_log_name(now)), "w", encoding="utf-8", buffering=1)
+    lf.write(diagnostics.log_header(os.path.join(getattr(sys, "_MEIPASS", _ROOT), "version"), _DATA_ROOT, now))
 
     orig_out, orig_err = sys.stdout, sys.stderr
     log_lock = threading.Lock()
@@ -95,6 +98,8 @@ def _setup_logging():
 def _run_server(startup):
     try:
         from atelier.web import routes  # registers all Bottle routes
+        from atelier import config, diagnostics
+        diagnostics.log_game_build(config._game_build)
         try:
             app.run(host="127.0.0.1", port=PORT, quiet=True, server=_ThreadedServer,
                     on_listening=lambda: startup.set_result(None))

@@ -86,7 +86,7 @@ import atelier.web.browse as _browse_mod
 _GLOBAL_API_ROUTES = frozenset({
     "/api/projects", "/api/project/export", "/api/project/thumb",
     "/api/changelog", "/api/changelog/acknowledge",
-    "/api/app_info", "/api/setup_status", "/api/agent_setup_info", "/api/prereqs", "/api/startup_progress",
+    "/api/app_info", "/api/client_error", "/api/setup_status", "/api/agent_setup_info", "/api/prereqs", "/api/startup_progress",
     "/api/update_ready", "/api/update_check", "/api/update_download", "/api/update_apply",
     "/api/tools_status", "/api/tools_update", "/api/tools_rollback", "/api/tools_repair",
     "/api/usmap_check", "/api/usmap_download", "/api/blender_status", "/api/skin_swapper/status",
@@ -247,6 +247,14 @@ def api_app_info():
     except OSError:
         version='development'
     return {'version':version}
+
+
+@app.post('/api/client_error')
+def api_client_error():
+    """An uncaught interface error, written to this session's log for problem reports."""
+    from atelier import diagnostics
+    logged = diagnostics.record_interface_error(request.json)
+    return {'ok': True, 'logged': logged}
 
 
 @app.get('/api/changelog')
