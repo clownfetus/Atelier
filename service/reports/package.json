@@ -1,0 +1,13 @@
+{
+  "name": "atelier-reports",
+  "private": true,
+  "description": "Receives Atelier problem reports and ideas, stores attachments in R2 and files issues in the private reports repo.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/",
+    "dev": "wrangler dev --local"
+  },
+  "devDependencies": {
+    "wrangler": "4.152.0"
+  }
+}
