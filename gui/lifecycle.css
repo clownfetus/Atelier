@@ -89,7 +89,14 @@
 }
 #mod-archive-list summary { padding: 8px 0; cursor: pointer; }
 #mod-archive-list li { overflow-wrap: anywhere; font: var(--type-path, var(--studio-type-detail)); }
+#atelier-confirm .modal:has(.intake-image-review) {
+  max-width: 560px;
+  max-height: calc(100dvh - 32px);
+}
+#atelier-confirm .modal:has(.intake-image-review) .modal-row { flex-wrap: wrap; }
 .intake-image-review {
+  overflow-y: auto;
+  min-height: 0;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;

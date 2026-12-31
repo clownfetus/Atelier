@@ -634,7 +634,7 @@ function init(roomPixels) {
       if (hasPendingEdits()) { event.preventDefault(); focusPendingEdits(); return; }
       window.AtelierAssetEditors?.textureMenu(event,source.game_rel);
     },
-    replaceTexture:source=>replaceAssemblyTexture(source),
+    replaceTexture:replaceAssemblyTexture,
     privateTexture:makePrivateTexture,
     revealAsset:revealAssemblyAsset,
     restoreSurface:surface=>{inspection.selectSurface(surface);pickMaterial(surface.name,false,null,null,true);},
@@ -1977,12 +1977,12 @@ async function editAssemblyTexture(source) {
   if (gen === generation && project === viewportProject) assembly?.sync();
 }
 
-function replaceAssemblyTexture(source) {
+function replaceAssemblyTexture(source, makePrivate) {
   if (hasPendingEdits()) { focusPendingEdits();return; }
-  window.AtelierAssetEditors?.replaceTexture(source.game_rel);
+  window.AtelierAssetEditors?.replaceTexture(source.game_rel, null, makePrivate);
 }
 
-async function makePrivateTexture(link) {
+async function makePrivateTexture(link, file) {
   if (hasPendingEdits()) { focusPendingEdits(); return; }
   if (!link.mesh.startsWith('Characters/'+(chromaSkin || meshSkin)?.slice(0,4)+'/'+(chromaSkin || meshSkin)+'/')) {
     note('This costume is using a borrowed mesh. Choose a directly linked material.','warning');
@@ -1993,13 +1993,15 @@ async function makePrivateTexture(link) {
     project === window.atelierProject?.() && assembly?.active() && !hasPendingEdits();
   const playing = animation.pause();
   try {
-    const result = await window.AtelierAssetRefs.privateCopy(link, project, valid);
+    const result = await window.AtelierAssetRefs.privateCopy(link, project, valid, file);
     if (!valid() || !result?.ok) return;
     await window.loadSidebar?.();
     if (!valid()) return;
     assembly?.invalidateReferences();
     await loadMaterials(chromaSkin || meshSkin);
-    if (valid()) note('Private texture and material added to the mod tray.','success');
+    if (valid()) note(result.materials?.length === 2
+      ? 'One private texture and both materials added to the Mod tray.'
+      : 'Private texture and material added to the Mod tray.', 'success');
   } catch(error) { if(valid()) note(error.message,'warning'); }
   finally { if(gen===generation) animation.resume(playing); }
 }

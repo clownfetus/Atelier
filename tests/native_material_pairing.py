@@ -400,6 +400,27 @@ def private_dependency(root, result):
     print('PASS omitted and missing private dependency blocked, included package points to its private copy', flush=True)
 
 
+def private_both_forms(root, result):
+    from atelier import added_assets
+    from atelier.handlers import material
+    case = Case(root, 'private-both')
+    pair = EMMA  # The matching surfaces use different material names.
+    choices = case.job('private_texture/slots', dict(gameRel=pair.base, skin=pair.skin))['slots']
+    [selected] = [row for row in choices if row['material'] == pair.source and row['textureSlot'] == 'BaseColor']
+    plan = case.job('private_texture/review', dict(selected, bothForms=True))['review']
+    assert plan['counterpart']['material'] == pair.target and not case.imported()
+    created = case.job('private_texture/create', plan)
+    target = created['asset']['game_rel']
+    selected = [target, pair.source, pair.target]
+    assert case.imported() == sorted(selected)
+    built, assets = case.export(selected, 'paired-copy', sidecars={target: ['.ubulk', '.uptnl']})
+    for i, owner in enumerate(selected[1:]):
+        doc = added_assets._read_package(str(assets[owner].with_suffix('')), case.report / f'decoded-{i}')
+        assert material._mat_textures(doc)['BaseColor'] == target
+    result['cases']['private_both'] = dict(export=built, timings=case.timings, original=pair.base, target=target)
+    print('PASS Reopened Gameplay and Lobby materials use one private texture', flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--report-dir', type=Path, required=True)
@@ -409,6 +430,7 @@ def main():
             both_and_single(root, result, pair)
         rejected_requests(root, result)
         private_dependency(root, result)
+        private_both_forms(root, result)
 
 
 if __name__ == '__main__':

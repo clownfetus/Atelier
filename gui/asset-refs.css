@@ -60,6 +60,10 @@
 #first-recolour .guide-samples { display:flex; gap:12px; flex-wrap:wrap; }
 #first-recolour .guide-samples span { display:inline-flex; gap:6px; align-items:center; font:var(--studio-type-label); }
 #first-recolour .guide-samples i { width:16px; height:16px; border:1px solid var(--border); border-radius:50%; }
+#private-texture-dialog { max-height:min(700px, calc(100dvh - 32px)); }
+#private-texture-dialog .ar-body { grid-template-columns:minmax(0,1fr); }
+#private-texture-dialog label:not([hidden]) { display:flex; align-items:center; gap:8px; font:var(--studio-type-label); }
+#private-texture-dialog select { flex:1; min-width:0; text-overflow:ellipsis; }
 #private-texture-dialog dl { margin:0; display:grid; gap:6px 16px; grid-template-columns:auto minmax(0,1fr); }
 #private-texture-dialog dt { font:var(--studio-type-label); }
 #private-texture-dialog dd { margin:0; font:var(--studio-type-detail); overflow-wrap:anywhere; }

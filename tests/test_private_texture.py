@@ -123,6 +123,129 @@ class Private(unittest.TestCase):
     def plan(self):
         return private.review(PAYLOAD)['review']
 
+    def two_forms(self):
+        self.lobby = MI.replace('/Materials/', '/Materials/Lobby/')
+        self.lobby_file = Path(config.project_base(self.lobby) + '.json')
+        other = replace(self.worn, mesh=MESH + '_Lobby', form='lobby', material=self.lobby,
+                        default=self.lobby, actor=self.worn.actor + '_Lobby', component='Mesh1', slot_index=1)
+        self.stock.extend([(7, costume_components._TABLES['lobby'], ()), (8, other.actor, (9,)),
+                           (9, other.mesh, (10,)), (10, self.lobby, (3,))])
+        _utoc(self.toc, self.stock)
+        self.components.return_value = Components((self.worn, other), (), tuple(path for _, path, _ in self.stock))
+        meshstudio.material_bindings.return_value.append(dict(self.slot, game_rel=self.lobby, slot_index=1,
+                                                               mesh_game_rel=other.mesh))
+        return dict(PAYLOAD, bothForms=True)
+
+    def test_private_pair_from_lobby_exports_one_texture_and_both_materials(self):
+        self.two_forms()
+        options = private.slots(TEX, '1234001')['slots']
+        self.assertEqual({r['form'] for r in options}, {'gameplay', 'lobby'})
+        lobby = next(row for row in options if row['form'] == 'lobby')
+        review = private.review(dict(lobby, bothForms=True))['review']
+        self.assertEqual(review['counterpart']['material'], MI)
+        self.assertFalse(list(self.project.rglob('*')))
+        created = private.create(review)
+        target = created['asset']['game_rel']
+        selection = [MI, self.lobby, target]
+        self.assertEqual({r['game_rel'] for r in browse.all_imported()}, set(selection))
+        for owner in selection[:2]:
+            self.assertEqual(material.export_texture_links(owner), [target])
+            doc = json.loads(Path(config.project_base(owner)+'.json').read_bytes())
+            private.verify_export(owner, material_doc(), doc[material._PRIVATE_KEY], doc[material._MOD_TEXTURES_KEY], {})
+        approved = texture.review_export(selection)
+        self.assertEqual(approved['action'], 'allow', approved)
+        texture.verify_review(selection, approved['dependency_check'])
+        self.assertEqual(texture.review_export(selection[:2])['action'], 'block')
+        other = self.owner.with_name('MI_Borrower.json')
+        other.write_text(json.dumps({material._MOD_TEXTURES_KEY: {'BaseColor': target}}))
+        self.assertEqual(texture.review_export(selection)['action'], 'block')
+
+    def test_pair_cannot_be_added_after_single_review_or_without_verified_peer(self):
+        payload = self.two_forms()
+        single = self.plan()
+        with self.assertRaises(ValueError):
+            private.create(dict(single, bothForms=True))
+        self.assertFalse(self.owner.exists())
+        self.components.return_value = replace(self.components.return_value, bindings=(self.worn,))
+        asset_evidence.invalidate()
+        with self.assertRaises(ValueError):
+            private.review(payload)
+
+    def test_pair_rechecks_other_material_and_rolls_back_second_failure(self):
+        payload = self.two_forms()
+        review = private.review(payload)['review']
+        self.lobby_file.parent.mkdir(parents=True, exist_ok=True)
+        self.lobby_file.write_text(json.dumps(material_doc()))
+        with self.assertRaises(ValueError):
+            private.create(review)
+        before = self.lobby_file.read_bytes()
+        review = private.review(payload)['review']
+        self.readback.side_effect = [None, ValueError('second readback failed')]
+        with self.assertRaisesRegex(ValueError, 'second readback'):
+            private.create(review)
+        self.assertFalse(self.owner.exists())
+        self.assertEqual(self.lobby_file.read_bytes(), before)
+        self.assertEqual(added_assets.added_items(), [])
+
+    def test_extend_single_copy_from_other_form_reuses_edited_image(self):
+        self.two_forms()
+        target = private.create(self.plan())['asset']['game_rel']
+        image = self.project/(target + '.png')
+        edited = image_bytes((1, 2, 3, 255))
+        image.write_bytes(edited)
+        other = dict(PAYLOAD, material=self.lobby, mesh=MESH + '_Lobby', slotIndex=1, bothForms=True)
+        plan = private.review(other)['review']
+        self.assertEqual(plan['target'], target)
+        self.assertTrue(plan['reuse'])
+        with self.assertRaises(ValueError):
+            private.review(dict(other, replacement=True))
+        private.create(plan)
+        self.assertEqual(image.read_bytes(), edited)
+        self.assertEqual(material.export_texture_links(self.lobby), [target])
+        self.assertEqual(len(added_assets.added_items()), 1)
+        self.assertEqual(texture.review_export([MI, self.lobby, target])['action'], 'allow')
+
+    def test_pair_blocks_altered_partner_or_an_extra_slot_even_when_unselected(self):
+        target = private.create(private.review(self.two_forms())['review'])['asset']['game_rel']
+        original = json.loads(self.lobby_file.read_bytes())
+        for key in ('partner', 'slot'):
+            doc = json.loads(json.dumps(original))
+            if key == 'partner':
+                doc[material._PRIVATE_KEY]['BaseColor']['partner'] = MI.replace('1234001', '1234002')
+            else:
+                doc[material._MOD_TEXTURES_KEY]['AnotherSlot'] = target
+            self.lobby_file.write_text(json.dumps(doc))
+            self.assertEqual(texture.review_export([MI, target])['action'], 'block')
+
+    def test_pair_publication_rolls_back_first_material_and_copy_if_second_write_fails(self):
+        review = private.review(self.two_forms())['review']
+        write = storage._atomic_bytes
+
+        def fail_second(path, payload, **options):
+            if Path(path) == self.lobby_file:
+                self.assertTrue(self.owner.is_file())
+                raise OSError('second link failed')
+            write(path, payload, **options)
+
+        with patch.object(storage, '_atomic_bytes', side_effect=fail_second), self.assertRaisesRegex(OSError, 'second link'):
+            private.create(review)
+        self.assertFalse(self.owner.exists() or self.lobby_file.exists())
+        self.assertFalse((self.project / (review['target'] + '.png')).exists())
+        self.assertFalse(added_assets.added_items())
+
+    def test_pair_replacement_preserves_shared_png(self):
+        payload = self.two_forms()
+        self.source.parent.mkdir(parents=True)
+        self.source.write_bytes(b'keep this project edit')
+        upload = self.root / 'upload.png'
+        upload.write_bytes(image_bytes())
+        review = private.review(dict(payload, replacement=True))['review']
+        with self.assertRaises(ValueError):
+            private.create(review)
+        target = private.create(review, image=upload)['asset']['game_rel']
+        self.assertEqual(self.source.read_bytes(), b'keep this project edit')
+        self.assertEqual((self.project / (target + '.png')).read_bytes(), custom_texture._normalized_png(image_bytes())[0])
+
     def added_material(self, *, parent=None, texture_path=TEX):
         # Ordinary material edits are rebased on this package during export.
         # The editor's copy has neither the new parent nor the private link.

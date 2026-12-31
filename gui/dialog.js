@@ -26,6 +26,7 @@
       accept.disabled = true;
       actions.before(review.element);
     }
+    let alternate;
     const ownerOverlay = owner?.closest('.overlay.active, dialog[open]');
     const inline = ownerOverlay && owner.getClientRects().length && !owner.hidden;
     const held = [];
@@ -86,7 +87,7 @@
         if (event.key==='Escape') { event.preventDefault(); finish(false); }
         else if (event.key==='Tab') {
           event.preventDefault();
-          const stops = [cancel, ...panel.querySelectorAll('[tabindex="0"]'), ...(!accept.disabled ? [accept] : [])];
+          const stops = [cancel, ...panel.querySelectorAll('[tabindex="0"]'), ...(alternate ? [alternate] : []), ...(!accept.disabled ? [accept] : [])];
           const index = stops.indexOf(document.activeElement);
           stops[(index + (event.shiftKey ? -1 : 1) + stops.length) % stops.length].focus();
         }
@@ -95,7 +96,16 @@
       if (inline) ownerOverlay.addEventListener('close', cancelWithOwner);
       if (review) {
         review.prepare().then(ready => {
-          if (active?.overlay === overlay) accept.disabled = !ready;
+          if (active?.overlay !== overlay) return;
+          accept.disabled = !ready;
+          if (ready && review.alternateLabel) {
+            alternate = document.createElement('button');
+            alternate.className = 'btn';
+            alternate.type = 'button';
+            alternate.textContent = review.alternateLabel;
+            alternate.addEventListener('click', () => finish('alternate'));
+            accept.before(alternate);
+          }
         }).catch(() => {
           if (active?.overlay === overlay) review.element.textContent = 'Could not check this file. Cancel and choose another.';
         });

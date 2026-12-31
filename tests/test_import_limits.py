@@ -40,7 +40,7 @@ def http(path, body=None, *, query='', content_type='application/json', **option
 
 class ImportLimits(unittest.TestCase):
     def test_large_or_indeterminate_uploads_are_refused_before_multipart_parsing(self):
-        for path in ('audio/tools/run', 'replace_texture'):
+        for path in ('audio/tools/run', 'replace_texture', 'private_texture/create'):
             for headers, expected in (({'CONTENT_LENGTH': str(6 * 1024**3)}, 413),
                                       ({'HTTP_TRANSFER_ENCODING': 'chunked'}, 411),
                                       ({'CONTENT_LENGTH': ''}, 411)):
@@ -48,6 +48,27 @@ class ImportLimits(unittest.TestCase):
                     status, _, read = http(path, b'do not read', content_type='multipart/form-data; boundary=test',
                                            **headers)
                     self.assertEqual((status, read), (expected, 0))
+
+    def test_private_upload_survives_until_job_completion_only(self):
+        from atelier import private_texture
+        payload = dict(gameRel='Characters/Common/Textures/T_Coat', replacement=True, bothForms=True, version='scope')
+        body = (b'--test\r\nContent-Disposition: form-data; name="review"\r\n\r\n' + json.dumps(payload).encode()
+                + b'\r\n--test\r\nContent-Disposition: form-data; name="file"; filename="new.png"\r\n'
+                  b'Content-Type: image/png\r\n\r\nselected bytes\r\n--test--\r\n')
+        with patch.object(routes, '_submit_job', return_value={'ok':True}) as job:
+            status, response, _ = http('private_texture/create', body, content_type='multipart/form-data; boundary=test')
+            self.assertEqual(status, 200, response)
+            kind, _, work, cleanup = job.call_args.args
+            self.assertEqual(kind, 'asset-add')
+        with patch.object(private_texture, 'create') as create:
+            try:
+                work(None)
+                image = create.call_args.kwargs['image']
+                self.assertEqual(image.read_bytes(), b'selected bytes')
+                create.assert_called_once_with(payload, image=image)
+            finally:
+                cleanup()
+            self.assertFalse(image.exists())
 
     def test_multipart_whitespace_does_not_skip_the_size_limit(self):
         status, _, read = http('replace_texture', b'do not read', content_type=' multipart/form-data; boundary=test',

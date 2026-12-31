@@ -51,7 +51,7 @@
     return '';
   }
 
-  async function confirmTexture(file, target, project, {adding = false, nameplateRole} = {}) {
+  async function confirmTexture(file, target, project, {adding = false, nameplateRole, makePrivate} = {}) {
     if (project !== window.atelierProject()) return false;
     const details = document.createElement('div');
     details.className = 'intake-image-review';
@@ -63,7 +63,7 @@
     preview.dataset.intakePreview = '';
     details.setAttribute('role', 'status');
     details.append(preview, state, message);
-    const impact = window.AtelierCostumeTextures.impactReview(target, project);
+    const impact = window.AtelierCostumeTextures.impactReview(target, project, true);
     let url, disposed = false;
     const review = {
       element: details,
@@ -101,6 +101,7 @@
           message.textContent = 'Project changed. Choose the texture in the current project.';
           return false;
         }
+        if (impact.shared) review.alternateLabel = 'Make private';
         mark(state, 'ready');
         return true;
       },
@@ -120,7 +121,19 @@
         '\nEvery surface that uses the texture will change.',
       confirmLabel: adding ? 'Add and replace' : 'Replace', tone: 'danger', review,
     });
-    return accepted && project === window.atelierProject();
+    const current = () => project === window.atelierProject();
+    if (accepted === 'alternate' && current()) {
+      // The original upload must never run, including after a cancelled or failed private review.
+      if (makePrivate) await makePrivate(file);
+      else {
+        const result = await window.AtelierAssetRefs.privateCopy({gameRel:target}, project, current, file);
+        if (result?.ok && current()) {
+          await window.loadSidebar?.();
+          if (current()) window.toast?.('Private texture and material links added to the Mod tray. Check that the shared original is unticked.', 'success', 7000);
+        }
+      }
+    }
+    return accepted === true && current();
   }
   window.AtelierIntake = Object.freeze({mark, assetIssue, modelIssue, confirmTexture});
 })();

@@ -142,6 +142,8 @@ def _check_import_length():
         return
     if request.path == '/api/replace_texture':
         from atelier.handlers.hdr_texture import MAX_BYTES as limit
+    elif request.path == '/api/private_texture/create':
+        limit = _MAX_REPLACEMENT_BYTES
     elif request.path == '/api/audio/tools/run':
         from atelier.handlers.audio_tools import MAX_UPLOAD_BYTES as limit
     else:

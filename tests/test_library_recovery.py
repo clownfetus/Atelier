@@ -182,6 +182,149 @@ class LibraryRecovery(BrowserRecovery):
         page.keyboard.press('Escape')
         expect(page.locator('#asset-refs-dialog')).to_be_hidden()
 
+    def test_shared_image_review_keeps_choices_reachable_and_preserves_global_replace(self):
+        self.open_library()
+        page = self.page
+        page.set_viewport_size({'width': 900, 'height': 600})
+        path = 'Characters/Common/Textures/T_Common_Costume_Equipment_Body_D_1234'
+        users = [f'Characters/1234/123400{i}/Materials/Lobby/MI_123400{i}_Equipment_Main' for i in range(8)]
+        impact = dict(ok=True, path=path, ownership='shared', importer_count=len(users), importers=users,
+                      reason='This texture is shared by 8 installed packages.', outcome='complete',
+                      recovery='Review the affected packages or check Make private in Assembly.')
+        page.route('**/api/texture_impact', lambda route: route.fulfill(json=impact))
+        page.evaluate("""async path => {
+            const image = document.createElement('canvas');
+            const blob = await new Promise(resolve => image.toBlob(resolve));
+            const file = new File([blob], 'Equipment Body Recolour 01.png', {type:'image/png'});
+            window.decision = AtelierIntake.confirmTexture(file, path, atelierProject(), {adding:true});
+        }""", path)
+        prompt = page.locator('#atelier-confirm')
+        button = prompt.get_by_role('button', name='Make private', exact=True)
+        expect(button).to_be_in_viewport(ratio=1, timeout=1500)
+        accept = prompt.get_by_role('button', name='Add and replace')
+        expect(accept).to_be_in_viewport(ratio=1, timeout=1500)
+        accept.click()
+        self.assertIs(page.evaluate('window.decision'), True)
+
+    def test_private_replacement_chooses_skin_and_keeps_original_out_of_the_write(self):
+        self.open_library()
+        page = self.page
+        page.set_viewport_size({'width': 900, 'height': 600})
+        path = 'Characters/Common/Textures/T_Coat_D'
+        mesh = 'Characters/1234/1234001/Meshes/SK_Coat'
+        owner = 'Characters/1234/1234001/Materials/MI_Coat'
+        other = owner.replace('/Materials/', '/Materials/Lobby/')
+        source = dict(gameRel=path, material=owner, form='gameplay', mesh=mesh, slot='Coat',
+                      slotIndex=2, textureSlot='BaseColor', fileType='texture')
+        peer = dict(source, form='lobby', material=other, mesh=mesh + '_Lobby')
+        reviews, creates, shared = [], [], []
+        target = 'Atelier/Private/1234001/T_Coat_D_Private'
+        page.route('**/api/texture_impact', lambda r: r.fulfill(json=dict(ok=True, path=path, ownership='shared',
+            importer_count=2, importers=[owner, other], outcome='complete', reason='Shared by 2 installed packages.')))
+        page.route('**/api/replace_texture', lambda r: (shared.append(True), r.fulfill(json={'ok':True})))
+
+        def slots(route):
+            payload = route.request.post_data_json
+            if payload.get('skin'):
+                self.assertEqual(payload['skin'], '1234001')
+                route.fulfill(json=dict(ok=True, slots=[source, peer]))
+            else:
+                route.fulfill(json=dict(ok=True, costumes=[dict(id='1234001', name='Blue'), dict(id='1234002', name='Red')]))
+
+        def review(route):
+            data = route.request.post_data_json
+            reviews.append(data)
+            route.fulfill(json=dict(ok=True, review=dict(data, target=target, counterpart=peer,
+                               version='paired' if data['bothForms'] else 'single', copy_source='Selected image')))
+
+        page.route('**/api/private_texture/slots', slots)
+        page.route('**/api/private_texture/review', review)
+        page.route('**/api/private_texture/create', lambda r: (creates.append(r.request.post_data_buffer),
+                   r.fulfill(json=dict(ok=True, asset=dict(game_rel=target), materials=[owner, other]))))
+        page.evaluate("""path => {
+            window.choosePrivate = () => {
+              const file = new File(['test-bytes'], 'my-image.tga');
+              window.finished = AtelierIntake.confirmTexture(file, path, atelierProject()).then(yes => {
+                if (yes) return replaceTextureFromFile(file, path);
+              });
+            };
+            choosePrivate();
+        }""", path)
+        prompt = page.locator('#atelier-confirm')
+        button = prompt.get_by_role('button', name='Make private', exact=True)
+        expect(button).to_be_in_viewport(ratio=1, timeout=1700)
+        page.keyboard.press('Tab')
+        page.keyboard.press('Tab')
+        expect(button).to_be_focused()
+        button.press('Enter')
+        picker = page.locator('#private-texture-dialog')
+        expect(picker).to_be_visible()
+        page.keyboard.press('Escape')
+        page.evaluate('window.finished')
+        self.assertFalse(creates or shared or reviews)
+        page.evaluate('choosePrivate()')
+        button.click()
+        picker.get_by_role('combobox', name='Costume', exact=True).select_option('1234001')
+        picker.get_by_role('combobox', name='Surface', exact=True).select_option(index=1)
+        picker.get_by_role('checkbox').check()
+        expect(picker).to_contain_text(other)
+        save = picker.get_by_role('button', name='Create and link')
+        expect(save).to_be_in_viewport(ratio=1)
+        save.click()
+        page.evaluate('window.finished')
+        self.assertEqual([r['bothForms'] for r in reviews], [False, True])
+        self.assertTrue(all(r['material'] == owner and r['gameRel'] == path and r['replacement'] for r in reviews))
+        self.assertFalse(shared)
+        self.assertEqual(len(creates), 1)
+        for value in [b'my-image.tga', b'test-bytes', b'"version":"paired"']:
+            self.assertIn(value, creates[0])
+
+    def test_assembly_pair_failure_keeps_single_form_available_and_drops_late_review(self):
+        self.open_library()
+        page = self.page
+        path = 'Characters/Common/Textures/T_Coat_D'
+        source = dict(gameRel=path, material='Characters/1234/1234001/Materials/MI_Coat', form='gameplay',
+                      mesh='Characters/1234/1234001/Meshes/SK_Coat', slot='Coat', slotIndex=2,
+                      textureSlot='BaseColor', fileType='texture')
+        peer = dict(source, form='lobby', material=source['material'].replace('/Materials/', '/Materials/Lobby/'))
+        writes, held = [], []
+
+        def review(route):
+            if route.request.post_data_json['bothForms']:
+                route.fulfill(json=dict(ok=False, error='Lobby uses another texture.'))
+            else:
+                route.fulfill(json=dict(ok=True, review=dict(source, target='Atelier/Private/1234001/T_Private',
+                              counterpart=peer, version='single', bothForms=False, copy_source='Saved PNG')))
+
+        page.route('**/api/private_texture/review', review)
+        page.route('**/api/private_texture/create', lambda r: (writes.append(r.request.post_data_json),
+                   r.fulfill(json=dict(ok=True))))
+        page.evaluate("""target => {
+          window.startPrivate = () => {
+            const project = atelierProject();
+            window.priv = AtelierAssetRefs.privateCopy(target, project, () => project === atelierProject());
+          };
+          startPrivate();
+        }""", source)
+        picker = page.locator('#private-texture-dialog')
+        both = picker.get_by_role('checkbox')
+        save = picker.get_by_role('button', name='Create and link')
+        both.check()
+        expect(picker).to_contain_text('Lobby uses another texture.')
+        expect(save).to_be_disabled()
+        both.uncheck()
+        expect(save).to_be_enabled()
+        save.click()
+        page.evaluate('window.priv')
+        self.assertEqual([(r['bothForms'], r['version']) for r in writes], [(False, 'single')])
+        page.route('**/api/private_texture/review', lambda r: held.append(r), times=1)
+        with page.expect_request('**/api/private_texture/review'):
+            page.evaluate('startPrivate()')
+        page.evaluate("_applyActiveProject('Smoke B')")
+        expect(picker).to_have_count(0)
+        review(held.pop())
+        self.assertEqual(len(writes), 1)
+
     def test_project_change_dismisses_the_usage_target(self):
         self.open_library()
         page = self.page

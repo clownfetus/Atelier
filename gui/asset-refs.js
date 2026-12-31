@@ -247,69 +247,154 @@
     } catch (_) { /* Non-blocking advisory check. */ }
   }
 
-  function privateCopy(target, project, valid) {
+  function privateCopy(target, project, valid, file = null) {
+    if (document.getElementById('private-texture-dialog') || !valid()) return;
     const view = document.createElement('dialog');
     view.id = 'private-texture-dialog';
     view.setAttribute('aria-labelledby','private-texture-title');
     view.innerHTML = '<div class="ar-head"><h2 id="private-texture-title">Private texture for this costume</h2></div>' +
-      '<div class="ar-body"><dl></dl><div class="ar-summary" role="status"></div></div>' +
+      '<div class="ar-body"><label hidden>Costume<select></select></label><label hidden>Surface<select></select></label>' +
+      '<label hidden><input type="checkbox"> Use one private texture for Gameplay and Lobby</label>' +
+      '<dl></dl><div class="ar-summary" role="status"></div></div>' +
       '<div class="ar-foot"><button class="btn" type="button">Cancel</button>' +
       '<button class="btn primary" type="button" disabled>Create and link</button></div>';
-    const rows=view.querySelector('dl'), status=view.querySelector('[role=status]');
-    const [back,save]=view.querySelectorAll('button');
-    function show(label,value) {
-      const dt=document.createElement('dt'), dd=document.createElement('dd');
-      dt.textContent=label;dd.textContent=value;rows.append(dt,dd);
+    const rows = view.querySelector('dl'), status = view.querySelector('[role=status]');
+    const [back, save] = view.querySelectorAll('button');
+    const [costume, surface] = view.querySelectorAll('select'), both = view.querySelector('input');
+    const form = link => link.form === 'lobby' ? 'Lobby' : 'Gameplay';
+    let selected = target, choices, plan, busy = false, job, saved;
+
+    function show(label, value) {
+      const dt = document.createElement('dt'), dd = document.createElement('dd');
+      dt.textContent = label;
+      dd.textContent = value;
+      rows.append(dt, dd);
     }
-    show('Mesh',target.mesh);
-    show('Material',target.material);
-    show('Texture slot',target.textureSlot);
-    show('Current texture',target.gameRel);
-    let version, busy=false, job, saved;
-    const request = async action => {
-      if (!valid()) {view.close();return;}
-      busy=true;save.disabled=true;job=null;
-      back.disabled=false;back.textContent='Cancel';
-      status.textContent=version?'Preparing the copy and material…':'Checking installed references…';
+    function describe(link) {
+      rows.replaceChildren();
+      show('Original texture', target.gameRel);
+      if (file) show('New image', file.name);
+      if (!link?.material) return;
+      show(link.form ? form(link) + ' mesh' : 'Mesh', link.mesh);
+      show(link.form ? form(link) + ' material' : 'Material', link.material);
+      show('Texture slot', link.textureSlot);
+    }
+    function pick(control, label, options) {
+      control.parentElement.hidden = false;
+      control.replaceChildren(new Option(label, ''), ...options);
+      control.options[0].disabled = true;
+      control.selectedIndex = options.length === 1 ? 1 : 0;
+      return control.selectedIndex === 1;
+    }
+    async function request(action, data) {
+      job = null;
+      let body = JSON.stringify(data), headers = {'Content-Type':'application/json'};
+      if (action === 'create' && file) {
+        body = new FormData();
+        body.append('review', JSON.stringify(data));
+        body.append('file', file);
+        headers = {};
+      }
+      const result = await window.AtelierJobs.run('/api/private_texture/' + action, {
+        project, method:'POST', headers, body,
+        onUpdate:snapshot => {
+          if (!view.open || !valid()) return;
+          job = snapshot;
+          back.disabled = !snapshot.can_cancel;
+          status.textContent = snapshot.stage;
+        },
+      });
+      if (!view.open || !valid()) { view.close(); throw Error('The selection changed.'); }
+      if (!result.ok) throw Error(result.error || 'Check the slot again.');
+      return result;
+    }
+    async function run(action) {
+      if (busy) return;
+      if (!valid()) { view.close(); return; }
+      busy = true;
+      const writing = action === 'create';
+      save.disabled = true;
+      back.disabled = writing;
+      status.classList.remove('is-shared');
+      status.textContent = writing ? 'Preparing the private texture and material links…' : 'Checking installed references…';
+      const focus = document.activeElement;
+      const controls = [costume, surface, both];
+      for (const control of controls) control.disabled = true;
       try {
-        const result=await window.AtelierJobs.run('/api/private_texture/'+action,{
-          project, method:'POST', headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({...target,version}),
-          onUpdate:snapshot=>{
-            if (!view.open || !valid()) return;
-            job=snapshot;back.disabled=!snapshot.can_cancel;
-            status.textContent=snapshot.stage;
-          }
-        });
-        if (!view.open || !valid()) {view.close();return;}
-        if (!result.ok) throw Error(result.error || 'Check the slot again.');
-        if (action==='review') {
-          version=result.review.version;
-          show('Private copy',result.review.target);
-          status.textContent=result.review.copy_source+' · This creates a separate texture and links this slot to it. Include both changes in your export.';
-          save.disabled=false;
-        } else {
-          saved=result;view.close();
+        if (writing) {
+          saved = await request('create', plan);
+          view.close();
+          return;
         }
-      } catch(error) {
-        status.textContent=error.message;
+        plan = null;
+        if (action !== 'review') {
+          both.checked = false;
+          both.parentElement.hidden = true;
+          describe(null);
+        }
+        if (action === 'costumes') {
+          const {costumes} = await request('slots', {gameRel:target.gameRel});
+          if (!costumes.length) throw Error('No costume materials were found. Check this texture in Assembly.');
+          status.textContent = 'Choose the costume to change. Other costumes will keep the shared texture.';
+          if (!pick(costume, 'Choose a costume', costumes.map(c => new Option(c.name ? c.name+' · '+c.id : c.id, c.id)))) return;
+          action = 'slots';
+        }
+        if (action === 'slots') {
+          surface.parentElement.hidden = true;
+          choices = (await request('slots', {gameRel:target.gameRel, skin:costume.value})).slots;
+          status.textContent = 'Choose the surface and texture slot to link.';
+          if (!pick(surface, 'Choose a surface', choices.map((row, i) =>
+            new Option([form(row), row.material.split('/').pop(), row.slot, row.textureSlot].join(' · '), i)))) return;
+          action = 'surface';
+        }
+        if (action === 'surface') selected = choices[surface.value];
+        describe(selected);
+        const {review} = await request('review', {...selected, bothForms:both.checked, replacement:!!file});
+        describe(review);
+        both.parentElement.hidden = !review.counterpart;
+        if (review.bothForms) {
+          show(form(review.counterpart) + ' mesh', review.counterpart.mesh);
+          show(form(review.counterpart) + ' material', review.counterpart.material);
+        }
+        show(review.reuse ? 'Existing private copy' : 'Private copy', review.target);
+        save.textContent = review.reuse ? 'Link existing copy' : 'Create and link';
+        const inclusion = review.bothForms ? 'both materials' : 'the material';
+        const source = review.reuse ? 'The existing private image stays unchanged.'
+          : file ? 'Only the private copy will use the selected image.'
+          : review.copy_source === 'Saved PNG' ? 'Atelier will copy your saved PNG.' : 'Atelier will copy the game texture.';
+        status.textContent = source +
+          ' Include the copy and '+inclusion+' in your export. Untick the shared original to keep other costumes unchanged.';
+        plan = review;
+        save.disabled = false;
+      } catch (error) {
+        status.textContent = error.message + (both.checked && !writing ? ' Untick Gameplay and Lobby to try one form.' : '');
         status.classList.add('is-shared');
-        back.textContent='Close';
-      } finally {busy=false;back.disabled=false;}
-    };
-    const cancel=()=>{
-      if (!busy) {view.close();return;}
+        status.scrollIntoView({block:'nearest'});
+      } finally {
+        busy = false;
+        back.disabled = false;
+        for (const control of controls) control.disabled = false;
+        if (view.open && controls.includes(focus) && !focus.parentElement.hidden) focus.focus({preventScroll:true});
+      }
+    }
+    const cancel = () => {
+      if (!busy) { view.close(); return; }
       if (job?.can_cancel) {
-        back.disabled=true;void window.AtelierJobs.cancelCurrent(job.kind,project,job.id);
-      } else if (!version) view.close();
+        back.disabled = true;
+        void window.AtelierJobs.cancelCurrent(job.kind, project, job.id);
+      } else if (!back.disabled) view.close();
     };
-    view.addEventListener('cancel', event=>{event.preventDefault();cancel();});
+    costume.onchange = () => run('slots');
+    surface.onchange = () => run('surface');
+    both.onchange = () => run('review');
+    view.addEventListener('cancel', event => {event.preventDefault(); cancel();});
     back.addEventListener('click', cancel);
-    save.addEventListener('click',()=>{if (!busy && version) void request('create');});
-    return new Promise(resolve=>{
-      view.addEventListener('close',()=>{view.remove();resolve(saved);},{once:true});
-      document.body.append(view);view.showModal();
-      void request('review');
+    save.addEventListener('click', () => {if (plan) void run('create');});
+    return new Promise(resolve => {
+      view.addEventListener('close', () => {view.remove(); resolve(saved);}, {once:true});
+      document.body.append(view);
+      view.showModal();
+      void run(target.mesh ? 'review' : 'costumes');
     });
   }
 
@@ -373,6 +458,7 @@
     clearMaterialBanner();
     usage?.abort();
     if (dialog?.open) dialog.close();
+    document.getElementById('private-texture-dialog')?.close();
   }
   window.AtelierAssetRefs = Object.freeze({ openUsage, checkMaterial, clearMaterialBanner, openColourId, privateCopy, projectChanged });
 })();

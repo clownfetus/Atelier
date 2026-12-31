@@ -109,6 +109,20 @@ class Review(unittest.TestCase):
             self.assertEqual(result, dict(ok=True, path=TEXTURE, ownership='shared'))
             check.assert_called_once_with([TEXTURE], limit=32)
 
+    def test_private_slot_choices_use_selected_project_and_installed_source(self):
+        from atelier import private_texture
+
+        def submit(kind, label, read):
+            self.assertEqual(kind, 'bulk-preview')
+            self.assertEqual(Path(config.get_import_root()), self.root/'B')
+            return read(None)
+
+        with patch.object(routes, '_submit_job', side_effect=submit), \
+                patch.object(private_texture, 'slots', return_value={'ok': True, 'slots': []}) as inspect:
+            selected = dict(gameRel=TEXTURE, skin='1000001')
+            self.assertTrue(call('private_texture/slots', selected, project='B')['ok'])
+            inspect.assert_called_once_with(TEXTURE, '1000001')
+
     def test_only_quiet_patch_checks_skip_relationship_reads(self):
         with patch('atelier.patch_radar.scan_project', return_value={'ok': True}) as scan:
             for query, quiet in [({}, False), ({'quiet': '1'}, True), ({'quiet': 'false'}, False)]:

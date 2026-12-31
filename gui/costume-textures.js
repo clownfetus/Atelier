@@ -9,7 +9,7 @@
   };
   const isShared = row => row?.ownership === 'shared' || (!row?.ownership && row?.shared === true);
 
-  function impactReview(path, project) {
+  function impactReview(path, project, replacing = false) {
     const element = node('div', '', 'ct-impact');
     const request = new AbortController();
     element.setAttribute('role', 'status');
@@ -41,7 +41,9 @@
         element.replaceChildren(node('strong', shared || known ? data.reason : 'Unknown texture use'));
         if (!linked || !known && !shared) element.append(node('span',
           'Other costumes may use this texture. Check the material links or refresh the game index.'));
-        if (shared || known) element.append(node('span', data.recovery));
+        this.shared = shared;
+        if (shared && replacing) element.append(node('span', 'Choose Make private to change just one costume.'));
+        else if (shared || known) element.append(node('span', data.recovery));
         if (users.length) {
           const list = node('div', '', 'ct-users');
           list.tabIndex = 0;

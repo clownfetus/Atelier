@@ -528,17 +528,18 @@ export function createAssemblyView(api) {
     if (texture.custom) host.append(textureAction('Edit texture slot', 'image', () => api.editMaterial(selected, texture.slot)));
     else {
       const source = texture;
-      const replace = textureAction('Replace texture', 'image-plus', () => api.replaceTexture(source));
+      const link = libraryBinding(hitSection(sections, surface), info, source);
+      const privateAction = link && !info.hair_swap && !source.game_rel.startsWith('Atelier/Private/') ? file => {
+        const current = libraryBinding(hitSection(sections, surface), selectedInfo(), texture);
+        if (sameLibraryBinding(current, link)) return api.privateTexture?.(link, file);
+      } : null;
+      const replace = textureAction('Replace texture', 'image-plus', () => api.replaceTexture(source, privateAction));
       replace.disabled = !projectRecord(source.game_rel);
       replace.title = replace.disabled ? 'Add this texture to the edit list before replacing it.' : 'Replace this project texture with an image';
       if (replace.disabled) host.append(textureAction('Add to edit list', 'plus', () => api.editTexture(source)));
       host.append(replace);
-      const link = libraryBinding(hitSection(sections, surface), info, source);
-      if (link && !info.hair_swap && !source.game_rel.startsWith('Atelier/Private/')) {
-        const create = textureAction('Make private', 'copy', () => {
-          const current = libraryBinding(hitSection(sections, surface), selectedInfo(), texture);
-          if (sameLibraryBinding(current, link)) api.privateTexture?.(link);
-        });
+      if (privateAction) {
+        const create = textureAction('Make private', 'copy', () => privateAction());
         create.title = 'Check ownership and copy this texture for the selected costume';
         host.append(create);
       }

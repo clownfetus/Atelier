@@ -196,11 +196,25 @@ the link before exporting. An unchanged installed texture can stay in the game.
 
 ### Make a texture private to one costume
 
-1. In **Model Studio → Assembly**, select a surface and its texture slot.
-2. Choose **Make private**. Check the mesh, material, slot and proposed texture path.
-   The review uses your saved PNG if you have one, or the installed texture otherwise.
-3. Choose **Create and link**. Edit the new texture under `Atelier/Private` and
-   include both the texture and the material in the Mod tray when you export.
+1. In **Model Studio → Assembly**, select a surface and its texture slot, then
+   choose **Make private**. Atelier copies your saved PNG if you have one, or the
+   installed texture otherwise.
+2. To use the same image on both forms, tick **Use one private texture for
+   Gameplay and Lobby**. Check the two materials, texture slot and private path.
+   Leave it unticked to change only the selected form.
+3. Choose **Create and link**. Edit the image under `Atelier/Private` and include
+   it and each linked material in the Mod tray when you export.
+
+When **Replace texture** warns that several packages share an image, choose
+**Make private** in that warning to use the selected image for a single costume.
+Choose the costume and surface if prompted, then review the links as above.
+**Replace** still changes the shared original.
+
+Atelier can link both forms when it verifies matching surfaces on the same
+costume with the same texture slot and original 2D image. If one form already
+has a private copy, open the other form in Assembly, select its original slot,
+choose **Make private**, tick the option for both forms and choose
+**Link existing copy**. This keeps your edited private image intact.
 
 The original texture stays where it is. If you have already edited that original,
 exclude it from your export to keep other costumes using their original colours.

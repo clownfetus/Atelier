@@ -58,6 +58,7 @@ _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "[::1]"})
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 _SAME_ORIGIN_FETCHES = frozenset({"same-origin", "none"})
 _NON_JSON_BODIES = {
+    "/api/private_texture/create": ("application/json", "multipart/form-data"),
     "/api/assets/add":              ("application/json", "multipart/form-data"),
     "/api/material_custom_texture": ("multipart/form-data",),
     "/api/replace_texture":         ("multipart/form-data",),

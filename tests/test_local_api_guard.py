@@ -115,6 +115,7 @@ class RequestRejection(unittest.TestCase):
     def test_upload_routes_keep_only_their_own_body_types(self):
         allowed = {
             '/api/assets/add': ('multipart/form-data; boundary=x', 'application/json'),
+            '/api/private_texture/create': ('multipart/form-data; boundary=x', 'application/json'),
             '/api/material_custom_texture': ('multipart/form-data; boundary=x',),
             '/api/replace_texture': ('multipart/form-data; boundary=x',),
             '/api/mesh_replace': ('multipart/form-data; boundary=x',),

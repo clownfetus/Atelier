@@ -241,7 +241,7 @@ window.AtelierAssetEditors = Object.freeze({
     const item = {game_rel:gameRel, file_type:'texture', imported};
     _ctxShow(event, [textureEditorMenuItem(item), explorerMenuItem(item)]);
   },
-  replaceTexture(gameRel, nameplateRole) {
+  replaceTexture(gameRel, nameplateRole, makePrivate) {
     const record = Object.values(sidebarData).find(item=>item.game_rel.toLowerCase() === gameRel.toLowerCase());
     if (!record) { toast('Edit this texture to add it to the project before replacing it.','info'); return; }
     const project = _activeProjectName, input = document.createElement('input');
@@ -249,7 +249,7 @@ window.AtelierAssetEditors = Object.freeze({
     input.addEventListener('change',async()=>{
       const file = input.files[0];
       if (!file || project !== _activeProjectName) return;
-      if (await AtelierIntake.confirmTexture(file, gameRel, project, {nameplateRole: nameplateRole || record.nameplate_role}))
+      if (await AtelierIntake.confirmTexture(file, gameRel, project, {nameplateRole: nameplateRole || record.nameplate_role, makePrivate}))
         await replaceTextureFromFile(file, gameRel, project);
     },{once:true});
     input.click();

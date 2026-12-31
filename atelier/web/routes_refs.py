@@ -1,6 +1,8 @@
 """Shared-asset reference inspection and 1-click Safe Fork routes."""
 import json
+from pathlib import Path
 import re
+import tempfile
 from bottle import request, response
 
 from atelier import asset_refs
@@ -57,6 +59,14 @@ def register(app):
         skin = (request.json or {}).get('skin_id')
         return _submit_job('bulk-preview', 'Check Gameplay and Lobby', lambda job: coverage(skin))
 
+    @app.post('/api/private_texture/slots')
+    def api_private_slots():
+        from atelier import private_texture
+        from atelier.web.routes import _submit_job
+        data = request.json or {}
+        path, skin = data.get('gameRel'), data.get('skin')
+        return _submit_job('bulk-preview', 'Find costume texture slots', lambda job: private_texture.slots(path, skin))
+
     @app.post('/api/private_texture/review')
     def api_private_review():
         from atelier import private_texture
@@ -67,9 +77,31 @@ def register(app):
     @app.post('/api/private_texture/create')
     def api_private_create():
         from atelier import private_texture
-        from atelier.web.routes import _submit_job
-        data = request.json or {}
-        return _submit_job('asset-add', 'Create private texture', lambda job: private_texture.create(data))
+        from atelier.web.routes import _submit_job, _MAX_REPLACEMENT_BYTES
+        if not request.content_type.startswith('multipart/'):
+            data = request.json or {}
+            return _submit_job('asset-add', 'Create private texture', lambda job: private_texture.create(data))
+        # Stage only the incoming bytes. The shared project image is never an upload destination.
+        data = json.loads(request.forms.getunicode('review') or '{}')
+        upload = request.files.get('file')
+        if not isinstance(data, dict) or data.get('replacement') is not True or not upload:
+            raise ValueError('Review the replacement image before making a private copy.')
+        if not 0 < upload.file.seek(0, 2) <= _MAX_REPLACEMENT_BYTES:
+            raise ValueError('Choose a non-empty image up to 128 MB.')
+        upload.file.seek(0)
+        ext = Path(upload.filename).suffix.lower()
+        if ext not in ('.png', '.jpg', '.jpeg', '.tga', '.bmp', '.webp', '.dds', '.tif', '.tiff'):
+            raise ValueError('Choose a 2D image for the private texture.')
+        directory = tempfile.TemporaryDirectory(prefix='atelier-private-upload-')
+        try:
+            # Pillow identifies TIFF by its header. Added assets expect an image extension.
+            image = Path(directory.name) / ('image' + ('.png' if ext in ('.tif', '.tiff') else ext))
+            upload.save(str(image))
+            return _submit_job('asset-add', 'Create private texture', lambda job: private_texture.create(data, image=image),
+                               directory.cleanup)
+        except BaseException:
+            directory.cleanup()
+            raise
 
     @app.get('/api/colour_id_materials')
     def api_colour_id_materials():

@@ -1,6 +1,7 @@
 """Review and publish an independent Texture2D and its exact material link."""
 import copy
-from dataclasses import asdict
+from collections.abc import Callable
+from dataclasses import asdict, dataclass
 import hashlib
 import json
 import os
@@ -11,8 +12,8 @@ import tempfile
 
 from atelier.path_safety import ordinary_location
 from atelier import added_assets, asset_evidence, asset_refs, config, jobs, material_owners, project_meta
-from atelier.handlers import costume_components, custom_texture, material, meshstudio
-from atelier.storage import atomic_json, project_identity
+from atelier.handlers import costume_components, custom_texture, form_coverage, material, meshstudio
+from atelier.storage import atomic_json, project_identity, project_transaction, publish_project_files
 
 _CHANGED = 'This slot or its source changed after review. Check the private copy again.'
 
@@ -68,7 +69,7 @@ def _added_owner(marker, path, *, publish):
         raise ValueError(f'Check the added package and its links for {path} before making this texture private.') from error
 
 
-def _check_project_owners(owner, target, *, publish=False):
+def _check_project_owners(owner, target, *, publish=False, partner=None, extending=False):
     """Account for imports created by this project after the game was installed."""
     from atelier.handlers.meshgraft import repoints_from
     from atelier.web.browse import project_edits_in_folder
@@ -110,15 +111,107 @@ def _check_project_owners(owner, target, *, publish=False):
             if kind == 'material' and path != owner:
                 document = json.loads(Path(file).read_text('utf-8-sig'))
                 check(document.get(material._PARENT_KEY))
-                for reference in document.get(material._MOD_TEXTURES_KEY, {}).values():
-                    check(reference)
+                # Only the reviewed slot on the other form may import this copy.
+                paired = partner and path == partner['material']
+                links = document.get(material._MOD_TEXTURES_KEY, {})
+                if paired and target in links.values():
+                    slot = partner['textureSlot']
+                    _slot(document, path, slot, target)
+                    allowed = [_record(partner, target, owner)]
+                    if extending:
+                        allowed.append(_record(partner, target))
+                    if (links.get(slot) != target or document.get(material._PRIVATE_KEY, {}).get(slot) not in allowed
+                            or any(document.get(k) for k in (material._SOURCE_KEY, material._PARENT_KEY,
+                                                            material._MOD_LAYOUT_KEY))):
+                        raise ValueError(_CHANGED)
+                    for name, reference in material._mat_textures(document).items():
+                        if name != slot:
+                            check(reference)
+                else:
+                    paired = False
+                for name, reference in links.items():
+                    if not paired or name != slot:
+                        check(reference)
                 check((document.get(material._DIFFUSE_KEY) or {}).get('game_rel'))
                 for row in document.get('Imports', []):
                     if row.get('ClassName') == 'Package':
+                        if paired and row['ObjectName'] == '/Game/Marvel/' + target:
+                            continue
                         check(row.get('ObjectName'))
                 if document.get('Exports'):
                     check(material._instance_parent(document))
     return added
+
+
+def _link(row, slot, path):
+    return dict(mesh=row.mesh, material=row.material, slot=row.slot, slotIndex=row.slot_index,
+                textureSlot=slot, gameRel=path, fileType='texture', form=row.form)
+
+
+def _record(link, target, partner=None):
+    record = dict(mesh=link['mesh'], index=link['slotIndex'], name=link['slot'],
+                  original=link['gameRel'], target=target)
+    if partner:
+        record['partner'] = partner
+    return record
+
+
+def slots(path, skin):
+    """Resolve a Library selection to exact installed texture slots, before review."""
+    config.validate_game_rel(path)
+    gen = asset_evidence.generation()
+    users = asset_evidence.references(path, gen)
+    if skin is None:
+        from atelier.handlers import skinnames
+        # The warning lists at most 32 importers. Derive the picker from the full record.
+        skins = sorted({m[1] for name in users.importers
+                        if (m := re.match(r'Characters/[0-9]{4}/([0-9]{7})/', name))
+                        and name.rsplit('/', 1)[-1].startswith('MI_')})
+        return dict(ok=True, costumes=[dict(id=s, name=skinnames.skin_name(s) or '') for s in skins])
+    if not isinstance(skin, str) or not re.fullmatch('[0-9]{7}', skin):
+        raise ValueError('Select a costume to check its materials.')
+    stock = asset_evidence.snapshot(skin, tuple(costume_components._TABLES), generation=gen)
+    if users.outcome != 'complete' or stock.outcome != 'complete':
+        raise ValueError('Refresh the game index to verify the texture and costume.')
+    assets = {item.path: item for item in stock.assets}
+    choices = []
+    for row in stock.bindings:
+        owner = row.material
+        if (owner not in users.importers or row.confidence != 'verified' or row.via != 'imports'
+                or row.default != owner or not row.proof or owner not in assets
+                or not row.mesh.startswith(f'Characters/{skin[:4]}/{skin}/')
+                or not owner.startswith(f'Characters/{skin[:4]}/{skin}/')):
+            continue
+        jobs.checkpoint()
+        asset = assets[owner]
+        try:
+            doc = material.read_indexed_material_document(owner, asset.container, asset.mount)
+            for name, info in material.unique_texture_slots(doc, owner).items():
+                if material.texture_slot_path(info) == path:
+                    choices.append(_link(row, name, path))
+        except (ValueError, OSError, RuntimeError):
+            continue  # A different material may still expose a directly linked slot.
+    if not choices:
+        raise ValueError('No directly linked 2D texture slot was found for this costume. Check it in Assembly.')
+    return dict(ok=True, slots=choices)
+
+
+def _counterpart(stock, owner, slot, source):
+    """Use the same surface matching as Gameplay and Lobby coverage, in either direction."""
+    sides = {form: {'slots': []} for form in ('gameplay', 'lobby')}
+    for row in stock.bindings:
+        sides[row.form]['slots'].append(dict(kind=row.kind, mesh=row.mesh, slot=row.slot,
+                                            slotIndex=row.slot_index, material=row.material, binding=row))
+    for pair in form_coverage._paired_slots(sides).values():
+        if len(pair['gameplay']) != 1 or len(pair['lobby']) != 1:
+            continue
+        a, b = (pair[form][0]['binding'] for form in sides)
+        if b.material == owner:
+            a, b = b, a
+        if (a.material == owner and a.shape == b.shape and a.mesh != b.mesh and a.material != b.material
+                and b.confidence == 'verified' and b.proof and b.via == 'imports' and b.default == b.material):
+            return _link(b, slot, source)
+    return None
 
 
 def _installed_binding(stamp, skin, mesh, owner, index, name):
@@ -249,7 +342,44 @@ def _project_inputs(mesh, owner, source, target):
                 options={key: options.get(key) for key in names})
 
 
-def _plan(data):
+@dataclass
+class _Plan:
+    review: dict
+    document: dict
+    before: str | None
+    png: str | None
+    before_publish: Callable
+    verify: Callable
+
+
+def _previous_copy(link, skin):
+    """Only adopt an untouched single-form binding, never a replacement or a guessed filename."""
+    file = _source_file(link['material'], '.json')
+    if not file.is_file():
+        return None
+    document = json.loads(file.read_bytes())
+    record = document.get(material._PRIVATE_KEY, {}).get(link['textureSlot'])
+    if not record:
+        return None
+    target = record['target']
+    config.validate_game_rel(target)
+    if (target.rsplit('/', 1)[0] != 'Atelier/Private/' + skin or record != _record(link, target)
+            or document.get(material._MOD_TEXTURES_KEY, {}).get(link['textureSlot']) != target):
+        raise ValueError('This slot already has a different private link. Check the material in Assembly.')
+    return target
+
+
+def _copy_revision(target, source):
+    marker = _source_file(target, '.asset.json')
+    record = added_assets.record(target)
+    image = _source_file(target, '.png')
+    if (not record or record['file_type'] != 'texture' or record.get('source') != source
+            or not image.is_file() or not added_assets.source_base(target)):
+        raise ValueError('The existing private texture has changed. Check its project files.')
+    return _digest(marker), _digest(image)
+
+
+def _single_plan(data, both, replacement, *, reuse=None):
     project = _project()
     mesh, owner, source = (data.get(key, '') for key in ('mesh', 'material', 'gameRel'))
     name, index, slot = (data.get(key) for key in ('slot', 'slotIndex', 'textureSlot'))
@@ -262,9 +392,18 @@ def _plan(data):
     stamp, stock = _binding(mesh, owner, index, name)
     if slot in custom_texture.assignments(owner):
         raise ValueError('This slot already has a custom texture.')
+    current = next(row for row in stock.bindings if row.material == owner)
+    other = _counterpart(stock, owner, slot, source)
+    if both and not other:
+        raise ValueError('No unique matching surface was found on the other form. Choose one form.')
     sources = _sources(stamp, stock, mesh, owner, source, publish=False)
-    target = _destination(source, mesh, stamp)
-    added = _check_project_owners(owner, target)
+    if both and not reuse:
+        reuse = _previous_copy(other, stock.skin_id)
+        if reuse and replacement:
+            raise ValueError('The other form already has a private image. Link it in Assembly before replacing it.')
+    target = reuse or _destination(source, mesh, stamp)
+    revision = _copy_revision(target, source) if reuse else None
+    added = _check_project_owners(owner, target, partner=other if reuse else None, extending=bool(reuse))
     file = _source_file(owner, '.json')
     existing = file.read_bytes() if file.is_file() else None
     original = material.read_indexed_material_document(owner, sources[owner]['container'], sources[owner]['mount'])
@@ -272,20 +411,23 @@ def _plan(data):
     document = json.loads(existing) if existing is not None else copy.deepcopy(original)
     if any(document.get(key) for key in (material._MOD_LAYOUT_KEY, material._SOURCE_KEY, material._PARENT_KEY)):
         raise ValueError('This material already uses another shader or a replacement.')
-    if slot in document.get(material._MOD_TEXTURES_KEY, {}):
+    linked = slot in document.get(material._MOD_TEXTURES_KEY, {})
+    if linked and (not reuse or _previous_copy(_link(current, slot, source), stock.skin_id) != reuse):
         raise ValueError('This slot already has a linked texture.')
-    _slot(document, owner, slot, source)
+    _slot(document, owner, slot, target if linked else source)
     if _source_file(source, '.dds').exists():
         raise ValueError('The texture uses authored DDS data. Use Safe Fork to preserve that edit separately.')
     inputs = _project_inputs(mesh, owner, source, target)
     png = inputs['png']
-    review = dict(mesh=mesh, material=owner, slot=name, slotIndex=index, textureSlot=slot, fileType='texture',
-                  gameRel=source, target=target, copy_source='Saved PNG' if png else 'Game original')
+    review = dict(_link(current, slot, source), target=target, bothForms=both, counterpart=other,
+                  replacement=replacement, reuse=bool(reuse),
+                  copy_source='Existing private texture' if reuse else 'Selected image' if replacement
+                  else 'Saved PNG' if png else 'Game original')
     material_before = hashlib.sha256(existing).hexdigest() if existing is not None else None
     if (_project() != project or material_owners.installation() != stamp
             or asset_evidence.generation() != stock.generation):
         raise ValueError(_CHANGED)
-    state = (review, asdict(stock), sources, project, material_before, inputs, added)
+    state = (review, asdict(stock), sources, project, material_before, inputs, added, revision)
     review['version'] = asset_evidence._digest(state)
 
     def before_publish():
@@ -299,16 +441,39 @@ def _plan(data):
         if (_project() != project or material_owners.installation() != stamp
                 or _sources(stamp, stock, mesh, owner, source, publish=True) != sources):
             raise ValueError(_CHANGED)
-        if _check_project_owners(owner, target, publish=True) != added:
+        if reuse and _copy_revision(target, source) != revision:
+            raise ValueError(_CHANGED)
+        if _check_project_owners(owner, target, publish=True, partner=other if both else None,
+                                 extending=bool(reuse)) != added:
             raise ValueError(_CHANGED)
         if _project_inputs(mesh, owner, source, target) != inputs or _project() != project:
             raise ValueError(_CHANGED)
 
-    return review, document, material_before, png, before_publish, verify
+    return _Plan(review, document, material_before, png, before_publish, verify)
+
+
+def _plan(data):
+    both = data.get('bothForms', False)
+    replacement = data.get('replacement', False)
+    if type(both) is not bool or type(replacement) is not bool:
+        raise ValueError('Choose the forms and image again.')
+    first = _single_plan(data, both, replacement)
+    details = first.review
+    plans = [first]
+    if both:
+        second = _single_plan(details['counterpart'], True, replacement,
+                              reuse=details['target'] if details['reuse'] else None)
+        peer = second.review
+        if (peer['target'] != details['target'] or peer['counterpart']['material'] != details['material']
+                or peer['form'] == details['form'] or peer['mesh'].split('/')[:3] != details['mesh'].split('/')[:3]):
+            raise ValueError(_CHANGED)
+        details['version'] = asset_evidence._digest((details['version'], peer['version']))
+        plans.append(second)
+    return details, plans
 
 
 def review(data):
-    details, *_ = _plan(data)
+    details, _ = _plan(data)
     return {'ok': True, 'review': details}
 
 
@@ -325,41 +490,79 @@ def _verify_link(document, owner, slot, target, work):
         raise ValueError('The linked material failed its readback. Nothing was added.')
 
 
-def create(data):
-    details, document, before, png, before_publish, verify = _plan(data)
-    if not data.get('version') or details['version'] != data['version']:
+def create(data, *, image=None):
+    details, plans = _plan(data)
+    if (not data.get('version') or details['version'] != data['version']
+            or details['replacement'] != (image is not None)):
         raise ValueError(_CHANGED)
     source, target = details['gameRel'], details['target']
-    owner, slot = details['material'], details['textureSlot']
     folder, name = target.rsplit('/', 1)
+    png = plans[0].png
 
     def link(work, destination):
-        jobs.checkpoint()
         if destination != target:
             raise ValueError(_CHANGED)
-        jobs.progress('Reading back the private material link…')
-        info = _slot(document, owner, slot, source)
-        material.repoint_texture(document, info, dict(game_rel=target, object=name))
-        document.setdefault(material._MOD_TEXTURES_KEY, {})[slot] = target
-        document.setdefault(material._PRIVATE_KEY, {})[slot] = {
-            'mesh':details['mesh'], 'index':details['slotIndex'], 'name':details['slot'],
-            'original':source, 'target':target}
-        _verify_link(document, owner, slot, target, work)
-        path = work / 'linked.json'
-        atomic_json(str(path), document, allow_nan=False)
-        return [dict(path=owner+'.json', source=str(path), before=before)]
+        changes = []
+        for i, plan in enumerate(plans):
+            item, document, before = plan.review, plan.document, plan.before
+            jobs.checkpoint()
+            jobs.progress('Reading back the private material link…')
+            owner, slot = item['material'], item['textureSlot']
+            if document.get(material._MOD_TEXTURES_KEY, {}).get(slot) != target:
+                info = _slot(document, owner, slot, source)
+                material.repoint_texture(document, info, dict(game_rel=target, object=name))
+            document.setdefault(material._MOD_TEXTURES_KEY, {})[slot] = target
+            partner = item['counterpart']['material'] if item['bothForms'] else None
+            document.setdefault(material._PRIVATE_KEY, {})[slot] = _record(item, target, partner)
+            # Both materials can have the same basename. Keep their readbacks separate.
+            directory = work / f'form-{i}'
+            directory.mkdir()
+            _verify_link(document, owner, slot, target, directory)
+            path = directory / 'linked.json'
+            atomic_json(str(path), document, allow_nan=False)
+            changes.append(dict(path=owner+'.json', source=str(path), before=before))
+        return changes
+
+    def before_publish():
+        for plan in plans:
+            plan.before_publish()
+
+    def verify():
+        for plan in plans:
+            plan.verify()
 
     with tempfile.TemporaryDirectory(prefix='atelier-private-') as directory:
         files = []
-        if png:
+        if image is not None:
+            files.append(image)
+        elif png and not details['reuse']:
             image = Path(directory) / 'source.png'
             shutil.copyfile(_source_file(source, '.png'), image)
             if _digest(image) != png:
                 raise ValueError(_CHANGED)
             files.append(image)
-        asset = added_assets.add('texture', folder, name, source=source, files=files,
-                                 prepare_link=link, before_publish=before_publish, verify=verify)
-    return {'ok': True, 'asset': asset, 'material': owner, 'slot': slot}
+        if details['reuse']:
+            changes = link(Path(directory), target)
+            jobs.begin_publication('Linking the existing private texture…')
+            with project_transaction():
+                before_publish()
+                publish_project_files(config.get_import_root(), changes, verify=verify)
+            asset = dict(game_rel=target, file_type='texture', name=name)
+        else:
+            asset = added_assets.add('texture', folder, name, source=source, files=files,
+                                     prepare_link=link, before_publish=before_publish, verify=verify)
+    return {'ok': True, 'asset': asset, 'material': details['material'], 'slot': details['textureSlot'],
+            'materials': [plan.review['material'] for plan in plans]}
+
+
+def _export_partner(stock, owner, slot, record):
+    if not record.get('partner'):
+        return None
+    other = _counterpart(stock, owner, slot, record['original'])
+    if not other or other['material'] != record['partner']:
+        raise ValueError(_CHANGED)
+    _binding(other['mesh'], other['material'], other['slotIndex'], other['slot'])
+    return other
 
 
 def saved_proof(owner, document, custom, *, publish=False):
@@ -381,7 +584,8 @@ def saved_proof(owner, document, custom, *, publish=False):
         stamp, stock = _binding(mesh, owner, record['index'], record['name'])
         # The export receipt covers unselected project consumers too. Its
         # publication guard compares revisions without converting packages.
-        added = _check_project_owners(owner, target, publish=publish)
+        partner = _export_partner(stock, owner, slot, record)
+        added = _check_project_owners(owner, target, publish=publish, partner=partner)
         proof[slot] = dict(actor=asset_evidence._digest(asdict(stock)), added=asset_evidence._digest(added),
                            sources=_sources(stamp, stock, mesh, owner, record['original'], publish=publish))
     return proof
@@ -396,6 +600,7 @@ def verify_export(owner, document, private, links, custom):
             continue
         if not isinstance(record, dict) or not record.get('target') or record['target'] != links.get(slot):
             raise ValueError('A private texture link has changed. Check '+slot+' in Assembly.')
-        _binding(record['mesh'], owner, record['index'], record['name'])
-        _check_project_owners(owner, record['target'])
+        _, stock = _binding(record['mesh'], owner, record['index'], record['name'])
+        partner = _export_partner(stock, owner, slot, record)
+        _check_project_owners(owner, record['target'], partner=partner)
         _slot(document, owner, slot, record['original'])
