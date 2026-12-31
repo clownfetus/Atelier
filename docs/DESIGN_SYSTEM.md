@@ -943,7 +943,10 @@ Controls and text retain solid panel surfaces.
 
 Posters/turntables use the selected presentation mode.
 
-Opt-in foley synthesizes three brief stage sounds with WebAudio. It defaults off,
-requires Full and a visible document, starts only after an enabled user gesture,
-and cancels active sources when disabled, hidden or reduced. No audio assets or
-audio dependencies are downloaded. Micro feedback and refused stages stay silent.
+The **Motion sounds** setting defaults to off. A visible window in expressive Full motion
+can play short porcelain taps and magnetic catches. Reserve digital tones for
+completion. A progress disc reaching 100% gets a brief pulse. Only confirmed
+success gets the full rising chime. Keep the result readable with sound off.
+The [local sound bank](motion-v2/SPEC.md#6-sound-optional-off-by-default-full-motion-only)
+loads after an enabled gesture. Hiding the window, switching sounds off or
+leaving expressive Full stops playback.

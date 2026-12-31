@@ -39,7 +39,7 @@ Keep the archived identity sheet (`reference/atelier_brand_identity_sheet.html`,
 | `1180–1500 ms` | Blue and teal jaws draw outward to `±108u, ±5.5°` |
 | `1500–1575 ms` | `75 ms` anticipation cock (`±118u, ±6.1°`) |
 | `1575–1670 ms` | Accelerating inward twin-jaw clamp overshooting `±6u`, pinching disc `0.76 × 1.28` |
-| `1670 ms` | Impact (`IMPACT`): `24 ms` hitstop, whole-mark `1.10×` punch, ripple, 16 geometric sparks, optional dual-clack foley |
+| `1670 ms` | Impact (`IMPACT`): `24 ms` hitstop, whole-mark `1.10×` punch, ripple, 16 geometric sparks, optional digital chime for success |
 | `1810 ms` | Halftone screen (`SCREEN = IMPACT + 140`): seam-originating 26° comic dot screen |
 | `1670–2200 ms` | Outward recoil (`-3.5u / +3.5u`), spring settle, and fade back to flat opaque mark at `2200 ms` (`T`) |
 

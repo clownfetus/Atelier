@@ -81,7 +81,9 @@ Choose **Full**, **Calm** or **Off** under **Settings → Behaviour & motion**.
 With Full motion, open **Preview motion → Inspect logo assembly** to replay the
 Atelier mark. Choose **Contact close-up** to follow the disc. Drag the slider
 or select **Impact** or **Halftone** to hold a frame. Press Escape to return
-to the finished mark. Motion sounds are optional.
+to the finished mark. With **Full** motion, turn on **Motion sounds** for
+short taps as you work and a chime when a job succeeds. Sounds are off by
+default. This setting leaves Audio Studio playback unchanged.
 
 ### Copy a project after an interrupted save
 

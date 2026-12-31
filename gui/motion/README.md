@@ -72,10 +72,13 @@ expressive `Full` launches play the full-viewport `#atelier-boot-stage` 1A boot 
 `STAGE_FIT = 1180 ms` when relayed pieces arrived) while its live `data-glyph-tier` is `stage`.
 See the [North Star](../../docs/north-star/README.md).
 
-`AtelierFoley` (`foley.js`) holds optional synthesised motion sounds, off by default and gated by
-`AtelierMotion.isExpressive()`. `click()` uses a dual-transient twin-jaw clack (`0 ms + 24 ms`
-hitstop sync); additional voices cover `seat`, `texture`, `mesh`, `material`, `whoosh`, `catch`,
-`pop`, `toggle`, `tab` and `complete100`. Glyphs finishing together click once.
+`AtelierFoley` (`foley.js`) plays [optional motion sounds](../../docs/motion-v2/SPEC.md#6-sound-optional-off-by-default-full-motion-only).
+The source effects were generated with OpenAI Sound. The porcelain, steel and digital layers were
+trimmed, mixed and levelled into `foley.wav` (48 kHz mono, 16-bit PCM). Keep the
+millisecond offsets and lengths in `cues` aligned with the WAV and leave silence
+between regions. The two switch directions share one cooldown. `complete100()`
+plays a short progress pulse. `click()` plays the full success chime once for
+glyphs finishing together. All cues default to off and require `AtelierMotion.isExpressive()`.
 
 ## Where the glyph appears
 

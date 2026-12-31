@@ -78,7 +78,7 @@ is hidden or its project is no longer current. A reopened dialog resumes its exi
 | Start page lockup (`.at-proj-lockup` in `gui/index.html`) | The bible's lockup, without RIVALS or the ink tagline (D6). Done in P1.5. |
 | Progress bars (`krackle.css`) | Paper on Surface; filled only from counted steps; no bar when nothing is countable |
 | Viewport poster (`gui/motion/viewport-poster.js`) | Kept: it moves the hero artwork itself, not ink. Remove any Krackle ink it uses. |
-| Formation sounds (`gui/motion/foley.js`, `#settings-foley`) | Becomes "Motion sounds": the success click only (SPEC §6), off by default, Full only |
+| Motion sounds (`gui/motion/foley.js`, `#settings-foley`) | Porcelain and steel actions, digital completion cues (SPEC §6). Off by default, expressive Full only. |
 | Showcase backdrop (`gui/motion/showcase-art.js`, D10) | Neutral gradient only, with the dots and burst gone. Exported Showcase images change |
 | Thumbnail loading (`gui/thumbnails.css:16`, D10) | A still tonal plate, and the image opens downwards over it (P4b.7). No glyph, no fade |
 | Cards being edited (`gui/polish.css:13`, `gui/app.js:651`, D10) | The preview stays whole beside the "Edited" marker. Edited materials show their saved colours as flat diagonal bands |

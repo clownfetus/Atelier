@@ -50,17 +50,7 @@ window.__showcase={
     tab.route('**/api/idle_animations?*',lambda route:route.fulfill(json={'ok':True,'animations':[]}))
     output=BytesIO();Image.new('RGB',(128,180),'#cb4e86').save(output,'PNG');art=output.getvalue()
     tab.route('**/api/catalogue/thumbnail/*',lambda route:route.fulfill(body=art,content_type='image/png'))
-    tab.add_init_script("""(() => {
-      window.__audio={created:0,started:0,stopped:0,suspended:0};
-      class Audio {
-        constructor(){__audio.created++;this.state='running';this.currentTime=0;this.sampleRate=8000;this.destination={};}
-        resume(){this.state='running';return Promise.resolve();}suspend(){this.state='suspended';__audio.suspended++;return Promise.resolve();}close(){this.state='closed';return Promise.resolve();}
-        createGain(){return {gain:{setValueAtTime(){},exponentialRampToValueAtTime(){}},connect(n){return n;},disconnect(){}};}
-        createBiquadFilter(){return {frequency:{},Q:{},connect(n){return n;},disconnect(){}};}
-        createOscillator(){return {frequency:{setValueAtTime(){},exponentialRampToValueAtTime(){}},connect(n){return n;},disconnect(){},start(){__audio.started++;},stop(){if (this.onended) { __audio.stopped++; this.onended(); }}};}
-        createBuffer(){return {getChannelData:()=>new Float32Array(1120)};}createBufferSource(){return this.createOscillator();}
-      }window.AudioContext=Audio;
-    })()""")
+    tab.add_init_script(path=Path(__file__).with_name('foley_audio.js'))
     def motion(value):tab.evaluate("value=>{const p=document.getElementById('settings-motion');p.value=value;p.dispatchEvent(new Event('change'));}",value)
     try:
         tab.goto(url);tab.wait_for_selector('#grid-area .card')
@@ -186,6 +176,7 @@ window.__showcase={
         motion('full')
         tab.evaluate("const c=document.getElementById('settings-foley');c.checked=true;c.dispatchEvent(new Event('change'));document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));")
         motion('full');tab.bring_to_front()
+        tab.wait_for_function('__audio.decoded === 1', timeout=5000)
         sound = tab.evaluate("""async () => {
           const host = document.createElement('span'); host.style.cssText = 'position:fixed;top:120px;left:350px;width:144px;height:120px;z-index:9999';
           document.body.append(host);
@@ -195,20 +186,20 @@ window.__showcase={
           const out = {started: __audio.started, state: host.dataset.glyphState, tier: host.dataset.glyphTier, hidden: document.hidden, foley: AtelierFoley.enabled()};
           glyph.destroy(); host.remove(); return out;
         }""")
-        assert sound['started'] == 4, (sound, tab.evaluate('__audio'))
+        assert sound['started'] == 1, (sound, tab.evaluate('__audio'))
         # Cut voices which are already scheduled, not just the next click.
         # Use a different voice each time so its cooldown cannot mask a bug.
         # Wait for the applied preference, not the media query turning true
         # before the corresponding change listener has run.
         tab.emulate_media(forced_colors='active')
         tab.wait_for_function("document.documentElement.dataset.motionMode==='off' && __audio.suspended>0", polling=50, timeout=5000)
-        assert tab.evaluate('__audio.stopped') == 4, tab.evaluate('__audio')
+        assert tab.evaluate('__audio.stopped') == 1, tab.evaluate('__audio')
         assert tab.evaluate('AtelierFoley.texture()') is False
         tab.emulate_media(forced_colors='none')
         tab.wait_for_function("document.documentElement.dataset.motionMode==='full'", polling=50, timeout=5000)
         assert tab.evaluate('AtelierFoley.seat()') is True
         tab.emulate_media(reduced_motion='reduce')
-        tab.wait_for_function("document.documentElement.dataset.motionMode==='off' && __audio.stopped===6", polling=50, timeout=5000)
+        tab.wait_for_function("document.documentElement.dataset.motionMode==='off' && __audio.stopped===2", polling=50, timeout=5000)
         assert tab.evaluate("AtelierFoley.mesh()") is False
         tab.emulate_media(reduced_motion='no-preference')
         for value in ['calm','off']:

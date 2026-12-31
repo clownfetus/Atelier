@@ -19,64 +19,8 @@ class Quiet(WSGIRequestHandler):
         pass
 
 
-AUDIO_INIT_SCRIPT = """(() => {
-  window.__audio = { created: 0, started: 0, stopped: 0, suspended: 0, time: 1.0 };
-  class MockAudioContext {
-    constructor() {
-      window.__audio.created++;
-      this.state = 'running';
-      this.sampleRate = 8000;
-      this.destination = {};
-    }
-    get currentTime() { return window.__audio.time; }
-    resume() { this.state = 'running'; return Promise.resolve(); }
-    suspend() { this.state = 'suspended'; window.__audio.suspended++; return Promise.resolve(); }
-    close() { this.state = 'closed'; return Promise.resolve(); }
-    createGain() {
-      return {
-        gain: { value: 1, setValueAtTime() {}, exponentialRampToValueAtTime() {} },
-        connect(n) { return n; },
-        disconnect() {},
-      };
-    }
-    createBiquadFilter() {
-      return {
-        type: 'bandpass',
-        frequency: { value: 1000, setValueAtTime() {}, exponentialRampToValueAtTime() {} },
-        Q: { value: 1 },
-        connect(n) { return n; },
-        disconnect() {},
-      };
-    }
-    createOscillator() {
-      const node = {
-        type: 'sine',
-        frequency: { value: 440, setValueAtTime() {}, exponentialRampToValueAtTime() {} },
-        connect(n) { return n; },
-        disconnect() {},
-        start() { window.__audio.started++; },
-        stop() {
-          if (this.onended) {
-            window.__audio.stopped++;
-            this.onended();
-          }
-        },
-      };
-      return node;
-    }
-    createBuffer(channels, length) {
-      const data = new Float32Array(Math.max(1, length || 1120));
-      return { getChannelData: () => data };
-    }
-    createBufferSource() { return this.createOscillator(); }
-  }
-  window.AudioContext = MockAudioContext;
-  window.webkitAudioContext = MockAudioContext;
-})()"""
-
-
 class ProgressAndFoleyTests(unittest.TestCase):
-    def _with_page(self, fn):
+    def _with_page(self, fn, *, simulate_audio=True):
         prev_data_dir = os.environ.get('ATELIER_DATA_DIR')
         with tempfile.TemporaryDirectory(prefix='atelier-progress-foley-') as data:
             os.environ['ATELIER_DATA_DIR'] = data
@@ -124,7 +68,8 @@ class ProgressAndFoleyTests(unittest.TestCase):
                     context.route('**/api/**', fixtures)
                     context.route('https://**', lambda route: route.fulfill(json={}))
                     page = context.new_page()
-                    page.add_init_script(AUDIO_INIT_SCRIPT)
+                    if simulate_audio:
+                        page.add_init_script(path=Path(__file__).with_name('foley_audio.js'))
                     page_errors = []
                     page.on('pageerror', lambda err: page_errors.append(str(err)))
                     page.goto(url, wait_until='domcontentloaded')
@@ -176,9 +121,15 @@ class ProgressAndFoleyTests(unittest.TestCase):
             for name in voices:
                 self.assertIs(before_gesture['calls'][name], False, f'{name} must return false before user gesture')
 
-            # 3. After user gesture in Full mode, every voice plays, click starts 4 sources, cooldown gates rapid repeats
-            after_gesture = page.evaluate("""(voices) => {
+            # 3. The first gesture warms one bank. Never play a late cue after decoding.
+            page.evaluate("""() => {
                 document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+                document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+                if (AtelierFoley.click()) throw Error('Played before samples were ready');
+            }""")
+            page.wait_for_function('__audio.decoded === 1', timeout=5000)
+            self.assertEqual(page.evaluate('__audio.started'), 0)
+            after_gesture = page.evaluate("""(voices) => {
                 const createdAfterGesture = window.__audio.created;
                 const clickOk = window.AtelierFoley.click();
                 const startedAfterClick = window.__audio.started;
@@ -205,7 +156,7 @@ class ProgressAndFoleyTests(unittest.TestCase):
             }""", voices)
             self.assertEqual(after_gesture['createdAfterGesture'], 1)
             self.assertTrue(after_gesture['clickOk'])
-            self.assertEqual(after_gesture['startedAfterClick'], 4)
+            self.assertEqual(after_gesture['startedAfterClick'], 1)
             self.assertFalse(after_gesture['clickCooldownBlocked'])
             for name in voices:
                 if name == 'click':
@@ -213,6 +164,18 @@ class ProgressAndFoleyTests(unittest.TestCase):
                 self.assertTrue(after_gesture['firstCalls'][name], f'{name} should play after gesture')
                 self.assertFalse(after_gesture['cooldownBlocked'][name], f'{name} should be cooldown-gated')
             self.assertTrue(after_gesture['toggleOffOk'])
+
+            # Every action, including both toggle directions, owns a different audible region.
+            slices = page.evaluate('__audio.slices')
+            self.assertEqual(len(slices), len(voices) + 1)
+            end = 0
+            for cue in sorted(slices, key=lambda item: item['from']):
+                self.assertGreaterEqual(cue['from'], end)
+                self.assertEqual(cue['length'], cue['to'] - cue['from'])
+                self.assertGreater(cue['peak'], 0.01)
+                self.assertLess(cue['peak'], 1)
+                self.assertEqual(cue['delay'], 0)
+                end = cue['to']
 
             # 4. Gate to AtelierMotion.isExpressive(): Calm, Off, data-palette="contrast", reduced-motion, forced-colors, hidden
             def assert_all_silent(label):
@@ -284,6 +247,56 @@ class ProgressAndFoleyTests(unittest.TestCase):
 
         self._with_page(run)
 
+    def test_keyboard_and_interrupted_load_with_real_web_audio(self):
+        def run(page):
+            requests = []
+
+            def bank(route):
+                requests.append(route.request.url)
+                if len(requests) == 1:
+                    route.fulfill(status=503, body='')
+                else:
+                    page.evaluate("""() => {
+                        const c = document.getElementById('settings-foley');
+                        c.checked = false;
+                        c.dispatchEvent(new Event('change'));
+                    }""")
+                    route.continue_()
+
+            page.route('**/static/motion/foley.wav', bank)
+            page.evaluate("""() => {
+                const start = AudioBufferSourceNode.prototype.start;
+                window.__plays = [];
+                AudioBufferSourceNode.prototype.start = function (...args) {
+                    __plays.push({channels: this.buffer.numberOfChannels, state: this.context.state});
+                    return start.apply(this, args);
+                };
+                openPaths();
+            }""")
+            page.locator('#settings-tab-behaviour').click()
+            control = page.locator('#settings-foley')
+            self.assertEqual(requests, [])
+            with page.expect_response('**/static/motion/foley.wav', timeout=5000) as first:
+                control.press('Space')
+            self.assertEqual(first.value.status, 503)
+            self.assertTrue(control.is_checked())
+            self.assertFalse(page.evaluate('AtelierFoley.click()'))
+
+            # Retry by keyboard alone, then cut sound while the bank is still in flight.
+            with page.expect_response('**/static/motion/foley.wav', timeout=5000):
+                page.keyboard.press('Shift')
+            self.assertFalse(control.is_checked())
+            self.assertFalse(page.evaluate('AtelierFoley.click()'))
+            control.press('Space')
+            page.wait_for_function('AtelierFoley.tab()', timeout=5000)
+            self.assertEqual(page.evaluate('__plays'), [{'channels': 1, 'state': 'running'}])
+            self.assertEqual(len(requests), 2)
+            control.press('Space')
+            self.assertFalse(page.evaluate('AtelierFoley.enabled() || AtelierFoley.click()'))
+            self.assertEqual(page.evaluate("localStorage.getItem('atelier.foley')"), '0')
+
+        self._with_page(run, simulate_audio=False)
+
     def test_progress_disc_stretch_and_100_percent_live_pop(self):
         def run(page):
             # Enable foley + gesture so complete100() call counts can be observed
@@ -293,6 +306,8 @@ class ProgressAndFoleyTests(unittest.TestCase):
                 c.dispatchEvent(new Event('change'));
                 document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
             }""")
+
+            page.wait_for_function('__audio.decoded === 1', timeout=5000)
 
             # 1. Mount <progress max="100" value="100"> already at 100%: NO spark burst, NO complete100
             initial_full = page.evaluate("""async () => {

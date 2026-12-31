@@ -8,7 +8,10 @@ Run the full browser suite for interface changes. For focused checks,
 `tests/browser_smoke.py --glyph-only --report-dir <folder>` covers the assembly
 glyph and **Preview motion**. `--glyph-surfaces-only` covers the surrounding
 interface motion. `--showcase-only` checks Showcase materials, camera restoration
-and audio behaviour using synthetic geometry and a simulated audio context.
+and audio behaviour using synthetic geometry and a simulated playback clock.
+`tests/run_checks.py --suite test_progress_and_foley.py` checks the motion sounds
+with Chromium's WAV decoder and silent output, including the two switch directions,
+cooldowns and interruptions.
 
 Desktop upgrades retain the existing WebView profile. The launcher uses a URL
 derived from the bundled HTML, and both HTML and frontend assets disable HTTP

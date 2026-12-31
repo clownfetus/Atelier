@@ -542,15 +542,24 @@ at 24 px and 20.8 px at 32 px.
 
 ## 6. Sound (optional, off by default, Full motion only)
 
-Played once, on the success impact only. Goes through `gui/motion/foley.js` (its
-toggle becomes "Motion sounds").
+The **Motion sounds** setting enables two families of samples that replace the
+prototype synthesiser. The Sculptural sounds describe what moved. Soft Digital
+tones describe what finished.
 
-- Tick: 30 ms noise burst, decaying `(1 − i/n)^4`, bandpass 3200 Hz, Q 1.2.
-- Thump: sine 180 → 70 Hz exponential over 120 ms; gain attack 4 ms to 0.9,
-  decay to 0.0001 by 160 ms.
-- Chime: triangle 880 Hz at +160 ms and 1318.5 Hz at +240 ms; each attacks to
-  0.18 in 10 ms and decays over 500 ms.
-- Master gain 0.5.
+| Action | Sound |
+| --- | --- |
+| Change tab, open a panel or switch a control | A short porcelain tap. Switching on sounds higher than switching off. |
+| Reveal a texture, settle a mesh or move a material swatch | A thin scrape, a low padded knock or a hollow glazed tap, respectively. |
+| Move an edit into the tray | A brushed steel pull on departure and a magnetic catch on arrival. A row settling has a separate, softer tap. |
+| Live progress reaches 100% | A short digital pulse. Mounting a full disc stays silent. |
+| Confirmed success impact | A rising digital chime, layered at contact and again at +24 ms to match the clamp. Simultaneous glyphs share one sound. |
+
+[`foley.js`](../../gui/motion/foley.js) uses Web Audio to play regions of
+the bundled [mono WAV](../../gui/motion/foley.wav). Load once on an enabled
+gesture in expressive Full. Skip cues while samples are unavailable. Never
+replay them after loading. Cut active sounds on interruption, including a
+hidden document, reduced motion, forced colours or High contrast. Keep the
+setting independent of Audio Studio playback.
 
 ## 7. Status mapping
 
@@ -622,13 +631,8 @@ frames at rest). All expressive behaviour is strictly gated by
   landing squash. Activity rings use an elastic spring ease. Only a live roll
   reaching `100%` (never initial mount at `100%` or a reset) pops to `1.30×`
   (`340 ms`), bursts 4 geometric sparks, and triggers optional `complete100()`.
-- **Foley (§6 amendment).** Opt-in, off by default, gated by `isExpressive()`.
-  `click()` uses a dual-transient twin-jaw clack (`0 ms + 24 ms` hitstop sync,
-  bandpass `3400 Hz`, `Q 1.4`), thump `185 → 68 Hz`, and triangle chimes
-  (`880 Hz` at `+24 ms`, `1318.5 Hz` at `+104 ms`; master gain `0.5`).
-  Additional expressive UI voices (`master gain 0.48`): `seat`, `texture`,
-  `mesh`, `material`, `whoosh`, `catch`, `pop`, `toggle`, `tab`, and
-  `complete100`.
+- **Foley (§6).** Gate all motion sounds with `isExpressive()`. The existing
+  `click()` callback plays the success chime at impact.
 - **Expressive chrome and pixel-optional flights.** Floating modal overlays
   and dialogs (excluding `#viewport-overlay`, the full-screen 3D workspace)
   unfold with `scale(0.97 0.955)` and `translate(0 10px)` over `260 ms` behind

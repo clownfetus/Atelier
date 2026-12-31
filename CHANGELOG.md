@@ -5,6 +5,7 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+- With **Motion sounds** on, you’ll hear soft porcelain taps and magnetic clicks as you work. A short tone marks 100% progress and a rising chime confirms success. Select **Full** motion under **Settings → Behaviour & motion** to use these sounds.
 - Choose **Make private** when replacing a shared texture. Gameplay and Lobby can now use one private image on matching surfaces of the same costume.
 - Export hero icons on their own to copy the mod path for Project Galacta 1.8’s Hero UI converter. Skin VFX also points you to the matching VFX Lab add-on.
 - Updated CUE4Parse so that IoStore assets take priority over equally ranked pak files. Atelier keeps Galacta’s VFX Lab files out of the game asset library.
