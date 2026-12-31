@@ -1007,7 +1007,10 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
                     assert paused!=tab.evaluate('__inspection.bones()')
                     assert not tab.locator('#viewport-play').is_disabled()
                     tab.locator('#viewport-play').click()
-                    assert tab.locator('#viewport-play').get_attribute('aria-pressed')=='true'
+                    # Rest clears the loaded clip. Play fetches it again before playback resumes.
+                    tab.locator('#viewport-play[aria-pressed="true"]').wait_for(state='attached')
+                    resumed=tab.evaluate('__inspection.bones()')
+                    tab.wait_for_function('bones => __inspection.bones().some((v,i) => Math.abs(v-bones[i])>1e-5)', arg=resumed)
                     checks.append('Real standing idle moves the game skeleton; Pause freezes it and Rest pose restores it')
                 tab.evaluate('AtelierViewport.close()')
                 assert not tab.evaluate('__inspection.state().animating')
