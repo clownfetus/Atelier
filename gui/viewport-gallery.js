@@ -3,6 +3,8 @@ import { characterSurfaceDetails, surfaceScalar } from './viewport-materials.js'
 
 const ironPharaohWeapon = /^Characters\/1034\/1034302\/Weapons\/(?:EnergyBeamEmitter\/Materials\/MI_1034302_EnergyBeamEmitter_Weapon|FloatingGun\/Materials\/(?:Lobby\/)?MI_1034302_FloatingGun_Weapon_02)$/i;
 
+const dyedMirageCoat = /^Characters\/1050\/(105000[45])\/Material\/(?:Lobby\/)?MI_\1_Equip_0[12]$/i;
+
 export function galleryShade(info, edits = {}) {
   const surface = info.surface || {};
   const master = surface.shader_master || surface.parent || '';
@@ -21,9 +23,10 @@ export function galleryShade(info, edits = {}) {
   const roughness = surfaceScalar(info, 'extraspecularroughness');
   const specular = tint?.length === 3 && tint.every(Number.isFinite) && roughness !== undefined
     ? {tint, roughness: THREE.MathUtils.clamp(roughness, .0525, 1)} : null;
-  // These weapon maps carry red highlights even though the costume has
-  // its own Colour IDs. Use the mapped strength with the visible paint colour.
-  if (specular && /^M_1034001_Weapon01$/i.test(master) && ironPharaohWeapon.test(info.game_rel || '')) {
+  // The weapons retain red highlights and the dyed coats retain blue.
+  // Keep the mapped strength and take the hue from the visible paint.
+  if (specular && ((/^M_1034001_Weapon01$/i.test(master) && ironPharaohWeapon.test(info.game_rel || '')) ||
+      (info.dyeable && /^M_(?:1050001|Common)_Body$/i.test(master) && dyedMirageCoat.test(info.game_rel || '')))) {
     specular.tintFromPaint = true;
   }
   if (translucent) return specular ? {specular} : null;

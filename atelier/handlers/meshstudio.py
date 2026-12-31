@@ -1075,24 +1075,32 @@ def _preview_material_override(source, record, material):
 
 
 def _afterglow_wrap(mesh, binding, arrays):
-    """Match the three inherited wrap sections, never the adjacent jewellery."""
+    """Keep Afterglow's optional wrap separate from the unused base outfit."""
     if (not arrays or binding.get('mapping_error') or binding.get('shared_slots')
             or binding.get('mapping_via') == 'ambiguous'
             or not re.fullmatch(r'Characters/1015/1015802/Meshes/SK_1015_1015802(?:_Lobby)?', mesh, re.I)):
-        return False
-    # Both 1015803 actors omit the same three overrides. The base costume's
-    # FullSkin shows this wrap, whereas Afterglow's own art leaves it off.
+        return
     lobby = mesh.casefold().endswith('_lobby')
     folder = 'Materials/Lobby' if lobby else 'Materials'
+    equip = f'Characters/1015/1015803/{folder}/MI_1015803_Equip'
+    if not all(len(row) >= 20 and row[11] == equip + '_02_02' and row[12] == equip + '_02_03'
+               and row[15] == equip and not any(row[16:19]) for row in arrays):
+        return
+    # The flower and fringe share one section. The tan cloth occupies the next.
+    wrap = {11: '02_02', 12: '02_03'}.get(binding.get('slot_index'))
+    if (wrap and binding.get('slot_name') == 'MI_1015802_Equip_' + wrap
+            and binding.get('game_rel') == equip + '_' + wrap):
+        binding.update(preview_ability_weapon=True, preview_optional_wrap=True)
+        return
+    # The inherited white skirt and its accessories stay off when the wrap is shown.
     expected = {
         16: ('05_02', '06' if lobby else '07'),
         17: ('05_03', '05'),
         18: ('06_01', '07' if lobby else '06'),
     }.get(binding.get('slot_index'))
-    return bool(expected and binding.get('slot_name') == 'MI_1015802_Equip_' + expected[0]
-                and binding.get('game_rel') == f'Characters/1015/1015802/{folder}/MI_1015802_Equip_{expected[1]}'
-                and all(len(row) >= 20 and row[15] == f'Characters/1015/1015803/{folder}/MI_1015803_Equip'
-                        and not any(row[16:19]) for row in arrays))
+    if (expected and binding.get('slot_name') == 'MI_1015802_Equip_' + expected[0]
+            and binding.get('game_rel') == f'Characters/1015/1015802/{folder}/MI_1015802_Equip_{expected[1]}'):
+        binding['preview_hidden'] = True
 
 
 def _stock_bindings(game_rel, *, cooked_defaults=()):
@@ -1189,9 +1197,8 @@ def material_bindings(skin_id, meshes, *, stock_slots=False, cooked_defaults=(),
             material = binding.get('game_rel')
             if component_arrays:
                 _apply_component_material(binding, component_arrays)
-            if not stock_slots and skin_id == '1015803' and _afterglow_wrap(gr, binding, component_arrays):
-                # Reuse the viewer's integrated section toggle. No saved visibility change.
-                binding.update(preview_ability_weapon=True, preview_optional_wrap=True)
+            if not stock_slots and skin_id == '1015803':
+                _afterglow_wrap(gr, binding, component_arrays)
             if (material and foreign_mesh and not any(component_arrays) and not binding.get('mapping_error')
                     and (weapon_dye := _daredevil_weapon_material(skin_id, record, material, candidates))):
                 binding.update(game_rel=weapon_dye, material_set_override=True)

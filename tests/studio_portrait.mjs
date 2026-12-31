@@ -127,6 +127,19 @@ const skin={
 const sheen=info=>studioHighlights(info,galleryShade(info));
 assert.deepEqual(sheen(hair),{hair:galleryShade(hair).hair});
 assert.deepEqual(sheen(skin),{specular:galleryShade(skin).specular});
+const coat={...skin,dyeable:true,surface:{...skin.surface,shader_master:'M_1050001_Body'}};
+for (const id of ['1050004','1050005']) for (const folder of ['Material','Material/Lobby']) {
+  const equip='Characters/1050/'+id+'/'+folder+'/MI_'+id+'_Equip_';
+  const surface=folder==='Material'?coat.surface:{...skin.surface,shader_master:'M_Common_Body'};
+  for (const slot of ['01','02']) {
+    const info={...coat,surface,game_rel:equip+slot};
+    assert.equal(sheen(info).specular.tintFromPaint,true,'Dyed coat keeps the highlight strength without the stock blue');
+    assert.equal(sheen({...info,dyeable:false}).specular.tintFromPaint,undefined);
+    assert.equal(sheen({...info,surface:skin.surface}).specular.tintFromPaint,undefined);
+  }
+  assert.equal(sheen({...coat,surface,game_rel:equip+'03'}).specular.tintFromPaint,undefined);
+}
+assert.equal(sheen({...coat,game_rel:'Characters/1050/1050003/Materials/MI_1050003_Equip_01'}).specular.tintFromPaint,undefined);
 assert.deepEqual(sheen({...hair, textures:{BaseColor:'Paint', Normal:'Relief'}}),null);
 assert.deepEqual(sheen({...hair, textures:{...hair.textures,Anisotropy_Brightness:'Duplicate'}}),null);
 assert.deepEqual(sheen({...hair, texture_classes:{AnisotropyBrightness:'TextureCube'}}),null);

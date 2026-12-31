@@ -186,7 +186,13 @@ const astralGalaxyCape = (master, path) => /^M_1066_Galaxy_Cape$/i.test(master) 
   /^Characters\/1066\/1066300\/Materials\/(?:Lobby\/)?MI_1066300_Equip_05$/i.test(path);
 const phoenixForceMesh = /^Characters\/1054\/(1054\d{3})\/Weapons\/PhoenixVFX\/Meshes\/SK_WP_\1_PhoenixVFX_Lobby$/i;
 
-function proceduralTranslucency(master, textures, scalar, colour, effectPreview, materialPath, phoenixForce) {
+function forceColour(values) {
+  const rgb = values.slice(0, 3);
+  const peak = Math.max(1, ...rgb);
+  return rgb.map(channel => Math.max(0, channel) / peak);
+}
+
+function proceduralTranslucency(master, textures, scalar, colour, effectPreview, materialPath, phoenixCostume) {
   const uv = name => {
     const values = colour(name, []);
     return [values[0] ?? 1, values[1] ?? 1, values[2] ?? 0, values[3] ?? 0];
@@ -235,9 +241,13 @@ function proceduralTranslucency(master, textures, scalar, colour, effectPreview,
         scalar('1014501tex02power') ?? 2, scalar('1014501tex02strength') ?? 2],
     });
   }
-  if (phoenixForce && /^M_Phoenix_Body_1_001$/i.test(master) && textures.has('galaxytex1')) {
+  const blackQueen = phoenixCostume === '1054002' &&
+    /^VFX\/Materials\/Characters\/1054\/Materials\/1054002\//i.test(materialPath);
+  if (phoenixCostume && /^M_Phoenix_Body_1_001$/i.test(master) && textures.has('galaxytex1')) {
     const tint = colour('galaxytexcolor1', [1, .35, .05]);
     const cosmic = textures.has('startex3') && textures.has('galaxycolortex');
+    // Black Queen's neutral liner washed out the lower flame. Use the red rim colour.
+    const tail = blackQueen ? forceColour(colour('backrimcolor', tint)) : colour('linercolor01', tint).slice(0, 3);
     return procedural('phoenixForce', {
       forceSmoke: 'galaxytex1', forceMask: 'fresnelmasktex',
       forceStars: cosmic ? 'startex3' : 'startex1',
@@ -245,13 +255,17 @@ function proceduralTranslucency(master, textures, scalar, colour, effectPreview,
       // Cosmic Spark's layered nebula graph reads green at the head and blue
       // at the tail in the standing preview. Preserve that gradient and its stars.
       atelierForceTint: cosmic ? [.41, .87, .52] : tint.slice(0, 3),
-      atelierForceTail: cosmic ? [.085, .48, .85] : colour('linercolor01', tint).slice(0, 3),
+      atelierForceTail: cosmic ? [.085, .48, .85] : tail,
       atelierForceRim: colour('backrimcolor', tint).slice(0, 3),
       atelierForceStars: colour(cosmic ? 'startex3color' : 'startex1color', tint).slice(0, 3),
     });
   }
-  if (phoenixForce && (/^M_StdDiamond$/i.test(master) ||
+  if (phoenixCostume && (/^M_StdDiamond$/i.test(master) ||
       (/^M_1054(?:505)?_Fire_02$/i.test(master) && /FireHair/i.test(materialPath) && !textures.has('sequencestex')))) {
+    // Her hair inherits the cosmic texture list with the star layer switched off.
+    if (blackQueen && scalar('startex3size') === 0 && /FireHair/i.test(materialPath)) {
+      return procedural('phoenixForceCrown', {}, {atelierForceTint: forceColour(colour('linercolor01', [1, .35, .05]))});
+    }
     const tint = textures.has('startex3') ? [.45, .89, .81] : colour('shadecolor1', colour('linercolor01', [1, .35, .05]));
     return procedural('phoenixForceCrown', {}, {atelierForceTint: tint.slice(0, 3)});
   }
@@ -865,7 +879,8 @@ export function translucentPreview(info) {
   const master = surface.shader_master || surface.parent || '';
   const materialPath = info.preview_game_rel || info.game_rel;
   const transparent = /translucent|additive|alphacomposite/i.test(surface.blend_mode || '');
-  const phoenixForce = phoenixForceMesh.test(info.mesh_game_rel || '');
+  const phoenixCostume = phoenixForceMesh.exec(info.mesh_game_rel || '')?.[1];
+  const phoenixForce = Boolean(phoenixCostume);
   const foxTail = /^M_1060(?:FoxTail|001_FoxTail_4_001)$/i.test(master);
   const maskedEffect = /masked/i.test(surface.blend_mode || '') &&
     (phoenixForce || foxTail || gummySkinMaterial.test(materialPath) || cosmicFoxMedallion(master, materialPath) || usesTorchHeat(master, info.game_rel) ||
@@ -884,7 +899,7 @@ export function translucentPreview(info) {
       atelierTankOpacity: THREE.MathUtils.clamp(scalar('opacity') ?? .2, 0, 1),
     }};
   }
-  const procedural = proceduralTranslucency(master, textures, scalar, colour, surface.effect_preview, materialPath, phoenixForce);
+  const procedural = proceduralTranslucency(master, textures, scalar, colour, surface.effect_preview, materialPath, phoenixCostume);
   if (procedural?.kind === 'jellyGalaxy' && arcanaBodyMaterial.test(info.game_rel)) {
     const rim = colour('rimlightcolor', [0, .5, .33785]), lines = colour('dynamiclinecolor', [.15553, .58325, 2.5]);
     procedural.kind = 'arcanaForearms';
@@ -953,11 +968,6 @@ export function translucentPreview(info) {
   // the core and tip colours on Phoenix's flame cards.
   const forceAtlas = phoenixForce && fireOnly;
   const cosmicFlame = forceAtlas && textures.has('startex3');
-  const forceColour = values => {
-    const rgb = values.slice(0, 3);
-    const peak = Math.max(1, ...rgb);
-    return rgb.map(channel => Math.max(0, channel) / peak);
-  };
   const forceCore = forceAtlas && (cosmicFlame ? [.14, .68, .87] : forceColour(colour('linercolor01', fireHot)));
   const forceTip = forceAtlas && (cosmicFlame ? [.35, .19, .64] : forceColour(colour('linercolor02', fireTint)));
   const tailTint = foxTail && forceColour(colour('step3color', fireTint));

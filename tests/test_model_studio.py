@@ -943,6 +943,35 @@ class Studio(unittest.TestCase):
             result, = meshstudio.material_bindings('1029001', meshes)
             self.assertEqual((result['game_rel'], result['mapping_via']), (original, 'imports'))
 
+    def test_afterglow_wrap_uses_its_own_fringe_and_cloth_in_both_forms(self):
+        for lobby in (False, True):
+            mesh = 'Characters/1015/1015802/Meshes/SK_1015_1015802' + ('_Lobby' if lobby else '')
+            folder = 'Materials/Lobby' if lobby else 'Materials'
+            equip = f'Characters/1015/1015803/{folder}/MI_1015803_Equip'
+            row = [None] * 20
+            row[11:13] = [equip + '_02_02', equip + '_02_03']
+            row[15] = equip
+            for index, suffix in ((11, '02_02'), (12, '02_03'), (15, '05_01')):
+                binding = dict(slot_index=index, slot_name='MI_1015802_Equip_' + suffix, game_rel=row[index])
+                result = binding.copy()
+                meshstudio._afterglow_wrap(mesh, result, [row])
+                self.assertEqual(result, dict(binding, preview_ability_weapon=True, preview_optional_wrap=True)
+                                 if index != 15 else binding)
+                for changes in ({'mapping_via': 'ambiguous'}, {'mapping_error': 'invalid'},
+                                {'shared_slots': [binding]}, {'slot_name': 'Another section'}):
+                    result = dict(binding, **changes)
+                    meshstudio._afterglow_wrap(mesh, result, [row])
+                    self.assertEqual(result, dict(binding, **changes))
+            skirt = dict(slot_index=17, slot_name='MI_1015802_Equip_05_03',
+                         game_rel=f'Characters/1015/1015802/{folder}/MI_1015802_Equip_05')
+            result = skirt.copy()
+            meshstudio._afterglow_wrap(mesh, result, [row])
+            self.assertEqual(result, dict(skirt, preview_hidden=True))
+            for other in ([], [row[:16]], [row, [None] * 20], [row[:17] + ['New'] + row[18:]]):
+                result = skirt.copy()
+                meshstudio._afterglow_wrap(mesh, result, other)
+                self.assertEqual(result, skirt)
+
     def test_shared_glb_material_does_not_choose_between_different_component_slots(self):
         b = {'game_rel':'Base', 'shared_slots':[{'slot_index':2}, {'slot_index':5}]}
         meshstudio._apply_component_material(b, [[None, None, 'Second']])

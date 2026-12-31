@@ -942,6 +942,23 @@ assert.equal(forceMaterial.depthWrite,true,'The figure must occlude overlapping 
 assert.equal(forceMaterial.toneMapped,false);
 assert.equal(forceMaterial.userData.skipGalleryContour,true);
 assert.equal(previewEffects({...forceFigure,mesh_game_rel:'Characters/1054/1054001/Meshes/SK_1054_1054001'}),null);
+const queenMesh=forceMesh.replaceAll('1054001','1054002');
+const queenRoot='VFX/Materials/Characters/1054/Materials/1054002/';
+const queenHair={
+ mesh_game_rel:queenMesh,game_rel:queenRoot+'MI_FireHair_86_003',
+ surface:{parent:'M_1054505_Fire_02',blend_mode:'BLEND_Masked'},
+ textures:{StarTex3:'unused',GalaxyColorTex:'unused',GalaxyTex1:'smoke'},
+ scalars:[{name:'StarTex3_Size',value:0}],
+ colors:[{name:'LinerColor01',rgba:[3,1.125,.125,0]}],
+};
+assert.deepEqual(previewEffects(queenHair).uniforms.atelierForceTint,[1,.375,.125/3],
+ 'Black Queen inherits a disabled star map. Use the authored fire gradient for her companion hair');
+assert.deepEqual(previewEffects({...queenHair,scalars:[{name:'StarTex3_Size',value:1}]}).uniforms.atelierForceTint,
+ [.45,.89,.81],'An active star layer keeps the cosmic crown');
+const queenBody={...forceFigure,mesh_game_rel:queenMesh,game_rel:queenRoot+'MI_Phoenix_Body_86_002',
+ colors:[{name:'LinerColor01',rgba:[.6,.6,.6,1]},{name:'BackRimColor',rgba:[2,0,.12,1]}]};
+assert.deepEqual(previewEffects(queenBody).uniforms.atelierForceTail,[1,0,.06]);
+assert.deepEqual(previewEffects({...queenBody,mesh_game_rel:forceMesh}).uniforms.atelierForceTail,[.6,.6,.6]);
 const forceFlame={
  mesh_game_rel:forceMesh,
  game_rel:'VFX/Materials/Characters/1054/Materials/MI_FireHair_1_001',

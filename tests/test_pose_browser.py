@@ -233,6 +233,22 @@ class PoseBrowserTests(unittest.TestCase):
             self.assertEqual([row['game_rel'] for row in A.idle_candidates(
                 base + 'Meshes/SK_1042_1042001')], [show, mech])
 
+    def test_matsuri_mech_faces_forward_with_its_own_idle_when_available(self):
+        base = 'Characters/1042/1042001/'
+        stock = base + 'Animations/HeroDetails/Lobby_Stand_Idle'
+        pilot = base + '1042_Girl/Animations/HeroDetails/Lobby_Stand_Idle'
+        matsuri = 'Characters/1042/1042003/'
+        hover = matsuri + 'Animations/HeroDetails/HoverIdle'
+        entries = [(clip + '.uasset', 'pak', 'Marvel/Content/Marvel/') for clip in (stock, pilot, hover)]
+        for suffix in ('', '_Lobby'):
+            mesh = matsuri + 'Meshes/SK_1042_1042003' + suffix
+            girl = matsuri + '1042_Girl/Meshes/SK_1042_Girl_1042003' + suffix
+            with patch('atelier.index.prefix_entries', return_value=entries):
+                self.assertEqual([row['game_rel'] for row in A.idle_candidates(mesh)], [hover, stock])
+                self.assertEqual([row['game_rel'] for row in A.idle_candidates(girl)], [pilot])
+            with patch('atelier.index.prefix_entries', return_value=entries[:-1]):
+                self.assertEqual(A.idle_candidates(mesh)[0]['game_rel'], stock)
+
     def test_phoenix_force_uses_its_dedicated_idle_group(self):
         base = 'Characters/1054/1054001/'
         shape = 'Weapons/PhoenixVFX/'

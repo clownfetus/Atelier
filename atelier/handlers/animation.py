@@ -159,9 +159,9 @@ def _discover_animations(mesh_rel: str, *, include_all: bool = False, limit: int
         # The standing pose keeps Blade's attached sword clear of his head.
         preferred_idle = 'characters/1044/1044001/animations/herodetails/lobby_stand_idle'
     if hero == '1042' and not nested_rig and re.fullmatch(r'SK_1042_1042\d{3}(?:_Lobby)?', mesh_path, re.I):
-        # Badlands has its own rig and Hero Details idle. The other gameplay
-        # mechs can share the stock grounded stance.
-        preferred_idle = ('characters/1042/1042305/animations/herodetails/hoveridle' if skin == '1042305'
+        # Badlands has a dedicated rig. The stock Lobby stance turns Matsuri
+        # away from the front camera in both forms.
+        preferred_idle = (f'characters/1042/{skin}/animations/herodetails/hoveridle' if skin in ('1042003', '1042305')
                           else 'characters/1042/1042001/animations/idle_c')
     if hero == '1060' and rig == '10601':
         preferred_idle = 'characters/1060/1060001/animations/10601/idle_fox'
