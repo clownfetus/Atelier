@@ -64,8 +64,29 @@ let materialLoad = null;
 const textureBacklightBatches = new Set();
 let textureScan = null;
 let modelArrival = null;
+let variantCarry = null;
+function clearVariantCarry() {
+  variantCarry = null;
+  $('viewport-canvas')?.classList.remove('is-variant-carried');
+}
+function triggerVariantCarry() {
+  if (!canRender() || !window.AtelierMotion?.isExpressive?.()) return;
+  const canvas = $('viewport-canvas');
+  canvas.classList.add('is-variant-carried');
+  // Chromium can still be preparing the first frame when a wall-clock timer expires.
+  const carry = canvas.getAnimations?.().find(a => a.animationName === 'lp-variant-carry');
+  if (!carry) return clearVariantCarry();
+  variantCarry = carry;
+  const settle = () => { if (variantCarry === carry) clearVariantCarry(); };
+  carry.finished.then(settle, settle);
+}
 function resetModelArrival() {
   modelArrival = null;
+  if (variantCarry) {
+    clearVariantCarry();
+    // Apply the removal before another form can start in the same frame.
+    $('viewport-canvas').getAnimations();
+  }
   if (modelRoot && (modelRoot.scale.x !== 1 || modelRoot.scale.y !== 1 || modelRoot.scale.z !== 1)) {
     modelRoot.scale.set(1, 1, 1);
   }
@@ -106,7 +127,7 @@ function withUnscaledModel(measure) {
   finally { modelRoot.scale.set(sx, sy, sz); }
 }
 function cutModelArrivalIfDisallowed() {
-  if (!modelArrival || window.AtelierMotion?.isExpressive?.()) return;
+  if ((!modelArrival && !variantCarry) || window.AtelierMotion?.isExpressive?.()) return;
   resetModelArrival();
   invalidateFrame();
 }
@@ -899,7 +920,6 @@ function setViewportLoaderState(state) {
 
 function clearModel() {
   resetModelArrival();
-  $('viewport-canvas')?.classList.remove('is-variant-carried');
   surfaceIsolation.clear();
   artwork.unmount();
   areaProof?.unmount();
@@ -3360,9 +3380,7 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
     // Only the newly decoded form moves once its surface is ready, not the selector or source card.
     if (intent?.variantCarry && matReady) {
       matReady.finally(() => {
-        if (gen === generation && current() && body.root.visible) {
-          window.AtelierAIMotion?.pulseClass($('viewport-canvas'), 'is-variant-carried', 240);
-        }
+        if (gen === generation && current() && body.root.visible) triggerVariantCarry();
       });
     }
     rememberWorkspace();

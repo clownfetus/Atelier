@@ -1321,6 +1321,7 @@ def run_library_roundtrip_checks(tab, report, checks, texture, binding, reply_ma
     tab.get_by_role('button', name='Load lobby forms', exact=True).click()
     tab.locator('#viewport-lobby-form').select_option('2')
     tab.wait_for_function("__assembly.state().form === '2' && document.getElementById('viewport-canvas').getAttribute('aria-busy') === 'false'")
+    assert not tab.locator('#viewport-canvas.is-variant-carried').count()
     point = model_point()
     tab.mouse.click(point['x'], point['y'])
     expect(tab.locator('#assembly-material-context')).to_contain_text('Reference unverified')
@@ -1329,15 +1330,25 @@ def run_library_roundtrip_checks(tab, report, checks, texture, binding, reply_ma
     tab.emulate_media(reduced_motion='no-preference')
     tab.locator('#settings-motion').select_option('full', force=True)
     tab.evaluate('''() => {
-      window.__variantCarryForms = [];
-      document.querySelector('#viewport-canvas').addEventListener('animationstart', event => {
-        if (event.animationName === 'lp-variant-carry')
-          __variantCarryForms.push([__assembly.state().form, event.target.getAttribute('aria-busy')]);
-      });
+      // Simulate a slow first frame beyond the old 240 ms cleanup timer.
+      const canvas = document.querySelector('#viewport-canvas');
+      canvas.style.animationDelay = '320ms';
+      window.__variantCarryEvents = [];
+      for (const type of ['animationstart', 'animationend', 'animationcancel']) {
+        canvas.addEventListener(type, event => {
+          if (event.animationName === 'lp-variant-carry')
+            __variantCarryEvents.push([type, __assembly.state().form, canvas.getAttribute('aria-busy')]);
+        });
+      }
     }''')
     tab.locator('#viewport-lobby-form').select_option('1')
     tab.wait_for_function("__assembly.state().form === '1' && document.getElementById('viewport-canvas').getAttribute('aria-busy') === 'false'")
-    tab.wait_for_function("__variantCarryForms.some(([form,busy]) => form === '1' && busy === 'false')")
+    tab.wait_for_function("__variantCarryEvents.some(([type]) => type !== 'animationstart')")
+    carry_events = tab.evaluate('__variantCarryEvents')
+    assert carry_events == [['animationstart', '1', 'false'], ['animationend', '1', 'false']], carry_events
+    expect(tab.locator('#viewport-canvas.is-variant-carried')).to_have_count(0)
+    tab.locator('#viewport-canvas').evaluate("canvas => canvas.style.removeProperty('animation-delay')")
+    checks.append('The ready Lobby form animates once even with a delayed start and stays still with reduced motion')
     tab.emulate_media(reduced_motion='reduce')
     pick_visual_diffuse()
     expected_lobby = tab.evaluate('__assembly.state()')
