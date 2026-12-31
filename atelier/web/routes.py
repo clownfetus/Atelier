@@ -86,7 +86,7 @@ import atelier.web.browse as _browse_mod
 _GLOBAL_API_ROUTES = frozenset({
     "/api/projects", "/api/project/export", "/api/project/thumb",
     "/api/changelog", "/api/changelog/acknowledge",
-    "/api/app_info", "/api/client_error", "/api/setup_status", "/api/agent_setup_info", "/api/prereqs", "/api/startup_progress",
+    "/api/app_info", "/api/client_error", "/api/report/preview", "/api/setup_status", "/api/agent_setup_info", "/api/prereqs", "/api/startup_progress",
     "/api/update_ready", "/api/update_check", "/api/update_download", "/api/update_apply",
     "/api/tools_status", "/api/tools_update", "/api/tools_rollback", "/api/tools_repair",
     "/api/usmap_check", "/api/usmap_download", "/api/blender_status", "/api/skin_swapper/status",
@@ -94,7 +94,7 @@ _GLOBAL_API_ROUTES = frozenset({
     "/api/open_discord_key", "/api/open_projects_folder", "/api/open_export_folder",
 })
 _GLOBAL_API_PREFIXES = (
-    "/api/validate_", "/api/catalogue/", "/api/mod_repair/",
+    "/api/validate_", "/api/catalogue/", "/api/mod_repair/", "/api/report/bundle/",
 )
 _READONLY_POST_ROUTES = frozenset({
     "/api/thumb_status", "/api/prefetch_thumbs", "/api/skin_materials", "/api/material_pair",
@@ -1719,6 +1719,70 @@ def api_project_export():
         return json.dumps({"error": str(e)})
     return static_file(os.path.basename(zip_path), root=os.path.dirname(zip_path),
                        mimetype="application/zip", download=os.path.basename(zip_path))
+
+_REPORT_BUNDLES = os.path.join(_CACHE, "report_bundles")
+
+
+def _report_project_archive(name):
+    try:
+        return _build_project_zip([name])
+    except ValueError:
+        raise ValueError(f"The project {name} wasn't found.") from None
+
+
+@app.post("/api/report/preview")
+def api_report_preview():
+    """Build a problem report or idea on this PC and list exactly what would be sent."""
+    from atelier import diagnostics, reports
+    from atelier.handlers.meshedit import find_blender
+    try:
+        report = reports.clean_request(request.json)
+        system = reports.cached_system_details(VERSION_FILE, _c.DATA_ROOT, _c._game_build, find_blender)
+        redactor = reports.Redactor(data_root=_c.DATA_ROOT, secrets_=[_c.get_aes_key()])
+        manifest = reports.build_bundle(
+            _REPORT_BUNDLES, report, system=system, redactor=redactor,
+            logs_dir=os.path.join(_c.DATA_ROOT, "_logs"), project_archive=_report_project_archive,
+            facts={"username": reports.username_facts()})
+    except ValueError as e:
+        response.status = 400
+        return {"ok": False, "error": str(e)}
+    except OSError as e:
+        response.status = 500
+        return {"ok": False, "error": f"The report couldn't be prepared: {e.strerror or e}"}
+    return {"ok": True, **manifest}
+
+
+@app.get("/api/report/bundle/<bundle_id>/file")
+def api_report_bundle_file(bundle_id):
+    """One file of a prepared report, as it will be sent. Project archives are listed, not sent back."""
+    from atelier import reports
+    try:
+        path, entry = reports.bundle_path(_REPORT_BUNDLES, bundle_id, request.query.getunicode("path", ""))
+        response.set_header("Cache-Control", "no-store")
+        if entry["type"] == "zip":
+            return {"ok": True, "path": entry["path"], "entries": reports.archive_listing(path)}
+        response.content_type = "text/plain; charset=utf-8"
+        with open(path, encoding="utf-8") as source:
+            return source.read()
+    except (ValueError, OSError) as e:
+        response.status = 404
+        response.content_type = "application/json"
+        return json.dumps({"ok": False, "error": str(e)})
+
+
+@app.get("/api/report/bundle/<bundle_id>/download")
+def api_report_bundle_download(bundle_id):
+    """The prepared report as one ZIP, for sending by hand when the report service can't be reached."""
+    from atelier import reports
+    try:
+        path, _manifest = reports.bundle_path(_REPORT_BUNDLES, bundle_id)
+    except ValueError as e:
+        response.status = 404
+        response.content_type = "application/json"
+        return json.dumps({"ok": False, "error": str(e)})
+    return static_file("report.zip", root=os.path.dirname(path), mimetype="application/zip",
+                       download="atelier-report.zip")
+
 
 @app.get("/api/project/thumb")
 def api_project_thumb():
