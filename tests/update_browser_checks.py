@@ -2,6 +2,15 @@
 from lifecycle_browser_checks import review_update
 
 
+def expect_startup_update(tab, *, ready=False):
+    tab.wait_for_selector('#grid-area .folder-card, #grid-area .card')
+    tab.wait_for_selector('#update-overlay.active', timeout=5000)
+    assert tab.locator('#menu-btn').get_attribute('data-update') == '9.9.9'
+    assert tab.locator('#update-tag').text_content() == '9.9.9'
+    later = '#update-restart-later' if ready else '#update-later'
+    assert tab.locator(later).evaluate('el => document.activeElement === el')
+
+
 def run_manual_update_checks(context, url, checks):
     tab = context.new_page()
     held, downloads = [], []
@@ -18,11 +27,14 @@ def run_manual_update_checks(context, url, checks):
     tab.route('**/api/update_download', lambda route: (downloads.append(True), route.fulfill(json={'ok': True})))
     try:
         tab.goto(url)
-        review_update(tab)
+        expect_startup_update(tab)
         tab.locator('#update-later').click()
         tab.wait_for_selector('#update-overlay', state='hidden')
-        tab.reload()
         review_update(tab)
+        tab.keyboard.press('Escape')
+        tab.wait_for_selector('#update-overlay', state='hidden')
+        tab.reload()
+        expect_startup_update(tab)
         assert tab.locator('#update-tag').inner_text() == '9.9.9'
         tab.locator('#update-later').click()
         tab.wait_for_selector('#update-overlay', state='hidden')
@@ -39,7 +51,7 @@ def run_manual_update_checks(context, url, checks):
         assert not downloads
         tab.locator('#update-later').click()
         assert tab.locator('#menu-btn').evaluate('el => document.activeElement === el')
-        checks.append('Later and reload retain a quiet menu offer; a manual check runs once without downloading')
+        checks.append('Later keeps the offer in Menu and the next launch offers it again without downloading')
 
         tab.unroute('**/api/update_check')
         tab.route('**/api/update_check', serve)
@@ -69,7 +81,7 @@ def run_update_browser_checks(context, url, report, checks):
     tab.route('**/api/update_apply', lambda route: (restarts.append(True), route.fulfill(json={'ok': False, 'error': 'The update could not restart. Try again.'})))
     try:
         tab.goto(url)
-        review_update(tab)
+        expect_startup_update(tab)
         tab.locator('#update-now').click()
         tab.wait_for_selector('#update-ready', state='visible')
         assert downloads == [True] and not restarts, 'Downloading must not restart the application.'
@@ -89,14 +101,23 @@ def run_update_browser_checks(context, url, report, checks):
         tab.close()
 
     saved = context.new_page()
+    # WebView2 can finish startup while its host window is still hidden.
+    saved.add_init_script("Object.defineProperty(document, 'hidden', {configurable:true, value:true})")
     saved.route('**/api/update_check', lambda route: route.fulfill(json={'available': True, 'tag': '9.9.9', 'ready': True}))
     saved.route('**/api/update_download', lambda route: (_ for _ in ()).throw(AssertionError('A ready update must not download again.')))
     try:
-        saved.goto(url)
-        review_update(saved)
+        with saved.expect_request('**/api/update_ready'):
+            saved.goto(url)
+        saved.wait_for_selector('#menu-btn[data-update]', state='attached')
+        assert not saved.locator('#update-overlay.active').count()
+        saved.evaluate("""() => {
+            delete document.hidden;
+            document.dispatchEvent(new Event('visibilitychange'));
+        }""")
+        expect_startup_update(saved, ready=True)
         saved.wait_for_selector('#update-ready', state='visible')
         saved.locator('#update-restart-later').click()
-        checks.append('A previously verified download is offered for restart without downloading again')
+        checks.append('A hidden launch offers the verified download when shown without downloading again')
     finally:
         saved.close()
 
@@ -105,7 +126,7 @@ def run_update_browser_checks(context, url, report, checks):
     failed.route('**/api/update_download', lambda route: route.fulfill(json={'ok': False, 'error': 'Could not verify this download.'}))
     try:
         failed.goto(url)
-        review_update(failed)
+        expect_startup_update(failed)
         failed.locator('#update-now').click()
         failed.wait_for_selector('#update-error', state='visible')
         assert failed.locator('#update-error-message').inner_text() == 'Could not verify this download.'
@@ -130,7 +151,7 @@ def run_update_browser_checks(context, url, report, checks):
     slow.route('**/api/update_progress', lambda route: progress_requests.append(route))
     try:
         slow.goto(url)
-        review_update(slow)
+        expect_startup_update(slow)
         slow.clock.install()
         with slow.expect_response('**/api/update_status'):
             slow.locator('#update-now').click()

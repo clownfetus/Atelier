@@ -1,4 +1,4 @@
-"""On-demand upgrade notes checks using bundled notes and real config persistence."""
+"""Automatic and on-demand upgrade notes with real config persistence."""
 from pathlib import Path
 from playwright.sync_api import expect
 from atelier import config as C
@@ -14,6 +14,11 @@ def run_changelog_checks(context, url, report, checks):
 
     def upgraded(previous='0.4.0'):
         C._save_config(paks='fixture/Paks', changelog_version=previous)
+
+    def expect_upgrade_notes():
+        tab.wait_for_selector('#changelog-overlay.active', timeout=5000)
+        expect(tab.locator('#changelog-done')).to_be_focused()
+        assert not tab.locator('#update-overlay.active').count()
 
     def dismiss(action):
         with tab.expect_response('**/api/changelog/acknowledge') as response:
@@ -32,7 +37,7 @@ def run_changelog_checks(context, url, report, checks):
         with tab.expect_response('**/api/changelog') as loaded:
             held[0].continue_()
         installed = loaded.value.json()['releases'][0]
-        review_notes(tab)
+        expect_upgrade_notes()
         tab.unroute('**/api/changelog')
         assert tab.locator('#changelog-version').inner_text() == 'Atelier ' + current
         body = tab.locator('#changelog-body')
@@ -152,8 +157,9 @@ def run_changelog_checks(context, url, report, checks):
         offers = []
         tab.route('**/api/update_check', lambda route: offers.append(route))
         tab.reload()
-        review_notes(tab)
+        expect_upgrade_notes()
         offers[0].fulfill(json={'available': True, 'tag': '9.9.9', 'manual': True})
+        tab.wait_for_selector('#menu-btn[data-update]', state='attached')
         assert tab.locator('#update-overlay.active').count() == 0
         dismiss(lambda: tab.locator('#changelog-close').click())
         review_update(tab)
@@ -165,14 +171,13 @@ def run_changelog_checks(context, url, report, checks):
         tab.route('**/api/update_check', lambda route: route.fulfill(json={
             'available': True, 'tag': '9.9.9', 'manual': True}))
         tab.reload()
-        review_update(tab)
-        tab.wait_for_selector('#grid-area .folder-card, #grid-area .card')
-        assert tab.locator('#changelog-overlay.active').count() == 0
-        tab.locator('#update-later').click()
-        review_notes(tab)
+        expect_upgrade_notes()
+        tab.wait_for_selector('#menu-btn[data-update]', state='attached')
         dismiss(lambda: tab.locator('#changelog-overlay').click(position={'x': 2, 'y': 2}))
+        review_update(tab)
+        tab.locator('#update-later').click()
         tab.unroute('**/api/update_check')
-        checks.append('Release notes stay available alongside an update and backdrop dismissal acknowledges the installed version')
+        checks.append('Installed release notes take priority over a new update and dismiss without stacking dialogs')
 
         upgraded('0.4.1')
         tab.route('**/api/setup_status', lambda route: route.fulfill(json={'configured': False}))
@@ -190,13 +195,28 @@ def run_changelog_checks(context, url, report, checks):
         checks.append('A failed local notes request leaves the library usable without an unhandled error')
         tab.unroute('**/api/changelog')
 
+        pending = []
+        tab.route('**/api/changelog', lambda route: pending.append(route))
+        tab.reload()
+        tab.wait_for_selector('#grid-area .folder-card, #grid-area .card')
+        search = tab.locator('#search-input')
+        search.press_sequentially('UI')
+        pending.pop().continue_()
+        tab.wait_for_selector('#menu-btn[data-notes]', state='attached')
+        expect(search).to_be_focused()
+        expect(search).to_have_value('UI')
+        tab.unroute('**/api/changelog')
+        review_notes(tab)
+        dismiss(lambda: tab.keyboard.press('Escape'))
+        checks.append('Late notes leave the current search intact and remain available from Menu')
+
         def fixture_notes(block):
             upgraded()
             tab.route('**/api/changelog', lambda route: route.fulfill(json={
                 'available': True, 'version': current,
                 'releases': [{'version': current, 'blocks': [block]}]}))
             tab.reload()
-            review_notes(tab)
+            expect_upgrade_notes()
             tab.unroute('**/api/changelog')
 
         fixture_notes({'type': 'list', 'items': [

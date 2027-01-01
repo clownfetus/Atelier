@@ -513,10 +513,10 @@ ConvertTo-Json -InputObject $items -Compress
             has_changelog = (upgraded_runtime / 'gui/changelog.js').is_file()
             if has_changelog:
                 expected_version = (upgraded_runtime / 'version').read_text().strip()
-                # Historical releases opened the notes on their own. Verify the
-                # actual upgrade UI on both sides of the quiet-notice transition.
+                # Some historical releases only marked Menu. New builds may
+                # show that marker and the automatic dialog together.
                 page.wait_for_selector('#changelog-overlay.active, #menu-btn[data-notes]')
-                if page.locator('#menu-btn[data-notes]').count():
+                if not page.locator('#changelog-overlay.active').count():
                     from lifecycle_browser_checks import review_notes
                     review_notes(page)
                 page.wait_for_selector('#changelog-overlay.active')

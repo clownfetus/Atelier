@@ -1,4 +1,4 @@
-// Bundled release notes: a quiet Menu notice, independent of the release check.
+// Bundled release notes for the first launch after upgrading and for Menu.
 (() => {
   'use strict';
   const overlay = document.getElementById('changelog-overlay');

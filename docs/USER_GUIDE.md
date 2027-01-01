@@ -360,11 +360,16 @@ comma-separated mask per LOD for a single mesh. Bit zero corresponds to material
 
 ## Updates
 
-Atelier checks for an update on launch without interrupting your work. A dot on
-**Menu** means there’s an update or unread release notes. Choose **Review update**
-to see the available version or **What’s new** to read the installed version’s notes
-offline. **Later** keeps the offer in Menu. A download never restarts Atelier on its
-own. Save your edits before choosing **Restart and Update**.
+Atelier checks for updates on launch. If a newer version is available,
+**Update available** opens in the Library. Choose **Later** to keep the offer
+in **Menu → Review update** until the next launch. Downloading an update
+leaves Atelier open. Save your edits before choosing **Restart and Update**.
+
+After an upgrade, **What’s new** opens once with the installed version’s
+release notes. You can read them offline again from **Menu → What’s new**.
+If another update is already available, the notes open first and the update
+stays in Menu. If you’ve started working, a dot on **Menu** lets you know
+there’s an update or unread notes without interrupting you.
 
 **Menu → Check for Atelier updates** asks for the latest version again.
 For modding tools, use **Menu → Settings → Export & tools → Tools → Check for tool updates**.

@@ -5285,8 +5285,7 @@ function _showUpdatePanel(id) {
   });
 }
 
-// Background discoveries never take focus, open a modal or insert a moving
-// target into the toolbar. Recalculate both notices without replacing Menu.
+// Keep both notices reachable after dismissal or an interrupted launch.
 let _availableAppUpdate = null;
 function updateMenuNotice() {
   const menu = document.getElementById('menu-btn');
@@ -5337,7 +5336,7 @@ async function checkUpdate(pending, userRequested = false) {
   }
   _availableAppUpdate = info.available ? info : null;
   updateMenuNotice();
-  if (!userRequested) return false;
+  if (!userRequested) return _availableAppUpdate;
   if (!info.available) {
     toast("Atelier is up to date.", "success");
     return false;
@@ -6314,27 +6313,56 @@ document.getElementById("reset-ok").addEventListener("click", async () => {
 });
 
 // ── initial load ──────────────────────────────────────────────────────────────
+function prepareStartupNews(notes, update) {
+  // A slow check must not take focus once work has started, even if the
+  // user is typing into the search box that already had focus on launch.
+  const opener = document.activeElement;
+  const interaction = new AbortController();
+  const stop = () => interaction.abort();
+  for (const event of ['pointerdown', 'keydown', 'input', 'wheel']) {
+    document.addEventListener(event, stop, {capture: true, passive: true, signal: interaction.signal});
+  }
+  const idle = () => !interaction.signal.aborted && document.activeElement === opener && !document.hidden &&
+    !document.querySelector('#ctx-menu.active, .overlay.active:not(.mounted), dialog[open]');
+  return async function offer() {
+    // WebView2 can finish loading before its host window is shown.
+    if (document.hidden) {
+      document.addEventListener('visibilitychange', offer, {once: true, signal: interaction.signal});
+      return;
+    }
+    try {
+      await notes;
+      if (!idle()) return;
+      // Prefer offline notes. Keep a simultaneous update in Menu so
+      // dismissing the notes never opens another dialog.
+      if (window.AtelierChangelog?.unread()) return window.AtelierChangelog.show();
+      const offer = await update;
+      if (offer && offer === _availableAppUpdate && idle()) return openAppUpdate(offer);
+    } finally {
+      stop();
+    }
+  };
+}
+
 async function init() {
   window.AtelierPolish?.startup();
   console.log("[init] starting");
   renderBreadcrumbs();
-  window.AtelierChangelog?.start();
+  const notes = window.AtelierChangelog?.start();
   void window.AtelierModRepair?.checkInstalled();
-  // The release check runs alongside startup instead of before it, so a slow or offline GitHub
-  // never delays setup or the library. Only a deliberate choice in Menu opens the offer.
-  const update = requestAppUpdate();
+  // Neither release check blocks setup, project selection or the library.
+  const update = checkUpdate(requestAppUpdate());
   if (await checkSetup()) {
     window.AtelierPolish?.startupDone(); console.log("[init] halted for setup");
-    checkUpdate(update);
     acknowledgeUpdateStartup();
     return;
   }
+  let offerNews;
   await checkProject(() => {
     _finishLaunchCheck();
-    checkUpdate(update);
     if (document.getElementById("project-overlay").classList.contains("active")) {
       acknowledgeUpdateStartup();
-    }
+    } else offerNews = prepareStartupNews(notes, update);
   });
   // Discovery can include a slow optional install scan. Its results never
   // gate browsing or access to existing projects.
@@ -6344,6 +6372,7 @@ async function init() {
   checkUsmapUpdate();
   window.AtelierPatchRadar?.checkQuiet();
   window.AtelierChangelog?.ready();
+  void offerNews?.();
   acknowledgeUpdateStartup();
 }
 

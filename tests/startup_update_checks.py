@@ -29,7 +29,7 @@ def run_startup_update_checks(context, url, report, checks):
         tab.locator('#update-later').click()
         tab.wait_for_function("!document.getElementById('update-overlay').classList.contains('active')")
         assert not errors, errors
-        checks.append('Startup shows the library while the release check is pending; a quiet menu offer preserves focus until opened')
+        checks.append('A slow update check leaves the Library usable and preserves focus after the user moves to Menu')
     finally:
         tab.close()
 

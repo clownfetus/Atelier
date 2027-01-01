@@ -17,12 +17,15 @@ Desktop upgrades retain the existing WebView profile. The launcher uses a URL
 derived from the bundled HTML, and both HTML and frontend assets disable HTTP
 storage, so an old cached page cannot mix with the new scripts and styles.
 `tests/test_frontend_cache.py` checks the HTML, conditional responses and CSS.
-After an upgrade, Menu marks “What’s new” without opening it. The dialog
-reads the bundled `CHANGELOG.md` offline and
+On an idle launch with an active project, the Library opens “What’s new”
+after an upgrade or offers a newer release when available. Check both in
+parallel with startup. Local notes take priority over a simultaneous update.
+Setup, project selection and user input leave notices in Menu.
+The notes dialog reads the bundled `CHANGELOG.md` offline and
 records `changelog_version` in app settings when dismissed. Fresh setup establishes
 the initial version without an unread notice. Keep the numbered release section in the
 changelog in sync with `version`; `Unreleased` entries never appear in the popup.
-Run `tests/browser_smoke.py --changelog-only --report-dir <folder>` and
+Run `tests/browser_smoke.py --updates-only --report-dir <folder>` and
 `tests/run_checks.py --suite test_changelog.py` for the upgrade and dismissal checks.
 The frozen smoke checks the first native navigation before reloading, and accepts
 `--profile-source <old-_webview-directory>` to test an existing profile. Add
