@@ -514,6 +514,23 @@
       this.box = this.frameFor(this.frameName);
       this.place(clone(this.heldPose(state)));
     }
+    // Hand over a live visual pose (e.g. from the export relay layer) so the next
+    // state animates seamlessly from where the pieces are on screen right now.
+    seedPose(pose) {
+      if (!pose || !pose.blue || !pose.teal || !pose.disc) return;
+      this.unbend();
+      this.clearSparks();
+      this.chromaTask = null;
+      this.load = null;
+      this.nudging = null;
+      this.moving = null;
+      this.opacity = 1;
+      this.fx = emptyFx();
+      this.cols = {...CAT};
+      this.cur = clone(pose);
+      this.fresh = false;
+      this.dirty = true;
+    }
     async run(state, asset = null, how = null) {
       const tk = ++this.token;
       const wasMode = this.modeNow;
@@ -887,11 +904,24 @@
       this.frameTo('warning');
       if (!this.isCat()) this.colourTo(CAT, 180);
       const from = clone(this.cur);
-      if (!await this.animate(380, E.out, e => {
-        const q = lerpPoseFull(from, W, e), s = Math.sin(Math.PI * e);
-        q.blue.y -= 60 * s; q.teal.y -= 35 * s; q.disc.y += 12 * s;
-        this.cur = q;
+      // Staggered bottom-up stack: disc anchors the dot, mesh lands as stem, tile arcs onto top.
+      if (!await this.animate(440, E.linear, (_e, p) => {
+        const pd = E.out(clamp01(p / 0.56));
+        const pt = E.out(clamp01((p - 0.10) / 0.68));
+        const pb = E.out(clamp01((p - 0.20) / 0.80));
+        const disc = lerpPieceFull(from.disc, W.disc, pd);
+        const teal = lerpPieceFull(from.teal, W.teal, pt);
+        const blue = lerpPieceFull(from.blue, W.blue, pb);
+        disc.y += 12 * Math.sin(Math.PI * pd);
+        teal.y -= 38 * Math.sin(Math.PI * pt);
+        blue.y -= 64 * Math.sin(Math.PI * pb);
+        // Subtle landing compress on the disc as it anchors the bottom dot.
+        const sq = p > 0.50 && p < 0.78 ? Math.sin(Math.PI * ((p - 0.50) / 0.28)) : 0;
+        this.fx.dsx = 1 + 0.10 * sq;
+        this.fx.dsy = 1 - 0.10 * sq;
+        this.cur = {blue, teal, disc};
       }, alive)) return;
+      this.fx.dsx = 1; this.fx.dsy = 1;
       this.place(cleanPose(W));
       this.formed = true;
       this.colourTo(all(this.view.status().warning), 200);
@@ -935,15 +965,18 @@
       this.place(cleanPose(X));
       this.formed = true;
       const colour = this.colourTo(all(this.view.status().error), 200);
-      // Phase 3: crisp horizontal +-9u mechanical rattle over 320 ms (2.25 cycles avoids 25 FPS aliasing).
+      // Phase 3: crisp horizontal +-9u mechanical rattle + brief disc pin squash over 320 ms (2.25 cycles avoids 25 FPS aliasing).
       const rattle = this.animate(320, E.linear, (_e, p) => {
         const dx = 9 * Math.exp(-3.5 * p) * Math.sin(2 * Math.PI * 2.25 * p);
         const q = cleanPose(X);
         q.blue.x += dx; q.teal.x += dx; q.disc.x += dx * 0.65;
+        const pin = Math.exp(-6 * p);
+        this.fx.dsx = 1 - 0.12 * pin;
+        this.fx.dsy = 1 + 0.12 * pin;
         this.cur = q;
       }, () => tk === this.token);
       await Promise.all([rattle, colour, this.frameTo('error-formed')]);
-      if (tk === this.token) this.place(cleanPose(X));
+      if (tk === this.token) { this.fx.dsx = 1; this.fx.dsy = 1; this.place(cleanPose(X)); }
     }
     async fullInfo(tk, fresh) {
       const framed = this.frameTo('info', fresh);

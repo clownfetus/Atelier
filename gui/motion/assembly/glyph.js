@@ -500,6 +500,7 @@
     };
     sync();
     const engine = new assembly.Engine(createView(host), tier, height, opts.reducedMotion === 'reduce', width);
+    if (opts.fromPose) engine.seedPose(opts.fromPose);
     if (opts.onEntrance) { engine.onEntrance = opts.onEntrance; engine.run('entrance'); }
     else engine.run(state, asset, opts.still && state !== 'busy' ? 'place' : null);
     engine.flush();
@@ -512,11 +513,14 @@
       set(next, nextOptions) {
         if (destroyed || !STATES.has(next)) return handle;
         const nextAsset = assetFor(next, nextOptions && nextOptions.asset);
-        if (next === state && nextAsset === asset) return handle;
+        const fromPose = nextOptions && nextOptions.fromPose;
+        if (next === state && nextAsset === asset && !fromPose) return handle;
         state = next;
         asset = nextAsset;
         sync();
+        if (fromPose) engine.seedPose(fromPose);
         engine.run(state, asset);
+        if (fromPose) engine.flush();
         return handle;
       },
       replay() {

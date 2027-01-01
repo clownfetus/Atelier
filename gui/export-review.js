@@ -19,9 +19,15 @@
   function settleNorthStar() { endNorthStar?.(); endNorthStar = null; endLinkedTrace?.(); endLinkedTrace = null; }
   const playingNorthStar = () => stageHost?.dataset.northStar === 'playing';
   const relayParts = new Set(['texture', 'mesh', 'material']);
+  const relayKindOrder = ['texture', 'mesh', 'material'];
+  const relayDuoOrder = ['texture', 'material', 'mesh'];
+  const relayGlyphId = {texture: 'blue', mesh: 'teal', material: 'disc'};
+  const relayPivots = {texture: [96, 130], mesh: [300, 130], material: [202, 146]};
+  const RELAY_CENTER_X = 197.615, RELAY_CENTER_Y = 130;
+  const RELAY_TO_GLYPH = (0.78 * 400) / 310;
   const svgNS = 'http://www.w3.org/2000/svg';
   const relayPolicy = matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)');
-  let relayLayer, relayFlight, relayFit, relayFinal, relayPending, relaySeat;
+  let relayLayer, relayFlight, relayFit, relayFinal, relayPending, relaySeat, relayChoreo;
   const protectedFinal = () => playingNorthStar() || !!relayFinal;
   function canRelay() {
     return !relayPolicy.matches && !document.hidden && window.AtelierNorthStar?.mode() === 'full'
@@ -29,10 +35,13 @@
   }
   function clearRelay() {
     relayFinal = relayPending = null;
+    relayChoreo?.stop(); relayChoreo = null;
     relaySeat?.cancel(); relaySeat = null;
     relayFit?.cancel(); relayFlight?.stop();
     relayLayer?.remove(); relayLayer = null;
     stageHost?.removeAttribute('data-relaying');
+    stageHost?.removeAttribute('data-relay-complexity');
+    stageHost?.removeAttribute('data-relay-count');
   }
   function relaySvg() {
     const svg = document.createElementNS(svgNS, 'svg');
@@ -54,6 +63,384 @@
     stageHost.append(svg);
     return svg;
   }
+  function createRelayChoreography() {
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const easeOut = t => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
+    const docked = new Set();
+    let addedCount = 0, displayExtra = 0;
+    let raf = 0, lastNow = 0, elapsedMs = 0, triadStartSec = 0;
+    let blendStart = 0, blendDur = 420, blendFrom = null;
+    const feedKick = {texture: 0, mesh: 0, material: 0};
+    const live = {};
+    const renderedMorph = {texture: '', mesh: ''};
+    const defaultPose = kind => {
+      const base = window.AtelierNorthStar?.stageFitPose?.(kind) || {x: 0, y: 0, rot: 0};
+      return {x: base.x, y: base.y, rot: base.rot, sx: 1, sy: 1, bendAng: 0, morph: null, morphAmt: 0};
+    };
+    for (const kind of relayKindOrder) live[kind] = defaultPose(kind);
+
+    function discDuoPos(side, th, richness) {
+      return [
+        side * (104 + 22 * Math.cos(th) - 14 * Math.sin(2 * th)),
+        (36 + 12 * richness) * Math.sin(th) + (14 + 8 * richness) * Math.sin(2 * th),
+      ];
+    }
+    function discTriadPos(th, richness) {
+      const breath = 1.02 + 0.06 * Math.sin(2 * th) + 0.03 * richness * Math.cos(3 * th);
+      const petal = 1 + (0.14 + 0.08 * richness) * Math.sin(3 * th);
+      const rx = 128 * breath * petal, ry = 86 * breath * petal;
+      const a = th + Math.PI / 3 + (0.14 + 0.05 * richness) * Math.sin(2 * th);
+      return [Math.cos(a) * rx, Math.sin(a) * ry];
+    }
+
+    function targetPose(kind, tSec, activeKinds, extra) {
+      const [px, py] = relayPivots[kind];
+      const cx = RELAY_CENTER_X - px, cy = RELAY_CENTER_Y - py;
+      const k = activeKinds.length;
+      const richness = 1 - Math.exp(-0.42 * Math.max(0, extra));
+      const tempo = 1 + 0.16 * richness;
+      const kick = feedKick[kind] || 0;
+      const kickScale = 1 + 0.12 * kick;
+
+      if (k <= 1) {
+        const w = (2 * Math.PI / 2.2) * tempo, th = w * tSec;
+        if (kind === 'texture') {
+          const dx = 6 * richness * Math.sin(th * 0.5);
+          const dy = -11 * Math.sin(th) - 3 * richness * Math.sin(2 * th);
+          const rot = 3.5 * Math.sin(th + 0.6) + 2.8 * richness * Math.sin(2 * th) - 7 * kick;
+          const breath = 1 + (0.028 + 0.02 * richness) * Math.cos(th);
+          const s = 0.86 * kickScale;
+          const morphAmt = richness > 0.45 ? 0.24 * richness * Math.pow(Math.sin(th * 0.5), 2) : 0;
+          return {x: cx + dx, y: cy + dy, rot, sx: s * breath, sy: s / breath, bendAng: 0,
+            morph: morphAmt > 0.002 ? 'squircle' : null, morphAmt};
+        }
+        if (kind === 'mesh') {
+          const dx = (10 + 6 * richness) * Math.sin(th);
+          const dy = -(7 + 4 * richness) * Math.abs(Math.sin(th)) + 3;
+          const rot = (6.2 + 3.5 * richness) * Math.sin(th) + 2.4 * richness * Math.sin(2 * th - 0.5) + 8 * kick;
+          const breath = 1 + (0.025 + 0.02 * richness) * Math.cos(2 * th);
+          const s = 0.86 * kickScale;
+          const morphAmt = richness > 0.45 ? 0.22 * richness * Math.pow(Math.sin(th * 0.5), 2) : 0;
+          return {x: cx + dx, y: cy + dy, rot, sx: s * breath, sy: s / breath, bendAng: 0,
+            morph: morphAmt > 0.002 ? 'pill' : null, morphAmt};
+        }
+        const dx = 16 * richness * Math.sin(th * 0.5);
+        const dy = -(15 + 5 * richness) * Math.abs(Math.sin(th)) + 6;
+        const sq = 1 + (0.08 + 0.05 * richness) * Math.cos(2 * th);
+        const s = 0.94 * kickScale;
+        return {x: cx + dx, y: cy + dy, rot: 0, sx: s * sq, sy: s / sq, bendAng: 0, morph: null, morphAmt: 0};
+      }
+
+      if (k === 2) {
+        const ordered = relayDuoOrder.filter(name => activeKinds.includes(name));
+        const idx = ordered.indexOf(kind);
+        const side = idx === 0 ? -1 : 1;
+        const hasDisc = ordered.includes('material');
+        const w = (2 * Math.PI / 2.55) * tempo, th = w * tSec;
+        if (hasDisc && kind === 'material') {
+          const [ux, uy] = discDuoPos(side, th, richness);
+          const dth = 0.015;
+          const [ux0, uy0] = discDuoPos(side, th - dth, richness);
+          const [ux1, uy1] = discDuoPos(side, th + dth, richness);
+          const vx = (ux1 - ux0) / (2 * dth), vy = (uy1 - uy0) / (2 * dth);
+          const speed = Math.min(1.25, Math.hypot(vx, vy) / 72);
+          const bendAng = Math.atan2(vy, vx) * 180 / Math.PI;
+          const stretch = 1 + (0.12 + 0.06 * richness) * speed;
+          const s = 0.80 * kickScale;
+          return {x: cx + ux, y: cy + uy, rot: 0, sx: s * stretch, sy: s / stretch, bendAng, morph: null, morphAmt: 0};
+        }
+        if (hasDisc) {
+          const ux = side * (94 + 14 * Math.cos(th + 0.35) - 10 * Math.sin(2 * th));
+          const uy = -(24 + 8 * richness) * Math.sin(th) + 10 * Math.cos(2 * th);
+          const rot = side * (9 + 4 * richness) * Math.sin(th + 0.4) - side * 5 * Math.cos(2 * th) + side * 8 * kick;
+          const st = 1 + (0.06 + 0.04 * richness) * Math.sin(2 * th);
+          const s = 0.72 * kickScale;
+          const morph = kind === 'texture' ? 'squircle' : 'pill';
+          const morphAmt = (0.16 + 0.34 * richness) * Math.pow(Math.sin(th * 0.5), 2);
+          return {x: cx + ux, y: cy + uy, rot, sx: s * st, sy: s / st, bendAng: 0,
+            morph: morphAmt > 0.002 ? morph : null, morphAmt};
+        }
+        // texture + mesh duo: opposing crescent arcs and fit-testing seesaw probe
+        const ux = side * (104 + 18 * Math.cos(th) - 10 * Math.sin(2 * th));
+        const uy = side * (28 + 10 * richness) * Math.sin(th) - 10 * Math.cos(2 * th);
+        const rot = side * (11 + 5 * richness) * Math.sin(th + 0.35) + side * 4.5 * Math.cos(2 * th) + side * 8 * kick;
+        const st = 1 + (0.065 + 0.04 * richness) * Math.sin(2 * th + (idx ? Math.PI * 0.5 : 0));
+        const s = 0.70 * kickScale;
+        const morph = kind === 'texture' ? 'squircle' : 'pill';
+        const morphAmt = (0.18 + 0.36 * richness) * Math.pow(Math.sin(th * 0.5 + (idx ? Math.PI * 0.5 : 0)), 2);
+        return {x: cx + ux, y: cy + uy, rot, sx: s * st, sy: s / st, bendAng: 0,
+          morph: morphAmt > 0.002 ? morph : null, morphAmt};
+      }
+
+      // Tier 3 (Triad): full 3-body Pixel epicyclic orbit, 3-petal radial disc weave & smooth geometric morphs.
+      // Equal 120° sector spacing (texture π, material π/3, mesh -π/3) keeps every pair clear at every phase.
+      const w = (2 * Math.PI / 2.35) * tempo, th = w * Math.max(0, tSec - triadStartSec);
+      const breath = 1.02 + 0.06 * Math.sin(2 * th) + 0.03 * richness * Math.cos(3 * th);
+      const rx = 128 * breath, ry = 86 * breath;
+      const cyc = ((th / (2 * Math.PI)) % 1 + 1) % 1;
+      if (kind === 'texture') {
+        const a = th + Math.PI;
+        const ux = Math.cos(a) * rx;
+        const uy = Math.sin(a) * ry;
+        const rot = 18 * Math.sin(a) + (22 + 8 * richness) * Math.cos(2 * a) - 12 * kick;
+        const spd = Math.hypot(-rx * Math.sin(a), ry * Math.cos(a)) / Math.max(1, rx);
+        const st = 1 + (0.11 + 0.04 * richness) * spd;
+        const s = 0.50 * kickScale;
+        const wave = Math.sin(Math.PI * ((cyc * 2) % 1));
+        const morph = cyc < 0.5 ? 'squircle' : 'pill';
+        const morphAmt = (0.76 + 0.16 * richness) * wave * wave;
+        return {x: cx + ux, y: cy + uy, rot, sx: s * st, sy: s / st, bendAng: 0,
+          morph: morphAmt > 0.002 ? morph : null, morphAmt};
+      }
+      if (kind === 'mesh') {
+        const a = th - Math.PI / 3;
+        const ux = Math.cos(a) * rx;
+        const uy = Math.sin(a) * ry;
+        const rot = -20 * Math.sin(a) - (20 + 8 * richness) * Math.cos(2 * a) + 12 * kick;
+        const spd = Math.hypot(-rx * Math.sin(a), ry * Math.cos(a)) / Math.max(1, rx);
+        const st = 1 + (0.11 + 0.04 * richness) * spd;
+        const s = 0.50 * kickScale;
+        const wave = Math.sin(Math.PI * ((cyc * 2 + 0.5) % 1));
+        const morph = (cyc < 0.25 || cyc >= 0.75) ? 'pill' : 'squircle';
+        const morphAmt = (0.76 + 0.16 * richness) * wave * wave;
+        return {x: cx + ux, y: cy + uy, rot, sx: s * st, sy: s / st, bendAng: 0,
+          morph: morphAmt > 0.002 ? morph : null, morphAmt};
+      }
+      const [ux, uy] = discTriadPos(th, richness);
+      const dth = 0.015;
+      const [ux0, uy0] = discTriadPos(th - dth, richness);
+      const [ux1, uy1] = discTriadPos(th + dth, richness);
+      const vx = (ux1 - ux0) / (2 * dth), vy = (uy1 - uy0) / (2 * dth);
+      const speed = Math.min(1.3, Math.hypot(vx, vy) / 140);
+      const bendAng = Math.atan2(vy, vx) * 180 / Math.PI;
+      const st = 1 + (0.16 + 0.06 * richness) * speed;
+      const s = 0.68 * kickScale;
+      return {x: cx + ux, y: cy + uy, rot: 0, sx: s * st, sy: s / st, bendAng, morph: null, morphAmt: 0};
+    }
+
+    function blendPose(a, b, e) {
+      let morph = null, morphAmt = 0;
+      const am = a.morph && a.morphAmt > 0.002 ? a.morph : null;
+      const bm = b.morph && b.morphAmt > 0.002 ? b.morph : null;
+      if (am && bm && am === bm) { morph = am; morphAmt = lerp(a.morphAmt, b.morphAmt, e); }
+      else if (am && !bm) { morph = am; morphAmt = lerp(a.morphAmt, 0, e); }
+      else if (!am && bm) { morph = bm; morphAmt = lerp(0, b.morphAmt, e); }
+      else if (am && bm) {
+        if (e < 0.4) { morph = am; morphAmt = lerp(a.morphAmt, 0, e / 0.4); }
+        else { morph = bm; morphAmt = lerp(0, b.morphAmt, (e - 0.4) / 0.6); }
+      }
+      let angDiff = b.bendAng - a.bendAng;
+      while (angDiff > 180) angDiff -= 360;
+      while (angDiff < -180) angDiff += 360;
+      return {
+        x: lerp(a.x, b.x, e),
+        y: lerp(a.y, b.y, e),
+        rot: lerp(a.rot, b.rot, e),
+        sx: lerp(a.sx, b.sx, e),
+        sy: lerp(a.sy, b.sy, e),
+        bendAng: a.bendAng + angDiff * e,
+        morph: morphAmt > 0.002 ? morph : null,
+        morphAmt,
+      };
+    }
+
+    function paint() {
+      if (!relayLayer || !docked.size) return;
+      const activeKinds = [...docked];
+      const tSec = elapsedMs / 1000;
+      const bp = blendFrom ? clamp((elapsedMs - blendStart) / blendDur, 0, 1) : 1;
+      const be = easeOut(bp);
+      if (bp >= 1) blendFrom = null;
+      const morphPath = window.AtelierNorthStar?.stageMorphPath;
+      for (const kind of activeKinds) {
+        const socket = relayLayer.querySelector('[data-relay-socket="' + kind + '"]');
+        const shape = socket?.querySelector('.export-relay-piece');
+        if (!shape) continue;
+        const tgt = targetPose(kind, tSec, activeKinds, displayExtra);
+        const cur = blendFrom && blendFrom[kind] ? blendPose(blendFrom[kind], tgt, be) : tgt;
+        live[kind] = cur;
+        const [px, py] = relayPivots[kind];
+        let tf = 'translate(' + cur.x.toFixed(2) + ' ' + cur.y.toFixed(2) + ') translate(' + px + ' ' + py + ')';
+        if (kind === 'material') {
+          if (Math.abs(cur.sx - 1) > 0.001 || Math.abs(cur.sy - 1) > 0.001) {
+            tf += ' rotate(' + cur.bendAng.toFixed(1) + ') scale(' + cur.sx.toFixed(4) + ' ' + cur.sy.toFixed(4) +
+              ') rotate(' + (-cur.bendAng).toFixed(1) + ')';
+          }
+        } else {
+          if (Math.abs(cur.rot) > 0.01) tf += ' rotate(' + cur.rot.toFixed(2) + ')';
+          if (Math.abs(cur.sx - 1) > 0.001 || Math.abs(cur.sy - 1) > 0.001) {
+            tf += ' scale(' + cur.sx.toFixed(4) + ' ' + cur.sy.toFixed(4) + ')';
+          }
+        }
+        tf += ' translate(' + (-px) + ' ' + (-py) + ')';
+        shape.setAttribute('transform', tf);
+        if (kind !== 'material' && morphPath) {
+          const key = cur.morph ? cur.morph + ':' + cur.morphAmt.toFixed(2) : '';
+          if (key !== renderedMorph[kind]) {
+            renderedMorph[kind] = key;
+            const d = morphPath(kind, cur.morph, cur.morphAmt);
+            if (d) shape.setAttribute('d', d);
+          }
+        }
+      }
+    }
+
+    function tick(now) {
+      raf = 0;
+      if (!relayLayer || !relayLayer.isConnected || !canRelay()) { stop(); return; }
+      const dt = lastNow ? Math.max(0, Math.min(64, now - lastNow)) : 0;
+      lastNow = now;
+      elapsedMs += dt;
+      const targetExtra = Math.max(0, addedCount - docked.size);
+      displayExtra += (targetExtra - displayExtra) * Math.min(1, dt * 0.0045);
+      for (const kind of relayKindOrder) {
+        if (feedKick[kind] > 0.002) feedKick[kind] *= Math.exp(-dt / 130);
+        else feedKick[kind] = 0;
+      }
+      paint();
+      raf = requestAnimationFrame(tick);
+    }
+
+    function ensureRunning() {
+      if (!raf && docked.size && canRelay()) {
+        lastNow = performance.now();
+        raf = requestAnimationFrame(tick);
+      }
+    }
+
+    function syncAttrs() {
+      if (!stageHost) return;
+      stageHost.dataset.relayComplexity = String(docked.size);
+      stageHost.dataset.relayCount = String(addedCount);
+    }
+
+    function springOffset(kind) {
+      const spring = relayLayer?.querySelector('[data-relay-socket="' + kind + '"] [data-relay-spring]');
+      if (!spring) return {dx: 0, dy: 0, sx: 1, sy: 1};
+      const raw = getComputedStyle(spring).transform;
+      if (!raw || raw === 'none') return {dx: 0, dy: 0, sx: 1, sy: 1};
+      try {
+        const m = new DOMMatrixReadOnly(raw);
+        return {dx: m.e, dy: m.f, sx: Math.hypot(m.a, m.b) || 1, sy: Math.hypot(m.c, m.d) || 1};
+      } catch (_) { return {dx: 0, dy: 0, sx: 1, sy: 1}; }
+    }
+
+    function onDock(kind) {
+      if (!relayParts.has(kind)) return;
+      const snap = {};
+      for (const existing of docked) snap[existing] = {...live[existing]};
+      if (!docked.has(kind)) {
+        const wasTwo = docked.size === 2;
+        docked.add(kind);
+        if (wasTwo && docked.size === 3) triadStartSec = elapsedMs / 1000;
+        live[kind] = defaultPose(kind);
+        snap[kind] = {...live[kind]};
+      }
+      addedCount += 1;
+      blendFrom = snap;
+      blendStart = elapsedMs;
+      syncAttrs();
+      paint();
+      ensureRunning();
+    }
+
+    function onFeed(kind) {
+      if (!relayParts.has(kind)) return;
+      if (!docked.has(kind)) { onDock(kind); return; }
+      addedCount += 1;
+      feedKick[kind] = 1;
+      syncAttrs();
+      ensureRunning();
+    }
+
+    // Exact live brand-space pose array [texture, mesh, material] for AtelierNorthStar.playStage().
+    function snapshotBrandPose() {
+      return relayKindOrder.map(kind => {
+        const isDocked = docked.has(kind);
+        const cur = live[kind] || defaultPose(kind);
+        const sp = isDocked ? springOffset(kind) : {dx: 0, dy: 0, sx: 1, sy: 1};
+        return {
+          docked: isDocked,
+          x: cur.x + sp.dx,
+          y: cur.y + sp.dy,
+          rot: (cur.rot || 0) * Math.PI / 180,
+          sx: (cur.sx ?? 1) * sp.sx,
+          sy: (cur.sy ?? 1) * sp.sy,
+          morph: cur.morph || null,
+          morphAmt: cur.morphAmt || 0,
+        };
+      });
+    }
+
+    // Exact live 480x400 glyph-canvas pose for seamless warning (!) / error (X) / info handoff.
+    function snapshotGlyphPose(flightSnapshot = null) {
+      const pieces = window.AtelierMotion?.assembly?.pieces;
+      if (!pieces?.POSES?.master) return null;
+      const M = pieces.POSES.master;
+      const entry = {
+        blue: {...M.blue, x: 112, y: 172, rot: -14, sx: 0.06, sy: 0.06},
+        teal: {...M.teal, x: 368, y: 172, rot: 14, sx: 0.06, sy: 0.06},
+        disc: {...M.disc, x: 240, y: 268, r: 4},
+      };
+      const out = {};
+      for (const kind of relayKindOrder) {
+        const id = relayGlyphId[kind];
+        if (docked.has(kind)) {
+          const cur = live[kind] || defaultPose(kind);
+          const sp = springOffset(kind);
+          const [px, py] = relayPivots[kind];
+          const gx = 240 + (px + cur.x + sp.dx - RELAY_CENTER_X) * RELAY_TO_GLYPH;
+          const gy = 200 + (py + cur.y + sp.dy - RELAY_CENTER_Y) * RELAY_TO_GLYPH;
+          const sx = (cur.sx ?? 1) * sp.sx * RELAY_TO_GLYPH;
+          const sy = (cur.sy ?? 1) * sp.sy * RELAY_TO_GLYPH;
+          if (id === 'disc') {
+            out.disc = {...M.disc, x: gx, y: gy, r: Math.max(6, M.disc.r * Math.sqrt(Math.max(0.01, sx * sy)))};
+          } else {
+            out[id] = {...M[id], x: gx, y: gy, rot: cur.rot || 0, sx, sy,
+              ...(cur.morph && cur.morphAmt > 0.002 ? {morph: cur.morph, morphAmt: cur.morphAmt} : {})};
+          }
+        } else if (flightSnapshot && flightSnapshot.kind === kind) {
+          if (id === 'disc') {
+            out.disc = {...M.disc, x: flightSnapshot.x, y: flightSnapshot.y, r: Math.max(8, M.disc.r * flightSnapshot.scale)};
+          } else {
+            out[id] = {...M[id], x: flightSnapshot.x, y: flightSnapshot.y, rot: 0,
+              sx: flightSnapshot.scale, sy: flightSnapshot.scale};
+          }
+        } else {
+          out[id] = {...entry[id]};
+        }
+      }
+      return out;
+    }
+
+    function stop() {
+      cancelAnimationFrame(raf);
+      raf = 0;
+      lastNow = 0;
+      blendFrom = null;
+    }
+
+    return {
+      onDock, onFeed, snapshotBrandPose, snapshotGlyphPose, stop,
+      get complexity() { return docked.size; },
+      get count() { return addedCount; },
+    };
+  }
+  function snapshotActiveFlight() {
+    if (!relayFlight?.node || !stageHost) return null;
+    const sRect = stageHost.getBoundingClientRect();
+    const shape = relayFlight.node.querySelector('path, circle');
+    const fRect = shape?.getBoundingClientRect();
+    if (!sRect?.height || !fRect?.width) return null;
+    const scalePx = sRect.height / 400;
+    const cx = fRect.left + fRect.width / 2, cy = fRect.top + fRect.height / 2;
+    const x = Math.max(-60, Math.min(540, 240 + (cx - (sRect.left + sRect.width / 2)) / scalePx));
+    const y = Math.max(-40, Math.min(440, 200 + (cy - (sRect.top + sRect.height / 2)) / scalePx));
+    const baseH = relayFlight.kind === 'material' ? 100 : 260;
+    const scale = Math.max(0.25, Math.min(1.15, fRect.height / (baseH * scalePx)));
+    return {kind: relayFlight.kind, x, y, scale};
+  }
   function continueRelay() {
     if (relayFlight || relayFit) return;
     if (relayFinal) relayFinal.play();
@@ -61,7 +448,7 @@
   }
   function makeRoom(arriving) {
     // Give the already landed pieces a punchier spring-driven response to the
-    // new piece. They overshoot slightly and settle at the pre-cocked B1 pose.
+    // new piece. They overshoot slightly and settle cleanly on top of the dance.
     const nudge = {texture:[-16, 9], mesh:[19, -15], material:[7, 18]};
     const moves = [];
     const springFrames = window.AtelierMotion?.springs?.frames;
@@ -130,11 +517,14 @@
     const createdLayer = !relayLayer;
     relayLayer ||= makeRelayLayer();
     const socket = relayLayer?.querySelector('[data-relay-socket="' + kind + '"]');
-    const box = stageHost.getBoundingClientRect(), target = socket?.getBoundingClientRect();
+    const box = stageHost.getBoundingClientRect();
+    const alreadyDocked = !!socket?.hasAttribute('data-docked');
+    const targetNode = alreadyDocked ? (socket.querySelector('.export-relay-piece') || socket) : socket;
+    const target = targetNode?.getBoundingClientRect();
     const bail = () => {
       if (createdLayer && relayLayer) { relayLayer.remove(); relayLayer = null; }
     };
-    if (!target?.width || socket.hasAttribute('data-docked')) { bail(); return; }
+    if (!target?.width) { bail(); return; }
     const x = target.left + target.width / 2, y = target.top + target.height / 2;
     const dist = Math.hypot(point.x - x, point.y - y);
     if (dist < 24) { bail(); return; }
@@ -143,7 +533,10 @@
     const arriving = socket.cloneNode(true);
     arriving.removeAttribute('data-relay-socket');
     arriving.removeAttribute('data-docked');
+    const arrivingSpring = arriving.querySelector('[data-relay-spring]');
+    if (arrivingSpring) arrivingSpring.style.transform = '';
     flight.append(arriving);
+    const endScale = alreadyDocked ? 0.72 : 1;
     const startScale = Math.min(.55, 17 / Math.max(target.width, target.height));
     const dx = x - point.x, dy = y - point.y;
     const ctrlX = point.x + dx * .52;
@@ -164,7 +557,7 @@
       }
       prevTang = tangDeg;
       const env = Math.sin(Math.PI * t);
-      const s = startScale + (1 - startScale) * (1 - u * u);
+      const s = startScale + (endScale - startScale) * (1 - u * u);
       const stretch = 1 + 0.20 * env;
       const squash = 1 - 0.16 * env;
       const rot = tilt * u * u;
@@ -188,7 +581,13 @@
       relayFlight = null;
       cancelAnimationFrame(frame);
       if (landed && stillValid()) {
-        socket.dataset.docked = '';
+        relayChoreo ||= createRelayChoreography();
+        if (alreadyDocked) {
+          relayChoreo.onFeed(kind);
+        } else {
+          socket.dataset.docked = '';
+          relayChoreo.onDock(kind);
+        }
         if (!relayFinal) {
           seatLanding(socket);
           makeRoom(socket);
@@ -198,9 +597,9 @@
       animation?.cancel();
       continueRelay();
     };
-    relayFlight = {stop:() => done(), speed:() => animation?.updatePlaybackRate(2.4)};
+    relayFlight = {kind, node: flight, stop:() => done(), speed:() => animation?.updatePlaybackRate(2.4)};
     try {
-      animation = flight.animate(keyframes, {duration:340, fill:'forwards', easing:'cubic-bezier(.20,.74,.22,1)'});
+      animation = flight.animate(keyframes, {duration: alreadyDocked ? 290 : 340, fill:'forwards', easing:'cubic-bezier(.20,.74,.22,1)'});
       animation.finished.then(() => done(true), () => done());
       const verify = () => {
         if (!stillValid()) return done();
@@ -382,6 +781,11 @@
     header.addEventListener('animationend', clearWorklight);
     header.addEventListener('animationcancel', clearWorklight);
     relayPolicy.addEventListener('change', clearRelay);
+    if (typeof MutationObserver === 'function') {
+      new MutationObserver(() => { if (!canRelay()) clearRelay(); }).observe(document.documentElement, {
+        attributes: true, attributeFilter: ['data-palette', 'data-motion-mode'],
+      });
+    }
     document.addEventListener('visibilitychange', () => {
       if (busy && current) current.relayAfter = Date.now() / 1000;
       if (document.hidden) clearRelay();
@@ -581,8 +985,16 @@
   function reset(heading, state, {stageState = state, result = false, complete = false} = {}) {
     dependencyRequest?.abort();
     settleNorthStar();
-    const preserveRelay = complete && current?.fresh && canRelay() && relayLayer &&
-      (relayFlight || relayLayer.querySelector('[data-docked]'));
+    const hasRelayVisual = !!(relayLayer && (relayFlight || relayLayer.querySelector('[data-docked]')));
+    const preserveRelay = complete && current?.fresh && canRelay() && hasRelayVisual;
+    const motionMode = document.documentElement.dataset.palette === 'contrast' || relayPolicy.matches
+      ? 'off' : (window.AtelierMotionPolicy?.mode() || document.documentElement.dataset.motionMode || 'full');
+    const freshOutcome = !complete && /^(warning|error|info)$/.test(stageState) &&
+      current?.fresh && !current?.history && overlay.classList.contains('active') &&
+      !document.hidden && motionMode !== 'off' && glyph?.state === 'busy';
+    const outcomeFromPose = freshOutcome && hasRelayVisual
+      ? (relayChoreo || createRelayChoreography()).snapshotGlyphPose(snapshotActiveFlight())
+      : null;
     if (preserveRelay) { relayPending = null; relayLayer.remove(); } // glyph remounts in the same box
     else clearRelay();
     restoreOverwrite();
@@ -610,7 +1022,7 @@
       !document.hidden && !relayPolicy.matches
         ? window.AtelierMotionPolicy?.mode() : 'off';
     const freshWorking = mode === 'full' && glyph?.state === 'busy';
-    showStage(stageState, result);
+    showStage(stageState, result && !freshOutcome, outcomeFromPose);
     const eligible = freshWorking && window.AtelierNorthStar?.stageEligible(stageHost);
     if (!eligible) clearRelay();
     if (eligible && preserveRelay && relayLayer) {
@@ -621,10 +1033,11 @@
         const contacts = relayLayer
           ? [...relayLayer.querySelectorAll('[data-docked]')].map(node => node.dataset.relaySocket)
           : [];
+        const fromPose = contacts.length && relayChoreo ? relayChoreo.snapshotBrandPose() : null;
         clearRelay();
         if (valid() && canRelay()) {
           endNorthStar = contacts.length
-            ? window.AtelierNorthStar?.playStage(stageHost, {contacts, stageSuccess: true})
+            ? window.AtelierNorthStar?.playStage(stageHost, {contacts, stageSuccess: true, fromPose})
             : window.AtelierNorthStar?.playStage(stageHost, {stageSuccess: true});
         }
       };
@@ -639,20 +1052,27 @@
     if (mode === 'calm') panel.dataset.worklight = mode;
   }
   // The glyph is decorative; status text stays the accessible record of the build.
-  function showStage(state, terminal = false) {
+  function showStage(state, terminal = false, fromPose = null) {
     if (!/^(busy|success|warning|error|info)$/.test(state) || !window.AtelierMotion?.glyph) {
       glyph?.destroy(); glyph = null;
       panel.removeAttribute('data-stage');
       return;
     }
     panel.setAttribute('data-stage', '');
-    // Full motion carries the working glyph into a fresh, clean success.
-    // Calm uses the header cue; warnings and saved receipts use settled glyphs.
+    // Full motion carries the working glyph into a fresh result (North Star for clean success,
+    // smooth glyph morph/assembly for warning !, error X, and cancelled info). Reopened and
+    // recorded receipts always mount settled.
     const still = state !== 'busy' && (terminal || !current?.fresh);
     try {
-      if (glyph && glyphStill === still && (!still || glyph.state === state)) { if (!still) glyph.set(state); return; }
+      if (glyph && glyphStill === still && (!still || glyph.state === state)) {
+        if (!still) glyph.set(state, fromPose ? {fromPose} : undefined);
+        return;
+      }
       glyph?.destroy();
-      glyph = window.AtelierMotion.glyph.mount(stageHost, {state, size: state === 'busy' ? 216 : 156, still});
+      glyph = window.AtelierMotion.glyph.mount(stageHost, {
+        state, size: state === 'busy' ? 216 : 156, still,
+        ...(!still && fromPose ? {fromPose} : {}),
+      });
       glyphStill = still;
     } catch (_) {
       glyph = null; stageHost.replaceChildren(); panel.removeAttribute('data-stage');

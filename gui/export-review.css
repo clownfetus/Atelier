@@ -357,7 +357,13 @@ body:has(.export-review-overlay.active) #toast-area [data-review-feedback] { dis
 
 /* Live SVG pieces share the canonical pre-contact pose. The layer hands over
    to the original renderer before the success-only fitting and click. */
-.export-relay-layer { position: absolute; inset: 0; pointer-events: none; }
+.export-relay-layer { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+.export-relay-piece {
+  stroke: var(--glyph-halo);
+  stroke-width: 28;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
 .export-review-stage[data-relaying] > svg:not(.export-relay-layer) {
   visibility: hidden;
 }

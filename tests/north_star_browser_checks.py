@@ -382,6 +382,8 @@ def run_relay(page, report=None):
     expect(flight).to_have_count(0)
     expect(sockets).to_have_count(1)
     expect(sockets).to_have_attribute('data-relay-socket','mesh')
+    expect(stage).to_have_attribute('data-relay-complexity','1')
+    expect(stage).to_have_attribute('data-relay-count','1')
     mesh_shape = stage.locator('[data-relay-socket="mesh"] path')
     # A later level retains the same active mesh. Only the status text changes.
     page.evaluate("""() => {
@@ -392,14 +394,22 @@ def run_relay(page, report=None):
     expect(page.locator('#export-job-stage .export-relay-label')).to_have_text(
         'Building Body · detail level 2 of 4… · B/Meshes/Body')
     expect(flight).to_have_count(0)
-    # A docked socket can still be completing its spring landing. Measure its
-    # real rest pose before starting the next flight and asserting it holds.
+    # A docked socket runs its landing spring and keeps animating live in Tier 1 (Solo).
     mesh_shape.evaluate("""async node => {
       const spring = node.closest('[data-relay-spring]');
       if (!spring) throw new Error('Mesh socket has no landing spring');
       await Promise.allSettled(spring.getAnimations().map(animation => animation.finished));
     }""")
-    settled_mesh = mesh_shape.bounding_box()
+    solo_frames = mesh_shape.evaluate("""async node => {
+      const samples = new Set();
+      for (let i = 0; i < 8; i++) {
+        samples.add(node.getAttribute('transform') || '');
+        await new Promise(requestAnimationFrame);
+      }
+      return samples.size;
+    }""")
+    assert solo_frames >= 3, ('Solo docked piece should animate smoothly while building', solo_frames)
+    before_fit_mesh = mesh_shape.bounding_box()
     page.evaluate("""() => {
       const host = document.querySelector('.export-review-stage');
       const observer = new MutationObserver(() => {
@@ -416,7 +426,6 @@ def run_relay(page, report=None):
     event('texture', 'A/Textures/T_A', 3, 3, 140)
     expect(flight).to_have_count(1)
     expect(flight).to_have_attribute('data-export-relay-flight','texture')
-    assert mesh_shape.bounding_box() == settled_mesh, 'The mesh holds its pose during the approach'
     if report:
         page.screenshot(path=str(report/'export-relay-texture-140.png'))
     # Duplicate and out-of-order snapshots must keep that one flight.
@@ -425,24 +434,30 @@ def run_relay(page, report=None):
     expect(flight).to_have_count(1)
     expect(flight).to_have_attribute('data-export-relay-flight','texture')
     flight.evaluate("(node) => node.getAnimations()[0].finish()")
-    # A real arrival moves the pieces already present, rather than painting
-    # three inert sockets and jumping to the finished brand mark.
+    # Adding a second piece escalates choreography to Tier 2 (Duo) and fires the peer spring.
     expect(sockets).to_have_count(2)
+    expect(stage).to_have_attribute('data-relay-complexity','2')
+    expect(stage).to_have_attribute('data-relay-count','2')
     peer = stage.locator('[data-relay-socket="mesh"][data-docked]')
     expect(stage).to_have_attribute('data-relay-fitting', '')
-    moved_mesh = mesh_shape.bounding_box()
-    assert abs(moved_mesh['x'] - settled_mesh['x']) + abs(moved_mesh['y'] - settled_mesh['y']) > 1, (
-        settled_mesh, moved_mesh, peer.evaluate("""node => {
-          const spring = node.querySelector('[data-relay-spring]');
-          return [getComputedStyle(spring).transform, spring.getAnimations().map(a => [a.currentTime,a.playState])];
-        }""")
-    )
+    peer_spring_tf = peer.evaluate("node => getComputedStyle(node.querySelector('[data-relay-spring]')).transform")
+    assert peer_spring_tf and peer_spring_tf != 'none', ('Peer spring should recoil on arrival', peer_spring_tf, before_fit_mesh)
     if report:
         page.screenshot(path=str(report/'export-relay-peer-fit.png'))
     peer.evaluate('(node) => node.getAnimations({subtree:true}).forEach(a => a.finish())')
     expect(stage).not_to_have_attribute('data-relay-fitting', '')
 
-    event('material', 'A/Materials/MI_A', 4, 4, 140)
+    # A second distinct asset of an already-docked kind also feeds into the stage and raises relay count.
+    event('mesh', 'A/Meshes/Body', 4, 4, 0)
+    expect(flight).to_have_count(1)
+    expect(flight).to_have_attribute('data-export-relay-flight','mesh')
+    flight.evaluate("(node) => node.getAnimations()[0].finish()")
+    stage.evaluate("(node) => node.getAnimations({subtree:true}).forEach(a => a.finish())")
+    expect(sockets).to_have_count(2)
+    expect(stage).to_have_attribute('data-relay-complexity','2')
+    expect(stage).to_have_attribute('data-relay-count','3')
+
+    event('material', 'A/Materials/MI_A', 5, 5, 140)
     expect(flight).to_have_attribute('data-export-relay-flight','material')
     if report:
         page.screenshot(path=str(report/'export-relay-material-140.png'))
@@ -453,7 +468,7 @@ def run_relay(page, report=None):
       new MutationObserver(items => {
         for (const item of items) window.relayBeats.push(item.oldValue);
       }).observe(host, {attributes:true, attributeOldValue:true, attributeFilter:['data-north-star-beat']});
-      relayEvent(null, null, 0, 5); // no fake item while packing
+      relayEvent(null, null, 0, 6); // no fake item while packing
       AtelierExportReview.finish(relayFixture, {ok:true, pak_path:'exports/Relay.pak'});
       document.querySelector('[data-export-relay-flight="material"]').getAnimations()[0].play();
     }""")
@@ -470,6 +485,145 @@ def run_relay(page, report=None):
     if report:
         page.screenshot(path=str(report/'export-relay-contact.png'))
     expect(canvas).to_have_count(0, timeout=4000)
+    modal.get_by_role('button', name='Close', exact=True).click()
+
+    # Exercise full 3-piece Triad complexity (orbit + morph) and smooth transitions into Warning (!) and Error (X).
+    def check_smooth_outcome(outcome_payload, expected_state, shot_prefix):
+        page.evaluate('startRelay()')
+        for seq, (kind, path) in enumerate((('mesh', 'B/Meshes/Body'), ('texture', 'A/Textures/T_A'), ('material', 'A/Materials/MI_A')), start=1):
+            event(kind, path, seq, seq, 0)
+            flight.evaluate("(node) => node.getAnimations()[0].finish()")
+            stage.evaluate("(node) => node.getAnimations({subtree:true}).forEach(a => a.finish())")
+        expect(sockets).to_have_count(3)
+        expect(stage).to_have_attribute('data-relay-complexity', '3')
+        expect(stage).to_have_attribute('data-relay-count', '3')
+        triad = stage.evaluate("""async host => {
+          const tile = host.querySelector('[data-relay-socket="texture"] path');
+          const disc = host.querySelector('[data-relay-socket="material"] circle');
+          const ds = new Set(), tfs = new Set();
+          for (let i = 0; i < 16; i++) {
+            ds.add(tile.getAttribute('d'));
+            tfs.add((tile.getAttribute('transform') || '') + '|' + (disc.getAttribute('transform') || ''));
+            await new Promise(requestAnimationFrame);
+          }
+          return {morphPaths: ds.size, transforms: tfs.size};
+        }""")
+        assert triad['transforms'] >= 6 and triad['morphPaths'] >= 2, ('Triad should orbit and morph smoothly', triad)
+        if report:
+            page.screenshot(path=str(report / f'{shot_prefix}-triad.png'))
+        # Finish into warning (!) or error (X) and verify live transition frames (not a static cut).
+        page.evaluate("payload => AtelierExportReview.finish(relayFixture, payload)", outcome_payload)
+        expect(stage).to_have_attribute('data-glyph-state', expected_state)
+        expect(canvas).to_have_count(0)
+        expect(modal.locator('[data-relay-socket]')).to_have_count(0)
+        expect(stage).not_to_have_attribute('data-relay-complexity', '3')
+        transition = stage.evaluate("""async host => {
+          const blue = host.querySelector('svg [data-piece="blue"]');
+          const teal = host.querySelector('svg [data-piece="teal"]');
+          const disc = host.querySelector('svg [data-piece="disc"]');
+          const seen = new Set();
+          for (let i = 0; i < 18; i++) {
+            seen.add([blue?.getAttribute('transform'), teal?.getAttribute('transform'), disc?.getAttribute('transform')].join('|'));
+            await new Promise(requestAnimationFrame);
+          }
+          return seen.size;
+        }""")
+        assert transition >= 4, (f'Expected smooth animated transition into {expected_state}', transition)
+        if report:
+            page.wait_for_timeout(450)
+            page.screenshot(path=str(report / f'{shot_prefix}-settled.png'))
+        modal.get_by_role('button', name='Close', exact=True).click()
+        # Reopening the recorded receipt stays still (no replay).
+        page.locator('#export-last-result').evaluate('button => button.click()')
+        expect(stage).to_have_attribute('data-glyph-state', expected_state)
+        reopen_moves = stage.evaluate("""async host => {
+          const blue = host.querySelector('svg [data-piece="blue"]');
+          const seen = new Set();
+          for (let i = 0; i < 8; i++) {
+            seen.add(blue?.getAttribute('transform') || '');
+            await new Promise(requestAnimationFrame);
+          }
+          return seen.size;
+        }""")
+        assert reopen_moves == 1, (f'Reopened {expected_state} receipt must stay still', reopen_moves)
+        modal.get_by_role('button', name='Close', exact=True).click()
+
+    check_smooth_outcome({'ok': True, 'pak_path': 'exports/Warn.pak', 'skipped': ['Fixture/T_A']}, 'warning', 'export-relay-warning')
+    check_smooth_outcome({'ok': False, 'error': 'Fixture build error'}, 'error', 'export-relay-error')
+
+    # Mid-flight error (1 piece docked, 2nd piece paused mid-air) cancels the flight and transitions smoothly into X.
+    page.evaluate('startRelay()')
+    event('texture', 'A/Textures/T_A', 1, 1, 0)
+    flight.evaluate("(node) => node.getAnimations()[0].finish()")
+    stage.evaluate("(node) => node.getAnimations({subtree:true}).forEach(a => a.finish())")
+    event('material', 'A/Materials/MI_A', 2, 2, 120)
+    expect(flight).to_have_count(1)
+    page.evaluate("AtelierExportReview.finish(relayFixture, {ok: false, error: 'Mid-flight failure'})")
+    expect(flight).to_have_count(0)
+    expect(modal.locator('[data-relay-socket]')).to_have_count(0)
+    expect(stage).to_have_attribute('data-glyph-state', 'error')
+    midflight_moves = stage.evaluate("""async host => {
+      const blue = host.querySelector('svg [data-piece="blue"]');
+      const teal = host.querySelector('svg [data-piece="teal"]');
+      const disc = host.querySelector('svg [data-piece="disc"]');
+      const seen = new Set();
+      for (let i = 0; i < 16; i++) {
+        seen.add([blue?.getAttribute('transform'), teal?.getAttribute('transform'), disc?.getAttribute('transform')].join('|'));
+        await new Promise(requestAnimationFrame);
+      }
+      return seen.size;
+    }""")
+    assert midflight_moves >= 4, ('Mid-flight failure should smoothly transition into X', midflight_moves)
+    modal.get_by_role('button', name='Close', exact=True).click()
+
+    # In Calm mode, relay stays suppressed and fresh warning/error still animates smoothly; in Off mode it stays still.
+    page.locator('#settings-motion').select_option('calm', force=True)
+    page.evaluate('startRelay()')
+    event('texture', 'A/Textures/T_A', 1, 1)
+    expect(flight).to_have_count(0)
+    expect(sockets).to_have_count(0)
+    page.evaluate("AtelierExportReview.finish(relayFixture, {ok: true, pak_path: 'exports/CalmWarn.pak', skipped: ['T_Calm']})")
+    expect(stage).to_have_attribute('data-glyph-state', 'warning')
+    calm_warn_moves = stage.evaluate("""async host => {
+      const blue = host.querySelector('svg [data-piece="blue"]');
+      const teal = host.querySelector('svg [data-piece="teal"]');
+      const seen = new Set();
+      for (let i = 0; i < 18; i++) {
+        seen.add([blue?.getAttribute('transform'), teal?.getAttribute('transform')].join('|'));
+        await new Promise(requestAnimationFrame);
+      }
+      return seen.size;
+    }""")
+    assert calm_warn_moves >= 3, ('Fresh warning in Calm should transition smoothly instead of hard-cutting', calm_warn_moves)
+    modal.get_by_role('button', name='Close', exact=True).click()
+
+    page.locator('#settings-motion').select_option('off', force=True)
+    page.evaluate('startRelay()')
+    page.evaluate("AtelierExportReview.finish(relayFixture, {ok: false, error: 'Off failure'})")
+    expect(stage).to_have_attribute('data-glyph-state', 'error')
+    off_err_moves = stage.evaluate("""async host => {
+      const blue = host.querySelector('svg [data-piece="blue"]');
+      const seen = new Set();
+      for (let i = 0; i < 8; i++) {
+        seen.add(blue?.getAttribute('transform') || '');
+        await new Promise(requestAnimationFrame);
+      }
+      return seen.size;
+    }""")
+    assert off_err_moves == 1, ('Off mode error outcome must remain still', off_err_moves)
+    modal.get_by_role('button', name='Close', exact=True).click()
+    page.locator('#settings-motion').select_option('full', force=True)
+
+    # High Contrast cut mid-relay clears live relay nodes synchronously.
+    page.evaluate('startRelay()')
+    event('texture', 'A/Textures/T_A', 1, 1, 0)
+    flight.evaluate("(node) => node.getAnimations()[0].finish()")
+    expect(sockets).to_have_count(1)
+    page.evaluate("document.documentElement.dataset.palette = 'contrast'")
+    expect(modal.locator('[data-relay-socket]')).to_have_count(0)
+    expect(stage).not_to_have_attribute('data-relaying', '')
+    page.evaluate("delete document.documentElement.dataset.palette")
+    page.evaluate("AtelierExportReview.finish(relayFixture, {ok: false, cancelled: true})")
     modal.get_by_role('button', name='Close', exact=True).click()
     page.evaluate('startRelay()')
     modal.get_by_role('button', name='Hide', exact=True).click()
