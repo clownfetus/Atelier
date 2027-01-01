@@ -618,7 +618,7 @@ class _Stock:
                 return container
         return None
 
-    def batch(self, paths, code, parse):
+    def batch(self, paths, code, parse, *, decode_group=None):
         """Decode each winner once per batch, discarding the large documents immediately."""
         from atelier.tools import tex_semaphore
         by_container = defaultdict(list)
@@ -638,11 +638,15 @@ class _Stock:
                     for path in group:
                         self.issue(code, path, 'The installed package reader could not read this group.')
                     continue
-                for i, path in enumerate(group):
+                packages = {path: root / _MOUNT / (path + '.uasset') for path in group}
+                decoded = decode_group(packages, root) if decode_group else {}
+                for i, (path, package) in enumerate(packages.items()):
                     jobs.checkpoint()
-                    package = root / _MOUNT / (path + '.uasset')
                     try:
-                        doc = gallery_scene._decode_package(package, root / 'decoded' / str(i))
+                        if path in decoded:
+                            doc = json.loads(decoded[path].read_text(encoding='utf-8-sig'))
+                        else:
+                            doc = gallery_scene._decode_package(package, root / 'decoded' / str(i))
                         result[path] = parse(path, doc, str(package)[:-7])
                         del doc
                     except (AttributeError, IndexError, KeyError, OSError, RuntimeError, TypeError, ValueError):

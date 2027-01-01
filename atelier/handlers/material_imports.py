@@ -9,7 +9,7 @@ from collections import Counter
 import re
 import struct
 
-from atelier import asset_evidence, index, jobs, material_owners
+from atelier import asset_evidence, config, index, jobs, material_owners
 from atelier.handlers import costume_components, repair_import_scan
 from atelier.unreal_names import add_names
 from atelier.unreal_refs import imported_package
@@ -55,7 +55,21 @@ def _decode(path, doc, _base):
     return cls['ObjectName'], obj['ObjectName']
 
 
-def _verify(source, origin, targets):
+def _decode_group(packages, root):
+    """Share mapping reads within one container. Retry incomplete groups individually."""
+    from atelier.handlers.material_rebuild import _batch
+    decoded = {}
+    # Texture packages can be much larger than material instances. Limit the
+    # number in the parallel converter, then read only one document at a time.
+    paths = list(packages)
+    for start in range(0, len(paths), 4):
+        chunk = {path: packages[path] for path in paths[start:start+4]}
+        if len(chunk) > 1:
+            decoded.update(_batch('batch_to_json', chunk, config.USMAP, root / f'batch-{start}'))
+    return decoded
+
+
+def _verify(source, origin, targets, *, verified=None):
     stamp = material_owners.installation()
     store = material_owners.stock(stamp)
     _require(store.directory_complete and not index.index_warnings() and store.lookup is index.index_lookup())
@@ -86,14 +100,29 @@ def _verify(source, origin, targets):
     _require((original.container, original.mount, original.package_id, original.digest) == origin)
     jobs.checkpoint()
     reader = costume_components._Stock()
-    names = reader.batch(targets, 'material_import', _decode)
+    # Many materials share the same parent and textures. Reuse only the class
+    # and name for identical bytes, package ID, mount, path and container.
+    # Each owner still needs its own import proof and both reads of the assets.
+    names = {}
+    if verified is not None:
+        for asset in assets:
+            if asset.path != source and (stamp, asset) in verified:
+                _require(reader.indexed(asset.path) == asset.container)
+                names[asset.path] = verified[stamp, asset]
+    missing = targets.keys() - names.keys()
+    if missing:
+        names.update(reader.batch(missing, 'material_import', _decode, decode_group=_decode_group))
     _require(not reader.issues and names.keys() == targets.keys())
     _require(asset_evidence._read_assets(store, paths) == (assets, []) and stamp == material_owners.installation()
              and store.lookup is index.index_lookup())
+    if verified is not None:
+        for asset in assets:
+            if asset.path in missing:
+                verified[stamp, asset] = names[asset.path]
     return names
 
 
-def restore(document, source, origin):
+def restore(document, source, origin, *, verified=None):
     """Correct only the temporary compile document. Preserve every index and outer."""
     imports = document.get('Imports', [])
     candidates = [row for row in imports if row.get('ClassName') == 'Object']
@@ -117,7 +146,7 @@ def restore(document, source, origin):
         targets[path] = int(number[1])
         rows[path] = row
 
-    names = _verify(source, origin, targets)
+    names = _verify(source, origin, targets, verified=verified)
     for path, row in rows.items():
         kind, name = names[path]
         add_names(document, _ENGINE, kind, name)

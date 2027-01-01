@@ -9,7 +9,7 @@ from atelier.added_assets import recorded_file_type
 from atelier.storage import atomic_json, publish_files, publish_project_json
 from atelier.config import (WORK_IMPORT_ROOT, PAKS, USMAP, _CACHE, CACHE_3DVIEW, get_import_root, validate_game_rel,
                             project_base, project_base_legacy)
-from atelier.tools import uat
+from atelier.tools import reuse_json_worker, uat
 from atelier import jobs
 from atelier.paths import pak_game_path
 from atelier.unreal_refs import link_replacement_import
@@ -1197,8 +1197,9 @@ def _publish_material(compiled, destination):
     publish_files(sources, destination)
 
 
+@reuse_json_worker()
 def stage_material(stage, game_rel, colors, scalars, *, use_project=True, dependency_stage=None,
-                   reviewed_origin=None):
+                   reviewed_origin=None, verified_imports=None):
     """Rebase saved values onto current vanilla or validate an imported custom layout.
 
     Custom textures assigned to the material's slots are built and staged alongside it.
@@ -1254,7 +1255,7 @@ def stage_material(stage, game_rel, colors, scalars, *, use_project=True, depend
                 from atelier.handlers import material_imports
                 d = read_indexed_material_document(source, *origin[:2], expected=origin[2:])
                 _require_material_owner(d, source)
-                material_imports.restore(d, source, origin)
+                material_imports.restore(d, source, origin, verified=verified_imports)
             except (OSError, ValueError, RuntimeError, LookupError, StructError) as error:
                 raise ValueError(f'Could not verify the reviewed material {source}. '
                                  'Refresh the game index and review the mod again.') from error

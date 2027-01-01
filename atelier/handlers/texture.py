@@ -1474,13 +1474,15 @@ def _build_mod_staged(mod_name, tex_items, mat_items, out_dir, force=True, curve
     for game_rel in tex_items:
         asset_start("Encoding texture ", "texture", game_rel)
         stage_one(game_rel, 'tex', stage_inject, asset_opts.get(game_rel))
+    verified_imports = {}
     for m in mat_items:
         gr = m["game_rel"]
         asset_start("Building material ", "material", gr)
         # Validate texture links against the successfully promoted packages.
         # All new material files stay isolated until their own readback passes.
         if not stage_one(gr, 'mat', stage_material, m.get("colors", {}), m.get("scalars", {}),
-                         dependency_stage=stage, reviewed_origin=selection.material_origin):
+                         dependency_stage=stage, reviewed_origin=selection.material_origin,
+                         verified_imports=verified_imports):
             continue
         if (asset_opts.get(gr) or {}).get("dye_off"):
             from atelier.handlers.dye import stage_dye_off

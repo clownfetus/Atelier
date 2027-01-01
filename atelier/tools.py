@@ -1,5 +1,7 @@
 # Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 import os, re, sys, json, time, queue, subprocess, threading, atexit
+from contextlib import contextmanager
+from contextvars import ContextVar
 from atelier.config import TOOLS, ROOT, PAKS, USMAP, get_aes_key
 from atelier import hostos
 
@@ -141,14 +143,42 @@ class _TimedOut:
         self.stderr = f"UAssetTool timed out after {secs}s"
 
 
+_reuse_json = ContextVar('reuse_json_worker', default=False)
+
+
+@contextmanager
+def reuse_json_worker():
+    """Keep repeated single-file conversions warm in this job only."""
+    token = _reuse_json.set(True)
+    try:
+        yield
+    finally:
+        _reuse_json.reset(token)
+
+
 def uat(args, timeout=None):
-    """Run UAssetTool (one-shot). Pass ABSOLUTE paths — it requires them for output.
+    """Run UAssetTool. Pass ABSOLUTE paths — it requires them for output.
     Off Windows this goes through Wine, which is also what translates those absolute paths
     into the Z:\\ form the tool sees (see hostos._wrap).
 
     Bounded: a hung tool used to block the calling request forever with nothing logged. The bound
     depends on the command -- see UAT_SLOW_COMMANDS; an explicit `timeout` still wins."""
     secs = _timeout_for(args) if timeout is None else timeout
+    if _reuse_json.get() and len(args) == 4 and args[0] in ('to_json', 'from_json'):
+        action, source, mapping, output = map(str, args)
+        # CLI to_json takes a directory. The worker takes a complete file path
+        # in both directions, and from_json puts the mapping last on the CLI.
+        if action == 'to_json':
+            output = os.path.join(output, os.path.splitext(os.path.basename(source))[0] + '.json')
+        else:
+            mapping, output = output, mapping
+        reply = uat_pooled(dict(action=action, file_path=source, usmap_path=mapping,
+                                output_path=output), timeout=secs)
+        if reply is not None:
+            ok = reply.get('success') is True
+            message = reply.get('message') or ''
+            return subprocess.CompletedProcess(args, 0 if ok else 1,
+                                               message if ok else '', '' if ok else message)
     try:
         return hostos.run_exe([UAT] + args, capture_output=True, text=True, cwd=ROOT,
                               timeout=secs)
