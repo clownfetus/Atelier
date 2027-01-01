@@ -72,7 +72,7 @@ sandboxed or packaged terminals can have AppData writes silently redirected. Poi
 | Need | Version | Why |
 |---|---|---|
 | Python | 3.15, 64-bit | the app (pinned in `requirements*.txt`) |
-| .NET SDK | 10 | builds AtelierNative and UAssetTool from source |
+| .NET SDK | [10.0.404](../global.json) | builds AtelierNative and UAssetTool from source |
 | CMake + MSVC, **or** WSL with `build-essential cmake mingw-w64` | any current | the two small C/C++ libraries (CUE4Parse-Natives, libooz) |
 | Node.js | LTS | JavaScript regression checks only |
 | Microsoft Edge WebView2 | Evergreen | the Windows desktop shell |

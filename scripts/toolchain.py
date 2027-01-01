@@ -12,7 +12,7 @@
 Nothing it produces is committed. Release-sourced files are hash-checked on download and after
 extraction; built tools come from pinned commits plus the patches in toolchain/patches.
 
-Building on Windows needs the .NET 10 SDK. The two small C/C++ libraries (CUE4Parse-Natives,
+Building on Windows needs the .NET SDK pinned in global.json. The two small C/C++ libraries (CUE4Parse-Natives,
 libooz) build with CMake+MSVC when available, otherwise inside WSL (MinGW for Windows targets).
 """
 from __future__ import annotations
@@ -30,7 +30,7 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCK = ROOT / "toolchain" / "tools.lock.json"
-CACHE = Path(os.environ.get("ATELIER_TOOLCHAIN_CACHE", ROOT / "build" / "toolchain"))
+CACHE = Path(os.environ.get("ATELIER_TOOLCHAIN_CACHE", ROOT / "build" / "toolchain")).resolve()
 HOST = "windows" if os.name == "nt" else "linux"
 RID = {"windows": "win-x64", "linux": "linux-x64"}
 UA = {"User-Agent": "Atelier-toolchain"}
@@ -276,7 +276,7 @@ def dotnet_publish(project: Path, platform: str, out_dir: Path, *props: str) -> 
     env = dotnet_env()
     run(["dotnet", "publish", project, "-c", "Release", "-r", RID[platform], "--self-contained", "true",
          "-p:PublishSingleFile=true", "-p:IncludeNativeLibrariesForSelfExtract=true",
-         "-p:DebugType=none", "-p:GenerateDocumentationFile=false", *props, "-o", out_dir], env=env)
+         "-p:DebugType=none", "-p:GenerateDocumentationFile=false", *props, "-o", out_dir], env=env, cwd=ROOT)
     for leftover in out_dir.glob("*.pdb"):
         leftover.unlink()
 

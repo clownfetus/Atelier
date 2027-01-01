@@ -116,12 +116,12 @@ def needs_full_checks(changed):
     prefixes = ('native/', 'toolchain/', 'packaging/', '.github/', 'scripts/', 'atelier/update',
                 'atelier/storage', 'atelier/jobs', 'atelier/config', 'atelier/hostos',
                 'atelier/handlers/', 'atelier/vendor/')
-    names = {'Atelier.iss', 'Atelier.spec', 'window.py', 'main.py', 'io_lib.py', 'update_keys.json'}
+    names = {'global.json', 'Atelier.iss', 'Atelier.spec', 'window.py', 'main.py', 'io_lib.py', 'update_keys.json'}
     return not changed or any(name in names or name.startswith(prefixes) or name.startswith('requirements') for name in changed)
 
 
 def can_reuse_native(changed):
-    recipes = {'scripts/toolchain.py', 'scripts/build_shader_tool.py', 'scripts/package_audio_tool_licences.py',
+    recipes = {'global.json', 'scripts/release_config.json', 'scripts/toolchain.py', 'scripts/build_shader_tool.py', 'scripts/package_audio_tool_licences.py',
                'packaging/linux/build_ooz.sh'}
     return bool(changed) and not any(name.startswith(('native/', 'toolchain/', 'requirements')) or name in recipes for name in changed)
 
@@ -130,6 +130,7 @@ def native_cache_key(config):
     paths = list((ROOT / 'native').rglob('*')) + list((ROOT / 'toolchain').rglob('*'))
     paths += [ROOT / 'scripts' / name for name in ('toolchain.py', 'release_config.json', 'build_shader_tool.py',
                                                   'package_audio_tool_licences.py')]
+    paths.append(ROOT / 'global.json')
     paths.append(ROOT / '.github/workflows/release.yml')
     paths.append(ROOT / 'packaging/linux/build_ooz.sh')
     # bin/obj/target output is not a source input and is absent on clean runners.

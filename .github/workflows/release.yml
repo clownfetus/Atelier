@@ -51,7 +51,7 @@ permissions:
 
 env:
   PYTHON_VERSION: '3.15'
-  DOTNET_VERSION: '10.0.402'
+  DOTNET_VERSION: '10.0.404'
   DOTNET_CLI_TELEMETRY_OPTOUT: '1'
   PYTHONUTF8: '1'
   ATELIER_RELEASE_INPUTS: _release/inputs.json
@@ -206,7 +206,7 @@ jobs:
         id: native
         with:
           path: Tools
-          key: windows-2022-dotnet-10.0.402-native-${{ needs.prepare.outputs.native_key }}
+          key: windows-2022-dotnet-${{ env.DOTNET_VERSION }}-native-${{ needs.prepare.outputs.native_key }}
       - name: Reuse matching tools from the previous verified release
         id: previous-native
         if: steps.native.outputs.cache-hit != 'true'
@@ -226,7 +226,7 @@ jobs:
         if: steps.native.outputs.cache-hit != 'true'
         with:
           path: Tools
-          key: windows-2022-dotnet-10.0.402-native-${{ needs.prepare.outputs.native_key }}
+          key: windows-2022-dotnet-${{ env.DOTNET_VERSION }}-native-${{ needs.prepare.outputs.native_key }}
       - name: Stage the private Skin Swapper template
         shell: pwsh
         env:
