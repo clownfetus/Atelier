@@ -80,6 +80,20 @@ and Linux build recipe (`.github/workflows/cmake-lx.yml` and `cmake/dependencies
 The Linux sources also include the Ubuntu Jammy glibc and Opus packages used by the tagged build.
 [Upstream Linux build log](https://github.com/vgmstream/vgmstream/actions/runs/40216535575/job/121238773139)
 
+## Building the image tools
+
+CUE4Parse patch 0003 and UAssetToolRivals patch 0002 pin SixLabors.ImageSharp
+3.2.1. Both the managed index check and native publishing build in Release.
+Set the MSBuild environment variable `SixLaborsLicenseFile` to the absolute
+path of a valid licence file before running these builds. The projects live
+in separate source checkouts in the toolchain cache. A file in the Atelier
+checkout alone will not be discovered in both projects.
+
+For an [assembly-scoped community key](https://licensing.sixlabors.com/),
+the direct references are `CUE4Parse-Conversion` and `UAssetTool`. Keep
+private keys outside the checkout and build logs. The audio companion
+excludes the image commands and their dependencies.
+
 ## Patches to CUE4Parse
 
 `0001` preserves Atelier's glTF material-slot metadata and rig contract.

@@ -1,0 +1,11 @@
+--- a/Directory.Packages.props
++++ b/Directory.Packages.props
+@@ -22,7 +22,7 @@
+     <PackageVersion Include="Serilog.Sinks.Console" Version="6.1.1" />
+     <PackageVersion Include="SharpGLTF.Core" Version="1.0.6" />
+     <PackageVersion Include="SharpGLTF.Toolkit" Version="1.0.6" />
+-    <PackageVersion Include="SixLabors.ImageSharp" Version="[3.1.12]" />
++    <PackageVersion Include="SixLabors.ImageSharp" Version="[3.2.1]" />
+     <PackageVersion Include="SkiaSharp" Version="[4.159.0]" />
+     <PackageVersion Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="[4.159.0]" />
+     <PackageVersion Include="SubstreamSharp" Version="1.0.3" />
