@@ -188,6 +188,46 @@ class SimulatedPatch(unittest.TestCase):
             patch_radar.record_baseline(self.proj, self.items)
         self.assertEqual(patch_radar.load_baseline(self.proj), self.before)
 
+    def test_case_only_patch_keeps_the_base_import_under_the_winning_name(self):
+        base = 'Characters/1234/MVP/Materials/MI_Cape'
+        winner = 'Characters/1234/Mvp/Materials/MI_Cape'
+        # Only the base copy imports the shared texture. Its user still counts.
+        _utoc(self.toc, [*self.rows, (7, base, (4,))])
+        _utoc(self.paks/'hotfix_P.utoc', [(7, winner, ())], identity=11)
+        index._INDEX = None
+
+        saved = patch_radar.record_baseline(self.proj, [self.owner], merge=True)
+        self.assertEqual(saved['targets'][self.control], self.before['targets'][self.control])
+        self.assertEqual(saved['targets'][self.owner]['evidence']['outcome'], 'complete')
+        self.assertEqual(patch_radar.scan_project(self.proj, self.items)['unchanged_count'], 2)
+        gen = asset_evidence.generation()
+        refs = asset_evidence.references(self.texture, gen)
+        self.assertCountEqual(refs.importers, [self.owner, self.other, winner])
+        self.assertNotEqual(asset_evidence.references(base, gen).outcome, 'complete')
+
+    def test_case_only_patch_cannot_hide_a_package_id_or_mount_conflict(self):
+        _utoc(self.toc, [*self.rows, (7, 'MVP/Materials/MI_Cape', (4,))])
+        for pid, mount in [(8, 'Marvel/Content/Marvel/'), (7, 'Engine/Content/')]:
+            with self.subTest(pid=pid, mount=mount):
+                _utoc(self.paks/'hotfix_P.utoc', [(pid, 'Mvp/Materials/MI_Cape', ())],
+                      mount=mount, identity=11)
+                index._INDEX = None
+                with self.assertRaisesRegex(ValueError, 'incomplete'):
+                    patch_radar.record_baseline(self.proj, [self.owner], merge=True)
+                self.assertEqual(patch_radar.load_baseline(self.proj), self.before)
+
+    def test_cached_winner_must_match_the_patch_spelling_exactly(self):
+        patch_file = self.paks/'hotfix_P.utoc'
+        _utoc(patch_file, [(5, self.other.lower(), ())], identity=11)
+        index._INDEX = None
+        # A stale lookup still lists the base spelling in the patch container.
+        key = self.other.lower()+'.uasset'
+        stale = (self.other+'.uasset', patch_file.name, 'Marvel/Content/Marvel/')
+        with patch.dict(index.index_lookup(), {key: stale}):
+            with self.assertRaisesRegex(ValueError, 'incomplete'):
+                patch_radar.record_baseline(self.proj, [self.owner], merge=True)
+        self.assertEqual(patch_radar.load_baseline(self.proj), self.before)
+
     def test_removed_import_and_deleted_texture_have_distinct_explanations(self):
         _utoc(self.toc, [self.rows[0], (2, self.owner, (3,)), *self.rows[2:]])
         self.changed('imports_changed', self.texture)

@@ -270,13 +270,16 @@ class _Store:
                 # An unknown path, a duplicate, or a later container shadowing
                 # the cached winner. Never infer a free path from that lookup.
                 self._unindexed = True
-            if row and row[1] != container:
-                # Shadowed entries must agree on both package ID and full
-                # mount. Otherwise a reference to the loser could disappear.
+            shadowed = row is not None and row[1] != container
+            if shadowed:
+                # The lower-case lookup can pair a base MVP/ with a patched
+                # Mvp/. Only the older spelling may differ. Both copies must
+                # still agree on mount and package ID when the winner arrives.
                 prior = self.shadowed.setdefault(row[0], pid)
                 if prior != pid:
                     self.ambiguous.update((prior, pid))
-            if (not row or row[0] != name or row[2] != mount or not name.endswith('.uasset')
+            if (not row or (not shadowed and row[0] != name) or row[2] != mount
+                    or not name.endswith('.uasset')
                     or not raw.replace('\\', '/').endswith(index.mount_join(mount, name))):
                 self.ambiguous.add(pid)
                 if row and row[0] in self.positions:
@@ -288,7 +291,7 @@ class _Store:
             # in that directory. An earlier identical path may be shadowed.
             if row[0] in self.positions:
                 self.ambiguous.update((pid, self.positions[row[0]][0]))
-            if row[1] == container:
+            if not shadowed:
                 prior = self.shadowed.get(row[0])
                 if prior is not None and (prior != pid or prior in self.ambiguous):
                     self.ambiguous.update((prior, pid))
