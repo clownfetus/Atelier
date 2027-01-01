@@ -155,12 +155,13 @@ def _set_colour(asset, field, colour):
 
 
 def _validate_vfx(asset):
-    # A four-channel curve is not necessarily a colour. Check only selected
-    # effects against the installed export layout before allowing a change.
+    # Only for manually selected saved points. The inferred kind here cannot
+    # authorise an automatic costume edit.
     current = vfx.read_vfx(asset.path, original=True)['groups']
     vfx._clean_vfx_groups(asset.document['vfx_edits'], current)
+    vfx.verify_vfx_luts(asset.path, asset.document, current)
     return {tuple(sorted(group['export_indices'])) for group in current
-            if group.get('kind') in ('color', 'emission') and group.get('channels') == 4}
+            if group.get('kind') in ('color', 'emission') and group.get('channels') == 4}, current
 
 
 def review(body, *, apply=False):
@@ -191,6 +192,7 @@ def review(body, *, apply=False):
         raise ValueError('That name already belongs to another linked colour.')
     old = {t['id']: t for t in links.get(key, {}).get('targets', [])}
     assets, fields, sources, permitted = {}, {}, {}, {}
+    vfx_layouts = {}
     rows, targets, seen = [], [], set()
     for item in selected:
         jobs.checkpoint()
@@ -216,7 +218,7 @@ def review(body, *, apply=False):
                     raise ValueError('The original texture is unavailable. Open it again in Model Studio.')
                 sources[path] = (source, _digest(source))
             elif kind == 'vfx':
-                permitted[path] = _validate_vfx(asset)
+                permitted[path], vfx_layouts[path] = _validate_vfx(asset)
         asset = assets[path]
         field = fields[path].get(field_id)
         if (not field or asset.kind != kind or asset.version != item.get('version') or
@@ -229,6 +231,8 @@ def review(body, *, apply=False):
         rows.append({**row, 'after': after})
         targets.append({k: row[k] for k in ('id', 'game_rel', 'kind', 'label', 'version')})
     removed = [t for identifier, t in old.items() if identifier not in seen]
+    for path, layout in vfx_layouts.items():
+        vfx.protect_vfx_luts(path, assets[path].document, layout)
     proof = _hash([str(root), key, name, colour, targets, removed, links, sources,
                    {p: assets[p].document for p in assets}])
     signature = hmac.digest(_SECRET, proof.encode(), 'sha256').hex()

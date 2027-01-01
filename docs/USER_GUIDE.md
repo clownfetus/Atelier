@@ -999,6 +999,12 @@ timeline with playback and comparison. Under **Sprite**, try **Energy spark**
 or **Smoke wisp** to see how the colour reads on different shapes. **Auto**
 picks a shape for each arrangement. The sprite only changes the preview.
 
+On a supported Niagara colour track, changing red and alpha preserves every
+original green and blue sample, including values between the visible points.
+An edit applies to all copies grouped into the selected track. If an older
+edit cannot be matched safely, keep a copy of your project, restore the
+effect in **VFX Motionboard**, then recreate and review the edit.
+
 Use **Bulk edit materials** to change
 the same parameters across up to 1,000 materials at once.
 

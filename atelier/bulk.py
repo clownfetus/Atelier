@@ -184,7 +184,9 @@ def _edit_mpc(document, spec):
 def _edit_niagara(gr, document, spec):
     original = copy.deepcopy(document.get("vfx_edits") or [])
     count, sample = 0, None
-    for group in V.read_vfx(gr)["groups"]:
+    available = V.read_vfx(gr)["groups"]
+    V.verify_vfx_luts(gr, document, available)
+    for group in available:
         color = group.get("channels") == 4 and group.get("kind") in ("color", "emission")
         updated = copy.deepcopy(group)
         changed_group = False
@@ -197,9 +199,16 @@ def _edit_niagara(gr, document, spec):
                 sample = sample or example
         if changed_group:
             indices = set(group["export_indices"])
+            for old in original:
+                if indices.intersection(old.get('export_indices', [])):
+                    V._clean_vfx_groups([old], [group])
+                    if set(old['export_indices']) != indices:
+                        raise ValueError('Review the saved clone group in VFX Motionboard before a batch edit.')
             original = [g for g in original if not indices.intersection(g.get("export_indices") or [])]
-            original.append({k: updated[k] for k in ("export_indices", "stops", "sample_count", "channels")})
+            edit = {k: updated[k] for k in ("export_indices", "stops", "sample_count", "channels")}
+            original.extend(V._clean_vfx_groups([edit], [group]))
     document["vfx_edits"] = original
+    V.protect_vfx_luts(gr, document, available)
     return count, sample
 
 
@@ -274,6 +283,7 @@ def preview(items, spec):
         raise ValueError("This operation requires a selection containing only materials")
     root = C.get_import_root()
     changes, rows, clear_options, material_documents, guards = [], [], {}, {}, {}
+    protected_vfx = {}
     retained_textures = set()
     plan_bytes = 0
     donor = parent_kind = None
@@ -363,6 +373,8 @@ def preview(items, spec):
                     else:
                         document = json.loads(Path(staged).read_text(encoding="utf-8-sig")) if expected else {}
                         count, sample = _edit_niagara(gr, document, spec)
+                        if count and V._LUT_KEY in document:
+                            protected_vfx[gr] = document
                         kind = "vfx"
                 if count:
                     clear_options[gr] = ("color_inten",)
@@ -405,7 +417,7 @@ def preview(items, spec):
         while _plans and (len(_plans) >= 40 or sum(p["bytes"] for p in _plans.values()) + plan_bytes > MAX_PLAN_BYTES):
             del _plans[min(_plans, key=lambda key: _plans[key]["created"])]
         _plans[plan_id] = dict(root=os.path.realpath(root), created=time.monotonic(), changes=changes,
-                              rows=rows, material_documents=material_documents, guards=guards,
+                              rows=rows, material_documents=material_documents, protected_vfx=protected_vfx, guards=guards,
                               retained_textures=retained_textures, bytes=plan_bytes)
     return {"ok": True, "preview_id": plan_id, "assets": rows,
             "changed_assets": sum(row["changes"] > 0 for row in rows),
@@ -420,6 +432,9 @@ def apply(preview_id):
             raise ValueError("Preview expired or belongs to another project. Review the batch again.")
         if not plan["changes"]:
             return {"ok": True, "changed_assets": 0, "assets": plan["rows"]}
+        for gr, document in plan['protected_vfx'].items():
+            jobs.checkpoint()
+            V.verify_vfx_luts(gr, document, V.read_vfx(gr, original=True)['groups'])
         if any(_hash(path) != before for path, before in plan["guards"].items()):
             raise RuntimeError("An asset or its project options changed after preview. Review the batch again before saving.")
         if plan["material_documents"]:

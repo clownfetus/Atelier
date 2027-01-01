@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import struct
 import subprocess
 import tempfile
 from types import SimpleNamespace
@@ -31,7 +32,7 @@ class MotionboardTests(unittest.TestCase):
         self.base = self.root/'original'/Path(ASSET).name
         self.base.parent.mkdir(); self.base.with_suffix('.uasset').write_bytes(b'original cooked package')
         self.base.with_suffix('.uexp').write_bytes(b'original untouched payload')
-        self.native = details(); self.payload = None
+        self.native = details(); self.payload = None; self.written = None
         self.stack = ExitStack()
         self.stack.enter_context(C.project_context(str(self.project)))
         self.stack.enter_context(patch.object(V, '_CACHE', str(self.cache)))
@@ -46,9 +47,16 @@ class MotionboardTests(unittest.TestCase):
 
     def uat(self, args):
         if args[0] == 'niagara_details':
-            return SimpleNamespace(returncode=0, stdout=json.dumps(self.native), stderr='')
+            data = self.native if Path(args[1]) == self.base.with_suffix('.uasset') else self.written
+            return SimpleNamespace(returncode=0, stdout=json.dumps(data), stderr='')
         if args[0] == 'niagara_edit':
             self.payload = json.loads(Path(args[args.index('--edits-file')+1]).read_text())
+            self.written = copy.deepcopy(self.native)
+            payload = {e['exportIndex']: e['flatLut'] for e in self.payload}
+            for export in self.written['exports']:
+                if export['exportIndex'] in payload:
+                    flat, n = payload[export['exportIndex']], export['channels']
+                    export['shaderLut']['samples'] = [flat[i:i+n] for i in range(0, len(flat), n)]
             Path(args[args.index('--output')+1]).write_bytes(b'edited package')
             return SimpleNamespace(returncode=0, stdout='', stderr='')
         self.fail('Unexpected native command: '+args[0])
@@ -130,6 +138,349 @@ class MotionboardTests(unittest.TestCase):
         self.assertEqual([p['exportIndex'] for p in self.payload],[1,2])
         self.assertTrue(all(p['flatLut']==expected for p in self.payload))
         self.assertEqual(len(expected),group['sample_count']*4)
+
+    def spike(self):
+        self.native['exports'] = self.native['exports'][:1]
+        lut = self.native['exports'][0]['shaderLut']
+        samples = [[2, -0.0 if i == 16 else 1, .25, int(i == 16)] for i in range(33)]
+        lut.update(sampleCount=33, floatCount=132, samples=samples)
+        return samples
+
+    def test_only_changed_channels_are_resampled_in_the_native_payload(self):
+        original = self.spike()
+        group = self.group()
+        group['stops'][0][0] = 4
+        group['mask'] = [1, 2, 3]  # Client masks must not select columns.
+        V.save_vfx(ASSET, [group])
+        before = self.path().read_bytes()
+        V.stage_vfx(str(self.root/'stage'), ASSET)
+        edit, = self.payload
+        self.assertEqual(edit['exportIndex'], 1)
+        values = edit['flatLut']
+        self.assertEqual(len(values), 132)
+        for i, row in enumerate(original):
+            self.assertEqual(struct.pack('<3f', *values[4*i+1:4*i+4]), struct.pack('<3f', *row[1:]))
+            self.assertEqual(values[4*i], 2 + max(0, 2 - i*30/32))
+        self.assertEqual(self.path().read_bytes(), before)
+        self.assertNotIn('mask', json.loads(before)['vfx_edits'][0])
+        self.assertEqual(V.read_vfx(ASSET)['groups'][0]['stops'][0][0], 4)
+        group['stops'][0][3] = .5
+        V.save_vfx(ASSET, [group])
+        V.stage_vfx(str(self.root/'second'), ASSET)
+        self.assertEqual(self.payload[0]['flatLut'][3], .5, 'An intentional alpha edit must still be applied')
+        group['stops'][0][3] = 0
+        V.save_vfx(ASSET, [group])
+        V.stage_vfx(str(self.root/'restored'), ASSET)
+        self.assertEqual(self.payload[0]['flatLut'][4*16+3], 1)
+        V.save_vfx(ASSET, [])
+        self.assertNotIn('_atelier_vfx_luts', json.loads(self.path().read_text()))
+        self.payload = None
+        V.stage_vfx(str(self.root/'all'), ASSET)
+        self.assertIsNone(self.payload)
+
+    def test_stale_or_forged_protection_never_rebuilds_a_lossy_curve(self):
+        self.spike()
+        group = self.group()
+        group['stops'][0][0] = 4
+        V.save_vfx(ASSET, [group])
+        before = self.path().read_bytes()
+        source = self.native['exports'][0]
+        changed = copy.deepcopy(source['shaderLut']['samples'])
+        changed[16][3] = .5
+        for where, value in ((source['shaderLut'], dict(samples=changed)), (source['shaderLut'], dict(maxTime=3)),
+                             (source, dict(name='Replaced')), (source, dict(classType='AnotherClass'))):
+            with self.subTest(changed=list(value)), patch.dict(where, value):
+                with self.assertRaises(ValueError):
+                    V.stage_vfx(str(self.root/'stage'), ASSET)
+                with self.assertRaises(ValueError):
+                    V.save_vfx(ASSET, [group])
+                self.assertEqual(self.path().read_bytes(), before)
+        for case in ('missing', 'malformed', 'stops', 'unknown'):
+            document = json.loads(before)
+            if case == 'missing':
+                document.pop('_atelier_vfx_luts', None)
+            elif case == 'malformed':
+                document['_atelier_vfx_luts'] = {'version': True, 'groups': []}
+            elif case == 'stops':
+                document['vfx_edits'][0]['stops'][0][0] = 1.25
+            else:
+                document.setdefault('_atelier_vfx_luts', {})['extra'] = 'ignore me'
+            self.path().write_text(json.dumps(document))
+            with self.subTest(case=case), self.assertRaises(ValueError):
+                V.stage_vfx(str(self.root/'stage'), ASSET)
+        self.assertIsNone(self.payload)
+
+    def test_ambiguous_clones_timing_and_controls_fail_before_saving(self):
+        self.spike()
+        group = self.group()
+        group['stops'][1][0] = 3
+        lut = self.native['exports'][0]['shaderLut']
+        for bad in (dict(minTime=1), dict(minTime=None), dict(maxTime=float('nan')), dict(floatCount=133),
+                    dict(samples=[[1e45, 1, 1, 1]]*33)):
+            with self.subTest(bad=list(bad)), patch.dict(lut, bad), self.assertRaises(ValueError):
+                V.save_vfx(ASSET, [group])
+        for stops in (group['stops'][:-1], group['stops']*257):
+            with self.subTest(stops=len(stops)), self.assertRaises(ValueError):
+                V.save_vfx(ASSET, [dict(group, stops=stops)])
+        extra = copy.deepcopy(self.native['exports'][0])
+        self.native['exports'].append(extra)
+        with self.assertRaises(ValueError):
+            V.save_vfx(ASSET, [group])
+        extra.update(exportIndex=2, name='AnotherClone')
+        for indices in ([1], [1, 2]):
+            with self.subTest(indices=indices), self.assertRaises(ValueError):
+                V.save_vfx(ASSET, [dict(group, export_indices=indices)])
+        self.assertFalse(self.path().exists())
+
+    def test_manual_numbered_clones_preserve_untouched_channels_without_inferred_bindings(self):
+        samples = self.spike()
+        first = self.native['exports'][0]
+        first.update(name='Colour', outerIndex=4)
+        second = copy.deepcopy(first)
+        second.update(exportIndex=2)
+        self.native['exports'].append(second)
+        for i, row in enumerate(samples):
+            row[2] = second['shaderLut']['samples'][i][2] = float(i == 16)
+        kind = first['classType']
+        document = {'Imports': [{'ObjectName': kind}], 'Exports': [
+            {}, {'ObjectName': 'Colour_0', 'OuterIndex': 4, 'ClassIndex': -1},
+            {'ObjectName': 'Colour_1', 'OuterIndex': 4, 'ClassIndex': -1},
+            {'ObjectName': 'UpdateScript', 'OuterIndex': 0}]}
+
+        def tool(args):
+            if args[0] != 'to_json':
+                return self.uat(args)
+            Path(args[3], Path(ASSET).name+'.json').write_text(json.dumps(document))
+            return SimpleNamespace(returncode=0)
+
+        with patch.object(V, 'uat', side_effect=tool), patch.object(V, '_vfx_labels', self.label_reader):
+            group = self.group()
+            group['stops'][8][0] = 3
+            group['stops'][8][3] = .25
+            with self.assertRaises(ValueError):
+                V.save_vfx(ASSET, [dict(group, export_indices=[1])])
+            with self.assertRaises(ValueError):
+                V.protect_vfx_luts(ASSET, {'vfx_edits': [group]}, V.read_vfx(ASSET)['groups'])
+            V.save_vfx(ASSET, [group])
+            prior = self.path().read_bytes()
+            self.assertEqual(json.loads(prior)['_atelier_vfx_luts']['groups'][0]['changed'], [0, 3])
+            detail = V.inspect_sidecar(V.inspect_bindings(ASSET, document, str(self.base)))
+            self.assertEqual((detail['sidecar'], detail['eligible'], detail['action']), ('saved', 0, 'block'))
+            V.stage_vfx(str(self.root/'stage'), ASSET)
+            self.assertEqual([p['exportIndex'] for p in self.payload], [1, 2])
+            for entry in self.payload:
+                flat = entry['flatLut']
+                for i, row in enumerate(samples):
+                    self.assertEqual(struct.pack('<2f', *flat[4*i+1:4*i+3]), struct.pack('<2f', *row[1:3]))
+                self.assertGreater(flat[4*17], 2)
+                self.assertGreater(flat[4*17+3], 0)
+            for key, value in [('ObjectName', 'Colour_0'), ('ObjectName', 'Colour_9'),
+                               ('OuterIndex', 3), ('ClassIndex', -2)]:
+                with self.subTest(key=key, value=value), patch.dict(document['Exports'][2], {key: value}):
+                    with patch.object(V, '_CACHE', str(self.cache/(key+str(value)))):
+                        with self.assertRaises(ValueError):
+                            V.stage_vfx(str(self.root/'changed'), ASSET)
+                        with self.assertRaises(ValueError):
+                            V.save_vfx(ASSET, [group])
+                        self.assertEqual(self.path().read_bytes(), prior)
+
+    def test_legacy_lossy_edit_is_preserved_and_requires_an_explicit_restore(self):
+        self.spike()
+        group = self.group()
+        group['stops'][1][0] = 3
+        legacy = Path(C.project_base_legacy(ASSET)+'.json')
+        old = json.dumps({'vfx_edits': [group], 'comment': 'keep this'}).encode()
+        legacy.write_bytes(old)
+        with self.assertRaises(ValueError):
+            V.stage_vfx(str(self.root/'stage'), ASSET)
+        with self.assertRaises(ValueError):
+            V.save_vfx(ASSET, [group])
+        self.assertEqual(legacy.read_bytes(), old)
+        self.assertFalse(self.path().exists())
+        self.assertIsNone(self.payload)
+        V.reset_vfx(ASSET)
+        self.assertFalse(legacy.exists())
+        V.save_vfx(ASSET, [group])
+        V.stage_vfx(str(self.root/'stage'), ASSET)
+        self.assertEqual(self.payload[0]['flatLut'][4*16+3], 1)
+
+    def test_bulk_rgb_retains_the_protected_sample_and_rechecks_its_source_before_publish(self):
+        from atelier import bulk
+        original = self.spike()
+        spec = dict(operation='multiply', scope='rgb', factor=1.5)
+        plan = bulk.preview([ASSET], spec)
+        self.assertEqual(plan['changed_assets'], 1)
+        self.assertFalse(self.path().exists())
+        original[16][3] = .1
+        with self.assertRaises(ValueError):
+            bulk.apply(plan['preview_id'])
+        self.assertFalse(self.path().exists())
+        original[16][3] = 1
+        plan = bulk.preview([ASSET], spec)
+        bulk.apply(plan['preview_id'])
+        with self.assertRaises(ValueError):
+            bulk.apply(plan['preview_id'])
+        V.stage_vfx(str(self.root/'stage'), ASSET)
+        values = self.payload[0]['flatLut']
+        self.assertEqual((values[0], values[1], values[2], values[4*16+3]), (3, 1.5, .375, 1))
+        prior = self.path().read_bytes()
+        original[16][3] = .4
+        with self.assertRaises(ValueError):
+            bulk.preview([ASSET], spec)
+        self.assertEqual(self.path().read_bytes(), prior)
+
+    def test_linked_recolour_refreshes_the_exact_controls_and_cannot_replace_a_stale_curve(self):
+        from atelier import linked_colours as linked
+        samples = self.spike()
+        edit = self.group()
+        edit['stops'][0][0] = 4
+        V.save_vfx(ASSET, [edit])
+        prior = self.path().read_bytes()
+        state = linked.catalogue()
+        self.assertTrue(state['targets'])
+        req = dict(id='', name='Mint', colour='#00ff00', revision=state['revision'], targets=state['targets'][:1])
+        proof = linked.review(req)
+        samples[16][3] = .25
+        with self.assertRaises(ValueError):
+            linked.review(dict(req, review=proof['review']), apply=True)
+        self.assertEqual(self.path().read_bytes(), prior)
+        samples[16][3] = 1
+        linked.review(dict(req, review=proof['review']), apply=True)
+        V.stage_vfx(str(self.root/'stage'), ASSET)
+        values = self.payload[0]['flatLut']
+        self.assertEqual((values[:4], values[4*16+3]), ([0, 4, 0, 0], 1))
+        with self.assertRaises(ValueError):
+            linked.review(dict(req, review=proof['review']), apply=True)
+
+    def test_a_legacy_group_cannot_span_different_original_curves_or_hidden_columns(self):
+        self.spike()
+        second = copy.deepcopy(self.native['exports'][0])
+        second.update(exportIndex=2, name='Another')
+        second['shaderLut']['samples'] = [[.5, .3, .2, 0]]*33
+        self.native['exports'].append(second)
+        edit = self.group(1)
+        edit['stops'][0][1] = .625
+        edit['export_indices'] = [2, 1]
+        with self.assertRaises(ValueError):
+            V.save_vfx(ASSET, [edit])
+        with self.assertRaises(ValueError):
+            V.stage_vfx(str(self.root/'stage'), ASSET, [edit])
+        self.assertFalse(self.path().exists())
+        self.assertIsNone(self.payload)
+
+    def test_lossy_controls_recheck_both_sidecar_paths_after_reading_the_game(self):
+        self.spike()
+        group = self.group()
+        group['stops'][0][0] = 4
+        legacy = Path(C.project_base_legacy(ASSET)+'.json')
+        old = b'{"vfx_edits":[]}'
+        legacy.write_bytes(old)
+        def replace(args):
+            legacy.write_bytes(old + b' ')
+            return self.uat(args)
+        with patch.object(V, 'uat', side_effect=replace), self.assertRaises((RuntimeError, ValueError)):
+            V.save_vfx(ASSET, [group])
+        self.assertEqual(legacy.read_bytes(), old + b' ')
+        self.assertFalse(self.path().exists())
+
+    def test_a_successful_writer_cannot_hide_a_changed_native_sample_or_timing(self):
+        self.spike()
+        self.native['exports'].append(details()['exports'][2])
+        group = self.group()
+        group['stops'][0][0] = 4
+        V.save_vfx(ASSET, [group])
+        before = self.path().read_bytes()
+        for fault in ('alpha', 'time', 'edited', 'unselected', 'missing', 'shape', 'writer'):
+            def write(args):
+                result = self.uat(args)
+                if args[0] == 'niagara_edit':
+                    rows = self.written['exports']
+                    lut = rows[0]['shaderLut']
+                    if fault == 'alpha':
+                        lut['samples'][16][3] = 0
+                    if fault == 'time':
+                        lut['maxTime'] = 2
+                    if fault == 'edited':
+                        lut['samples'][0][0] = 2
+                    if fault == 'unselected':
+                        rows[1]['shaderLut']['samples'][0][0] = .5
+                    if fault == 'missing':
+                        rows.pop()
+                    if fault == 'shape':
+                        lut['floatCount'] = 97
+                    if fault == 'writer':
+                        result.returncode = 1
+                return result
+            with self.subTest(fault=fault), patch.object(V, 'uat', side_effect=write), self.assertRaises(RuntimeError):
+                V.stage_vfx(str(self.root/fault), ASSET)
+            self.assertEqual(self.path().read_bytes(), before)
+
+    def test_unrelated_metadata_and_sub_float_control_noise_do_not_drop_the_original_column(self):
+        original = self.spike()
+        for i, row in enumerate(original):
+            row[3] = 2 if i == 16 else 1
+        group = self.group()
+        group['stops'][0][0] = 4
+        group['stops'][1][3] += 1e-14
+        self.path().parent.mkdir(parents=True, exist_ok=True)
+        self.path().write_text(json.dumps({'metadata': 'preserve'}))
+        self.assertTrue(V.read_vfx(ASSET)['ok'])
+        V.save_vfx(ASSET, [group])
+        V.stage_vfx(str(self.root/'stage'), ASSET)
+        self.assertEqual(self.payload[0]['flatLut'][4*16+3], 2)
+        self.assertEqual(json.loads(self.path().read_text())['metadata'], 'preserve')
+
+    def test_unreadable_edits_remain_visible_for_recovery_and_cannot_stage_as_stock(self):
+        group = self.group()
+        self.path().parent.mkdir(parents=True, exist_ok=True)
+        for data in ('{', '{"vfx_edits": true}', '{"vfx_edits": [null]}'):
+            self.path().write_text(data)
+            with self.subTest(data=data):
+                result = V.read_vfx(ASSET)
+                self.assertTrue(result['unmatched_edits'])
+                self.assertTrue(result['groups'])
+                with self.assertRaises(ValueError):
+                    V.save_vfx(ASSET, [group])
+                with self.assertRaises(ValueError):
+                    V.stage_vfx(str(self.root/'stage'), ASSET)
+                self.assertEqual(self.path().read_text(), data)
+        V.reset_vfx(ASSET)
+        self.assertFalse(self.path().exists())
+        self.assertIsNone(self.payload)
+
+    def test_stage_and_restore_refuse_an_edit_changed_during_readback(self):
+        self.spike()
+        group = self.group()
+        group['stops'][0][0] = 5
+        V.save_vfx(ASSET, [group])
+        before = self.path().read_bytes()
+        def write(args):
+            if args[0] == 'niagara_details':
+                self.path().write_bytes(before+b' ')
+            return self.uat(args)
+        for operation in (lambda: V.stage_vfx(str(self.root/'stage'), ASSET), lambda: V.reset_vfx(ASSET)):
+            self.path().write_bytes(before)
+            with self.subTest(operation=operation), patch.object(V, 'uat', side_effect=write):
+                with self.assertRaises((RuntimeError, ValueError)):
+                    operation()
+                self.assertEqual(self.path().read_bytes(), before+b' ')
+
+    def test_compatible_clones_keep_the_same_protected_bytes(self):
+        self.spike()
+        extra = copy.deepcopy(self.native['exports'][0])
+        extra.update(exportIndex=2, name='Second')
+        self.native['exports'].append(extra)
+        bound = bindings()
+        bound[2] = copy.deepcopy(bound[1])
+        with patch.object(V, '_vfx_labels', return_value=bound):
+            group = self.group()
+            group['stops'][0][0] = 3
+            V.save_vfx(ASSET, [group])
+            V.stage_vfx(str(self.root/'stage'), ASSET)
+        self.assertEqual([e['exportIndex'] for e in self.payload], [1, 2])
+        for edit in self.payload:
+            self.assertEqual(edit['flatLut'][4*16+3], 1)
+            self.assertEqual(edit['flatLut'][0], 3)
 
     def test_restoring_all_tracks_exports_the_unchanged_cooked_asset(self):
         V.save_vfx(ASSET,[])

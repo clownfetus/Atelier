@@ -410,12 +410,23 @@ original cooked package and companions unchanged.
 `read_vfx` adds `original_stops`, `original_samples`, source exports, optional input
 domain, precise binding evidence and unsupported/unmatched-edit counts. Groups
 merge only identical full LUTs with matching dimensions/domains. Old sidecars still
-match by shared export indices. The saved format remains
-`{vfx_edits:[{export_indices,stops,sample_count,channels}]}`. Save and export validate
+match by shared export indices. Each saved group keeps its original
+fields for export indices, stops, sample count and channels. If resampling
+would change an untouched channel, the sidecar also stores a versioned
+`_atelier_vfx_luts` receipt. It binds the original samples, export identity,
+time domain and selected controls to the edit. Intentionally changed channels
+are rebuilt at native resolution. Other columns are copied at float32 precision.
+
+A manual selection can address every member of an identical colour track by
+export index, numbered object name and owner even when script bindings are
+mixed. A matching class and owner must be visible in both native views for
+this identity check. It grants no automatic colour selection. Stale or
+missing receipts on lossy edits require a backup, restore and fresh edit.
+Save and export validate
 finite native-float values and actual export dimensions, preserve unrelated
 sidecar metadata, and retain unavailable older edits with an explicit export
 error rather than silently dropping them. Labels use a source/mapping-sensitive
-`vfx_labels3` cache that distinguishes `ResolvedDataInterfaces` names from owner
+`vfx_labels4` cache that distinguishes `ResolvedDataInterfaces` names from owner
 fallbacks and retains every binding of a clone group.
 
 Burst, trail, smoke and continuous arrangements are explicit artistic proxies.
@@ -441,10 +452,24 @@ $env:ATELIER_DATA_DIR = 'D:\AtelierDev\phase-0-1'
 ```
 
 The focused native check builds a new report project and never installs a mod.
-Scalar and RGBA edits to 8 exports passed IoStore readback; all 122 other supported
-exports retained their full original samples. Individual restoration returned
-exact original LUTs, and full restoration staged the byte-identical original
-package. Browser fixtures cover direct/legacy editing, comparison, compact/light/
+For the explicit Luna Snow track on build 4300021, also run the following
+with disposable application data. Choose a fresh report directory outside
+the checkout, game, user profile data and application data. Set the mod
+destination to the test-mods subdirectory of the disposable data folder.
+Conflict checks create comparison copies there.
+
+```powershell
+.\.venv\Scripts\python.exe tests/native_vfx_channels.py --report-dir D:\AtelierReports\motionboard-channels-new
+```
+
+The first check edits one scalar, red and alpha while comparing all
+green and blue samples with stock. The second checks that a mixed track is
+excluded from selection by script input, then exercises an explicit whole-track
+selection through Review mod and Export only. It reopens both the edited and
+restored packages, checks every original sample in untouched channels and
+requires a byte-identical reset.
+
+Browser fixtures cover direct/legacy editing, comparison, compact/light/
 dark layouts, playback/stepping, persistence, save failure/races, bulk handoff and
 render suspension. In-game appearance remains unverified.
 

@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import struct
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 
@@ -27,7 +28,7 @@ def main():
     def raw(path):
         proc=tools.uat(['niagara_details',str(path),'--usmap',C.USMAP])
         assert proc.returncode==0,proc.stderr
-        return {e['exportIndex']:e['shaderLut']['samples'] for e in json.loads(proc.stdout)['exports'] if e.get('shaderLut',{}).get('samples')}
+        return {e['exportIndex']:e['shaderLut']['samples'] for e in json.loads(proc.stdout, parse_int=lambda x: -0.0 if x == '-0' else int(x))['exports'] if e.get('shaderLut',{}).get('samples')}
     try:
         with C.project_context(str(project)):
             source=V.read_vfx(args.asset,original=True)
@@ -52,13 +53,23 @@ def main():
             for group in groups:
                 flat=V._rebuild_lut(group['stops'],group['sample_count'],group['channels'])
                 samples=[flat[i:i+group['channels']] for i in range(0,len(flat),group['channels'])]
-                for index in group['export_indices']: expected[index]=samples;changed.add(index)
+                for index in group['export_indices']:
+                    if group['channels']==4:
+                        # Only red and alpha were edited. Green and blue must
+                        # retain every original sample, including signed zero.
+                        for row, stock in zip(samples, expected[index]):
+                            row[1:3]=stock[1:3]
+                    expected[index]=samples
+                    changed.add(index)
+            assert actual.keys()==expected.keys()
             for index,samples in expected.items():
                 assert index in actual and len(actual[index])==len(samples),index
-                assert all(len(a)==len(b) and all(abs(x-y)<=max(1e-5,abs(y)*1e-5) for x,y in zip(a,b)) for a,b in zip(actual[index],samples)),index
+                assert all(len(a)==len(b) and all(struct.pack('<f',x)==struct.pack('<f',y) for x,y in zip(a,b)) for a,b in zip(actual[index],samples)),index
+            result['protected_floats']=2*groups[1]['sample_count']*len(groups[1]['export_indices'])
             assert Path(V.vfx_sidecar(args.asset)).read_bytes()==before
             result['checks'] += ['Timeline-shaped scalar and RGBA edits survive native IoStore build/readback with original channel/sample counts',
                                  f'All {len(expected)-len(changed)} untouched supported exports retain their complete original LUT samples',
+                                 'Unedited green and blue match the original 32-bit values at every sample',
                                  'Build leaves saved project edits unchanged']
             V.save_vfx(args.asset,[groups[0]])
             restored=report/'restored';V.stage_vfx(str(restored),args.asset)
