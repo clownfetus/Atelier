@@ -29,7 +29,7 @@ python scripts/toolchain.py bump retoc 3.11.0                                   
 python scripts/toolchain.py channel                                              # regenerate channel.json
 ```
 
-Building needs the .NET 10 SDK, plus CMake (+MSVC on Windows) **or** WSL with
+Building needs the [.NET SDK pinned in global.json](../global.json) (10.0.404), plus CMake (+MSVC on Windows) **or** WSL with
 `build-essential cmake mingw-w64` for the two small C/C++ libraries. The shader tool needs nothing
 installed: its Rust and llvm-mingw compilers are downloaded as hash-pinned archives. Downloads and source checkouts
 are cached under `build/toolchain/`.
@@ -110,7 +110,19 @@ compares archive names. Atelier resolves paths once in that order, with
 explicit mod archives above stock during verification. CUE4Parse builds the
 normal and optional package-ID indexes from the winning files. Stock reads
 exclude the Project Galacta loader and VFX Lab add-on.
-Run `python scripts/check_native_index.py` for managed archive-index fixture checks (also run in Windows/Linux PR CI).
+Run `python scripts/check_native_index.py` for managed archive-index fixtures.
+Add `--audit` to force a fresh restore and Release build of AtelierNative and
+UAssetTool with their pinned patches and the repository licence. The check uses
+[NuGet Audit](https://learn.microsoft.com/en-us/nuget/concepts/auditing-packages)
+for direct and transitive dependencies. Reported advisories at any severity
+and audit feed warnings NU1900 and NU1905 fail the check. Investigate feed
+errors separately from package advisories.
+
+Native index checks run with `--audit` on Windows and Linux for relevant pull
+requests and pushes to main, weekly on Monday at 06:17 UTC, and on manual dispatch.
+Only the managed components are built here. Release packaging still checks
+the native libraries and bundled executables.
+
 Run the real-game comparison in `tests/native_cue_compatibility.py` before
 accepting the pin. Use `tests/benchmark_native_index.py` for alternating
 fresh-process mount time and memory measurements. Add `--previews --repeats 4`

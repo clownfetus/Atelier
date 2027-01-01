@@ -1,5 +1,8 @@
 name: Native index checks
 on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 6 * * 1'
   pull_request:
     paths:
       - 'native/AtelierNative/**'
@@ -7,6 +10,9 @@ on:
       - 'toolchain/tools.lock.json'
       - 'toolchain/sixlabors.lic'
       - 'toolchain/patches/CUE4Parse/**'
+      - 'toolchain/patches/UAssetToolRivals/**'
+      - 'global.json'
+      - 'scripts/release_config.json'
       - 'scripts/toolchain.py'
       - 'scripts/check_native_index.py'
       - '.github/workflows/native-index.yml'
@@ -18,6 +24,9 @@ on:
       - 'toolchain/tools.lock.json'
       - 'toolchain/sixlabors.lic'
       - 'toolchain/patches/CUE4Parse/**'
+      - 'toolchain/patches/UAssetToolRivals/**'
+      - 'global.json'
+      - 'scripts/release_config.json'
       - 'scripts/toolchain.py'
       - 'scripts/check_native_index.py'
       - '.github/workflows/native-index.yml'
@@ -45,6 +54,7 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-      - run: python scripts/check_native_index.py
+      - name: Audit native dependencies and run index fixtures
+        run: python scripts/check_native_index.py --audit
         env:
           SixLaborsLicenseFile: ${{ github.workspace }}/toolchain/sixlabors.lic
