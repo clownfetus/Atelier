@@ -1004,10 +1004,14 @@
       if (elapsed >= T || !stageEligible(host) || mode() !== 'full' || document.hidden) return stop();
       // Sample contact and the full screen in order, even across a missed
       // frame. The next frame rejoins the same clock and never extends T.
-      const t = previous < IMPACT && elapsed >= IMPACT ? IMPACT
+      const contact = previous < IMPACT && elapsed >= IMPACT;
+      const t = contact ? IMPACT
         : previous < SCREEN && elapsed >= SCREEN ? SCREEN : elapsed;
       previous = t;
-      if (offset && t === IMPACT) host.dataset.northStarBeat = 'contact';
+      if (contact) {
+        if (offset) host.dataset.northStarBeat = 'contact';
+        if (stageSuccess) window.AtelierFoley?.click?.();
+      }
       draw(context, {w:STAGE_W, h:STAGE_H, DPR:dpr, scale:.78, t,
         gain:gainAt(t),
         showRipple:Boolean(stageSuccess),

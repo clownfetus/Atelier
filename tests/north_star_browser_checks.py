@@ -214,6 +214,7 @@ def check_contact_frames(page):
       host.dataset.glyphTier = 'stage';
       document.body.append(host);
       const raf = window.requestAnimationFrame;
+      const foley = window.AtelierFoley;
       // An earlier Playwright clock can supply its own now() on this context.
       const now = Object.getOwnPropertyDescriptor(performance, 'now');
       let tick, stop;
@@ -244,12 +245,30 @@ def check_contact_frames(page):
         if (clippedAt.length) return ['clipped', clippedAt];
         const fit = frame(1180), impact = frame(1670), screen = frame(1810);
         stop();
+        // Count calls before the audio cooldown can mask a repeated contact.
+        let chimes = 0;
+        window.AtelierFoley = {...foley, click: () => { chimes++; }};
+        for (const [contacts, contact] of [[[], 1670], [['material'], 490]]) {
+          for (const stageSuccess of [false, true]) {
+            chimes = 0;
+            stop = AtelierNorthStar.playStage(host, {contacts, stageSuccess});
+            tick(contact - 1);
+            if (chimes) return ['early chime', contacts, stageSuccess];
+            tick(contact + 16); // Miss the exact frame, as on a busy display.
+            if (chimes !== Number(stageSuccess)) return ['contact chime', contacts, stageSuccess, chimes];
+            tick(contact + 32);
+            tick(contact + 160);
+            if (chimes !== Number(stageSuccess)) return ['repeated chime', contacts, stageSuccess, chimes];
+            stop();
+          }
+        }
         stop = AtelierNorthStar.playStage(host, {contacts:['material']});
         return [frame(0) === fit, frame(490) === impact, frame(630) === screen,
                 frame(1020) === undefined];
       } finally {
         stop?.();
         host.remove();
+        window.AtelierFoley = foley;
         window.requestAnimationFrame = raf;
         if (now) Object.defineProperty(performance, 'now', now);
         else delete performance.now;
