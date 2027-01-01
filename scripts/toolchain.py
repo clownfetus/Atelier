@@ -263,9 +263,17 @@ def build_cmake_library(src: Path, platform: str, out_dir: Path, name: str) -> P
     return target
 
 
+def dotnet_env() -> dict[str, str]:
+    """The direct ImageSharp references are built in external source checkouts."""
+    env = {**os.environ, "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_NOLOGO": "1"}
+    if not os.environ.get("SixLaborsLicenseFile") and not os.environ.get("SixLaborsLicenseKey"):
+        env["SixLaborsLicenseFile"] = str(ROOT / "toolchain" / "sixlabors.lic")
+    return env
+
+
 def dotnet_publish(project: Path, platform: str, out_dir: Path, *props: str) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
-    env = {**os.environ, "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_NOLOGO": "1"}
+    env = dotnet_env()
     run(["dotnet", "publish", project, "-c", "Release", "-r", RID[platform], "--self-contained", "true",
          "-p:PublishSingleFile=true", "-p:IncludeNativeLibrariesForSelfExtract=true",
          "-p:DebugType=none", "-p:GenerateDocumentationFile=false", *props, "-o", out_dir], env=env)

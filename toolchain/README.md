@@ -84,15 +84,17 @@ The Linux sources also include the Ubuntu Jammy glibc and Opus packages used by 
 
 CUE4Parse patch 0003 and UAssetToolRivals patch 0002 pin SixLabors.ImageSharp
 3.2.1. Both the managed index check and native publishing build in Release.
-Set the MSBuild environment variable `SixLaborsLicenseFile` to the absolute
-path of a valid licence file before running these builds. The projects live
-in separate source checkouts in the toolchain cache. A file in the Atelier
-checkout alone will not be discovered in both projects.
+The native build scripts and GitHub Actions pass the absolute path of
+`toolchain/sixlabors.lic` to MSBuild through `SixLaborsLicenseFile`. This
+works even when the upstream projects are in a separate toolchain cache.
+Local builds respect an existing `SixLaborsLicenseFile` or `SixLaborsLicenseKey`.
 
-For an [assembly-scoped community key](https://licensing.sixlabors.com/),
-the direct references are `CUE4Parse-Conversion` and `UAssetTool`. Keep
-private keys outside the checkout and build logs. The audio companion
-excludes the image commands and their dependencies.
+Six Labors permits sharing this assembly-scoped Community licence in the
+public repository. It covers `CUE4Parse-Conversion` and `UAssetTool` through
+31 March 2028. [Renew the licence](https://licensing.sixlabors.com/) with
+the same email and assembly names in the final 90 days. Only replace the
+file with another shareable, assembly-scoped licence. Keep private keys
+outside Git. The audio companion excludes the image commands.
 
 ## Patches to CUE4Parse
 

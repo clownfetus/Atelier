@@ -12,6 +12,9 @@
 # Unified-diff context retains its leading space, including on empty source lines.
 toolchain/patches/**/*.patch whitespace=-blank-at-eol,-blank-at-eof
 
+# The vendor-issued, assembly-scoped Community licence must keep its original bytes.
+toolchain/sixlabors.lic binary
+
 # Binary — never touched.
 
 # Images, media, archives.

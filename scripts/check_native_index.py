@@ -2,10 +2,9 @@
 """Run managed Atelier native archive-index fixtures against the exact source lock."""
 from __future__ import annotations
 
-import os
 import subprocess
 
-from toolchain import ROOT, checkout, load_lock
+from toolchain import ROOT, checkout, dotnet_env, load_lock
 
 
 def main():
@@ -20,7 +19,7 @@ def main():
     print(f"Atelier native index fixtures against CUE4Parse {revision}", flush=True)
     # These upstream fixture containers are unencrypted and use no ACL. The
     # real Windows/Linux packaged native builds remain separate release gates.
-    env = {**os.environ, "CUE4PARSE_SKIP_NATIVE": "true", "DOTNET_CLI_TELEMETRY_OPTOUT": "1"}
+    env = {**dotnet_env(), "CUE4PARSE_SKIP_NATIVE": "true"}
     subprocess.run([
         "dotnet", "run", "--project", str(ROOT / "native/AtelierNative.IndexChecks/AtelierNative.IndexChecks.csproj"),
         "-c", "Release", f"-p:Cue4ParseSource={upstream}", "--",

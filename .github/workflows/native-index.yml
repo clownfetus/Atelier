@@ -5,6 +5,7 @@ on:
       - 'native/AtelierNative/**'
       - 'native/AtelierNative.IndexChecks/**'
       - 'toolchain/tools.lock.json'
+      - 'toolchain/sixlabors.lic'
       - 'toolchain/patches/CUE4Parse/**'
       - 'scripts/toolchain.py'
       - 'scripts/check_native_index.py'
@@ -15,6 +16,7 @@ on:
       - 'native/AtelierNative/**'
       - 'native/AtelierNative.IndexChecks/**'
       - 'toolchain/tools.lock.json'
+      - 'toolchain/sixlabors.lic'
       - 'toolchain/patches/CUE4Parse/**'
       - 'scripts/toolchain.py'
       - 'scripts/check_native_index.py'
@@ -44,3 +46,5 @@ jobs:
         with:
           dotnet-version: '10.0.402'
       - run: python scripts/check_native_index.py
+        env:
+          SixLaborsLicenseFile: ${{ github.workspace }}/toolchain/sixlabors.lic

@@ -71,6 +71,19 @@ class ProjectAttribution(unittest.TestCase):
 
 
 class ToolchainSourcePins(unittest.TestCase):
+    def test_image_tool_builds_resolve_the_repository_licence_and_respect_overrides(self):
+        licence = ROOT / "toolchain" / "sixlabors.lic"
+        with tempfile.TemporaryDirectory() as tmp, patch.object(toolchain, "run") as run:
+            for platform, settings in (("windows", {}), ("linux", {}),
+                                       ("windows", {"SixLaborsLicenseFile": str(Path(tmp) / "custom.lic")})):
+                with self.subTest(platform=platform, override=bool(settings)), patch.dict(os.environ, settings, clear=True):
+                    before = dict(os.environ)
+                    toolchain.dotnet_publish(Path("UAssetTool.csproj"), platform, Path(tmp))
+                    files = [v for k, v in run.call_args.kwargs["env"].items() if k.lower() == "sixlaborslicensefile"]
+                    self.assertEqual(files, [settings.get("SixLaborsLicenseFile", str(licence))])
+                    self.assertEqual(dict(os.environ), before)
+        self.assertGreater(licence.stat().st_size, 0)
+
     def test_audio_companion_uses_and_redistributes_the_standalone_uasset_pin(self):
         lock = toolchain.load_lock()
         pin = lock["sources"]["uassettool"]["commit"]

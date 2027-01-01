@@ -213,6 +213,8 @@ jobs:
         run: python scripts/reuse_release_tools.py
       - name: Build native tools from the lockfile when inputs change
         if: steps.native.outputs.cache-hit != 'true' && steps.previous-native.outputs.reused != 'true'
+        env:
+          SixLaborsLicenseFile: ${{ github.workspace }}/toolchain/sixlabors.lic
         run: python scripts/toolchain.py install --platform windows --dest Tools
       - run: python scripts/toolchain.py verify --platform windows --dest Tools
       - name: Keep private templates outside the reusable native cache
@@ -357,6 +359,8 @@ jobs:
         if: steps.native.outputs.cache-hit != 'true'
         run: .venv/bin/python scripts/reuse_release_tools.py
       - if: steps.native.outputs.cache-hit != 'true' && steps.previous-native.outputs.reused != 'true'
+        env:
+          SixLaborsLicenseFile: ${{ github.workspace }}/toolchain/sixlabors.lic
         run: .venv/bin/python scripts/toolchain.py install --platform linux --dest Tools
       - run: .venv/bin/python scripts/toolchain.py verify --platform linux --dest Tools
       - run: .venv/bin/python tests/native_morph_check.py Tools/AtelierNative/AtelierNative

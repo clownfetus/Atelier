@@ -51,6 +51,8 @@ jobs:
           [IO.File]::WriteAllBytes("$PWD/Tools/Galacta/GAL_ConfigTemplate.uasset", [Convert]::FromBase64String($env:GALACTA_UASSET))
           [IO.File]::WriteAllBytes("$PWD/Tools/Galacta/GAL_ConfigTemplate.uexp", [Convert]::FromBase64String($env:GALACTA_UEXP))
       - name: Build tools from the lockfile, freeze, stage and compile the installer
+        env:
+          SixLaborsLicenseFile: ${{ github.workspace }}/toolchain/sixlabors.lic
         run: python scripts/build.py --platform windows
       - run: python scripts/release_manifest.py --manifest
       - name: Verify the frozen WebView2 application
@@ -154,6 +156,8 @@ jobs:
           printf '%s' "$GALACTA_UASSET" | base64 -d > Tools/Galacta/GAL_ConfigTemplate.uasset
           printf '%s' "$GALACTA_UEXP" | base64 -d > Tools/Galacta/GAL_ConfigTemplate.uexp
       - name: Build tools from the lockfile, freeze, stage and assemble the AppImage
+        env:
+          SixLaborsLicenseFile: ${{ github.workspace }}/toolchain/sixlabors.lic
         run: .venv/bin/python scripts/build.py --platform linux
       - name: Download the previous AppImage for the upgrade gate
         run: .venv/bin/python scripts/release_inputs.py
