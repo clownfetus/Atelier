@@ -77,6 +77,9 @@ def main():
                                 ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
             for name in ("io_lib.py", "main.py", "window.py", "version", "CHANGELOG.md", "BUILD.bat", ".gitignore", "icon.ico", "icon.png", "update_keys.json"):
                 shutil.copy2(ROOT / name, checkout / name)
+            if suite == "test_packaging.py":
+                for name in ("ATTRIBUTION.md", "LICENSE", "NOTICE.md", "README.md", "requirements.txt"):
+                    shutil.copy2(ROOT / name, checkout / name)
             if suite in ("browser_smoke.py", "surfaces_checks.py"):
                 shutil.copytree(ROOT / "docs" / "review", checkout / "docs" / "review")
             if suite in ("browser_smoke.py", "fluid_work_checks.py", "north_star_browser_checks.py"):

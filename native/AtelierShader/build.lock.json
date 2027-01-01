@@ -49,10 +49,10 @@
   "sources": {
     "Cargo.toml": "3ee06a337b23f0df5f4172f41590007c3ca19d5eb3a7a094cbca3219e1fed42e",
     "Cargo.lock": "5fe7c7bdd0b12cb50227e95d00ad57a6f96703a843f58ee121f52e567d8b3027",
-    "src/main.rs": "b554b81c2b2425a1304d8163bf1e76a29b00a122e4407ce11d7c19a590bce4f9",
-    "src/shader_commands.rs": "a36ab82ce9c5ebd27f6fe35976519be3575864d41f2fed99bd8aee030da6f69e"
+    "src/main.rs": "63d3ffc6636ddfc5bc812d6b6e0b444874bcad634411598e2c71471f7696918c",
+    "src/shader_commands.rs": "925ceb1bffb335d841cfcdcaf9c938d6380cae25b404f557f94c4b183b6baab2"
   },
   "recipe": {
-    "scripts/build_shader_tool.py": "f8d6de2775836e7c2a8ee7802b36a080a994ee1d8e965da7f2430182684ebd88"
+    "scripts/build_shader_tool.py": "84987944e733eda814ab01657a06eb09c15c01fe0cc6b46a1370e5a603bdfae7"
   }
 }
