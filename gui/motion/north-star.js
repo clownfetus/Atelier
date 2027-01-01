@@ -148,6 +148,19 @@
     squircle: makeSquircle(58, 58, 3.8),
     pill: makePill(40, 72),
   };
+  function morphPathData(i, morph, morphAmt) {
+    const canon = CANON_CONTOURS[i];
+    const target = MORPH_CONTOURS[morph];
+    if (!canon || !target || morphAmt <= 0.002) return SVG_PATHS[i];
+    const [px, py] = PIVOTS[i];
+    let d = '';
+    for (let k = 0; k < MORPH_N; k++) {
+      const x = px + lerp(canon[k][0], target[k][0], morphAmt);
+      const y = py + lerp(canon[k][1], target[k][1], morphAmt);
+      d += (k === 0 ? 'M' : 'L') + x.toFixed(2) + ' ' + y.toFixed(2);
+    }
+    return d + 'Z';
+  }
   function drawMorphShape(c, i, morph, morphAmt, fill) {
     const canon = CANON_CONTOURS[i];
     const target = MORPH_CONTOURS[morph];
@@ -268,7 +281,7 @@
   /* ========================================================================
      4. B1 TWIN-JAW SIDE CLAMP POSE & RENDERER
      ======================================================================== */
-  function pose(t) {
+  function pose(t, fromPose = null) {
     t = Math.max(0, Math.min(T, t));
     const p0 = { x: 0, y: 0, rot: 0, px: PIVOTS[0][0], py: PIVOTS[0][1], sx: 1, sy: 1, alpha: 1, morph: null, morphAmt: 0 };
     const p1 = { x: 0, y: 0, rot: 0, px: PIVOTS[1][0], py: PIVOTS[1][1], sx: 1, sy: 1, alpha: 1, morph: null, morphAmt: 0 };
@@ -344,6 +357,40 @@
     if (t < 1500) {
       // 1180-1500 ms: disc seats at centre; blue draws left (-108u, -5.5°), teal draws right (+108u, +5.5°).
       const p = easeOut((t - STAGE_FIT) / (1500 - STAGE_FIT));
+      if (fromPose) {
+        const targets = [
+          { x: -JAW_SPREAD, y: 0, rot: -JAW_ROT },
+          { x: JAW_SPREAD, y: 0, rot: JAW_ROT },
+          { x: 0, y: 0, rot: 0 },
+        ];
+        const out = [p0, p1, p2];
+        const unwind = 1 - smooth(p / 0.72);
+        for (let i = 0; i < 3; i++) {
+          const src = fromPose[i], dst = targets[i], cur = out[i];
+          if (src?.docked) {
+            cur.x = lerp(src.x, dst.x, p);
+            cur.y = lerp(src.y, dst.y, p);
+            cur.rot = lerp(src.rot, dst.rot, p);
+            cur.sx = lerp(src.sx ?? 1, 1, p);
+            cur.sy = lerp(src.sy ?? 1, 1, p);
+            if (i < 2 && src.morph && (src.morphAmt ?? 0) > 0.002) {
+              cur.morph = src.morph;
+              cur.morphAmt = src.morphAmt * unwind;
+            }
+          } else {
+            const entryX = i === 0 ? -(JAW_SPREAD + 28) : i === 1 ? JAW_SPREAD + 28 : 0;
+            const entryY = i === 2 ? 64 : -22;
+            const entryRot = i === 0 ? -0.18 : i === 1 ? 0.18 : 0;
+            const sc = lerp(0.08, 1, easeOut(clamp(p / 0.85)));
+            cur.x = lerp(entryX, dst.x, p);
+            cur.y = lerp(entryY, dst.y, p);
+            cur.rot = lerp(entryRot, dst.rot, p);
+            cur.sx = sc;
+            cur.sy = sc;
+          }
+        }
+        return out;
+      }
       p0.x = lerp(-FIT_SPREAD, -JAW_SPREAD, p);
       p0.rot = lerp(-FIT_ROT, -JAW_ROT, p);
       p1.x = lerp(FIT_SPREAD, JAW_SPREAD, p);
@@ -571,7 +618,7 @@
   function draw(c, {w = 680, h = 410, t = T, liveSec = 0, scale = 0.94,
                     bgColor = null, light = false, compact = false, gain = 1,
                     useHalftone = true, showAuras = true, auraMask = false, showRipple = false,
-                    showSparks = false, stageSuccess = false, focus = 0,
+                    showSparks = false, stageSuccess = false, focus = 0, fromPose = null,
                     DPR = c.canvas.width / w} = {}) {
     const pieceDots = screenFor(compact);
     const dotGain = compact ? 25 / 7.5 : 1;
@@ -584,7 +631,7 @@
     } else c.clearRect(0, 0, w, h);
 
     const age = t - IMPACT;
-    const pos = pose(t);
+    const pos = pose(t, fromPose);
     const aiGain = useHalftone && age >= 0 ? smooth(age / 140) * gain : 0;
 
     // Whole-mark punch: peak 1.10 at impact, spring settle back to 1.00.
@@ -860,7 +907,10 @@
     group.setAttribute('transform', 'translate(220 155) scale(.78) translate(-197.615 -130)');
     const spring = document.createElementNS(ns, 'g');
     spring.setAttribute('data-relay-spring', '');
+    const dance = document.createElementNS(ns, 'g');
+    dance.setAttribute('data-relay-dance', '');
     const shape = document.createElementNS(ns, id < 2 ? 'path' : 'circle');
+    shape.setAttribute('class', 'export-relay-piece');
     shape.setAttribute('fill', rgbCss(BASE_RGB[id]));
     shape.setAttribute('transform', 'translate(' + tf.x + ' ' + tf.y + ') rotate(' +
       (tf.rot * 180 / Math.PI) + ' ' + tf.px + ' ' + tf.py + ')');
@@ -871,9 +921,21 @@
       shape.setAttribute('cx', SEAM_X);
       shape.setAttribute('cy', SEAM_Y);
     }
-    spring.append(shape);
+    dance.append(shape);
+    spring.append(dance);
     group.append(spring);
     return group;
+  }
+  function stageMorphPath(kind, morph, morphAmt) {
+    const id = stageKinds.indexOf(kind);
+    if (id < 0 || id > 1) return null;
+    return morphPathData(id, morph, morphAmt);
+  }
+  function stageFitPose(kind) {
+    const id = stageKinds.indexOf(kind);
+    if (id < 0) return null;
+    const tf = pose(STAGE_FIT)[id];
+    return {x: tf.x, y: tf.y, rot: tf.rot * 180 / Math.PI, px: tf.px, py: tf.py};
   }
 
   // One playhead drives the pose, screen, light and camera, including manual seeks.
@@ -895,7 +957,7 @@
     const {width,height} = host.getBoundingClientRect();
     return width >= 96 && height >= 96;
   }
-  function playStage(host, {contacts = [], stageSuccess = true} = {}) {
+  function playStage(host, {contacts = [], stageSuccess = true, fromPose = null} = {}) {
     if (!stageEligible(host) || mode() !== 'full' || document.hidden) return null;
     const canvas = document.createElement('canvas');
     // Only the small, one-shot receipt surface needs a software backing
@@ -913,6 +975,7 @@
     // Once success is confirmed, fit the full opaque mark even when only
     // one kind travelled. Missing kinds never make a catch-up flight.
     const offset = contacts.some(kind => stageKinds.includes(kind)) ? STAGE_FIT : 0;
+    const liveFrom = offset && Array.isArray(fromPose) && fromPose.length === 3 ? fromPose : null;
     host.dataset.northStarBeat = offset ? 'fitting' : 'assembly';
     const control = new AbortController();
     const options = {signal: control.signal};
@@ -949,6 +1012,7 @@
         showRipple:Boolean(stageSuccess),
         showSparks:Boolean(stageSuccess),
         stageSuccess:Boolean(stageSuccess),
+        fromPose:liveFrom,
         light:(root.dataset.glyphSurface || root.dataset.theme) === 'light'});
       frame = requestAnimationFrame(tick);
     }
@@ -1093,7 +1157,7 @@
   }
 
   window.AtelierNorthStar = Object.freeze({
-    mount, prepareStage, playStage, playBoot, stageFitPiece, stageEligible,
+    mount, prepareStage, playStage, playBoot, stageFitPiece, stageMorphPath, stageFitPose, stageEligible,
     mode, drawPreview, duration: T, impactMs: IMPACT, screenMs: SCREEN,
   });
   window.AtelierNorthStar.mount(document.querySelector('#topbar .studio-brand'));

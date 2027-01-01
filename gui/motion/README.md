@@ -21,13 +21,16 @@ text and fallback icon in place, so the interface stays usable without it.
 | `assembly/glyph.js` | The renderer and the public API |
 | `assembly/assembly.css` | The halo and the glyph's box |
 
-`AtelierMotion.glyph.mount(host, {state, asset, size, reducedMotion, surface, still})` returns
-`{set(state, {asset}), replay(), destroy(), state}`. States are `busy`, `info`, `success`,
+`AtelierMotion.glyph.mount(host, {state, asset, size, reducedMotion, surface, still, fromPose})` returns
+`{set(state, {asset, fromPose}), replay(), destroy(), state}`. States are `busy`, `info`, `success`,
 `warning` and `error`. `asset` is `mesh`, `texture` or `material`, only with `busy`, and only when
 the surface truly knows it. Call `success` only for a real `succeeded` result, never from a timer.
 `surface` names the colour behind the glyph if it isn't the page background; `--glyph-halo` does
-the same from CSS. `still` places a result without animating it. A glyph's `reducedMotion` is
-fixed when it's mounted, so a caller that follows a change of motion setting mounts it again.
+the same from CSS. `still` places a result without animating it. `fromPose` seeds the engine with
+live glyph-canvas coordinates (for example from the export relay layer) so fresh `warning` (`!`),
+`error` (`X`) and cancelled transitions animate directly from the live on-screen pieces. A glyph's
+`reducedMotion` is fixed when it's mounted, so a caller that follows a change of motion setting
+mounts it again.
 
 `AtelierMotion.glyph.entrance(host, {size, onDone})` is the header logo's entrance: once per launch,
 in Full motion, while the window is visible. It ends on the still mark and then calls `onDone`.
@@ -69,7 +72,12 @@ states, the three loaders and the logo's entrance. **Inspect logo assembly** use
 halftone screen, `2200 ms` total). The camera is local to Settings. The header uses `mount`,
 expressive `Full` launches play the full-viewport `#atelier-boot-stage` 1A boot overlay once
 (skipping any duplicate 32 px entrance), and a fresh clean export uses `playStage` (resuming at
-`STAGE_FIT = 1180 ms` when relayed pieces arrived) while its live `data-glyph-tier` is `stage`.
+`STAGE_FIT = 1180 ms` from the live relay choreography's `fromPose` when relayed pieces arrived)
+while its live `data-glyph-tier` is `stage`. During a live Full export, docked relay pieces
+escalate from a single-piece Solo rhythm through a coupled Duo duet to a full 3-body Triad orbit
+and morph as distinct piece kinds and additional assets arrive; fresh `warning` (`!`) and `error`
+(`X`) outcomes hand off directly from those live pieces into the SVG glyph, while reopened
+receipts, `Off`, High Contrast, `forced-colors` and OS reduced motion remain still.
 See the [North Star](../../docs/north-star/README.md).
 
 `AtelierFoley` (`foley.js`) holds optional synthesised motion sounds, off by default and gated by
