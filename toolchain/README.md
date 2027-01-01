@@ -137,6 +137,13 @@ preview. The latter measures active use and excludes the idle trim.
 bicubic resize darkened every mip: the "exported textures look brighter/glarey" reports), and encode
 BC7 with texconv when available (24× faster end to end; the "export never finishes" reports).
 
+`0002` pins ImageSharp 3.2.1 for the standalone tool.
+
+`0003` checks that each conversion supplied both data and package metadata
+before either IoStore writer reads the export map. It also marks the texture
+buffer as nullable during mip fallback and keeps the optional container reads
+without binding unused exceptions.
+
 Patches are plain `git format-patch` files applied in order to the pinned commit. To change one,
 check the commit out, edit, commit, and re-export with `git format-patch -1 --zero-commit`.
 
