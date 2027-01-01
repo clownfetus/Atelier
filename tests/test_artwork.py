@@ -119,7 +119,7 @@ class Placement(unittest.TestCase):
 
     def test_cancel_review_save_and_remove_on_one_island(self):
         with studio() as (context,url):
-            from atelier import artwork
+            from atelier import artwork, storage
             from atelier.web import routes
             self.addCleanup(routes.shutdown,5)
             top = [1, 0,0, 1,0, 1,1]
@@ -155,7 +155,13 @@ class Placement(unittest.TestCase):
             source = (ROOT/'gui/viewport.js').read_text(encoding='utf-8') + hook
             page.route('**/static/viewport.js',lambda r:r.fulfill(body=source,content_type='text/javascript'))
             page.route('**/api/skin_meshes?*',lambda r:r.fulfill(json=[dict(game_rel=MESH,name='Test',kind='body')]))
-            page.route('**/api/texture_png?*',lambda r:r.fulfill(body=target.read_bytes(),content_type='image/png'))
+            def texture_png(route):
+                # A reload can arrive between backing up the old PNG and
+                # publishing its replacement. Read a complete revision.
+                with storage.project_transaction():
+                    data = target.read_bytes()
+                route.fulfill(body=data, content_type='image/png')
+            page.route('**/api/texture_png?*', texture_png)
             def materials(route):
                 output = {}
                 for obj in route.request.post_data_json['meshes']:
