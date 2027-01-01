@@ -15,7 +15,7 @@
   <p>
     <a href="https://github.com/clownfetus/Atelier/releases/latest"><img src="https://img.shields.io/github/v/release/clownfetus/Atelier?label=Release&color=4F80CC&style=flat-square" alt="Latest release"></a>
     <a href="https://github.com/clownfetus/Atelier/releases/latest"><img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-45AB91?style=flat-square" alt="Windows and Linux"></a>
-    <a href="LICENSE"><img src="https://img.shields.io/badge/Licence-GPLv3-EB9A72?style=flat-square" alt="GNU GPL v3"></a>
+    <a href="ATTRIBUTION.md"><img src="https://img.shields.io/badge/Licence-GPLv3%20%2B%20attribution-EB9A72?style=flat-square" alt="GNU GPL v3 with attribution"></a>
   </p>
 
   <p>
@@ -212,7 +212,12 @@ Browse the [skills index](.agents/skills/README.md) or start with the [agent wor
 ## Credits
 
 Created by **Noobmaster**, **Clownfetus** and collaborator [**Tendo**](https://github.com/tendo625).  
-Atelier is licensed under the [GNU General Public License v3](LICENSE). Marvel Rivals artwork belongs to its respective owners.
+Atelier is open source under the [GNU General Public License v3](LICENSE).
+If you redistribute original Atelier code marked with the [section 7(b) attribution requirement](ATTRIBUTION.md), keep this credit in the material or in the appropriate legal notices displayed by your software.
+
+> Atelier — Noobmaster, Clownfetus, Tendo and contributors
+
+Using Atelier to make a mod does not require a credit. Marvel Rivals artwork belongs to its respective owners.
 
 [Project notices](NOTICE.md) · [Contributors](CONTRIBUTORS.md) · [Contributing](CONTRIBUTING.md) · [Brand usage guidance](TRADEMARKS.md) · [Licensing and compliance](docs/LICENSING.md)
 

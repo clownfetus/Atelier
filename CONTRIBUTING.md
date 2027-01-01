@@ -12,7 +12,13 @@ Contributions to Atelier are welcome. Start with the [documentation index](docs/
 
 ## Licensing and provenance
 
-Atelier's GPL-covered code uses the [GNU GPL v3](LICENSE). By submitting an original contribution for inclusion in the GPL-covered project, you should intend for it to be distributed under the applicable project licence. Do not submit material unless you have the right to contribute it on those terms.
+Atelier uses the [GNU GPL v3](LICENSE) with the [section 7(b) attribution term](ATTRIBUTION.md) for marked original code. Submit original Atelier code only if you have the right to contribute it on those terms. Identify any separate terms for third-party material.
+
+Keep the attribution pointer in existing files. Add the following line using the language’s comment syntax in new original source files, after any required interpreter or encoding line.
+
+```text
+Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
+```
 
 - Preserve existing author, copyright and licence notices.
 - Identify copied or adapted code, artwork, fonts, models, binaries and other material in the pull request. Include the upstream URL, version or commit, applicable licence and any relevant permission.
@@ -20,7 +26,7 @@ Atelier's GPL-covered code uses the [GNU GPL v3](LICENSE). By submitting an orig
 - Keep confidential material, game files, credentials and user data out of the repository and review artefacts.
 - Add relevant acknowledgements to [NOTICE.md](NOTICE.md), and update [CONTRIBUTORS.md](CONTRIBUTORS.md) if appropriate.
 
-This guidance does not introduce a contributor licence agreement, copyright assignment, mandatory DCO sign-off or additional binding GPL terms. Any such change requires separate maintainer review.
+Contributors retain their copyrights. No copyright assignment or mandatory DCO sign-off is required.
 
 ## Review checklist
 

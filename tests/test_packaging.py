@@ -47,6 +47,28 @@ def field(line, key):
     return m.group(1) if m else None
 
 
+class ProjectAttribution(unittest.TestCase):
+    def test_distribution_preserves_the_project_credit_and_term(self):
+        import package_release
+        from atelier import update_protocol
+
+        credit = 'Atelier — Noobmaster, Clownfetus, Tendo and contributors'
+        dist = Mock(version='1', metadata={}, files=[Path('LICENSE')])
+        dist.locate_file.return_value = ROOT / 'LICENSE'
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+                package_release.importlib.metadata, 'distribution', return_value=dist):
+            package_release.collect_licenses(Path(tmp))
+            term = Path(tmp) / 'ATTRIBUTION.md'
+            self.assertTrue(term.is_file())
+            self.assertEqual(term.read_bytes(), (ROOT / 'ATTRIBUTION.md').read_bytes())
+            self.assertIn(credit, term.read_text(encoding='utf-8'))
+        self.assertTrue(update_protocol.managed('licenses/ATTRIBUTION.md'))
+        for path in ('NOTICE.md', 'README.md', 'gui/index.html'):
+            text = (ROOT / path).read_text(encoding='utf-8')
+            self.assertIn(credit, text)
+            self.assertIn('ATTRIBUTION.md', text)
+
+
 class ToolchainSourcePins(unittest.TestCase):
     def test_audio_companion_uses_and_redistributes_the_standalone_uasset_pin(self):
         lock = toolchain.load_lock()

@@ -6,9 +6,11 @@ Official project: https://github.com/clownfetus/Atelier
 
 ## Project attribution
 
-Atelier is developed by Noobmaster, Clownfetus, Tendo and other contributors. See [CONTRIBUTORS.md](CONTRIBUTORS.md) for acknowledgements and contribution history. Copyright in individual contributions remains with the respective rights holders unless separately transferred or otherwise established.
+> Atelier — Noobmaster, Clownfetus, Tendo and contributors
 
-Atelier's GPL-covered code is distributed under the GNU General Public License, version 3, as set out in [LICENSE](LICENSE). Preserve applicable copyright notices, licence notices and notices of modifications when redistributing covered material. This document is informational; it does not impose a new licence condition or replace the licence text.
+Atelier uses the [GNU General Public License, version 3](LICENSE). When redistributing original Atelier code marked with the [section 7(b) attribution term](ATTRIBUTION.md), preserve the credit above in the material or in the Appropriate Legal Notices displayed by a work containing it. Preserve applicable copyright, licence and modification notices as well.
+
+See [CONTRIBUTORS.md](CONTRIBUTORS.md) for acknowledgements and contribution history. Copyright in individual contributions remains with the respective rights holders unless separately transferred or otherwise established.
 
 ## Third-party acknowledgements
 

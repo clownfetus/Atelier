@@ -31,6 +31,7 @@ def sha256(path):
 
 
 def collect_licenses(destination):
+    shutil.copy2(ROOT / 'ATTRIBUTION.md', destination / 'ATTRIBUTION.md')
     records = []
     packages = set()
     for line in (ROOT / 'requirements.txt').read_text(encoding='utf-8').splitlines():
@@ -157,7 +158,7 @@ For isolated testing in PowerShell:
   .\\Atelier.exe
 Use a separate test-mods destination; this package does not install any mods.
 
-Atelier is licensed under the included LICENSE. GUI third-party licenses and
+See LICENSE and licenses/ATTRIBUTION.md for Atelier's terms. GUI third-party licenses and
 provenance are under _internal/gui/vendor; the banner upscaling model's licence and
 provenance are under _internal/atelier/models; Python runtime/package licenses are
 under licenses. The matching complete project source archive is {source_name}.

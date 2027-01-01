@@ -1,6 +1,6 @@
 # Licensing, provenance and compliance
 
-Atelier's goal is open-source code, clear attribution and an identifiable official project. The [GPL v3](../LICENSE) remains unchanged. This guide records a review process and a proposal; it is not an additional licence.
+Atelier uses the [GNU GPL v3](../LICENSE) with a [section 7(b) attribution requirement](../ATTRIBUTION.md) for marked original code. This guide explains the distribution and review process.
 
 ## Redistributing Atelier or a derivative
 
@@ -30,22 +30,14 @@ This checklist is not a completed audit. Existing packaging documentation and to
 
 Maintain sensitive evidence privately; record outcomes without exposing unnecessary personal information.
 
-## GPL Section 7 — proposal for future review (not in force)
+## Preserving credit when reusing code
 
-Section 7 allows certain narrowly defined additional terms on material for which the person adding them has appropriate copyright permission. Paragraphs (b), (c) and (e) may be relevant to reasonable notices and attributions, misrepresentation of origin, reasonable marking of modified versions, and declining to grant trademark rights.
+The [additional term](../ATTRIBUTION.md) under [GPLv3 section 7(b)](https://www.gnu.org/licenses/gpl-3.0.html#section7) applies to original Atelier code in files carrying the attribution pointer. The project maintainers confirmed authorisation from the copyright holders for that material. The term takes effect with the first distribution of the marked source and builds made from it. Earlier copies retain the terms under which they were distributed.
 
-For original material whose rights have been verified, the maintainers may consider a narrowly scoped term along these lines, subject to legal and contributor review:
+When conveying covered code, including in a fork or another application, keep this credit in the material or in the Appropriate Legal Notices displayed by the work containing it.
 
-> Preserve the specified reasonable author attributions and legal notices for the identified material. Do not misrepresent its origin; mark modified versions reasonably as distinct from the original. No rights under trademark law to the identified Atelier marks are granted by this software licence.
+> Atelier — Noobmaster, Clownfetus, Tendo and contributors
 
-This is example wording only. It does not apply to any file, grant or withhold any rights, amend the GPL, or create a mandatory About-page credit. Do not publish it as an operative condition until the following are resolved:
+Keep the source pointers and supply the term with redistributed source. When distributing binaries, include `licenses/ATTRIBUTION.md` and keep the credit accessible. Atelier also displays it under Settings → About. Using a different product name does not remove attribution obligations. The term does not require a particular screen, advertising or public credit for private use.
 
-- Identify the exact original files, attribution notices and marks covered; verify ownership, existing permissions and third-party terms. A repository owner is not automatically the rights holder for every contribution.
-- Obtain explicit permission from the relevant copyright holders to add terms to their material; establish the applicable rights in branding.
-- Have the final wording and scope reviewed for GPL compatibility and relevant law. Avoid extra restrictions on lawful reuse, redistribution, competition or modification.
-- If adopted, record the approved wording and scope separately, and place the required statement or pointer in each relevant source file as Section 7 requires. Preserve existing notices and the unmodified GPL text.
-- Document the effective version and review release packaging. Do not claim the new terms retroactively bind previously distributed copies.
-
-Until this process is complete, the existing GPL and applicable third-party licences govern. [NOTICE.md](../NOTICE.md) and [TRADEMARKS.md](../TRADEMARKS.md) provide non-binding attribution and identity guidance.
-
-References: [GNU GPL v3](https://www.gnu.org/licenses/gpl-3.0.html), [GNU GPL FAQ](https://www.gnu.org/licenses/gpl-faq.html).
+The requirement covers only original Atelier portions. Keep upstream licences and attribution in mixed files. Do not apply the term to third-party components or game assets. See [project notices](../NOTICE.md), [contribution guidance](../CONTRIBUTING.md) and [brand guidance](../TRADEMARKS.md).

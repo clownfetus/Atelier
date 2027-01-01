@@ -58,6 +58,11 @@ explains lookup, older checkout compatibility, and the distinction from normal r
 `Tools/THIRD_PARTY_TOOLS.md` lists every tool's licence and exact source (the GPL tools are built
 from the pinned commits and patches it names).
 
+Windows and Linux builds include the unmodified GPL in `LICENSE` and the
+[original code attribution term](../ATTRIBUTION.md) in `licenses/ATTRIBUTION.md`.
+Check that both match the release source. The installer and updater already
+include the `licenses/` directory.
+
 ## Windows review package
 
 The portable review package contains `Atelier.exe` and its required `_internal`
