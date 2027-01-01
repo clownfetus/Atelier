@@ -1,3 +1,4 @@
+/* Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md. */
 /*
  * Atelier motion system: the glyph. The halo is a stroke in the colour of the surface behind the
  * piece (SPEC invariant 3). --glyph-halo defaults to the page background; a host on another

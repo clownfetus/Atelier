@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Chromium interaction checks for the real mesh-fit material slot controls."""
 
 import os

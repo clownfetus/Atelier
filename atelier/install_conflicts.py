@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Compare the package paths in a built export and the enabled mods on disk.
 
 The single-mod case-insensitive intersection and path normalisation are adapted from

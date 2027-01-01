@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Home card-size consistency and the saved Heroes startup preference in Chromium."""
 import argparse
 import json

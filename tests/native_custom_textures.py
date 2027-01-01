@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Opt-in custom texture assign/location/build/readback check using real native tools.
 
 Set ATELIER_DATA_DIR to isolated configured app data and pass a NEW --report-dir.

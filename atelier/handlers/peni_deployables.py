@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Resolve Peni Parker's deployable models from the installed gameplay cues."""
 
 import re

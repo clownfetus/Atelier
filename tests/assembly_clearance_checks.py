@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """True clearance between the pieces, on the outlines actually drawn.
 
 Gaps are measured here from the drawn outlines, not by the engine's own gap(), so the check doesn't

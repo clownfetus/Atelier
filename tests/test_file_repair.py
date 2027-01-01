@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Local mod pairing, confirmed repair and read-only installed checks."""
 from dataclasses import dataclass
 import hashlib

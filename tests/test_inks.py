@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Pure ink math runs in the same JS module the interface consumes."""
 from pathlib import Path
 import shutil

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Settings → Image editor: textures open in the program the person chose, else the default app."""
 import atexit
 import io

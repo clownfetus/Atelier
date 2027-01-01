@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Exact cooked references and Unreal socket transforms for Blender export."""
 import unittest
 from types import SimpleNamespace

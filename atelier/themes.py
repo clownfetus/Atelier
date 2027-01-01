@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Portable Look Presets and guided One-Click Hero Colour Theme engine."""
 import json
 import math

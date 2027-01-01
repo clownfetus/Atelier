@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Lossless, optional buffer-view compression for Model Studio's HTTP previews."""
 from functools import lru_cache
 from pathlib import Path

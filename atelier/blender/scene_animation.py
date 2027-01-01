@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Transfer a skeletal Action from a local .blend onto a compatible export rig."""
 from array import array
 from functools import lru_cache

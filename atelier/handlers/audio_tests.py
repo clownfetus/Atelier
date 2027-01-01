@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Temporary in-game identification tests for Audio Studio SoundBank clips."""
 import csv
 from functools import lru_cache

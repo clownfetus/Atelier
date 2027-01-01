@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Portable material manifests, edited textures and physical weapon coordinates.
 
 These checks never invoke Blender or an asset decoder. Real scene generation is

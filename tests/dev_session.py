@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Credentials for clients of the isolated, opt-in source automation runner."""
 import json
 import os

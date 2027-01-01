@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """HTTP entry points for checking installed mods and saving a repaired copy."""
 from pathlib import Path
 import re

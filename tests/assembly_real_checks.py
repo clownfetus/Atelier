@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Opt-in Assembly validation against real game assets and an isolated project.
 
 Native geometry, materials, texture previews and editor requests are unmocked.

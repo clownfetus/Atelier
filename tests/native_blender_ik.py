@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Native tests for posing exported rigs whose display tails do not align with joints.
 
 Run with blender --background --factory-startup --disable-autoexec

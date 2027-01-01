@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Reconcile historical material slots with the installed game in a private Repatch stage."""
 from collections import defaultdict
 from itertools import batched

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Failure-oriented regressions. Run through tests/run_checks.py (no game required)."""
 import atexit
 from contextlib import ExitStack

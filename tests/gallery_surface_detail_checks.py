@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Chromium regression for authored surface maps and extra specular lighting."""
 
 from pathlib import Path

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Average colours of a skin's original diffuse textures, for the export review's ink-well.
 
 The palette is decoration: a few of the cooked skin's colours swirl through the loader's bubbles.

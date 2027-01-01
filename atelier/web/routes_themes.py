@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Look Presets and One-Click Hero Theme routes."""
 import json
 from bottle import request, response

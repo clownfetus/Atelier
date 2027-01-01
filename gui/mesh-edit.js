@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Model replacements use the game's skeleton and the same export list as other edits.
 (() => {
   'use strict';

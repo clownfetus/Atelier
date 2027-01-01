@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Folder identities shared by the asset grid and persisted home shortcuts.
 // Match complete category names, never arbitrary substrings of hero/skin names.
 (() => {

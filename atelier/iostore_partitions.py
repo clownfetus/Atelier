@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Stream a private single-UCAS view for native readers that only open the first payload."""
 from itertools import accumulate
 import struct

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Live Chromium tests for elastic progress disc, 100% pop/sparks, and Pixel foley voices."""
 import os
 from pathlib import Path

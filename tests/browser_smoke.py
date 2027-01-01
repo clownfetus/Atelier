@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Real Chromium + Bottle smoke and failure checks; native/game APIs use explicit fixtures.
 
 Run separately from run_checks.py: python tests/browser_smoke.py --report-dir <folder>

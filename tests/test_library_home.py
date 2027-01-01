@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """The Library shows a folder only when it leads to something to list or holds project work."""
 import atexit
 from contextlib import ExitStack

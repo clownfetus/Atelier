@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Request scope, authority and partial persistence at the material editor boundary."""
 import atexit
 from contextlib import ExitStack

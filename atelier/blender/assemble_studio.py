@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Assemble a portable costume scene from staged geometry in one Blender run."""
 import json
 from pathlib import Path

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Package provenance, exact section identity and bounded Assembly previews."""
 import atexit
 import io

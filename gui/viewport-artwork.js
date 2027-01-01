@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // One editable decal on an explicitly selected UV island. All drag previews are local.
 import * as THREE from 'three';
 import {buildAreaIndex} from './viewport-area-mask.js';

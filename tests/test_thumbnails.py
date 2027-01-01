@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Thumbnail delivery/jobs regressions using generated PNGs and fake native decoders only."""
 import atexit
 from concurrent.futures import ThreadPoolExecutor

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Offline regression tests for optional catalogue matching and failure handling."""
 import io
 import json

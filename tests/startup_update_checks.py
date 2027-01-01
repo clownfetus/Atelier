@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Startup never waits for the release check or interrupts the current task."""
 from lifecycle_browser_checks import (check_draft_notice, check_first_run, check_optional_discovery,
                                       check_task_menu, review_update)

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Safety preconditions of the opt-in installed-data checks, with synthetic paths only."""
 import json
 import os

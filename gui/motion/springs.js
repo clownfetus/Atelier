@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Shared analytical spring solver, interruption-safe WAAPI runner,
 // top-layer-safe geometric sparks, and unified expressive policy gate.
 (() => {

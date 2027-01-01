@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Build the bundled, inspectable Blender extension from Atelier's own source."""
 import hashlib
 import io

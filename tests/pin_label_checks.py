@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Nested shortcut context, old-profile migration and custom-label preservation."""
 
 

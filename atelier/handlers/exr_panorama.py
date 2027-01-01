@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Read bounded linear-sRGB scanline panoramas using the official OpenEXR bindings."""
 import io
 import math

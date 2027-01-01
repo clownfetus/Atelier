@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Build an auditable Windows review package from a clean, committed checkout.
 
 Run with the development virtual environment. Native modding tools and user data

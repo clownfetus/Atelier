@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Opt-in, offline design proof. Source app, disposable project, real cached art.
 
 python tests/applied_design_story.py --art-cache <Atelier _cache> --report-dir <new directory> [--replay]

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """GPU morph binary layout, geometric remapping and default-on import choices."""
 import atexit
 import os

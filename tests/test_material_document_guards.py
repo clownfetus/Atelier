@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Exercise the project document boundaries with synthetic material packages."""
 import atexit
 import json

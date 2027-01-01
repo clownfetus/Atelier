@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Portable Blender export with materials, packed textures and held weapons.
 
 The standalone scene is a porting artifact. Ordinary Edit in Blender files retain

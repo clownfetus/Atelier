@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Failure-oriented browser regressions for the review follow-ups; all builds are intercepted."""
 from urllib.parse import urlparse
 import json

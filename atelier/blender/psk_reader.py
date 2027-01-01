@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Read ActorX mesh data independently of a Blender add-on.
 
 Layout reference: https://github.com/gildor2/UEViewer/blob/master/Exporters/Psk.h

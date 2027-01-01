@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Read-only proofs for the folder-repair IOStore preflight."""
 from collections import defaultdict
 from pathlib import Path

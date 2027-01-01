@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Curve, Niagara VFX, and MaterialParameterCollection editors (extracted from app.js).
 // ── curve editor (CurveLinearColor R/G/B/A key values) ────────────────────────
 let curveEditor = null;

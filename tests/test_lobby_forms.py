@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Cooked lobby actor form and attached-prop discovery."""
 import unittest
 from unittest.mock import patch

@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {materialProofRows, materialProofSnapshot} from '../gui/viewport-proof.js';

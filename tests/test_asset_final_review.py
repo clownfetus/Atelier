@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Adversarial checks for the real paired-save and Undo routes on a synthetic stock pair."""
 import io
 import json

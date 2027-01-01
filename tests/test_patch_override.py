@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Pak override order — TRIAGE #35. Run: .venv/bin/python tests/test_patch_override.py
 
 The bug these guard against, in the words it was reported in: "my materials broke after the

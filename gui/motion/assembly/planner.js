@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 /*
  * Atelier motion system: collision and path planning (SPEC section 4.1).
  * Pieces travel one at a time along a curve that keeps the halo's width from the others, so

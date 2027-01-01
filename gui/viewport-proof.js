@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Compare only supplied parameter values. Rendered colour also depends on
 // lighting, texture, material shaders and paint, so never infer from pixels.
 function vector(value) {

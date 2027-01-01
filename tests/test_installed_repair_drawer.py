@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Exercise installed texture repair results without touching an actual mods folder."""
 from pathlib import Path
 import unittest

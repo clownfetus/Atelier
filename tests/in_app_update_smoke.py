@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Exercise the signed updater with real frozen processes on disposable CI runners."""
 import argparse
 import json

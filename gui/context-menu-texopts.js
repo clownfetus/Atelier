@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Context menu and per-asset texture export options (extracted from app.js).
 // ── context menu ──────────────────────────────────────────────────────────────
 let _ctxFileTarget = null;

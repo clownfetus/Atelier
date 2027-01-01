@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Open a mod: read a cooked mod into assets you can understand and keep.
 
 The mod's containers are discovered in a loose package, archive or folder, unpacked with retoc, and

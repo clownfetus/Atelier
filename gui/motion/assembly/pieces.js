@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 /*
  * Atelier motion system: the three pieces and their poses (SPEC section 3).
  * Texture tile (blue), mesh block (teal) and material disc. Outlines come from the mark's own

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Opt-in real curve, MPC and Niagara batch edit/export/readback in isolated data."""
 import argparse
 import json

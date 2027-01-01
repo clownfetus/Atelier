@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Package-store references, exact material checks and two-file publication."""
 import atexit
 from dataclasses import replace

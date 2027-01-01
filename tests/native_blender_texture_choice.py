@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Verify a real Blender file packs images without creating project texture edits."""
 import argparse
 import hashlib

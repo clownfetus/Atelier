@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Wave 2 workflows against real disposable project files and controlled setup services."""
 from pathlib import Path
 import shutil

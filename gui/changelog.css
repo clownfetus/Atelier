@@ -1,3 +1,4 @@
+/* Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md. */
 /* Keep launch toasts beneath the scrim and clear of the dismissal controls. */
 #changelog-overlay { z-index: calc(var(--studio-layer-toast) + 50); }
 #changelog-overlay .changelog-modal {

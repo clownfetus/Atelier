@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 /* Only the local opt-in browser injects this observer in the viewport module. */
 window.__pilotSections = (() => {
   const pause = () => { animation.pause(); animation.seek(0.4); syncAttachments(); invalidateFrame(); };

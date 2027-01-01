@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // DOM integration only. Export requests, button availability and result messages stay in app.js.
 (() => {
   const runs = new WeakMap();

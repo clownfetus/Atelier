@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Opt-in UV X-Ray check using native game decoding and an existing isolated project PNG.
 
 No geometry, material, texture or native API is mocked. Outputs remain in --report-dir.

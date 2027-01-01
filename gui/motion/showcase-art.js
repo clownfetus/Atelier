@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Shared still backdrop for explicit Showcase views and their exported images: a neutral gradient
 // or optional studio backdrop image, without changing the model's materials.
 (() => {

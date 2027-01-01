@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // First-run setup, content mounts, and native tool settings (extracted from app.js).
 // ── first-run setup ───────────────────────────────────────────────────────────
 async function _fetchAesKeyValue() {

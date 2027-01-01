@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Model Studio's /api/model_gltf says why a model is unavailable instead of a bare 404.
 
 The native decoder is replaced by a fake with the same contract (writes <out>/<asset>.glb or

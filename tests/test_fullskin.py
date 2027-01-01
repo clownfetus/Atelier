@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Exact stock cut-out metadata and preview cache, using generated images."""
 import atexit
 import json

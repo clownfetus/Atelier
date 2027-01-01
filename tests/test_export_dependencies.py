@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Simulated Export only. The package directory is real, native encoders are fixtures."""
 import atexit
 import json

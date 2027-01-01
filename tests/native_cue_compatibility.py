@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Opt-in before/after CUE4Parse compatibility check using the installed read-only game.
 
 Example: python tests/native_cue_compatibility.py --config <isolated mr_config.json>

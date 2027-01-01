@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Real card/category artwork and shared home-shortcut colors in both themes."""
 from pathlib import Path
 import xml.etree.ElementTree as ET

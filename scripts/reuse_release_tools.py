@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Reuse the last published tools only when source, SDK and lock verification agree."""
 import hashlib
 import json

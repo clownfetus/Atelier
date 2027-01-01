@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Read-only compatibility survey for SkeletalMesh assets.
 
 Everything the mesh editor knows was learned from ONE asset (SK_10290_1029304). This

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Prereqs, first-run setup, auto-update, native tool updates, and USMAP HTTP routes."""
 import os, sys, json, threading, time
 

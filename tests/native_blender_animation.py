@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Native Action transfer probe for Blender 4.2 and newer.
 
 Run with blender --background --factory-startup --disable-autoexec

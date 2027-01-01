@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 /* Material choices for one not-yet-accepted fit. No asset is written here. */
 (function () {
   'use strict';

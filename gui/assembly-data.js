@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Relationship identity is a package path, never a display label or basename.
 export const assetKey = path => String(path || '').replaceAll('\\', '/').toLowerCase();
 

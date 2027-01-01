@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Experimental CPU mask builder for resolved, single-tile base-colour UVs.
 export function buildAreaIndex(sections, channel, flipY) {
   const facesByMesh = new Map(), triangles = [];

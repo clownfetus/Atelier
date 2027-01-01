@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Generated-geometry native probe, run with Blender --background --factory-startup.
 
 Usage: blender --background --factory-startup --python tests/native_blender_bridge.py -- ROOT REPORT.json

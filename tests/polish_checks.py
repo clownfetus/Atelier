@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Presentation checks against real Chromium; artwork and game operations are explicit fixtures."""
 from io import BytesIO
 from PIL import Image, ImageDraw

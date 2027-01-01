@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Stage the bundled native tools into a PyInstaller dist, from an explicit allowlist.
 
 Usage: python scripts/stage_tools.py --platform windows|linux [--src Tools] [--dist dist/Atelier]

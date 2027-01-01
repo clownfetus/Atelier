@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Launch a hidden native WebView2 window against the real local backend, then close it.
 
 Requires ATELIER_DATA_DIR. Updates and thumbnail prefetch are suppressed in this smoke only.

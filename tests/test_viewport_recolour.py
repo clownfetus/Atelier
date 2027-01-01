@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Exercise Colour regions against delayed state, sampling and preview responses in Chromium."""
 from pathlib import Path
 import unittest

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Synthetic cooked import identities. No installed assets or project required."""
 from copy import deepcopy
 import struct

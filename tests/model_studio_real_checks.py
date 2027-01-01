@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Opt-in real-model checks against an independently configured development app.
 
 Run with --url, --skin (repeatable) and --report-dir. Native work is requested

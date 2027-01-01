@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Replacement previews must accept the native decoder's atelier-gltf-local clips.
 
 The synthetic rig has rotated parents, numbered FNames and eight weight slots.

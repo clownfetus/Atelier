@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Run independent, isolated regression suites concurrently and keep one receipt."""
 from concurrent.futures import ThreadPoolExecutor
 import importlib.metadata

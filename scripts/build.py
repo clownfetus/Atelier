@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Build Atelier for release: one entry point for Windows and Linux.
 
     python scripts/build.py [--platform windows|linux] [--version N.N.N] [--skip-tools] [--no-package]

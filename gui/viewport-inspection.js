@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 import * as THREE from 'three';
 import { stockHairRows } from './viewport-hair.js';
 import { createViewportPreparation } from './viewport-preparation.js';

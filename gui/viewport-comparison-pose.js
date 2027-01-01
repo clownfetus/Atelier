@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Both the native GLB and an Atelier replacement preview use the same local
 // animation space. Check the complete bind before copying any evaluated pose.
 // A second mixer at the scrub time would miss blends and socket adjustments.

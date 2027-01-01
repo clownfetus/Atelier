@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Workspace Mod tray. Every slot is a saved edit in the active project;
 // the tray in app.js stays the one source of edits, selection, Restore and the export review.
 (() => {

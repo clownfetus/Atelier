@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """End-to-end tests for Audio & Voice Line Studio handler (scan, subtitles, DSP save, BNK repack, pak export)."""
 import json
 from pathlib import Path

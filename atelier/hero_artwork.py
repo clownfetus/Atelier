@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Hero avatars and emblems, checked once per launch and cached independently of costumes.
 
 Story banners are published at 344x120 but drawn far wider, so visible stories are upscaled 4x."""

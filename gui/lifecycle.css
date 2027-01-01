@@ -1,3 +1,4 @@
+/* Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md. */
 /* Quiet availability marker. It never displaces an action or takes focus.
    Menu names the exact update; its description also announces unread notes. */
 #menu-btn:is([data-update], [data-notes]) { position: relative; }

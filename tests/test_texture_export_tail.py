@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """UE5 texture trailer regressions use labelled binary exports and isolated files."""
 import base64
 import copy

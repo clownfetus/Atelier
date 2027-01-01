@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // 3D viewport — loads a skin's meshes (decoded to glTF by AtelierNative/CUE4Parse), renders them
 // in rest pose with three.js, and tints each part from its MI material params with live recolor.
 // glTF labels are matched to cooked mesh slots through their import table. Body and weapon

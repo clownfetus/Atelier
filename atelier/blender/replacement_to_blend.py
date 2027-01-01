@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Import replacement geometry onto the character's original armature and slots."""
 import json
 import os

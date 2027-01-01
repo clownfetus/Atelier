@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Confirm two independently drawn hair layers when their slot numbers disagree.
 
 Used for exceptional fits and donor advisories. Authored links come from indexed

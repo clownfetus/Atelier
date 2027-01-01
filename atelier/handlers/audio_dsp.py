@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Pure-NumPy audio DSP: WAV I/O, resampling, ITU-R BS.1770 LUFS loudness matching, trim/fade & waveform."""
 from io import BytesIO
 import math

@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // One deliberately lazy, short-lived renderer. Displays existing texture maps only.
 import * as THREE from 'three';
 import { studioEnvironment, studioRoom } from './studio-environment.js';

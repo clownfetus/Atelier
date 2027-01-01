@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Keep Ctrl+S, disabled states, retry and focus on the original controls.
 // The renderer never copies an action or infers inclusion from "saved".
 export function createStudioTaskRail() {

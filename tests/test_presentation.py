@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Launch-cache, metadata preview and real indexing progress regressions. No game/native tools."""
 import atexit
 import io

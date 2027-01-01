@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Exercise a built Windows executable in its real WebView2 shell, with isolated data.
 
 Requires Playwright in the test interpreter and an installed WebView2 runtime.

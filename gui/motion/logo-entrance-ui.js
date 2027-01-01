@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 /* Startup presentation only. Never delays init(), APIs, projects or indexing.
    Expressive Full launches play the 2.2 s B1 Pixel boot stage (1A) once, skipping any duplicate 32 px entrance.
    If North Star boot is absent, the miniature ~1.1 s B1 header entrance hands over to the still mark. */

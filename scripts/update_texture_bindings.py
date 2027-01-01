@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Extend Repatch's texture history from an installed game or an earlier Atelier cache.
 
 Only mounted paths and parameter names belong in the catalogue. Never include

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Home sections stay separated with a full roster, Continue ribbon and every card size."""
 from io import BytesIO
 import time

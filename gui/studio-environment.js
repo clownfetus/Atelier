@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Both preview renderers use the same fixed Three room. Bake the PMREM once
 // with scripts/bake_studio_environment.py instead of compiling the complete
 // cube filter on the first click. Never share a GPU texture between contexts.

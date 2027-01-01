@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Synthetic UE5 IoStore containers, just real enough for io_lib to parse (or fail) on.
 
 Lets the index / thumbnail / error-message paths be exercised with no game installed.

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Optional, per-project progress for the four-surface first recolour guide."""
 import hashlib
 from pathlib import Path

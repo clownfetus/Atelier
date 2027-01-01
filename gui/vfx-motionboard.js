@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 /* A view over the VFX editor's real LUT groups. No animation data is stored here. */
 (function () {
   'use strict';

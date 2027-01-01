@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Opt-in real-tool checks for #41 and #45, entirely in fresh report-local data.
 
 Reads tools/game configuration from an existing isolated development directory.

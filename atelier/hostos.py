@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Host-OS differences in one place.
 
 Atelier is a Windows app: it shells out to a folder of Windows .exe tools, and its shell

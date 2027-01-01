@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """The glyph where the app shows it: spinners, bars, captions, empty grids and Activity. Real frontend, local fixtures."""
 from pathlib import Path
 

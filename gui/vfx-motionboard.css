@@ -1,3 +1,4 @@
+/* Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md. */
 /* Material 3 workspace surfaces; motion belongs to the particle silhouette, not every control. */
 #vfx-overlay .mat-modal {
   --studio-piece: var(--studio-emblem-vfx);

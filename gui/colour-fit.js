@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Moves a colour's lightness until it reads on a surface, holding its hue and saturation.
 // Transfer conventions: https://www.w3.org/TR/css-color-4/#color-conversion-code
 (() => {

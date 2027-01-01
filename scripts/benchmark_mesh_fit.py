@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Development-only hold-out benchmark. Does not modify an Atelier project.
 
 Requires the MIT weightxfer reference checkout on PYTHONPATH (see the guide).

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Regression tests for live external-editor hot reload (atelier/file_watcher.py)."""
 from io import BytesIO
 import os

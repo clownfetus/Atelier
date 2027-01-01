@@ -1,3 +1,4 @@
+/* Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md. */
 .roster-portrait strong,.roster-portrait .roster-counts { width:100%; background:var(--bg2); }
 
 /* Update drops sit in the topbar row before Activity, so toolbar labels never collide with them. */

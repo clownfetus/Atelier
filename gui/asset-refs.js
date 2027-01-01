@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Shared-asset warning banner (Material Editor) and Where-is-this-used / Safe Fork dialog.
 (() => {
   'use strict';

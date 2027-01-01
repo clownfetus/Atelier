@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // A setup checklist and copyable commands; the desktop never starts MCP.
 (() => {
   'use strict';

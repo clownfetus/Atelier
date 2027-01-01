@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Installed Mods Drawer & Clean-Test Sandbox popover beside Launch game.
 (() => {
   'use strict';

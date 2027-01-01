@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // The virtualizer owns rows. Card creation, actions and filters stay with the Library.
 (() => {
   'use strict';

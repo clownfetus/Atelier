@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 /*
  * Atelier motion system: the SVG renderer. Fixed layer order: tile, mesh, disc. Nothing ever
  * re-stacks, so nothing can flicker. Each write is skipped when its value hasn't changed, and path

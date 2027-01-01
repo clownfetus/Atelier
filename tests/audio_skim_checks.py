@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Verify a real secondary Audio Studio audition without moving its playhead."""
 
 import io

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """UI integration for folder art, contextual batch controls and model replacements."""
 from io import BytesIO
 

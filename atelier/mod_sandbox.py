@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Installed mods listing, atomic enable/disable toggling, and reversible Clean-Test mode."""
 import json
 import os

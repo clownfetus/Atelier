@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Preserve evaluated replacement geometry when flattening imported objects.
 
 Importing used to remove Mirror/Solidify/etc. without applying them. Negative

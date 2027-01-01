@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Chromium regression for SimpleGlass with a highlight mask and no reflection map."""
 
 from pathlib import Path

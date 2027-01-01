@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """List a legacy (non-IoStore) .pak's files before anything extracts it.
 
 Mods that are only a .pak carry loose files the game reads directly: config overrides, Wwise sound

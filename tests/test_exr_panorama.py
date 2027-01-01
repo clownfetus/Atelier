@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Genuine OpenEXR fixtures exercised through Atelier's HDR TextureCube path."""
 import atexit
 import io

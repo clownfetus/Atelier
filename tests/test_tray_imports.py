@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Completed imports carry authoritative tray entries without another project scan."""
 import atexit
 from contextlib import ExitStack

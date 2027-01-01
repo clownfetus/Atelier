@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Exercise the real browser Fit → Preview → Use replacement flow in an isolated dev server."""
 import argparse
 import json

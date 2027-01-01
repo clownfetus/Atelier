@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 import { Box3, Sphere, Vector2, Vector3 } from 'three';
 
 const selectable = material => material?.visible && !material.userData.heldDuplicate;

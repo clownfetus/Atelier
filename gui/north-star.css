@@ -1,3 +1,4 @@
+/* Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md. */
 /* North Star effects live on the surface whose state actually changed. */
 #atelier-boot-stage {
   position: fixed;

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Resolve cooked import identity through its package, never through a basename.
 
 FModel's reference navigation keeps package and object identity separate. This

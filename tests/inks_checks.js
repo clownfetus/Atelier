@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 const assert=require('node:assert/strict');
 const K=require('../gui/motion/inks.js');
 const skins=[['pink','#ff5c9a','#8a6cff'],['gold','#ffd700','#8a6cff'],['amber','#ffbf00','#8a6cff'],

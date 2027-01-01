@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 /* Optional, read-only checks within Review mod. Data stays scoped to the open project. */
 (function () {
   'use strict';

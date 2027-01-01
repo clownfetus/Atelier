@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """4x upscaling for browsing artwork only (hero stories and nameplates). Never touches import or export.
 
 Runs Real-ESRGAN's compact anime model (realesr-animevideov3, BSD-3-Clause; provenance in

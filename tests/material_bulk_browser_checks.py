@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Material-folder selection and real HTTP review/save jobs with synthetic cooked documents."""
 import copy
 import json

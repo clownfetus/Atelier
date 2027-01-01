@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Check local mod containers and write confirmed repairs as separate ZIPs."""
 from collections import OrderedDict
 from collections.abc import Callable

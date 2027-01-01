@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Create the installer smoke-test manifest and collect distribution licenses."""
 import hashlib,json,os,shutil,subprocess,sys
 from pathlib import Path

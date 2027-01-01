@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Pure-Python Audiokinetic Wwise SoundBank (.bnk) parser, extractor and repacker.
 
 Supports standard Wwise RIFF-like four-CC chunk banks:

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Run Atelier's native Blender checks without game assets or a user profile."""
 import argparse
 from pathlib import Path

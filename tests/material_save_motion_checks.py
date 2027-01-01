@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Material save feedback and originating-draft safety, with intercepted save requests only."""
 from pathlib import Path
 import re

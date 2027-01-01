@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Home folder shortcuts: real navigation/controls, isolated browser storage and local tree fixtures."""
 import json
 from playwright.sync_api import expect

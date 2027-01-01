@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Lossless copies of skin-weight rows for section-local substitutions.
 
 The regular Blender import can author new weights. A swap only needs existing

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Upgrade imports to newly available mips while retaining paint and a recoverable backup."""
 from io import BytesIO
 import os

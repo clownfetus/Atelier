@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Included inside the pinned upstream shader_library module. Its serializers,
 // group decompression and loose-library format remain the source of truth.
 

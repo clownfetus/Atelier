@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Read exact weapon sockets declared by a cooked Marvel Rivals skeleton."""
 
 from dataclasses import dataclass

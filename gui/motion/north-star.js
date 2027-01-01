@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 /*
  * Atelier | compact header adapter for the original interactive identity sheet.
  * Source atelier_brand_identity_sheet.html

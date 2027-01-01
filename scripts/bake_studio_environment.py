@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Regenerate the lossless, neutral PMREM used by both Three preview contexts.
 
 Run with the browser smoke environment on Windows. Driver rounding may differ.

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Skin Swapper export review: read-only IDs, live rule checks and the build request.
 
 Status, plan, conflict and build routes are intercepted; nothing is built or written."""

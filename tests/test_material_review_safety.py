@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Review regressions with synthetic stock, a temporary project and no native calls."""
 import json
 from pathlib import Path

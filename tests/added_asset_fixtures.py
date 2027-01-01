@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Labelled native-tool fixtures; packages use JSON bytes instead of Unreal serialization."""
 import io
 import json

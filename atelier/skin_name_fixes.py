@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Verified skin display-name corrections shared by every Atelier catalogue.
 
 The legacy reference table lists Cyclops 1063100 as SHADOWED NEMESIS.

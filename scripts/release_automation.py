@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Plan serialized releases from the latest verified main commit."""
 import argparse
 import json

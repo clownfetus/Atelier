@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Opt-in, read-only cooking survey. Sample several costumes per hero, including Lobby forms."""
 import argparse
 from collections import Counter, defaultdict

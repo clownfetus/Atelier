@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """A bare page holding the production glyph modules, for the assembly checks.
 
 It loads the real files from the app's own static route, with a stand-in for the Motion setting

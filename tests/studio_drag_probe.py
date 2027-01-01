@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Opt-in Playwright measurements on the actual controls, not synthetic timer targets."""
 from __future__ import annotations
 

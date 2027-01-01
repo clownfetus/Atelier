@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Model Studio's skin identity: the costume icon beside the title, the skin's nameplate (or the
 // hero's own nameplate, then story art) above the material list, and the skin's main colour. That colour is decoration
 // only (the icon ring, a line under the header, a glow behind the card), so controls keep the

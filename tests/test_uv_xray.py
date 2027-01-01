@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """UV X-Ray uses real Three geometry and existing project texture identities, read-only."""
 import atexit
 import copy

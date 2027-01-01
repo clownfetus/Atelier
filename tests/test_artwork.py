@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Model Studio's single-island decal path with a generated plane and a real project PNG."""
 from base64 import b64encode
 from io import BytesIO

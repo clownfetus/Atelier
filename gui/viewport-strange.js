@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 import * as THREE from 'three';
 
 const strangeBody = /^Characters\/1018\/(1018\d{3})\/Meshes\/SK_1018_\1(?:_Lobby)?$/i;

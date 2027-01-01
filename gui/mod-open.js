@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Open a mod: read a cooked mod and keep what you can edit. One page in the setup page's model: it
 // says what the mod holds, asks only for what is missing (a locked mod's password), and has one
 // primary action. The server owns every read and write; this file presents them.

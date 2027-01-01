@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 import os, sys, glob, re, json, fnmatch, threading
 from contextlib import contextmanager
 from contextvars import ContextVar

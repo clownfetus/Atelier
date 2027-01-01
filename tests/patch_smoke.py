@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Apply and roll back the emitted delta against the actual prior portable build."""
 import argparse
 import json

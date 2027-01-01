@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 /* The saved material still is a deliberate view, not an exhaustive Library renderer. */
 (() => {
   'use strict';

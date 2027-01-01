@@ -1,3 +1,4 @@
+/* Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md. */
 /* The setup-status check: the working glyph, Inline, on an 88 px host (surface map row 13).
    The native status text stays readable below it; only the spinner gives way. */
 #setup-loading.am-config-discovery-active > .spinner { display: none; }

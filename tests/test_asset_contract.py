@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Synthetic consumers of the installed asset and material proof interfaces."""
 from dataclasses import replace
 from hashlib import sha256

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Recovery and focus inside nested tools, using only fixture projects."""
 import unittest
 

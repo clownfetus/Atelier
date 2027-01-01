@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Authored LOD atlases follow verified sculpts without losing their materials or rig."""
 import atexit
 import copy

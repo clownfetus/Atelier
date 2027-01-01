@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Atelier's own symbols sit alongside the bundled Material Symbols Sharp.
 // Retain the old marker/API as a small compatibility bridge for existing editors.
 // No network requests or icon font are needed to render controls.

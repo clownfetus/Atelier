@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Short-lived Undo for a reviewed material pair, including its intensity settings.
 
 Only the server sees the original documents. Publication and restoration use

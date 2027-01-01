@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Phase 1 — diagnostics. Run: .venv/bin/python tests/test_phase1.py
 
 No game install required: synthetic containers (fake_paks.py) reproduce the two real failure

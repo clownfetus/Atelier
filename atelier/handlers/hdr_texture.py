@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """HDR cubemap images and cooked TextureCube payloads; PNGs are previews only.
 
 Uses the pinned texconv for Radiance RGBE and BC6H conversion. Cooked UE5

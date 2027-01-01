@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Skin VFX Lab file compatibility checks against the frontend codec."""
 from pathlib import Path
 import shutil

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Review and publish an independent Texture2D and its exact material link."""
 import copy
 from collections.abc import Callable

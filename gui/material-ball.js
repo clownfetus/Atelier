@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Local previews. No requests until a material editor or preview is opened.
 (() => {
   'use strict';

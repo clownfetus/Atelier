@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Independent assets share the project's regular editors, Mod tray and export path.
 (() => {
   'use strict';

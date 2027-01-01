@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Behavioral checks for the reviewed upstream integrations, without game files."""
 import importlib.util
 import atexit

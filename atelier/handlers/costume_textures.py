@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Forward texture references from installed costume materials, not folder-name guesses."""
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor

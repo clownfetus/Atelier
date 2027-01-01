@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 import os, sys, threading #, webbrowser
 
 ROOT = (os.path.dirname(sys.executable) if getattr(sys, "frozen", False)

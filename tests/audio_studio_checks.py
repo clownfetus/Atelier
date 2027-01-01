@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Check the Audio & Voice Studio bank browser with a fixture catalogue."""
 
 import io

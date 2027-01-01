@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Template installation failures preserve the previously installed pair."""
 from pathlib import Path
 import sys

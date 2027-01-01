@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Unit and live Chromium tests for Pixel spring physics, geometric sparks, and policy gate."""
 import os
 from pathlib import Path

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Named project colours. Only saved, individually identified edits can join a link."""
 from dataclasses import dataclass
 import hashlib

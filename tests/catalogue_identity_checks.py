@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Identity artwork, HiDPI fallbacks, theme ownership and custom package location UI."""
 from io import BytesIO
 from urllib.parse import quote

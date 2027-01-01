@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // The launch check and first-run setup page. It reparents the original Settings controls into the
 // page's rows: one set of IDs, validators and save payloads. app.js owns every request and outcome;
 // this file only presents them, and Settings keeps its dialog unchanged.

@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // UV X-Ray is CPU-only and loaded on demand. Geometry and shared Three textures remain borrowed.
 import * as THREE from 'three';
 import {verifiedBinding} from './assembly-data.js';

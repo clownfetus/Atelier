@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Release notes move out of Unreleased and survive concurrent edits on main."""
 import base64
 import hashlib

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Offline upgrade notes, acknowledgement persistence and fresh-install behavior."""
 import atexit
 import io

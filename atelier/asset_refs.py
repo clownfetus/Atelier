@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Shared-asset reference inspection and 1-click Safe Fork to a private package path.
 
 Marvel Rivals shares textures and materials heavily across chromas and hero CommonMaterial

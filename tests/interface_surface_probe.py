@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Opt-in, fixture-only CDP comparison for the command surface, not a frame-rate gate."""
 import json
 from statistics import median

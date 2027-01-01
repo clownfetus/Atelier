@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """The surfaces motion v2 retired stay gone, and what replaced them is plain."""
 
 

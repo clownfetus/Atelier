@@ -1,3 +1,4 @@
+/* Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md. */
 .mod-tray-tools { display: flex; flex: 0 0 auto; flex-direction: column; gap: 8px; padding: 12px 14px 6px; }
 .mod-tray-tools #bulk-edit-open { margin: 0; justify-content: center; }
 .mod-tray-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 104px), 1fr)); gap: 6px; }

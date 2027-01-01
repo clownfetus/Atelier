@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Transient Studio materials for a reviewed hair fit. Never stored in a mesh recipe."""
 from dataclasses import dataclass, field
 from functools import cache

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 import os, re, sys, json, time, queue, subprocess, threading, atexit
 from atelier.config import TOOLS, ROOT, PAKS, USMAP, get_aes_key
 from atelier import hostos

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Generated scene test for Blender attachments and reversible face visibility.
 
 Run with Blender --background --factory-startup --python-exit-code 1 --python

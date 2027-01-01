@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Run version 1 of the bundled material repair module on a pair of local buffers."""
 import atexit
 from dataclasses import dataclass

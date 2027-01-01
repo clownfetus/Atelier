@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """True 2.2s B1 Pixel boot stage (1A), miniature entrance fallback, and deliberate North Star replay."""
 from pathlib import Path
 

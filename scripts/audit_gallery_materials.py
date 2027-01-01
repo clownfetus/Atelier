@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Audit installed Hero Gallery material groups and capture representative renders.
 
 Run with Atelier's configured ATELIER_DATA_DIR and the development dependencies.

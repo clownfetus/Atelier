@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Project Galacta v1.6.0 VFX Lab interchange. The addon writes transforms as
 // Unreal vector/rotator strings. Its Companion App turns these files into mods.
 export const ALL_FORMS = -1;

@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Only the rendered blob is confirmed. A browser download request does not
 // establish where (or whether) the desktop saved a file.
 const $ = id => document.getElementById(id);

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Real VFX readers/sidecars/export operations; native decoding is an explicit fixture."""
 import atexit
 import copy

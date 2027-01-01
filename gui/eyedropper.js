@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // A pipette beside every colour swatch. The picker's own eyedropper leaves the picker open, and
 // Escape there cancels and restores the old colour, so a pick could be lost. This button picks
 // from anywhere on screen and applies the colour straight away, through the swatch's own input

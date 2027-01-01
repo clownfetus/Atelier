@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Preserve the material mapping of game LODs with baked atlases.
 
 Some lower LODs merge the face/body into a baked material and renumber the other

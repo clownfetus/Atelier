@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Opt-in real Blender export, sculpt import, mesh build and Skin Swapper readback.
 
 Set ATELIER_DATA_DIR to configured disposable data. All published files remain

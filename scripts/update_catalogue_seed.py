@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Refresh the shipped offline seed through the verified RivalSkins parser.
 
 Run explicitly before a release. Downloads stay in an optional artwork cache; only

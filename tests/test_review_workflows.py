@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Review mod end-to-end checks in a disposable project with the real frontend and APIs."""
 import os
 from pathlib import Path

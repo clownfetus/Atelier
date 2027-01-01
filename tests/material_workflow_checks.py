@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Material grouping, comparison and draft safety; all writes are intercepted."""
 from pathlib import Path
 from time import monotonic

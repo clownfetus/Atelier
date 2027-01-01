@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Project settings/backups never masquerade as externally changed edited assets."""
 import atexit
 import os

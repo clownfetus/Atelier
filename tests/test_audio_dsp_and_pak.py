@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Unit tests for audio_dsp (LUFS/trim/fade/waveform), wwise_pak (UE5 v11 pak R/W), and audio_subtitles (.locres)."""
 import ctypes
 from pathlib import Path

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Read-only area recolour proof, exercised with real Three geometry and DOM controls."""
 from pathlib import Path
 import unittest

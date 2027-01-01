@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Audio & Voice Line Studio backend: Wwise bank discovery, subtitle linking, preview & mod export.
 
 Project edit layout (first-class Mod tray entries):

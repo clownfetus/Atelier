@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Package the version-pinned Blender add-on without duplicating material logic.
 
 Usage: python scripts/build_blender_bridge.py [output.zip]

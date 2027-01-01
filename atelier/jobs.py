@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Tracked project work with cooperative cancellation and restart-safe status.
 
 Only status/results are persisted. Inputs (notably mod passwords) stay in memory.

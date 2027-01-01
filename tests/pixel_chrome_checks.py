@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Playwright Chromium tests for Task 7: everyday chrome springs, emblems, and 16 new studio moments."""
 import os
 from pathlib import Path

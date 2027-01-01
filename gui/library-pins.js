@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // UI-profile shortcuts only. These never alter projects, game paths or export selection.
 (() => {
   'use strict';

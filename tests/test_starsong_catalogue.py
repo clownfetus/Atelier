@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Catalogue refresh and artwork checks with a versioned Game Data API fixture."""
 import io
 import json

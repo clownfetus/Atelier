@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Behavioural job, recovery and bulk-save regressions; all data is disposable."""
 import atexit
 import copy

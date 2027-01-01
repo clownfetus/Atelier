@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Read back temporary Audio Studio test packages as Paks, SoundBanks and audio."""
 from io import BytesIO, StringIO
 import csv

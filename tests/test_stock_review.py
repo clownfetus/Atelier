@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Synthetic stock directory and publication checks at the paired-save boundary."""
 from dataclasses import replace
 from hashlib import sha256

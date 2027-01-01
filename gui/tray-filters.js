@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Mod tray local filtering (search, type pills, hero chips) and saved export selection profiles.
 (() => {
   'use strict';

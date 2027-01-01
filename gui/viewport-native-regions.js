@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 import { addColourRegionHelp } from './viewport-colour-help.js';
 
 const regionIndex = name => Number(/^Region\s+([1-7])\s*-\s*ColorA$/i.exec(name)?.[1]) || 0;

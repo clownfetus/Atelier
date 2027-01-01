@@ -1,3 +1,4 @@
+/* Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md. */
 /* The still glyph in empty states. An Inline row, sized like the art it replaced. */
 .empty-state-glyph {
   display: block;

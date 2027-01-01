@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Unit tests for Installed Mods Drawer & Clean-Test Sandbox (atelier/mod_sandbox.py)."""
 from pathlib import Path
 import tempfile

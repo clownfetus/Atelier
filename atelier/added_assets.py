@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Add independent, named packages to a project and its normal editing/export workflows."""
 import copy
 import json

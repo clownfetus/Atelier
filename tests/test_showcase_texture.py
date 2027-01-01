@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """KTX2 preview containers preserve the original shipped colour blocks."""
 from pathlib import Path
 import shutil

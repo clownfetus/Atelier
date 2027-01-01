@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Release/update format shared by the publisher and the standalone updater.
 
 Only distribution-owned files can be replaced. Projects, configuration, cached

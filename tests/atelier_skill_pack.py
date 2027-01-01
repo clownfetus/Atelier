@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Round-trip the combined pack and each standalone skill at the checked SHA."""
 from pathlib import Path
 import subprocess

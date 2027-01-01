@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Cancellation reaches native work and queued requests without affecting other previews."""
 from io import BytesIO
 import json

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Resolve a SkeletalMesh's material slots down to the textures they sample, and stage those
 textures into the active project folder.
 

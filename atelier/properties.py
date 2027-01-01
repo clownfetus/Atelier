@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Small edit helpers for UAssetAPI's unversioned property metadata."""
 
 

@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Short, replaceable display-only cues. No frame loop exists at rest.
 let stillMedia = null;
 let stillMediaSource = null;

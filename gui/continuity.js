@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Presentation only: local navigation cues, banner artwork and optional editor transitions.
 (() => {
   'use strict';

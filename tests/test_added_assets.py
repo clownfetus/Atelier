@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Added asset paths, real project persistence, exports, failure rollback and trash recovery."""
 import atexit
 from contextlib import ExitStack

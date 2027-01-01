@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Discover authored idles and decode compatible bone tracks for the viewport."""
 import hashlib
 import json

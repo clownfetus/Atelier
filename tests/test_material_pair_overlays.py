@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Synthetic project consumers and races at the paired editor's write boundary."""
 import json
 import os

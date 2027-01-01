@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Scalp hair exchange between stock costumes on the same character rig.
 
 The project stores a small recipe and its reviewed preview. Every export

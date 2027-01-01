@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Use the bundled Three.js rig and camera primitives for mesh fit evidence."""
 
 from pathlib import Path

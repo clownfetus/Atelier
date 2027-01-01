@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Assemble a release only from artifacts that passed every platform gate."""
 import argparse,hashlib,json,os,re,shutil,subprocess,zipfile
 from pathlib import Path

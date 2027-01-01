@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Export review/recovery contracts; all builds and file-manager actions are intercepted."""
 import json
 from urllib.parse import quote

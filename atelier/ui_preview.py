@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Small sidebar previews read only existing project JSON; never extract game assets."""
 import json
 import math

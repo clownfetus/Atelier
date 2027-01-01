@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Run regression scripts in disposable copies, never against the user's projects.
 
 Usage: python tests/run_checks.py --report-dir _logs/checks

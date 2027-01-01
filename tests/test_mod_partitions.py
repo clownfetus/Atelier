@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Keep IoStore payload partitions together when selecting and replacing packages."""
 import os
 from pathlib import Path

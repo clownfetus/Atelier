@@ -1,3 +1,4 @@
+/* Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md. */
 /* Settings: Preview motion. The stage is the page background, so it shows the glyph on its usual surface. */
 .motion-preview-stage {
   display: flex;

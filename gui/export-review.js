@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 /* Export review and read-only job receipts. No build logic or credentials live here. */
 (function () {
   'use strict';

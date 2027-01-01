@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Phase 3 — in-app features. Run: .venv/bin/python tests/test_phase3.py
 
 No game install required, and no Windows tools: every UAssetTool call these paths make is either

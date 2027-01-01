@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Generate and audit real portable Blender scenes through a private app only."""
 import argparse
 import json

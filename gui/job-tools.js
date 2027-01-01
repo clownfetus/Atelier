@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 /* Durable job status and cancellation. Native operations remain on the server. */
 (function () {
   'use strict';

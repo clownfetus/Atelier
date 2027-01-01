@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Step-by-step Undo / Redo snapshot history for Atelier editors (Ctrl+Z / Ctrl+Shift+Z).
 (() => {
   'use strict';

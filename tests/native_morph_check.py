@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Exercise the built AtelierNative morph-check reader with synthetic buffers."""
 import json
 from pathlib import Path

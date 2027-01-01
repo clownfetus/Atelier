@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Settings, their opener and the next export review in a disposable browser."""
 from playwright.sync_api import expect
 

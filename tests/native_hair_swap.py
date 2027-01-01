@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Read, swap, pack, reopen and restore two real installed costume meshes in scratch."""
 import argparse
 import os

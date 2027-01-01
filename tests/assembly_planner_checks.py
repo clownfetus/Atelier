@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """The route planner on the production modules, against the prototype's baseline.
 
 Replays 400 seeded cycles in the order the engine really runs them: straight between Head and Ramp,

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Eye colour layers and inherited opacity use generated images and isolated data."""
 import atexit
 import copy

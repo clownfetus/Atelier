@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Check desktop game launch and status without opening Steam."""
 from pathlib import Path
 import sys

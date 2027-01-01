@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Quick-lookup "Sets": user-authored markdown files that name a bundle of assets by PATH LOOKUP, so
 a whole related set (a skin's textures + materials + meshes, a themed collection, …) can be
 unpacked / loaded / staged in one action instead of hunting each asset.

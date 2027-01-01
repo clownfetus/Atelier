@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Reversible section hiding by degenerating indices in every cooked render LOD.
 
 Use the section's own first vertex for all three indices of each hidden triangle.

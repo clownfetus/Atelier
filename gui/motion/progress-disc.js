@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Every counted progress bar is the material disc rolling its fill forward (SPEC section 4.10).
 // The bar's own element stays as it is and keeps the value: a <progress> keeps its value and role, and a
 // fill keeps its width or --progress. The disc is drawn over it, and only ever goes where the count is.

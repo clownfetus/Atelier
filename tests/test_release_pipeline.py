@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Publishing binds the exact commit, platform reports and signed payload digests."""
 import base64
 from contextlib import redirect_stderr

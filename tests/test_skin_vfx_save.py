@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Skin VFX Lab direct saves, validated before a Companion App file can change."""
 import json
 from pathlib import Path

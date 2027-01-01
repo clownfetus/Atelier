@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Folder icons in the three-piece language (D9, SPEC section 3.5). Standard library only, apart
 from what brand_mark.py imports.
 

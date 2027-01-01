@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Pure sRGB ink fitting and CIE76 distance (CIELAB, D65 reference white).
 // Transfer/XYZ conventions: https://www.w3.org/TR/css-color-4/#color-conversion-code
 (() => {

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Atelier -> persistent Blender add-on via local, versioned, atomic spool.
 
 No TCP port or plugin code is sent from the application. Only explicit staged GLB

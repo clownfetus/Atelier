@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Independent safety checks for the pilot with synthetic package stores."""
 import json
 import os

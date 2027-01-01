@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Local receipts for verified batch outputs. A miss always means check normally."""
 from hashlib import sha256
 import json

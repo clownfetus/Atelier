@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 import assert from 'node:assert/strict';
 import {registerHooks} from 'node:module';
 const three=new URL('../gui/vendor/three/three.module.min.js',import.meta.url).href;

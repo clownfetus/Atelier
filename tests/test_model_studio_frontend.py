@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Run real three.js matrix and surface regressions without a browser or decoder."""
 import json
 from pathlib import Path

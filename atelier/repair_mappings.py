@@ -2,6 +2,7 @@
 # Older mapping selection adapted from X-zant/Repak-X (GPL-3.0), revision
 # 1bb9c9398305673bb8426f32ca191394257a9ed5, repak-x/src/vfx_updater/commands.rs.
 # Modified for Atelier on 26 November 2026.
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """The recent SpaceDepot build mappings available to a single repair job."""
 import json
 import os

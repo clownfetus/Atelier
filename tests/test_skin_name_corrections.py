@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Tests for the verified, ID-based Marvel Rivals costume name corrections."""
 import unittest
 import sys

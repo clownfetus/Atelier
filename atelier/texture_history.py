@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Remember original, mounted material slots across game and mapping updates.
 
 The .usmap describes serialisation. The old game path and its owner come from

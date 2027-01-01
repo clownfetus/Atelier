@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """VFX, curve, material, colour intensity split, and custom texture HTTP routes."""
 import os, json, math, re
 from bottle import request, response, static_file

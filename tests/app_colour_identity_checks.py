@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Check Home/library decoration in installed Chromium against an isolated dev server.
 
 Game artwork is read from the server's private catalogue. Failure/race cases use

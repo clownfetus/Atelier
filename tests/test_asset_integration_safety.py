@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Exercise stock changes across the real review, save and export boundaries."""
 from hashlib import sha256
 import json

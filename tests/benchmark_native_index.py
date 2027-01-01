@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Measure the pinned native importer against a candidate on the same installed game.
 
 Run with a private config and a fresh output directory. The benchmark alternates

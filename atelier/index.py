@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 import os, re, sys, json, hashlib, threading
 from functools import cache
 from atelier.config import MODLOADER_STEMS, PAKS, _CACHE, dir_glob  # sets MR_TOOLS env var before io_lib reads it

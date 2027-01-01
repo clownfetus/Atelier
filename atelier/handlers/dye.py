@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """MR dyeing / ID-mask preview.
 
 Skins are recoloured by a "dyeing" system, not by editing the diffuse. The material's DyeingTexture

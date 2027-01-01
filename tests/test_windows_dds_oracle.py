@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Test the fixture and oracle report parser without downloading or running texdiag."""
 import atexit
 import os

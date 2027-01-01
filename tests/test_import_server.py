@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Real child-pipe lifecycle tests with a labelled decoder fixture, no game data."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack

@@ -1,3 +1,4 @@
+/* Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md. */
 .card-thumb > [hidden] { display: none !important; }
 .thumbnail-fallback {
   width: 100%; height: 100%; display: flex; flex-direction: column;

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Verified in-app updates and repair for the native tools that follow game patches.
 
 The signed Atelier release feed includes the updatable subset of tools.lock.json.

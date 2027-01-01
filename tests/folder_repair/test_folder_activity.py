@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Check persisted folder job outcomes in the Activity dialog."""
 from pathlib import Path
 import unittest

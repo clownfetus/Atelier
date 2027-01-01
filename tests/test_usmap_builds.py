@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Mapping age checks use filenames only, without reading game containers."""
 import atexit
 import json

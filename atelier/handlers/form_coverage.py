@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Match edited inputs across two forms using exact cooked slot identities."""
 from collections import defaultdict
 import re

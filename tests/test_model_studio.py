@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Slot provenance, texture semantics and reversible all-LOD section exports.
 
 The byte-buffer fixture uses the real index patcher and file writer. Native

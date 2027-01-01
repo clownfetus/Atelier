@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Inspector transitions and delayed replies on the Assembly mannequin."""
 from io import BytesIO
 import unittest

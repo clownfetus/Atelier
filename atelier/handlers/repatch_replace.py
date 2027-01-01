@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Back up and replace a selected loose mod or ZIP after repair verification."""
 from copy import copy
 from hashlib import sha256

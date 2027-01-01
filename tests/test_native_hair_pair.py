@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Synthetic checks for the opt-in Storm comparison. No installed files or native readers."""
 from copy import deepcopy
 from pathlib import Path

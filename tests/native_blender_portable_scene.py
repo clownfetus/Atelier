@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Exercise the single-pass Blender assembler on a staged body and two prop instances."""
 import json
 from pathlib import Path

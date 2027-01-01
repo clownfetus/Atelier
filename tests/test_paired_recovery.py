@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Undo exactly the reviewed two-document save in a disposable project."""
 import atexit
 import hashlib

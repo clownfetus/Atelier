@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Real Studio entry points in Chromium; generated geometry and gated art, no game files.
 
 python tests/studio_continuity_checks.py --report-dir <new directory>

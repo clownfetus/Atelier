@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Watch active project files for external editor saves (Photoshop, Krita, GIMP, Substance).
 
 Atomic-save editors write a temporary file and rename it into place, firing ``on_moved``

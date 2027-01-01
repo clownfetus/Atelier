@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // One themed confirmation. The pending answer never blocks the renderer or native shell.
 (() => {
   'use strict';

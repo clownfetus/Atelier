@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 import unittest
 
 from atelier.handlers.gallery_material_audit import check_rendered_bindings, group_materials, lobby_meshes, used_materials

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """The measured charge colour, motion-setting migration and OS reduced motion."""
 import json
 

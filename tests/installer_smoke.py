@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Run installer checks only on a deliberately configured disposable hosted runner.
 
 Local execution is disabled after a host BSOD during smoke-test preparation.

@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Keep the native details disclosure; Floating UI only positions its contents.
 export function bindModelMenu(menu) {
   const anchor = menu.querySelector('summary');

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """A user's own image as a brand-new texture for one material slot (handlers/custom_texture.py).
 
 The native tool is replaced by a fake that speaks the same file contract (inject_texture writes

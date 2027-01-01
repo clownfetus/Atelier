@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Reproducible frozen Windows runtime, including the real file-update boundary."""
 import csv
 import json

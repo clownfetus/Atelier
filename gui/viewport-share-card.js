@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Optional, static Worklight trim for a share card. The square render is outside
 // the clip, so this never changes the model, art backdrop, poster or spec sheet.
 export function drawShareCardTrim(ctx, size, footer) {

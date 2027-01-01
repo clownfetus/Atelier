@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Temporary, display-only evidence for the exact fit token's two scenes.
 import * as THREE from 'three';
 import {attachmentRig, physicalWorld} from './viewport-attachments.js';

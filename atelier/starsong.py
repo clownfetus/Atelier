@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """The versioned Psylocke.gg game data feed and its catalogue artwork."""
 from collections import defaultdict
 import json

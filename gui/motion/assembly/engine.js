@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 /*
  * Atelier motion system: the state machine (SPEC section 4).
  * One engine per glyph, all on one shared animation-frame clock. An engine only asks for frames

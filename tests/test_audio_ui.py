@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Node-backed unit tests for Audio & Voice Line Studio client helpers and UI wiring."""
 import json
 import subprocess

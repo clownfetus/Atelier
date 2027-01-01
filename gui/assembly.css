@@ -1,3 +1,4 @@
+/* Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md. */
 /* The overlay inherits the mesh studio band. Assembly uses the app's surface and control roles. */
 #viewport-view-actions { display:flex; flex:none; gap:8px; }
 #viewport-head #viewport-view-actions button { padding-inline:var(--studio-space-3); white-space:nowrap; }

@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Project-wide links use saved edits. A swatch click in an editor still changes only its current colour.
 (() => {
   'use strict';

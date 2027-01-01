@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Read-only preview data for the game's Hero Detail backdrop materials."""
 
 import math

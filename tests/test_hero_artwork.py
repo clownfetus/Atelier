@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Hero artwork refreshes use saved icons offline and discover additions at each launch."""
 from collections import Counter
 from io import BytesIO

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """One cross-editor link, reviewed, interrupted by an outside edit, saved and unlinked."""
 import json
 from pathlib import Path

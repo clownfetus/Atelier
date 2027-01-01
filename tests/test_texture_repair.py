@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Repatch restores the scope of a moved texture, including after another rename."""
 from copy import deepcopy
 import json

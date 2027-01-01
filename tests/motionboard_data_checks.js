@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 'use strict';
 const assert = require('node:assert/strict');
 const D = require('../gui/vfx-motionboard-data.js');

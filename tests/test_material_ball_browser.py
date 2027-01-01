@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Exercise the production lazy renderer with procedural maps, not game assets."""
 from base64 import b64decode
 from io import BytesIO

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Read real exported IoStore chunks and independently verify hidden LOD indices.
 
 Pure readback: no native program, unpacking operation or game installation. Input

@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {buildAreaIndex, rasterAreaOwners, recolourAreas} from '../gui/viewport-area-mask.js';

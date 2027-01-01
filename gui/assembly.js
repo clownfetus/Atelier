@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 import {assetKey, verifiedBinding, bindingNotice, boundTextures, libraryBinding, reviewedBinding, reviewedSections, relatedMaterials, textureUsers, modelSections, hitSection, isolatedMaterialSection} from './assembly-data.js';
 import {drawWorklight, worklightTarget} from './assembly-worklight.js';
 import {createCostumeEffects} from './assembly-effects.js';

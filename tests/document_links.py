@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Offline check for local links and images in the checkout's documentation."""
 from html import unescape
 from html.parser import HTMLParser

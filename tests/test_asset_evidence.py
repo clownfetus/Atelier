@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Small real IoStore directories and NoExportInfo package-store headers."""
 import atexit
 from dataclasses import replace

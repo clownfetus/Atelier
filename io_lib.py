@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Pure-Python reader for UE5 IoStore containers (.utoc/.ucas).
 
 Two pieces of this are native and therefore platform-specific: Oodle decompression and AES-256-ECB

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Game Patch Radar — detect when a Marvel Rivals update changes vanilla assets edited in a project.
 
 Explicit checks compare the selected winners, their immediate imports and direct

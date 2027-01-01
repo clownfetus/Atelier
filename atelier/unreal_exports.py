@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Preserve cooked payloads when only the Unreal package header needs rewriting."""
 import base64
 from pathlib import Path

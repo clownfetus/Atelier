@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Check port configuration and when the local server is ready for navigation."""
 import os
 from contextlib import redirect_stderr

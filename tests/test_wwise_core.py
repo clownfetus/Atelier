@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Unit tests for pure-Python Wwise .bnk parser/repacker and .wem codec engine."""
 from io import BytesIO
 from pathlib import Path

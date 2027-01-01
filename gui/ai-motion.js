@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 /* Earned Google AI-era micro-motion triggers (Motion v2 compliant).
    Everything is silent unless Full motion is active and reduced motion / forced colors are off. */
 (() => {

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Host path spelling is not an asset identity or a filesystem redirect."""
 import ctypes
 import os

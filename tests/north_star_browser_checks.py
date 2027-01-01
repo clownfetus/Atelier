@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Run with Atelier's real frontend and explicitly synthetic API data."""
 from hashlib import sha256
 from pathlib import Path

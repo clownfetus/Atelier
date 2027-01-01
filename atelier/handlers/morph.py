@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Read, remap and write UE5 GPU morph buffers without changing target identities.
 
 Format references (Apache-2.0 CUE4Parse): FMorphTargetVertexInfoBuffers.cs and

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Opt-in cross-character material export/readback using isolated project and output folders."""
 import argparse
 import hashlib

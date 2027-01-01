@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Verify a real Linux release AppImage in an isolated GTK/WebKit desktop.
 
 Run under Xvfb, a session D-Bus and a window manager. Tests never use game data.

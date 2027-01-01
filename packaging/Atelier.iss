@@ -1,3 +1,4 @@
+; Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 #define AppName "Atelier"
 #ifndef AppVersion
   #error AppVersion must be supplied by the build pipeline

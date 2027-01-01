@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Presentation for the actual setup-status request in Settings. It never discovers or validates data.
 // The working glyph, Inline on an 88 px host, runs while the request does and takes the real result
 // (surface map row 13). The cover lifts as soon as the result is in, so the glyph goes with it.

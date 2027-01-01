@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Project navigation metadata stays separate from saved asset and export state."""
 import atexit
 from concurrent.futures import ThreadPoolExecutor

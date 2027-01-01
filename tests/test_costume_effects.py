@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Opt-in costume effects. Synthetic stock reader, real form, import and grouping logic."""
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor

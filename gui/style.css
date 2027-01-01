@@ -1,3 +1,4 @@
+/* Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md. */
 /* ── reset / tokens ── */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 /* A class that sets display beats the hidden attribute, so restore it once for every element. */

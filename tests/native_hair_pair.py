@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Opt-in Storm hair comparison across Gameplay and Lobby. Disposable data, Export only."""
 import argparse
 from pathlib import Path

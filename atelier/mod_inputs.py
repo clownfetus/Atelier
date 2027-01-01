@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Discover and stage one cooked package from a file, archive or folder."""
 from contextlib import contextmanager
 from dataclasses import dataclass

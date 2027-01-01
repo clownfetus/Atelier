@@ -1,4 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 from PyInstaller.utils.hooks import collect_all, collect_submodules
 from pathlib import Path
 import shutil

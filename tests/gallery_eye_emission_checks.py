@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Chromium framebuffer checks for the common iris emissive mask."""
 
 import os

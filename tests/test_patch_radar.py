@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Tests for Game Patch Radar baseline recording, diffing and project routes."""
 import atexit
 import io

@@ -1,3 +1,4 @@
+/* Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md. */
 .mesh-edit-overlay { z-index:calc(var(--studio-layer-workspace) + 100); }
 .mesh-edit-modal { width:min(620px,94vw);padding:24px;display:flex;flex-direction:column;gap:16px;border-top:3px solid var(--atelier-mesh); }
 /* Keep the action row anchored as targets arrive. Only the middle pane scrolls;

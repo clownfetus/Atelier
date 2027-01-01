@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Real review, publication and Undo routes in isolated, synthetic project data."""
 import unittest
 from unittest.mock import patch

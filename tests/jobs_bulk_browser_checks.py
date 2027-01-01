@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Real HTTP/browser checks of reviewed bulk saves and managed-job cancellation."""
 import json
 from pathlib import Path

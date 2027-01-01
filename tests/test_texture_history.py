@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Concurrent original material observations share one real, disposable SQLite history."""
 import atexit
 from concurrent.futures import ThreadPoolExecutor, wait

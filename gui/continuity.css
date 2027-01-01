@@ -1,3 +1,4 @@
+/* Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md. */
 #library-hero[hidden] { display: none; }
 .library-content { position: relative; isolation: isolate; display: flex; flex: 1; min-height: 0; overflow: hidden; }
 .library-content #grid-area { position: relative; z-index: 1; min-width: 0; min-height: 0; }

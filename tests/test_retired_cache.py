@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Startup removes the vanilla_paks mirror that Atelier kept in its cache from 0.3.3 until 1.1.3.
 
 The mirror held hard links to the game's top-level Paks files. Nothing has read it since 1.1.3,

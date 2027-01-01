@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 import * as THREE from 'three';
 
 const bodyPath = /^Characters\/1046\/1046302\/Meshes\/SK_1046_1046302(?:_Lobby)?$/i;

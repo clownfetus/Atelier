@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // A plain toast's icon becomes the small glyph. The icon stays as the fallback until the glyph mounts,
 // and every way the toast can leave (timeout, click) destroys the glyph with it.
 (() => {

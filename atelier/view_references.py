@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Private, project-scoped visual references. Nothing here writes an asset or an edit."""
 import base64
 from datetime import datetime, timezone

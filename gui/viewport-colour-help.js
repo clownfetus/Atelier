@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // A single on-demand explanation beside the active control. Save and disabled
 // reasons stay in the editor's existing visible status.
 export function addColourRegionHelp(heading, kind) {

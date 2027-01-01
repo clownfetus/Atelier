@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """On-demand, immutable evidence from the stock package store.
 
 Direct imports are a limit on ownership claims, not an assertion about what

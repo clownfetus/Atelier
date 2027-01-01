@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Local presentation preferences. Projects and exported assets never contain these values.
 (() => {
   'use strict';

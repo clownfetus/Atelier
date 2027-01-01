@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Verify the portable archive against the exact installer payload inventory."""
 import argparse,hashlib,json,zipfile
 from pathlib import Path

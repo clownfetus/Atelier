@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Wave 4b: real UI entry points, byte uploads, policy gates and frame costs."""
 import json
 from pathlib import Path

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Project-aware surface maps for the Material editor's approximate sphere."""
 import hashlib
 import json

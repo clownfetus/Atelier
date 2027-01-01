@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Headless Blender: export the user's edited .blend back to .glb, optionally decimated.
 
 A decimate ratio < 1 is used to generate the lower LODs from the same edited mesh, so the

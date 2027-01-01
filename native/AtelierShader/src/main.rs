@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 use anyhow::{bail, Context, Result};
 use clap::{Args, Parser, Subcommand};
 use retoc::shader_library::{atelier_extract, atelier_index, atelier_libraries, atelier_patch};

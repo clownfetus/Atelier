@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Real Add asset dialog, multipart uploads, background jobs and saved project files."""
 from contextlib import ExitStack
 from pathlib import Path

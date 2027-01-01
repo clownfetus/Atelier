@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Preserve HDR textures and complete cube inputs the native PNG decoder cannot read.
 
 BC6H is floating point. Keep its dynamic range in Radiance HDR through the

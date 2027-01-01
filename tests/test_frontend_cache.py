@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """HTTP regressions for desktop upgrades that retain an existing browser profile."""
 import atexit
 import io

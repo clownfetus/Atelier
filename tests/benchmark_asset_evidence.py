@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Opt-in synthetic cache measurements. Run python tests/benchmark_asset_evidence.py.
 
 The helpers can also surround an already configured local reader. No helper

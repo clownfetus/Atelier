@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Per-grid thumbnail delivery. Cached images load immediately; polling recovers missed SSE.
 (() => {
   // Paint at the display's pixel density so a large catalogue image does not alias

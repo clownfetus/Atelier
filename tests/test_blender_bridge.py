@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Bridge protocol tests. They require no native Blender or Marvel Rivals files."""
 import json
 from pathlib import Path

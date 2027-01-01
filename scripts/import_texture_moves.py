@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Build Atelier's scoped slot catalogue from the pinned Mods No Worky move table."""
 import argparse
 from collections import defaultdict

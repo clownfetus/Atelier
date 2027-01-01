@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Run isolated cold/warm thumbnail scheduling timings through Atelier's HTTP handlers.
 
 This fixture simulates a slow 22 ms decoder, does not read native assets, and

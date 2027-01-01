@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Native tests for cooked material switches, layers, and authored Fresnel controls."""
 from pathlib import Path
 import sys

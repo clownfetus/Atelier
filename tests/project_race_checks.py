@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Queued project reads and debounced build selections retain their originating project."""
 from urllib.parse import parse_qs, unquote, urlparse
 

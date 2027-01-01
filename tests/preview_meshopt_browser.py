@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Benchmark Model Studio's real preview route and loader with an animated GLB.
 
 Uses private, generated assets and Chromium WebGL, not the installed game.

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Real browser coverage of identity labels outside the Characters hierarchy."""
 from io import BytesIO
 from urllib.parse import parse_qs, urlparse

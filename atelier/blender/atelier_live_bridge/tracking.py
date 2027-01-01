@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Retain cooked vertex identity through Blender's multi-attribute glTF importer.
 
 This is the same workaround used by Atelier's glb_to_blend.py, packaged for the

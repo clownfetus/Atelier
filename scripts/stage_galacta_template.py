@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Install a complete local Galacta template pair without leaving a mixed version on failure."""
 import argparse
 import hashlib

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Generate the default and page-specific artwork for the native Atelier installer.
 
 The approved accent images live in packaging/artwork. The installer keeps its text and progress

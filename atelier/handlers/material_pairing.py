@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Pair a material by installed surface and exact authored inputs.
 
 Only the stock reader attests to actors, slots and sections. A project or model

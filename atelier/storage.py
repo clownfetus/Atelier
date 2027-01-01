@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Atomic sidecar writes and recoverable publication of complete mod file sets."""
 from contextlib import contextmanager
 import hashlib

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Phase 4 — texture & material. Run: .venv/bin/python tests/test_phase4.py
 
 docs/PHASES.md calls this "the first phase that needs your game", meaning a mod has to be exported and

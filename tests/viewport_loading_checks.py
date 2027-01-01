@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Slow requests must stop when their viewer or material set is replaced."""
 from pathlib import Path
 from viewport_inspection_checks import HOOK

@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Truthful, optional presentation. Every transient effect owns a disposable mount.
 (() => {
   'use strict';

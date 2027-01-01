@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Labelled UE5 resources: streamed top mip, inline tail and six-face LDR cubes."""
 import atexit
 import copy

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Review and build operate on the same selection under the pinned project."""
 import json
 from pathlib import Path

@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 // Explicit source/browser experiment. Never changes the normal loading path or export assets.

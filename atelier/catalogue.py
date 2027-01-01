@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Optional, cached browsing artwork. Never participates in asset import or mod export.
 
 The Starsong game data revision supplies hero and skin identities and primary art.

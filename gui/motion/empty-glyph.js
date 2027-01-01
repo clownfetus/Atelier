@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // The still glyph for a place with nothing in it: the three pieces at rest (D4), or the X when the place
 // couldn't load. It's decorative, and whatever it's mounted in keeps its own text and fallback icon.
 (() => {

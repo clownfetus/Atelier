@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Guard the public benchmark audit ledger against silently dropping scope."""
 import os
 import re

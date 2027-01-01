@@ -1,3 +1,4 @@
+/* Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md. */
 /* Clip and track controls share a status lane, not an editing model.  Keep
    each editor's compact breakpoint and exact playhead calculations. */
 @media (min-width:901px) and (min-height:621px) {

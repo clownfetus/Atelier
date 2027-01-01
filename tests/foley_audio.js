@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Decode the bundled audio in Chromium, with a deterministic clock and silent output.
 (() => {
   const audio = window.__audio = {

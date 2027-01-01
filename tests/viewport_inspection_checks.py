@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Real renderer and HTTP capture checks; synthetic geometry is labelled explicitly."""
 from io import BytesIO
 import base64

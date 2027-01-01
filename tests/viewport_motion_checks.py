@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Viewport SVG lifecycle against the real module, with controlled local geometry only."""
 from pathlib import Path
 

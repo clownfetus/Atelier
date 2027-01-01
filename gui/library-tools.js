@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Local presentation preferences, filtering, keyboard movement and read-only previews.
 (() => {
   'use strict';

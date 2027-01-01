@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Blender add-on: staged Atelier scenes import on Blender's MAIN thread.
 
 No server, arbitrary-script execution, network calls or game file writes.

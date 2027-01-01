@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // A high-zoom dialog has room for the model or its inspector. Move the live
 // controls, never their data, and return each to its own slot on resize/mount.
 export function createCompactStudio(assembly) {

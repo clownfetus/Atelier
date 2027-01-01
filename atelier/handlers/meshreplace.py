@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Stage model replacements on the game's skeleton and validate every cooked LOD."""
 import hashlib
 import json

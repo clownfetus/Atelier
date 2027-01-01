@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Signal Rail, Specimen Shelf and Proof Bench on real Chromium with synthetic assets."""
 from io import BytesIO
 from pathlib import Path

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Model Studio export controls against real HTTP jobs and a labelled worker fixture."""
 from pathlib import Path
 import threading

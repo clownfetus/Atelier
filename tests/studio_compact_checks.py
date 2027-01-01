@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Zoomed standalone Studio: real Library entry, renderer, draft and keyboard route.
 
 python tests/studio_compact_checks.py --report-dir <new directory>

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 param(
     [ValidateSet('Browser', 'Desktop')][string]$Mode = 'Browser',
     # Keep this outside AppData when running from a packaged/sandboxed terminal: Windows may

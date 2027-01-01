@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Lobby rim shells carry effect data in vertex colours. Rendering the raw
 // mesh as an opaque surface covers the textured model underneath.
 export function isRimShell(name) {

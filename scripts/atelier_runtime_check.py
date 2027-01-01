@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Build-side access to the stdlib-only Windows runtime check."""
 import importlib.util
 from pathlib import Path

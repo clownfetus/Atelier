@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 /* 4-phase Pixel morph-shrink, parabolic Bezier arc, top-layer host, and concurrent cascade flights. */
 (() => {
   'use strict';

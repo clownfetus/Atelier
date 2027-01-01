@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Game Patch Radar — quiet post-update detection banner & review dialog.
 (() => {
   'use strict';

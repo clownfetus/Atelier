@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Static and live Chromium checks for Task 2 visual polish, radii, switches, blur gate, and GPU cleanup."""
 import os
 from pathlib import Path

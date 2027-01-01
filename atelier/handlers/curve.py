@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 import os, json, copy
 from atelier.config import (WORK_IMPORT_ROOT, PAKS, USMAP, _CACHE, get_import_root,
                             project_base, project_base_legacy)

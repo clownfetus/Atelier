@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Opt-in, read-only Model Studio experiment. No project API writes or export.
 import * as THREE from 'three';
 import {buildAreaIndex, rasterAreaOwners, recolourAreas} from './viewport-area-mask.js';

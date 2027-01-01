@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Label exact installed asset packages using cooked tables and localisation.
 
 Table fields and localisation keys are cross-checked against RivalsPorting's

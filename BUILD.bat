@@ -1,4 +1,5 @@
 @echo off
+@rem Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 rem Builds the Windows installer: dist\AtelierSetup.exe. All logic lives in scripts\build.py;
 rem this only picks the repository's .venv so the pinned Python is used.
 rem   BUILD.bat                 build the version in .\version

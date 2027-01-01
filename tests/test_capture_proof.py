@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Capture guide and authored camera preview checks using Chromium's real scene."""
 from pathlib import Path
 import unittest

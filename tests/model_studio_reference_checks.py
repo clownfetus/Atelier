@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Read a supplied original PSK against the private cooked-mesh cache; no native calls."""
 import argparse
 import json

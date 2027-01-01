@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Encode bounded, in-memory viewport captures without writing project assets."""
 from io import BytesIO
 import struct

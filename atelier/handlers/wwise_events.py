@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Resolve bank event hashes against Wwise asset names in the installed game."""
 from collections import Counter
 from functools import lru_cache

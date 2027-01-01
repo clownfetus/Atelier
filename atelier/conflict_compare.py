@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Read one installed/outgoing Texture2D pair for a pending install review."""
 import base64
 import io

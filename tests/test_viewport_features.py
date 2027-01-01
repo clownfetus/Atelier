@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Original comparisons, capture validation and idle discovery use disposable data."""
 import atexit
 from io import BytesIO

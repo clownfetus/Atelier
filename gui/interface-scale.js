@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Native page zoom gives the interface more layout space at smaller scales.
 (() => {
   'use strict';

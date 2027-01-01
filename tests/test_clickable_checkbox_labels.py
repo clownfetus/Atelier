@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Browser regressions for clickable checkbox labels in Atelier's lists."""
 from pathlib import Path
 import unittest

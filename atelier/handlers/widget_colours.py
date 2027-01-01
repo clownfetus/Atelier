@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Review typed Widget Blueprint colours and patch their cooked export payloads."""
 import json
 import math

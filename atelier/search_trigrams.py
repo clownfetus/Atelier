@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Compact, optional SQLite candidate index for Atelier's literal substring search."""
 
 from hashlib import sha256

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Lifecycle actions against the real UI; the host, network and game remain fixtures."""
 
 

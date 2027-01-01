@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 import * as THREE from 'three';
 import { characterSurfaceDetails, surfaceScalar } from './viewport-materials.js';
 

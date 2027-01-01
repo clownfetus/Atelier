@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Opt-in in-game audio preview check against an installed Marvel Rivals build."""
 
 import argparse

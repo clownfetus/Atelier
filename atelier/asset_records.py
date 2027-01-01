@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Read-only records shared by the stock readers and the material editor.
 
 Paths are exact indexed names without the extension. The project overlay and

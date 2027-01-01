@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Colourblind & Readability Lens — preview-only SVG colour-matrix filters for Model Studio & VFX.
 (() => {
   'use strict';

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Folder-wide Repatch publishes only independently verified texture repairs."""
 import json
 import os

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Regression checks for ZIP and upload handling. All quotas use tiny fixtures."""
 import atexit
 from io import BytesIO

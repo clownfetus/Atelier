@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Optional hand and foot IK for exported Atelier armatures.
 
 RivalsPorting's Tasty rig is the reference for hand/foot goals and elbow/knee

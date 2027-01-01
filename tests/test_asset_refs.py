@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Unit tests for Shared-Asset Reference inspection & Safe Fork (atelier/asset_refs.py)."""
 import json
 from pathlib import Path

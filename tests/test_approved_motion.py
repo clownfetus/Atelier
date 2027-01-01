@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Isolated Chromium interaction checks for existing editor motion destinations."""
 from pathlib import Path
 import unittest

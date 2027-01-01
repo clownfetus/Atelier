@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Unit tests for Batch Variant Builder & Release Kit Exporter (atelier/release_kit.py)."""
 from pathlib import Path
 import hashlib

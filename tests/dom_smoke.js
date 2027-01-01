@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Phase 3 front-end checks. Run via tests/test_phase3.py, or directly:
 //     node tests/dom_smoke.js
 //

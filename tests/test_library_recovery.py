@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Library and project actions, including replies arriving after dismissal."""
 import unittest
 

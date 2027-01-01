@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Excel export, exact clip matching and offline cache behaviour for sheet labels."""
 from io import BytesIO
 import tempfile

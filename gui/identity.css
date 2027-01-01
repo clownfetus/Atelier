@@ -1,3 +1,4 @@
+/* Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md. */
 /*
  * Atelier identity tokens, first applied to the Edit All import dialog.
  * Components read only these roles, and the roles read the app's themed tokens, so these

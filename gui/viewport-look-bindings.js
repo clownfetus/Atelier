@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Compare only independently verified cooked mesh/slot/material identities.
 import {materialProofRows} from './viewport-proof.js';
 import {assetKey, boundTextures, verifiedBinding} from './assembly-data.js';

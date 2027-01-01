@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Read-only regression check against an isolated app with real Blade assets.
 
 Run the configured backend first, then pass --url and --report-dir. This does

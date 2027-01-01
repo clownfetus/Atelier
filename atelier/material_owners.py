@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """On-demand ownership checks against the installed UE5 package store.
 
 Index direct imports without walking mesh data or extracting unrelated

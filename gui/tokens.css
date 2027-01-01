@@ -1,3 +1,4 @@
+/* Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md. */
 /* Atelier desktop roles. The md-sys and studio aliases keep existing editors
    working; new components use the task roles below. See docs/DESIGN_SYSTEM.md. */
 /* One variable file carries Inter and Inter Display: its optical size axis follows the text's size. */

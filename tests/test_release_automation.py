@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Automatic release selection, CI provenance and conservative hotfix coverage."""
 import hashlib
 import json

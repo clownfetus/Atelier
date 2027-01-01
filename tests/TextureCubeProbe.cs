@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Independent readback through the exact pinned CUE4Parse assemblies.
 // Runtime keys travel over stdin and never appear in arguments or results.
 using System.Security.Cryptography;

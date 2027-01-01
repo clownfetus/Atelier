@@ -1,3 +1,4 @@
+/* Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md. */
 /* Shared desktop controls. The owner picks the active action; this sheet
    never promotes a particular ID just because it used to be primary. */
 .btn, .at-btn {

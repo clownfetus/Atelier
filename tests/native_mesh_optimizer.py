@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Opt-in real Blender and meshoptimizer round trip using generated geometry.
 
 python tests/native_mesh_optimizer.py --blender <blender.exe> --report-dir <new-directory>

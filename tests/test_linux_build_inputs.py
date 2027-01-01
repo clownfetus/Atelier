@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Run Linux packaging scripts in isolated directories, without a compiler or network."""
 import os
 from pathlib import Path

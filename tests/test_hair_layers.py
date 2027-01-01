@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Synthetic material and package evidence for a differently numbered hair pair."""
 import atexit
 from copy import deepcopy

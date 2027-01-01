@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Recolour a part by baking a colour into its base-colour texture with a blend mode.
 
 The game's shader applies a material colour one fixed way (it multiplies over the map), so any

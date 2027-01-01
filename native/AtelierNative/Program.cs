@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 using Atelier.Native;
 
 // Each migrated subcommand keeps the argument contract of the tool it replaces

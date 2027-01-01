@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Exercise real HDR imports, replacement, mod packing and independent engine readback.
 
 Run only with isolated configured application data; its mods folder must be

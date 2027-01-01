@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Read back the real Audio Tools companion with synthetic game and mod files."""
 import io
 import json

@@ -1,3 +1,4 @@
+/* Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md. */
 .export-review-overlay { z-index: calc(var(--studio-layer-overlay) + 10); }
 /* The review and its overwrite confirmation keep their actions above export notifications. */
 body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toast-area {

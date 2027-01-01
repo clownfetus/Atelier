@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """The in-app tool updater, offline with a signed release feed and generated archives."""
 import base64
 from contextlib import nullcontext

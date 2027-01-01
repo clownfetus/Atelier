@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Opt-in real Motionboard-shaped LUT edits through the unchanged Niagara export pipeline."""
 import argparse
 import copy

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Everywhere search, roster filters, real edit recency and costume entry points."""
 from io import BytesIO
 import time

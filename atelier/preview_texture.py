@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Wrap shipped GPU blocks for original colour textures in Showcase."""
 import struct
 from pathlib import Path

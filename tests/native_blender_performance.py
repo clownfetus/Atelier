@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Check that a costume can use a saved performance scene's timing and cameras."""
 from pathlib import Path
 import sys

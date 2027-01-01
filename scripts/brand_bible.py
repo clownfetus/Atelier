@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Print the brand bible: docs/brand/bible.html to docs/brand/Atelier_Brand_Bible_v1.3.pdf.
 
 The page draws its own artwork from gui/brand/ and the glyph engine, so run this after the mark,

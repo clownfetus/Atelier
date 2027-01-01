@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """The glyph's promises, on the production modules, with time stepped by hand.
 
 Success never forms without a success result, a result lands within 640 ms, only busy loops, busy

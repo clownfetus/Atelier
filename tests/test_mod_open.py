@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Open a Mod cache checks with disposable containers and fixture unpacking."""
 import hashlib
 import os

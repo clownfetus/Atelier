@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Apply appearance before CSS to avoid a flash. UI colors never enter projects.
 (() => {
   'use strict';

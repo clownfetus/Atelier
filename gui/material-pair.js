@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // One editor owns the Lobby check. The server discovers both documents and
 // binds any approval to their exact versions, the model and the proposed edit.
 (() => {

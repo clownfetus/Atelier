@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Native window appearance, including the launch-colour cache and page scale."""
 from concurrent.futures import Future
 import json

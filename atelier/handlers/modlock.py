@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Reads the SOFT mod-lock that older Atelier releases could write (a deterrent, NOT encryption).
 Those releases appended a marker to a mod's .ucas: the literal tag `UE5SCO` + the password
 REVERSED + `UE5SCO` again. Atelier no longer writes it, because the game now flags containers that

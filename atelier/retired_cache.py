@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Remove cache folders that earlier versions of Atelier wrote and nothing reads any more."""
 import os
 import threading

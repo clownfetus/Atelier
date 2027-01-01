@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Unit tests for categorized Pose & Animation Browser discovery and decoding."""
 import unittest
 from unittest.mock import patch

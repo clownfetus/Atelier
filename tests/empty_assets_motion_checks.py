@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """The Mod tray's empty state: a still glyph, only for a project confirmed empty. API results are fixtures."""
 
 GLYPH = '#sidebar-list .sidebar-empty > .empty-state-glyph'

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Editor controls and texture inspection with controlled save and image responses."""
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit

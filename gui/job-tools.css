@@ -1,3 +1,4 @@
+/* Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md. */
 .job-activity-button .activity-pip { border-radius: var(--studio-shape-full); text-align: center; }
 .modal.job-modal, .modal.bulk-modal { width: min(800px, calc(100vw - 40px)); max-width: min(800px, calc(100vw - 40px)); max-height: calc(100vh - 48px); overflow: auto; padding: 24px; }
 .modal.bulk-modal { gap: 12px; overflow: hidden; }

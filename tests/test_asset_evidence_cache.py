@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Stock cache regressions using readable, uncompressed synthetic IoStore containers."""
 import atexit
 from concurrent.futures import ThreadPoolExecutor

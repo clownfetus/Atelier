@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Regressions for #39 tool staging, #41 material rebasing and #45 cache recovery."""
 import atexit
 from contextlib import ExitStack

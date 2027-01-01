@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Persist only verified, primitive-level identity. No scene objects, camera,
 // colours, preview recipes or selections belonging to another project.
 import {hitSection, modelSections, verifiedBinding} from './assembly-data.js';

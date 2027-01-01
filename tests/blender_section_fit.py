@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Run the real Blender replacement script on a deterministic two-part mesh.
 
 blender -b --factory-startup --python-exit-code 1 --python tests/blender_section_fit.py

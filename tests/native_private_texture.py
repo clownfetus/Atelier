@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Review, link, export and reopen a real costume slot using isolated data."""
 import argparse
 import os

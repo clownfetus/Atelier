@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 /**
  * Lazy-loaded Showcase 2.0 helpers:
  *   1. Side-by-side Original vs Edited two-model comparison inside Showcase

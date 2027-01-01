@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Pure-Python UE5 .locres subtitle reader and Wwise event/media-ID subtitle resolver.
 
 Surfaces the associated spoken subtitle line right inside Audio Studio whenever it can be

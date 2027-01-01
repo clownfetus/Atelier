@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Exercise body, image and preview limits using small local fixtures."""
 import atexit
 import io

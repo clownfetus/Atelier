@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Delegate to dynamic editors too. Keep title as the no-script fallback and
 // preserve accessible names while a themed tooltip replaces the native bubble.
 (() => {

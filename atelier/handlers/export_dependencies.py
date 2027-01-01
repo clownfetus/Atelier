@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Resolve the selected saved edits, their required packages and their review identity.
 
 On demand only. The Mod tray keeps its cheap hints. No proof, classification

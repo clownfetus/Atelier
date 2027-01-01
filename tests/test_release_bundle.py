@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Release integrity: reject mixed builds, stale screenshots and failed platform gates."""
 from contextlib import redirect_stdout
 import hashlib

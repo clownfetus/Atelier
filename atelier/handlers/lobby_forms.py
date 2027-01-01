@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Resolve opt-in Model Studio forms from installed Hero Gallery show actors."""
 
 import re

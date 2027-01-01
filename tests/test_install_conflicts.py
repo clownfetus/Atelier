@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Install warnings with small real PAK and IoStore directory indexes."""
 import atexit
 from concurrent.futures import ThreadPoolExecutor

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Numeric asset identities have serializable FName bases and stable old indices."""
 from pathlib import Path
 import sys

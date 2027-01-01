@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Verify preview pose changes using the actual bundled Three.js mixer."""
 
 from pathlib import Path

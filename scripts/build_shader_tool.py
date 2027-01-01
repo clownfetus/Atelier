@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Build Atelier's shader fork from verified upstream, compiler and Cargo inputs.
 
 Called by scripts/toolchain.py (lock entry "retoc-shaders", builder "atelier-shader");

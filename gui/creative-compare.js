@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Shared local keys only. Never steal characters from search, text fields,
 // another editor, or a screen reader navigating the document.
 (() => {

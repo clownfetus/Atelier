@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Material replacement graph, export and failure safety in disposable projects."""
 import atexit
 from contextlib import ExitStack

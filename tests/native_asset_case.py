@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Shared guards and package readback for opt-in checks. Nothing is installed."""
 from collections import Counter
 from contextlib import contextmanager

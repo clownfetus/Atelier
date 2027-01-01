@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Synthetic pair used by direct editor checks and the disposable route tests."""
 from contextlib import ExitStack
 from copy import deepcopy

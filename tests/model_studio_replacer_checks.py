@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Exercise weapon replacement destinations in a private running app.
 
 The UI upload is intercepted to prove that a weapon cannot accidentally replace

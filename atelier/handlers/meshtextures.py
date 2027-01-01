@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Import a model's local material bundle through the existing custom-texture path.
 
 JSON is data only. Texture names can resolve only to PNGs explicitly selected in

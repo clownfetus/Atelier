@@ -1,3 +1,4 @@
+/* Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md. */
 /* The rolling disc on every counted bar (progress-disc.js). The bar's own element keeps its track and its
    value; its fill stays in layout, unseen, and the disc and fill are drawn over it. */
 .has-disc,

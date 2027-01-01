@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Real keyboard, pointer and resize checks for Library return paths; no game assets."""
 import re
 from contextlib import contextmanager

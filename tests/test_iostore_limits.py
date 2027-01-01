@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Small, synthetic IoStore records exercise the reader's allocation boundaries."""
 import gc
 from pathlib import Path

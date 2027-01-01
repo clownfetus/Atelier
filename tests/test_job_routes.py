@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Real Atelier controls and styles, isolated synthetic jobs. Never touch installed mods."""
 from pathlib import Path
 import re

@@ -1,3 +1,4 @@
+/* Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md. */
 /* High zoom in the standalone dialog. The embedded workspace owns its own
    sizing. Keep Close, the current action and the identifying suffix in view. */
 #viewport-showcase > :is(svg, i) { display:none; }

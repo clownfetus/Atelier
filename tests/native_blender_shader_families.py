@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Exercise shared shader groups and editable per-material inputs in Blender.
 
 Usage: blender --background --factory-startup --python-exit-code 1 \

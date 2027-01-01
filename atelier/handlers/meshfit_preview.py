@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Short-lived, project-scoped replacement proofs. Nothing here enters the mod tray."""
 from contextlib import contextmanager
 from dataclasses import dataclass

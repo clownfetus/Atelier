@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Widget colour review and cooked staging with controlled typed export payloads."""
 import atexit
 import copy

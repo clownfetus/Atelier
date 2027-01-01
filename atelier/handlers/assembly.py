@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Separate opt-in checks for a selected surface and the installed costume's effects."""
 from collections import Counter, OrderedDict, defaultdict
 from dataclasses import asdict, dataclass

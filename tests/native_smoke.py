@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Opt-in real-tool texture round trip. Reads game paks; writes only isolated app data.
 
 Requires ATELIER_DATA_DIR configured by docs/DEVELOPMENT.md. Never installs into the game's mods.

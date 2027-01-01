@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Lazy IoStore directory lookup for streamed mesh LOD recovery."""
 
 import os

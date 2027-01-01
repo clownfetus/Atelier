@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Assemble and sign the exact tested binaries, without per-release handwork."""
 import argparse
 import base64

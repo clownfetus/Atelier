@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Run the real Bottle interface with isolated application data."""
 import argparse
 from contextlib import ExitStack

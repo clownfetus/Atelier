@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Resolve object identities lost in isolated stock material conversions.
 
 A converter can use Object/Export_N for an object outside its container.

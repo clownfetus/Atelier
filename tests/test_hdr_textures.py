@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """HDR cubemap range, face ordering, layouts and cooked resource-table validation."""
 import copy
 import io

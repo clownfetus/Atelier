@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Audio & Voice Line Studio routes (catalog, bank clips, waveform, WAV streaming, save/reset, subtitles)."""
 import json
 import re

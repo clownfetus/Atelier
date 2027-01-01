@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // The Mod tray's empty state. Application responses, never search results,
 // establish that a project is genuinely empty.
 (() => {

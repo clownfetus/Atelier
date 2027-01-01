@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Phase 2 — the index / key cluster. Run: .venv/bin/python tests/test_phase2.py
 
 No game install required. The wrong-key failure is reproduced with containers that are ACTUALLY

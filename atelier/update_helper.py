@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Standalone process: wait for Atelier, update, restart and roll back a bad boot."""
 import argparse
 from contextlib import contextmanager

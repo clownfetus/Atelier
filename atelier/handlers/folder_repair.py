@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """One cancellable pass over a mods folder, restricted to moved texture links."""
 from collections import defaultdict
 from datetime import datetime

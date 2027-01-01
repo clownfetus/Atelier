@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Chromium pixel checks for the shared M_StdAdv viewport recipe."""
 
 from pathlib import Path

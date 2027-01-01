@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Form matching uses exact slot identity. Read failures are never missing counterparts."""
 import sys
 import json

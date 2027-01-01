@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // This inspector shows stock package evidence. It never opens an editor or changes a curve.
 const contexts = {actor:'Costume actors', sequence:'Sequences', other:'Other references',
   unobserved:'No direct reference found', unknown:'Unverified references'};

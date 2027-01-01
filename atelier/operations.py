@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Small process-local guards for project lifetimes and conflicting writes.
 
 Requests and background workers reserve their project before starting. Navigation

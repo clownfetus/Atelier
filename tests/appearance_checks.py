@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Exercise appearance through Settings and first-run setup in real Chromium."""
 from playwright.sync_api import expect
 

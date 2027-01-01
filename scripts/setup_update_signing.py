@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Configure release signing without printing or committing the private key."""
 import argparse
 import base64

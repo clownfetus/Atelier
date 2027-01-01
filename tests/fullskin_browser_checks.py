@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Exact FullSkin presentation in the chooser, Meshes folders and export review."""
 from io import BytesIO
 from urllib.parse import parse_qs, urlparse

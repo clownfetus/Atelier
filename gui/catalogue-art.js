@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Optional identity artwork. A missing image always falls back without blocking the UI.
 (() => {
   'use strict';

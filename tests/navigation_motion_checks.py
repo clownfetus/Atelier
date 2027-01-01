@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Cross-surface checks for the Library and costume picker on a compact window."""
 from playwright.sync_api import expect
 

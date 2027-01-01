@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Every .spinner on the page is the Micro glyph, working, however it was added. Its plain ring in style.css
 // only shows if the glyph can't mount. A thumbnail's spinner is never seen, and the export fallback has
 // a glyph of its own beside it, so those two stay as they are.

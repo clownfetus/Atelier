@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Passive package detection does not install, move, or load anything."""
 from pathlib import Path
 import tempfile

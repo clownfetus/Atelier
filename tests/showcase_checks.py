@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Toon display restoration, client-only cards and opt-in audio with synthetic geometry."""
 from base64 import b64decode, b64encode
 from pathlib import Path

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Read exact stock FullSkin cut-outs from the mounted game, never from a project."""
 from hashlib import sha256
 from pathlib import Path

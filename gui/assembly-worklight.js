@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 const SVG = 'http://www.w3.org/2000/svg';
 const svg = (tag, attributes) => {
   const node = document.createElementNS(SVG, tag);

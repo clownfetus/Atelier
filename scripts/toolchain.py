@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Atelier's native toolchain: fetch, build and verify everything in toolchain/tools.lock.json.
 
     python scripts/toolchain.py fetch    [--platform windows|linux] [--dest Tools]

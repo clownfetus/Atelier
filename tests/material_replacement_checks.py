@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Replacement picker, immediate saves, failure drafts and stale replies in real Chromium."""
 from time import monotonic
 

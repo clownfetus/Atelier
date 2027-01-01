@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Read-only browser audit of real game ID folders and cached catalogue artwork."""
 import argparse
 import json

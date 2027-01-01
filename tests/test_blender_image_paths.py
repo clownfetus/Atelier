@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Run the geometry export with a stand-in for Blender's data and operators."""
 from contextlib import redirect_stdout
 from io import StringIO

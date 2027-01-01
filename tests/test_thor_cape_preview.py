@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Run Thor's viewport clip binding on a small skeletal fixture without a browser."""
 from pathlib import Path
 import shutil

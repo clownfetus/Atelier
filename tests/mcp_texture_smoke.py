@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Local SDK smoke. Add --tools for cooked texture readback and original material inspection."""
 
 import argparse

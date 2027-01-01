@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Tutorial progress is tied to the current project's saved recipes and actual builds."""
 import atexit
 import os

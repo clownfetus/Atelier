@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Translate installed UE Hero Gallery assets to an Atelier scene bundle."""
 
 import hashlib

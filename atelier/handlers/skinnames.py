@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Display names from the game data catalogue and the offline ID reference.
 
 The pak folders are bare ids (Characters/1060/1060501), so the viewport's chroma picker would show

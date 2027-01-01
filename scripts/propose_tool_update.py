@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Check a tool proposal on both platforms before offering the exact lock for review."""
 import json
 import os

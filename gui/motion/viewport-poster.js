@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Optional exact costume art belongs only to the mesh loader.
 // Artwork is optional and the model never waits for it.
 (() => {

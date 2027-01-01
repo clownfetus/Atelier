@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """The local API answers only this machine's own Atelier page, and Settings cannot point the
 Blender launcher at another program. Both were reachable from any website the user visited."""
 import atexit

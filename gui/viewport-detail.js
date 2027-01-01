@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 import {characterSurfaceDetails, isHairSlot, preparePreviewTexture, previewMetalness,
   previewNormalStrength, previewOpacityMap, textureRoles} from './viewport-materials.js';
 

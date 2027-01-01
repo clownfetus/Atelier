@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Release coverage for identity and preferences previously run only by hand."""
 from types import SimpleNamespace
 

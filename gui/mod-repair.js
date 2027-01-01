@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 (() => {
   const byId = id => document.getElementById(id);
   const question = byId('repatch-check');

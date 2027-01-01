@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Review an imported body and weapon together, including reversible visibility."""
 import argparse
 import asyncio

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Verify the source or packaged viewer against real game data in an isolated directory.
 
 Reads game files and native tools; never imports, saves, exports or installs a mod.

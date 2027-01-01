@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 import {
   ALL_FORMS, ENTRY_LIMIT, FILE_LIMIT, blankEntry, blankSetup, decodeSetup, encodeSetup,
   indexedNiagaraPath, niagaraSystemPath, setupFilename,

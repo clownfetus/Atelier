@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """glb_to_blend.py imports Atelier's GLB intact under Blender's real glTF importer.
 
 Blender 4.5-5.1 pairs custom attribute names (a set) with their data (a list in file order), so a

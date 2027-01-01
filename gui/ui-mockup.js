@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 /**
  * Lazy-loaded HUD frame mockup overlays for Texture Preview.
  * Only imported when the user activates "HUD frame" on a UI texture.

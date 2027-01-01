@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Edit All import dialog, in the identity v1.0 design language.
 // app.js owns the request, SSE progress and the library refresh; AtelierPolish owns the
 // result dots. This file writes the dialog's status text and, once the job ends, holds

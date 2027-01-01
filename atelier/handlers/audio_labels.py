@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Optional human-written clip labels from the Marvel Rivals audio spreadsheet."""
 from collections import Counter
 from io import BytesIO

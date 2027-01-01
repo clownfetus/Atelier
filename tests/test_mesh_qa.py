@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Unit tests for Pre-Flight Mesh QA (vanilla original glTF bypass + geometry audit)."""
 import json
 from pathlib import Path

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Bounded read-only UE5 Zen import preflight for folder texture repair.
 
 Uses Atelier's IoStore reader and the verified moved-texture catalogue.

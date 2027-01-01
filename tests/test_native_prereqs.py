@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Native Linux core tools satisfy the same prerequisite gate as Windows tools."""
 import atexit
 from contextlib import ExitStack

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Read verified UE5 texture mip resources when the native platform parser fails.
 
 The cooked format chain, resource table, mip dimensions and package trailer must

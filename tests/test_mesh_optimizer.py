@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Exercise the real pinned simplifier, including all retained vertex channels."""
 from pathlib import Path
 import sys

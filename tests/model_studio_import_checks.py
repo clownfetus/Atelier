@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Reproduce an actual replacement file against a skin in a private app.
 
 All native work goes through the app. The source file is read only, the project

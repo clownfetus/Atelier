@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """The extra motion placements: real controls with held, explicitly simulated job results."""
 from io import BytesIO
 from time import monotonic

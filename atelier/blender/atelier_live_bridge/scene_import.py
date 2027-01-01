@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Import the same staged scene into a running or background Blender."""
 import json
 import math

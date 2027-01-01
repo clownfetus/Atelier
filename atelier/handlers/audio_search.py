@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Incrementally search unopened SoundBanks. Cache only game metadata, never project notes."""
 from collections import defaultdict
 from contextlib import closing

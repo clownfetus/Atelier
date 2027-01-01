@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Headless Blender: turn an exported .glb into the .blend the user actually edits.
 
 Run by atelier.handlers.meshedit; not meant to be invoked by hand.

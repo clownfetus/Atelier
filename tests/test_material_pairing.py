@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Synthetic material, component and project controls. No installed game required."""
 from dataclasses import replace
 from concurrent.futures import ThreadPoolExecutor

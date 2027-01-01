@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Read-only inventory of the inputs and preview coverage of installed lobby meshes."""
 
 from collections import Counter, defaultdict

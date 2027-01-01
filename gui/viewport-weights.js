@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Three.js substitutes a full weight on the first joint for an empty vertex.
 // Keep the original count with the loaded attribute without retaining the mesh.
 const originalCounts = new WeakMap();

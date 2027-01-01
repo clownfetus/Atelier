@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Real pixel conversion and failure atomicity for local weapon material bundles."""
 import atexit
 import io

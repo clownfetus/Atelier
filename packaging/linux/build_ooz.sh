@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 # Builds Tools/libooz.so — the Linux stand-in for oo2core_9_win64.dll that io_lib loads.
 #
 # io_lib decodes pak chunks in-process via ctypes, so Wine cannot help there the way it does

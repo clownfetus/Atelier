@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Model Studio discovery and exact glTF -> cooked material-slot identities.
 
 Names in a decoded glTF are slot labels, not necessarily material asset names.

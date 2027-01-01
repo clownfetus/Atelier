@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Download the previous Linux release the AppImage upgrade gate starts from.
 
 The pin lives in tests/fixtures/installer/release-<version>-inputs.json. Native tools are not

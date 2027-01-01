@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 /*
  * Settings: Preview motion. Real glyphs at three sizes, on the production engine. Nothing runs until
  * the panel is first on screen, and glyphs stop by themselves while Settings is closed.

@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 /* Still references are separate from the editable material and the original/edited wipe. */
 import { materialProofRows, materialProofSnapshot } from './viewport-proof.js';
 import {lookBinding, matchedLookBindings} from './viewport-look-bindings.js';

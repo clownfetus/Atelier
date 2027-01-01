@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Replacement input validation, project bookkeeping and transactional publication."""
 import atexit
 import importlib.util

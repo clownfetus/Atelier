@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Restore saved asset content without removing its edit-list entry or selection."""
 import json
 import os

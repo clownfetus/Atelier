@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Pure-Python UE5 Pak (v8–v11) loose-file extractor and v11 Pak writer for Wwise audio mods.
 
 Marvel Rivals stores Wwise SoundBanks (.bnk), streamed media (.wem), SoundbanksInfo metadata,

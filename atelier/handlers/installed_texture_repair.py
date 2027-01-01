@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Backed-up repair of installed texture-only mods using reviewed stock bindings."""
 from collections import defaultdict
 from hashlib import file_digest, sha256

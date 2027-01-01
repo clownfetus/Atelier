@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 'use strict';
 self.exports = {};
 importScripts('./vendor/gltf-validator/gltf_validator.dart.js');

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Saved Model Viewer looks are local references, separate from project assets."""
 import atexit
 import base64

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Restoration and mip refresh retain editable assets, selection, paint and failure recovery."""
 import atexit
 import os

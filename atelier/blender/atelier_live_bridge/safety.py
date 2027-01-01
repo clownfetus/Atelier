@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Validate the local bridge envelope without importing Blender or executing content."""
 import hashlib
 import json

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Workspace navigation and renderer lifetime with generated geometry and local PNGs."""
 from io import BytesIO
 import json

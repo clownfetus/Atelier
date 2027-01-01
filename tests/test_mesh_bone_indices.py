@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Bone palettes larger than a byte survive rebuilds and streamed metadata readback."""
 import atexit
 import os

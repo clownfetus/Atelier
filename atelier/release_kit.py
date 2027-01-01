@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Batch profile variant planning and local Release Kit packaging (ZIPs + README)."""
 from datetime import datetime, timezone
 import hashlib

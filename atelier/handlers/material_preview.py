@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Derived viewport surfaces; authored material documents remain untouched."""
 import math
 import re

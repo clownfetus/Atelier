@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Search normalization, caps, generation invalidation and the full-index query budget."""
 import atexit
 from contextlib import closing

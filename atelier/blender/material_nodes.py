@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Build inspectable Blender materials from Atelier's typed material manifest.
 
 RivalsPorting's material-family/parameter mapping is the reference for the export

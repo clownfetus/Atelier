@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Packaging invariants: the installer never deletes user data, and always ships the native tools.
 
 Static checks over Atelier.iss and scripts/stage_tools.py, plus the staging script run against a

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Real Activity/Repatch surfaces; synthetic job snapshots, no game or folder writes."""
 from pathlib import Path
 import re

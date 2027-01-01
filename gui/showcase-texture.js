@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // The server only supplies original, already-compressed sRGB mip chains.
 export function createCompressedTextureLoader(renderer, request) {
   const extensions = renderer?.extensions;

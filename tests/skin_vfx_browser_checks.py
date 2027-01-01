@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Exercise the Skin VFX authoring and Galacta JSON hand-off in Model Studio."""
 import json
 from contextlib import ExitStack

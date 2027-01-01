@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 import {hairTextureRoles, isHairSlot, previewTextureUrl, retainedHairCard, stockHairMaterial, textureRoles} from './viewport-materials.js';
 
 const hair = info => info.hair_swap || isHairSlot(info) ||

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Read-only material and weapon audit of real installed character models.
 
 Requires a configured isolated app with its own test-mods destination. Defaults

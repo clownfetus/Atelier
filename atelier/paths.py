@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 import re
 from atelier.index import ensure_index, get_content_prefix, mount_join
 

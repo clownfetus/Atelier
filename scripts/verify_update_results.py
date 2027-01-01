@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Require real native updater handoffs before publishing the signed release."""
 import argparse
 import json

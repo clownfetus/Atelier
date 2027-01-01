@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Project and geometry boundaries for single-form hair exchanges."""
 import atexit
 import json

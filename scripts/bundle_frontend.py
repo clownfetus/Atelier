@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Zero-dependency frontend asset bundler for packaged Atelier releases.
 
 Concatenates static stylesheets and classic scripts referenced by gui/index.html

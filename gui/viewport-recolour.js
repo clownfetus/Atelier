@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Recolour texture: blend a colour into a part's base-colour map, previewed live on the model and
 // saved as an ordinary edited PNG (handlers/texture_recolour.py). The preview is never an edit:
 // it lives only on the model until Apply, and choosing another part puts the map back.

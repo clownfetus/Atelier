@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Previewed, conflict-checked batch edits for materials, VFX, curves and widgets."""
 import copy
 import hashlib

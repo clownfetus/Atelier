@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Verify material reads across fresh native processes using real game data.
 
 Reads the supplied installation's configuration and tools, but writes only into

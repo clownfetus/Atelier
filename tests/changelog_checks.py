@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Automatic and on-demand upgrade notes with real config persistence."""
 from pathlib import Path
 from playwright.sync_api import expect

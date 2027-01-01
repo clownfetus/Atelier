@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """3D Viewport, texture recolour, and dye/ID-mask preview HTTP routes."""
 import os, sys, json, re, math, threading, tempfile, time
 from concurrent.futures import ThreadPoolExecutor

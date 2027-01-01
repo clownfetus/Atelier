@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Read container entries from ZIP, 7z and RAR as bounded byte streams."""
 from contextlib import contextmanager
 import ctypes as C

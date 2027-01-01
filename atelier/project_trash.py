@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Recoverable removal of project edits. Work copies remain disposable.
 
 Each request owns a manifest and mirrors both project layouts beneath files/.

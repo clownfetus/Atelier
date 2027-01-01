@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Opt-in authoring smoke test against an installed game and a built AtelierAudioTools."""
 
 import argparse

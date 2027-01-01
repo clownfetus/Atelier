@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Compare `AtelierNative animation` with a reference decoder on a real clip.
 
 --baseline is a previous standalone AtelierAnimation.exe (same CUE4Parse commit); both must

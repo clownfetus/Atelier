@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Preview filter only. Model visibility, material values and the camera stay authoritative.
 export function createViewportIsolation({root, scope, changed}) {
   let current = null, masking = false;

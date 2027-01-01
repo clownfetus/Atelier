@@ -3,6 +3,7 @@
 # revision 1bb9c9398305673bb8426f32ca191394257a9ed5:
 # repak-x/src/modules/vfx-updater/lib/materialParams.ts and repak-x/src/vfx_updater/commands.rs.
 # Modified for Atelier on 26 November 2026.
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Rebuild cooked material overrides onto the equivalent current-patch material."""
 import hashlib
 import json

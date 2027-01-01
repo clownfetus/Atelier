@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Blender mesh export/import HTTP routes."""
 import os, sys, json, subprocess, tempfile
 from pathlib import Path

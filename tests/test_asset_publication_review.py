@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Independent publication regressions against synthetic projects and in-process routes."""
 import json
 import os

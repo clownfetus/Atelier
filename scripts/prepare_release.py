@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Resolve release inputs once, using the published release as the upgrade baseline."""
 import argparse
 import datetime

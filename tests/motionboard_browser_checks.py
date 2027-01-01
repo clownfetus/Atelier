@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Real editor/HTTP persistence and lifecycle checks with explicit native LUT fixtures."""
 import copy
 import json

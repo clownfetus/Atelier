@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Exercise the proposal with a local Git remote and no GitHub writes."""
 import contextlib
 import copy

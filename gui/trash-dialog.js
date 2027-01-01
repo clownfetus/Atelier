@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Recently deleted project edits: browse, restore, or permanently discard trash batches.
 (() => {
   'use strict';

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Hash-checked tool files: the primitives shared by scripts/toolchain.py (build time) and
 atelier.tool_updates (the in-app updater). Nothing here trusts a download it has not hashed."""
 import hashlib

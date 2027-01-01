@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // A shared state vocabulary, not a generic importer. Each editor still owns its
 // own checks and the only operation allowed to publish an edit.
 (() => {

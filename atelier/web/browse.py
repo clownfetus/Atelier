@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 import os, re, json, hashlib, threading
 from atelier.added_assets import recorded_file_type
 from atelier.catalogue import catalogue

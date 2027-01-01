@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Hidden real WebView2 close: cancel a child process and persist its outcome."""
 import argparse
 import json

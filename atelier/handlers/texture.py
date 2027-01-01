@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 import os, sys, re, shutil, struct, concurrent.futures, tempfile, threading
 from contextlib import nullcontext
 from pathlib import Path

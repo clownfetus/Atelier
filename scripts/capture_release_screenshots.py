@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Capture the live, configured interface without saving edits or building/installing mods.
 
 Start the isolated development server with -Automation and set ATELIER_DEV_SESSION.

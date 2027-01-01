@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Parent-owned persistent CUE4Parse imports, isolated from project edit files.
 
 One native process retains the mounted game reader. Its inherited JSON pipes are

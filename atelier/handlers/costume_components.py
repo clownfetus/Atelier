@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Resolve costume geometry and ordered material overrides from installed actor classes."""
 
 from collections import Counter, OrderedDict, defaultdict

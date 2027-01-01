@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Keep core release checks mandatory; broaden browser coverage for other changes."""
 import ast
 from pathlib import Path

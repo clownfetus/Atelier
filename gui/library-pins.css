@@ -1,3 +1,4 @@
+/* Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md. */
 /* Folder actions are siblings of the existing card button, never nested controls. */
 .folder-card-wrap { position: relative; display: flex; flex: 0 0 var(--card-w); width: var(--card-w); }
 .library-pin-toggle {

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Exact mounted FullSkin audit provenance; all views and assets are synthetic."""
 import io
 import json

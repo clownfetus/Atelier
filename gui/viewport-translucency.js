@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 import * as THREE from 'three';
 import { flowRibbonLayers } from './viewport-ribbon.js';
 import { compileWarlockRing } from './viewport-warlock.js';

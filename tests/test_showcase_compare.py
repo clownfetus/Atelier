@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Unit tests for Showcase 2.0 positioning, material matching and WebM capture."""
 import json
 from pathlib import Path

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Synthetic inputs only. Exercise the installed benchmark without an installation."""
 from copy import deepcopy
 import json

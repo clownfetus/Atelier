@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Shared-asset reference inspection and 1-click Safe Fork routes."""
 import json
 from pathlib import Path

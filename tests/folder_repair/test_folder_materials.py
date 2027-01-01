@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Check the native Repatch batch boundary and individual-conversion fallback."""
 import json
 from pathlib import Path

@@ -1,3 +1,4 @@
+/* Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md. */
 #app-pages {
   display:inline-flex; align-items:center; gap:2px; flex:none;
   padding:3px; background:var(--bg); border:1px solid var(--border); border-radius:var(--studio-shape-full);

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Blender round-trip for SkeletalMesh geometry: game asset -> .blend -> playable mod.
 
     extract_blend(game_rel)             -> writes <project>/<asset>.blend for the user to edit

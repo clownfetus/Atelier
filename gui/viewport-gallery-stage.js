@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 async function readImage(layer, request) {
   if (!layer?.texture || request.signal.aborted) return null;
   const query = new URLSearchParams({game_rel: layer.texture, original: '1', max_dim: '1536'});

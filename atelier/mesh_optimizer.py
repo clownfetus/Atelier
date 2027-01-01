@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Attribute-aware LOD reduction using the pinned official meshoptimizer build.
 
 The WebAssembly module has no imports and receives only bounded numeric arrays.

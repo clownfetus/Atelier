@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Assembly interactions in Chromium, using clearly labelled synthetic geometry."""
 from hashlib import sha256
 from io import BytesIO

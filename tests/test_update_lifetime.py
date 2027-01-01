@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Downloading a mapping must not invalidate the active session's imported tool paths."""
 import atexit
 import os

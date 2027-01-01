@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Brand-new textures made from the user's own images, assigned to one material's texture slot.
 
 WHY NOT JUST REPLACE THE GAME TEXTURE. "Replace with Image" overwrites a package that other

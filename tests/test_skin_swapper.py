@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Project Galacta Skin Swapper export (atelier/skin_swapper.py).
 
 Galacta's template may not be redistributed outside Atelier, so it is never in this repository.

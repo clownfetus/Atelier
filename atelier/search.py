@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Grouped, accent-insensitive search over one immutable index generation."""
 import os
 from pathlib import Path

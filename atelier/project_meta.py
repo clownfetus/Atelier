@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Per-project state that isn't a file on disk: sidebar selection, per-asset export options,
 and the Atelier version that authored the project.
 

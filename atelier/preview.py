@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Cancellation shared by requests belonging to one viewport material load."""
 from contextlib import contextmanager
 from dataclasses import dataclass, field

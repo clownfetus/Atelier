@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Opt-in check of four installed Warlock sections and restoration of a draft.
 
 Use a fresh isolated source app with -Automation, an empty active project

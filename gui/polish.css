@@ -1,3 +1,4 @@
+/* Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md. */
 * { scrollbar-width: thin; scrollbar-color: var(--md-sys-color-outline-variant) transparent; }
 ::selection { color: var(--md-sys-color-on-primary-container); background: var(--md-sys-color-primary-container); }
 .card { box-shadow: var(--studio-elevation-card); }

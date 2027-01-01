@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """The Atelier mark: a texture tile, a mesh block and a material disc (SPEC section 3.1).
 
 The mark is drawn here once, from geometry, and written to every file that carries

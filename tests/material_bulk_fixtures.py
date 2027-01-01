@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Synthetic material graphs shared by the isolated batch and browser checks."""
 BASE = "Fixture/Materials/M_Base"
 NEW_PARENT = "Fixture/Materials/M_Alternate"

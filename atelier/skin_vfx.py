@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Save VFX Lab interchange files where Project Galacta's Companion App finds them."""
 import hashlib
 import json

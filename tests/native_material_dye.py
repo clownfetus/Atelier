@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Opt-in real material, painted texture and neutral-dye export/readback.
 
 Requires a configured, isolated ATELIER_DATA_DIR. Writes a new disposable project

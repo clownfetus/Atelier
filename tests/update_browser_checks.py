@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Exercise the actual update UI using explicit network/process fixtures."""
 from lifecycle_browser_checks import review_update
 

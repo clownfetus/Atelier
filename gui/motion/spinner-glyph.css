@@ -1,3 +1,4 @@
+/* Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md. */
 /* The Micro glyph wherever the app shows a spinner. The drawing's own width sits a little wider than the ring it replaced. */
 .spinner[data-atelier-motion='glyph'] {
   display: block;

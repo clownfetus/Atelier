@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Compare full-size RGBA while producing small, read-only previews."""
 import base64
 import io

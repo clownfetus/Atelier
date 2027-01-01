@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Pair edited diffuse maps with same-folder S maps and apply built-in Color blending."""
 import hashlib
 import json

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """glTF / GLB import and export codec for cooked UE5 SkeletalMesh assets."""
 import json
 import os

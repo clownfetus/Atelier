@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Regressions for rectangular streamed normals and inline HDR cube inputs."""
 import atexit
 import copy

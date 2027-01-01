@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Cooked material repair through the repatcher, using a simulated native tool."""
 import copy
 import io

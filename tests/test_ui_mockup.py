@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Unit tests for the lazy-loaded UI / HUD Frame Mockup module (gui/ui-mockup.js)."""
 import json
 from pathlib import Path

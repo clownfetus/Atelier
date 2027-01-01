@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Cross-character grafts: point one of a mesh's material slots at ANOTHER character's
 MaterialInstance, so geometry transplanted from that character keeps its original surface.
 

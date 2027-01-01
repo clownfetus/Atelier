@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Diffuse palette for the export ink-well, using generated PNGs only."""
 import atexit
 import io

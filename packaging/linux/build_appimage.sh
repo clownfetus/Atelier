@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 # Assembles dist/Atelier-<version>-x86_64.AppImage from an already built and staged dist/Atelier.
 # Run through scripts/build.py, which builds the app with the pinned Python and stages the tools
 # from toolchain/tools.lock.json first:   python scripts/build.py --platform linux

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Exercise the repair adapter through a minimal Wasmtime guest."""
 import hashlib
 from pathlib import Path

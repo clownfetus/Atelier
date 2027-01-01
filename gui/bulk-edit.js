@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 /* Review each affected file before committing a recoverable batch save. */
 (function () {
   'use strict';

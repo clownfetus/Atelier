@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Opt-in native add/edit/export checks, writing only a new disposable report project."""
 import argparse
 import json

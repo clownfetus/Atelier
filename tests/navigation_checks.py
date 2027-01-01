@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Recoverable project forms, keyboard selection and interruptible Workspace loading."""
 
 from io import BytesIO

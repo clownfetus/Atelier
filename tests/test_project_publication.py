@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """A later edit never belongs to an earlier writer's rollback."""
 import hashlib
 import json

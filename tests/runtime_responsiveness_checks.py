@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Library regressions in browser_smoke's real source UI, with controlled project data."""
 from playwright.sync_api import expect
 

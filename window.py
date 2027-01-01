@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 import sys
 import time
 import threading

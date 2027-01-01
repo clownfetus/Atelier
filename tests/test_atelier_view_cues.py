@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Chromium proof for direct Studio-only light and camera cues."""
 from pathlib import Path
 import unittest

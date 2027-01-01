@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Motion sounds are local and opt-in. The motion controllers own the timing.
 (() => {
   'use strict';

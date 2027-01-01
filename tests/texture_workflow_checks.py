@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Browser checks for HDR file selection and the optional Blender project texture copies."""
 from io import BytesIO
 import json

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """SkeletalMesh geometry editing: per-section deformation and triangle-count edits.
 
 UAssetTool parses a SkeletalMesh export only as far as the FReferenceSkeleton (see

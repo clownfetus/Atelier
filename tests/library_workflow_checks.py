@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Library filters, display preferences and read-only keyboard previews."""
 import base64
 from urllib.parse import parse_qs, urlsplit

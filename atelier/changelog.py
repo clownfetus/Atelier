@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Offline release notes and the last version acknowledged by this installation."""
 from pathlib import Path
 import re

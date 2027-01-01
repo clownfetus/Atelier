@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Browser regressions for cached, queued, failed and abandoned thumbnail requests."""
 from urllib.parse import parse_qs, urlparse
 

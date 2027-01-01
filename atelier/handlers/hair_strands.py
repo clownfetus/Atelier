@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Keep the face and separate the fine strands that share a material with it.
 
 A material name alone cannot identify a brow, a loose hair or an eyelash.

@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Hair fits use the exact material names emitted by the reviewed preview.
 // In particular, an appended loose strand must never paint the brows or lashes
 // that still occupy the target's original slot.

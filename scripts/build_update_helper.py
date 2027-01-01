@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Build the small independent updater; it must not hold installed DLLs open."""
 import os
 from pathlib import Path

@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Opt-in installed benchmark. Run the same driver from each checkout being measured.
 
 Use a fresh disposable ATELIER_DATA_DIR per trial, configured with explicit Paks,

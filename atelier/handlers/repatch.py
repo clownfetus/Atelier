@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Rebuild material and texture overrides and repair supported cooked assets."""
 from itertools import batched
 import os

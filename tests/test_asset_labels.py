@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Installed table labels use authored package links and the game’s localised names."""
 from pathlib import Path
 from tempfile import TemporaryDirectory

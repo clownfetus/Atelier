@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Metadata-only catalogue view; opening it never imports assets or refreshes artwork.
 (() => {
   'use strict';

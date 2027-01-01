@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Development-only Library runtime probe. See docs/library-runtime-benchmark.md."""
 
 from __future__ import annotations

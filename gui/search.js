@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 // Everywhere is a grouped index lookup; This folder retains the existing local filter.
 (() => {
   'use strict';

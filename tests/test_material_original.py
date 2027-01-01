@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Pristine material comparisons use disposable fixtures, never installed game/project data."""
 import atexit
 from concurrent.futures import ThreadPoolExecutor

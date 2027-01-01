@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Check the live chrome, with real pointer/keyboard states and no mod writes."""
 import json
 import os

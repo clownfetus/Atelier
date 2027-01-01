@@ -1,3 +1,4 @@
+/* Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md. */
 /* Audio & Voice Line Studio dialog — neutral Material 3 charcoal & paper chrome */
 #audio-studio-dialog {
   width: min(1320px, calc(100vw - 48px));

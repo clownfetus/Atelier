@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Game Patch Radar routes — scan project edits against baseline and record new baselines."""
 import json
 from bottle import request, response

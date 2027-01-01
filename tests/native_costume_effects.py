@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Opt-in Polar Panther read-only route and binding check on an isolated installation."""
 import argparse
 from collections import Counter

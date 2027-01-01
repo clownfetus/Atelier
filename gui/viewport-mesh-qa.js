@@ -1,3 +1,4 @@
+// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 /**
  * Lazy-loaded Pre-Flight Mesh QA for Model Studio:
  *   1. Geometry & skin-weight health audit (triangles, vertices, sections, unweighted verts)

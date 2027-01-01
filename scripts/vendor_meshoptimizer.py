@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Reproduce the pinned meshoptimizer WASM from its official, checked JS build.
 
 Usage: python scripts/vendor_meshoptimizer.py [--component simplifier|encoder|decoder] [--source file]

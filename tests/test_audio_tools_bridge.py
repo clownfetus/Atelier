@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Exercise Audio Studio's private native bridge and downloadable outputs."""
 from io import BytesIO
 import json

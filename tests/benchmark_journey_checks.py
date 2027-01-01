@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Cross-surface keyboard regression with the real frontend and disposable assets."""
 from urllib.parse import parse_qs, urlsplit
 

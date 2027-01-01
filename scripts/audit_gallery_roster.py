@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Audit installed Gallery meshes across the roster and sample shared shader families."""
 
 import argparse

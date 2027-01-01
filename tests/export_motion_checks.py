@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """The real frontend export hooks and their feedback, using local API fixtures."""
 from urllib.parse import quote
 

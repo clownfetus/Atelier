@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Per-key locks so simultaneous requests for the same asset do the expensive work once.
 
 The viewport, Model Studio, the texture editor and the Blender export all ask for the same

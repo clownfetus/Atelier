@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 import unittest
 
 from scripts.audit_gallery_roster import installed_roster, representative_families, shader_families

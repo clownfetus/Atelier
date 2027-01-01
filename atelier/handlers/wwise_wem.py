@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Wwise Encoded Media (.wem) header inspector, pure-Python PCM codec, and seamless CLI bridge.
 
 Design for zero-setup user experience:

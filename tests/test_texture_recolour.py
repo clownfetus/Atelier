@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Texture recolour: blend maths, baked files, and the recipe kept in project.json."""
 import atexit
 import io

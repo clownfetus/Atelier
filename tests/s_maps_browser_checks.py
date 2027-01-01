@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Real button -> jobs -> built-in blending -> project files, with native decode fixtures."""
 import json
 from pathlib import Path

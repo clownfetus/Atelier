@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Project Galacta Skin Swapper mods: an edited mesh plus a cooked GAL_ModSkinConfig per form.
 
 Galacta's integration conditions are the contract this module enforces. In short:

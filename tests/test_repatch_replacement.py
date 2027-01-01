@@ -1,3 +1,4 @@
+# Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """In-place Repatch keeps a verified original and touches only the selected mod."""
 import os
 from pathlib import Path
