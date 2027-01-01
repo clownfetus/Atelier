@@ -818,15 +818,19 @@ def ensure_work_base(game_rel,prefer_exact=False):
         return _ensure_work_base(game_rel, prefer_exact)
 
 
-def prefetch_exact(game_rels):
-    """Extract every not-yet-cached asset in one retoc call per container, before a loop that would
-    otherwise ensure_work_base(prefer_exact=True) them one process at a time.
+def prefetch_exact(game_rels, *, for_export=False):
+    """Fetch uncached assets together before a loop of individual ensure_work_base calls.
+
+    Use retoc first for exact model reads. Export uses the same reader as individual
+    texture injection and stages each batch outside the work cache.
 
     Best effort: anything this misses is extracted by ensure_work_base exactly as before, which
     also still performs the staleness checks for assets that were already cached."""
     from atelier.added_assets import source_base
     todo = []
     for gr in dict.fromkeys(g for g in (game_rels or []) if g):
+        if for_export and is_plugin_asset(gr):
+            continue  # Keep the plugin mount's individual disambiguation.
         if source_base(gr):
             continue
         if cached_work_base(gr):
@@ -841,6 +845,19 @@ def prefetch_exact(game_rels):
     with ExitStack() as held:
         for gr in sorted(todo, key=str.lower):
             held.enter_context(key_lock("work", gr))
+        if for_export:
+            from atelier import jobs
+            # A viewport request may have populated the cache while we waited.
+            # Match stage_inject's reader (UAssetTool on Windows, retoc on
+            # Linux) and publish only files from a successful staged extraction.
+            missing = [gr for gr in todo if not cached_work_base(gr)]
+            if len(missing) < 2:
+                return {}
+            with jobs.cancellable_lock(_model_extract_lock):
+                found = extract_many(missing, stage_output=True)
+            for gr, stem in found.items():
+                _note_mip_attempt(gr, stem)
+            return found
         return _prefetch_locked(todo)
 
 
@@ -1471,8 +1488,18 @@ def _build_mod_staged(mod_name, tex_items, mat_items, out_dir, force=True, curve
     for gr in (mesh_items or []):
         asset_start("Building mesh ", "mesh", gr)
         stage_one(gr, 'mesh', encode_mesh)
-    for game_rel in tex_items:
+    # Bound the extraction workspace and lock set. Every texture still goes
+    # through ensure_work_base for source stamps, optional mips and misses.
+    texture_batch = 8
+    for i, game_rel in enumerate(tex_items):
         asset_start("Encoding texture ", "texture", game_rel)
+        if mat_items and selection.reviewed and i % texture_batch == 0 and i + 1 < len(tex_items):
+            try:
+                prefetch_exact(tex_items[i:i+texture_batch], for_export=True)
+            except PublicationRecoveryError:
+                raise
+            except (OSError, RuntimeError, ValueError) as error:
+                print(f"  [warn] texture prefetch failed: {error}", file=sys.stderr, flush=True)
         stage_one(game_rel, 'tex', stage_inject, asset_opts.get(game_rel))
     verified_imports = {}
     for m in mat_items:

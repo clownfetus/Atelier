@@ -120,6 +120,33 @@ class Export(unittest.TestCase):
     def review(self, *items):
         return texture.review_export(list(items))
 
+    def test_mixed_export_prefetches_only_missing_stock_textures_and_still_stages_every_edit(self):
+        self.edit(STOCK + '.png', b'texture')
+        cached = BASE + 'Textures/T_Cached'
+        self.edit(cached + '.png', b'cached')
+        paths = [STOCK, TARGET, OTHER, cached]
+        review = self.review(OWNER, *paths)
+        self.assertEqual(review['issues'], [])
+        with (patch.object(texture, 'cached_work_base', side_effect=lambda p: 'cached' if p == cached else None),
+              patch.object(texture, 'extract_many', return_value={STOCK: 'extracted'}) as batch,
+              patch.object(texture, '_note_mip_attempt') as mip):
+            result = self.build(paths, dependency_check=review['dependency_check'])
+        self.assertTrue(result['ok'], result)
+        batch.assert_called_once_with([STOCK, OTHER], stage_output=True)
+        mip.assert_called_once_with(STOCK, 'extracted')
+        self.assertEqual(set(result['applied_paths']), {OWNER, *paths})
+
+    def test_texture_prefetch_does_not_override_another_reader_or_hide_cancellation(self):
+        from atelier import jobs
+        with (patch.object(texture, 'cached_work_base', side_effect=[None, None, 'other reader', None]),
+              patch.object(texture, 'extract_many') as batch):
+            texture.prefetch_exact([STOCK, OTHER], for_export=True)
+            batch.assert_not_called()
+        with (patch.object(texture, 'cached_work_base', return_value=None),
+              patch.object(texture, 'extract_many', side_effect=jobs.Cancelled)):
+            with self.assertRaises(jobs.Cancelled):
+                texture.prefetch_exact([STOCK, OTHER], for_export=True)
+
     def test_omitted_link_blocks_before_staging_even_for_legacy_caller(self):
         result = self.build((OTHER,))
         self.assertFalse(result['ok'])
