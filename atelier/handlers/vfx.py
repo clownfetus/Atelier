@@ -421,6 +421,7 @@ def _niagara_details(base):
     except (TypeError, ValueError):
         raise RuntimeError("The original Niagara curves could not be read. Check the game files and try again.") from None
 
+
 def read_vfx(game_rel, *, original=False):
     """Enumerate supported Niagara LUTs with editing stops, full originals and binding evidence.
     Returns {ok, name, total_exports, color_exports, summary, groups:[{group_id, export_indices,
@@ -430,7 +431,11 @@ def read_vfx(game_rel, *, original=False):
     editor payload shape with `kind: "mpc"` instead of curve groups."""
     if is_mpc(game_rel):
         return read_mpc(game_rel)
-    base = _ensure_extracted(game_rel)
+    result = _read_vfx_source(game_rel, _ensure_extracted(game_rel))
+    return result if original else _overlay_saved_vfx(game_rel, result)
+
+
+def _read_vfx_source(game_rel, base):
     d = _niagara_details(base)
 
     labels = _vfx_labels(game_rel, base, metadata=True)
@@ -494,10 +499,21 @@ def read_vfx(game_rel, *, original=False):
         if best:
             g["label"] = best
 
-    # overlay saved edits onto matching groups (match by shared export indices)
+    glist = [groups[s] for s in order]
+    for i, g in enumerate(glist):
+        g["group_id"] = i
+    return {"ok": True, "name": os.path.basename(game_rel),
+            "total_exports": d.get("totalExports"), "color_exports": d.get("colorExports"),
+            "summary": summary, "groups": glist, "unsupported_exports": unsupported,
+            "unmatched_edits": 0}
+
+
+def _overlay_saved_vfx(game_rel, result):
+    """Apply the on-disk edits to this request's freshly decoded groups."""
+    glist = result["groups"]
     unmatched = []
     try:
-        document = {} if original else _sidecar_document(game_rel)
+        document = _sidecar_document(game_rel)
     except (OSError, ValueError, RecursionError):
         # Keep Motionboard's explicit restore available. Save and export both
         # require an intact document and never act on this fallback.
@@ -509,30 +525,25 @@ def read_vfx(game_rel, *, original=False):
         if not stops:
             continue
         matched = set()
-        for sig in order:
-            if idxset & set(groups[sig]["export_indices"]):
-                if (ed.get("channels", 4) != groups[sig]["channels"] or
-                        ed.get("sample_count") != groups[sig]["sample_count"] or
-                        not _valid_stops(stops, groups[sig]["channels"])):
-                    continue
-                groups[sig]["stops"] = copy.deepcopy(stops)
-                groups[sig]["has_saved_edit"] = True
-                matched.update(idxset & set(groups[sig]["export_indices"]))
+        for group in glist:
+            overlap = idxset.intersection(group["export_indices"])
+            if (not overlap or ed.get("channels", 4) != group["channels"] or
+                    ed.get("sample_count") != group["sample_count"] or
+                    not _valid_stops(stops, group["channels"])):
+                continue
+            group["stops"] = copy.deepcopy(stops)
+            group["has_saved_edit"] = True
+            matched.update(overlap)
         if idxset - matched:
             unmatched.append(ed)
 
-    glist = [groups[s] for s in order]
     if document:
         try:
             verify_vfx_luts(game_rel, document, glist)
         except ValueError:
             unmatched.append(None)
-    for i, g in enumerate(glist):
-        g["group_id"] = i
-    return {"ok": True, "name": os.path.basename(game_rel),
-            "total_exports": d.get("totalExports"), "color_exports": d.get("colorExports"),
-            "summary": summary, "groups": glist, "unsupported_exports": unsupported,
-            "unmatched_edits": len(unmatched)}
+    result["unmatched_edits"] = len(unmatched)
+    return result
 
 
 def _finite_float(value):
@@ -840,6 +851,14 @@ def protect_vfx_luts(game_rel, document, available, *, manual=False):
         document.pop(_LUT_KEY, None)
 
 
+def _vfx_source_digests(base):
+    from atelier.storage import _digest
+    paths = [Path(base + ext) for ext in (".uasset", ".uexp", ".ubulk", ".uptnl")]
+    if USMAP:
+        paths.append(Path(USMAP))
+    return {path: _digest(path) if path.is_file() else None for path in paths}
+
+
 def save_vfx(game_rel, groups, scalars=None, vectors=None):
     """Persist edited color-curve groups to the sidecar. groups: [{export_indices, stops, sample_count, channels}].
     For an MPC there are no groups — the named scalar/vector edits go to save_mpc instead."""
@@ -848,7 +867,9 @@ def save_vfx(game_rel, groups, scalars=None, vectors=None):
     from atelier.storage import atomic_json, project_transaction
     stamps = _sidecar_stamps(game_rel)
     document = _sidecar_document(game_rel)
-    current = read_vfx(game_rel, original=True)
+    base = _ensure_extracted(game_rel)
+    source = _vfx_source_digests(base)
+    current = _read_vfx_source(game_rel, base)
     clean = _clean_vfx_groups(groups if groups is not None else [], current["groups"])
     verify_vfx_luts(game_rel, document, current['groups'])
     updated = {**document, 'vfx_edits': clean}
@@ -864,10 +885,14 @@ def save_vfx(game_rel, groups, scalars=None, vectors=None):
                       not _valid_stops(old.get("stops"), known[i]["channels"]))]
         if remaining:
             clean.append({**old, "export_indices": remaining})
+    if source != _vfx_source_digests(_ensure_extracted(game_rel)):
+        raise ValueError('The original effect or its mapping changed. Reopen the effect and review the edit.')
     with project_transaction():
         _check_sidecars(game_rel, stamps)
         atomic_json(vfx_sidecar(game_rel), updated, allow_nan=False)
-    return read_vfx(game_rel)
+    # Re-read the committed edits, but do not launch a second decoder for the same stock package.
+    return _overlay_saved_vfx(game_rel, current)
+
 
 def reset_vfx(game_rel):
     if is_mpc(game_rel):

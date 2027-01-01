@@ -120,6 +120,39 @@ class MotionboardTests(unittest.TestCase):
         result=subprocess.run(['node',str(test)],capture_output=True,text=True,timeout=15)
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
 
+    def test_save_reads_stock_once_per_request_and_export_reopens_staged_file(self):
+        self.spike()
+        group = self.group()
+        for red in (4, 6):
+            group['stops'][0][0] = red
+            self.tool.reset_mock()
+            saved = V.save_vfx(ASSET, [group])
+            self.assertEqual([c.args[0][0] for c in self.tool.call_args_list], ['niagara_details'])
+            self.assertEqual(saved, V.read_vfx(ASSET))
+            self.assertTrue(saved['groups'][0]['has_saved_edit'])
+        self.tool.reset_mock()
+        V.stage_vfx(str(self.root/'stage'), ASSET)
+        commands = [c.args[0] for c in self.tool.call_args_list]
+        self.assertEqual([cmd[0] for cmd in commands], ['niagara_details', 'niagara_edit', 'niagara_details'])
+        self.assertNotEqual(commands[0][1], commands[2][1])
+        self.assertEqual(V.save_vfx(ASSET, []), V.read_vfx(ASSET, original=True))
+
+    def test_save_refuses_source_or_mapping_changes_during_decode(self):
+        group = self.group()
+        group['stops'][0][0] = 4
+        mapping = self.root/'test.usmap'
+        mapping.write_bytes(b'mapping')
+        with patch.object(V, 'USMAP', str(mapping)):
+            for file in (self.base.with_suffix('.uexp'), self.base.with_suffix('.ubulk'), mapping):
+                def replace(args):
+                    result = self.uat(args)
+                    file.write_bytes(b'changed')
+                    return result
+                with self.subTest(file=file), patch.object(V, 'uat', side_effect=replace):
+                    with self.assertRaisesRegex(ValueError, 'changed'):
+                        V.save_vfx(ASSET, [group])
+                    self.assertFalse(self.path().exists())
+
     def test_saved_edits_overlay_without_replacing_game_reference_or_losing_precision(self):
         group=self.group(); group['stops'][2][0]=.123456789
         V.save_vfx(ASSET,[group])
