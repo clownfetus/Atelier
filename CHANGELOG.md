@@ -5,6 +5,8 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+## 1.3.2 — 2027-01-02
+
 ### Reports and ideas
 
 - **Report a problem** is now in the top bar, with **Share an idea** beside it. You don't need an account. Warnings also have a **Report this** link that fills in the error for you.
