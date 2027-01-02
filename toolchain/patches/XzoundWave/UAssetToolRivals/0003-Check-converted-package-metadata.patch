@@ -1,0 +1,59 @@
+diff --git a/src/UAssetTool/Program.cs b/src/UAssetTool/Program.cs
+--- a/src/UAssetTool/Program.cs
++++ b/src/UAssetTool/Program.cs
+@@ -979,13 +979,11 @@ public partial class Program
+ 
+             foreach (var result in conversionResults)
+             {
+-                if (result.error != null || result.zenData == null)
++                if (result.error != null || result.zenData == null || result.zenPackage == null)
+                 {
+-                    if (result.error != null)
+-                    {
+-                        errors.Add($"{result.assetName}: {result.error}");
+-                        Console.Error.WriteLine($"  ERROR: {result.assetName}: {result.error}");
+-                    }
++                    var message = result.error ?? "Conversion returned incomplete package data.";
++                    errors.Add($"{result.assetName}: {message}");
++                    Console.Error.WriteLine($"  ERROR: {result.assetName}: {message}");
+                     continue;
+                 }
+ 
+@@ -7291,9 +7289,10 @@ public partial class Program
+             
+             foreach (var result in conversionResults)
+             {
+-                if (result.error != null || result.zenData == null)
++                if (result.error != null || result.zenData == null || result.zenPackage == null)
+                 {
+-                    if (result.error != null) errors.Add($"{result.assetName}: {result.error}");
++                    var message = result.error ?? "Conversion returned incomplete package data.";
++                    errors.Add($"{result.assetName}: {message}");
+                     continue;
+                 }
+                 
+diff --git a/src/UAssetTool/ZenPackage/FZenPackageContext.cs b/src/UAssetTool/ZenPackage/FZenPackageContext.cs
+--- a/src/UAssetTool/ZenPackage/FZenPackageContext.cs
++++ b/src/UAssetTool/ZenPackage/FZenPackageContext.cs
+@@ -149,8 +149,9 @@ public class FZenPackageContext : IDisposable
+                             _containerNameMaps[containerIndex] = nameMap;
+                         }
+                     }
+-                    catch (Exception ex)
++                    catch (Exception)
+                     {
++                        // An unreadable optional name map must not stop package indexing.
+                     }
+                     break;
+                 }
+@@ -408,8 +409,9 @@ public class FZenPackageContext : IDisposable
+                     ScriptObjects = ScriptObjectsDatabase.Load(data);
+                     return;
+                 }
+-                catch (Exception ex)
++                catch (Exception)
+                 {
++                    // Keep looking for a readable script objects chunk.
+                 }
+             }
+         }
