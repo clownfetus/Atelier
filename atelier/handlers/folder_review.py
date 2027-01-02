@@ -10,7 +10,7 @@ import threading
 from time import monotonic
 import uuid
 
-from atelier import config, index, jobs, mod_inputs, mod_sandbox, window_game
+from atelier import config, index, jobs, mod_inputs, mod_sandbox, window_game, mod_checker
 from atelier.handlers import folder_repair, repair_history, repatch_replace
 from atelier.storage import PUBLICATION_PREFIX
 
@@ -78,7 +78,9 @@ def check(source, work, cache, project):
                 continue
             # A verified loose copy can be saved even if its source archive cannot be replaced.
             options = repatch_replace.describe(package)
-            if package.archive and archive_counts[package.archive] > 1:
+            if (row.get("compatibility") or {}).get("block_install"):
+                row["copy_only"] = "Game checker flagged this repair. Save a separate copy for review."
+            elif package.archive and archive_counts[package.archive] > 1:
                 row["copy_only"] = "Extract the packages and check the loose folder to replace them."
             elif not options["can_replace"]:
                 row["copy_only"] = options["replacement_reason"]
@@ -93,7 +95,8 @@ def check(source, work, cache, project):
                    "fixable": sum(bool(row.get("ready")) for row in rows), "packages": [
             {"name": row["name"], "issues": row["issues"], "skipped": row.get("skipped"), "copy_only": row.get("copy_only"),
              "already_fixed": bool(row.get("already_fixed")),
-             "id": row.get("id"), "ready": bool(row.get("ready")), "link_count": len(row["links"])} for row in rows
+             "id": row.get("id"), "ready": bool(row.get("ready")), "link_count": len(row["links"]),
+             **({"compatibility": row["compatibility"]} if "compatibility" in row else {})} for row in rows
         ]}
         if items:
             token = uuid.uuid4().hex
@@ -245,6 +248,12 @@ def fix(source, token, work, backups, project, *, package_ids, configured=False)
                 verify_session()
                 if repatch_replace._file_stamps(files) != staged:
                     raise ValueError("A prepared repair changed. Check the folder again.")
+                row["compatibility"] = mod_checker.check_outputs(config.PAKS, files)
+                if row["compatibility"]["block_install"]:
+                    raise ValueError("Game checker flagged this repair. The original mod was not replaced.")
+                verify_session()
+                if repatch_replace._file_stamps(files) != staged:
+                    raise ValueError("A prepared repair changed during the game check. Check the folder again.")
                 with tempfile.TemporaryDirectory(dir=work, prefix="fix-") as scratch:
                     paths, backup = repatch_replace.publish(
                         package, original, files, scratch, backups, check_session=verify_session, history=history)

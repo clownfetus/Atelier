@@ -71,6 +71,13 @@ For an export, distinguish **Activity → View this result** (the exact retained
 
 The regular desktop export route is **Mod tray → Review mod → Export only**. Check included and excluded counts, including materials marked **Included with model**. Review **Shared textures** and saved profile paths for possible effects on other costumes or conflicts between mods. These folder-based notices do not establish an installed conflict or explain game login behaviour. Use **Include linked textures** to tick the saved textures required by a repaired material, then review the selection again. Verify the actual outcome in **Activity** afterwards. The project archive is a portable project ZIP. Cooked texture exports create IoStore companions, and loose audio exports can create a single PAK. Leave untested shader, world, platform and in-game behaviour marked unverified. [Native tool support by platform](../../../../docs/LINUX.md#desktop-dependencies-and-feature-support)
 
+On Windows, read **Build report → Game compatibility check** after export or
+Repatch ([reference](../../../../docs/USER_GUIDE.md#game-compatibility-check)).
+The installed game checker may be missing or report incomplete evidence; never
+treat those states as a pass. Preserve exports and originals on incompatibility
+or policy findings, and keep checker evidence separate from in-game results.
+Folder check only covers rebuilt outputs, not unchanged mods.
+
 To use the keyboard in guided Recolour, focus search with Ctrl+F or Ctrl+K → **Focus search**. That opens **Advanced** when it contains the active search; verify the actual **Find a part** field receives focus. Use the explicit **Whole texture** tab when checking whole-texture controls instead of assuming they are visible on first load. The source's loaded costume render is contextual loading art, not proof of decoded geometry or a saved edit.
 
 When testing older Repatch inputs, use **Check folder** and **Save copies** on an isolated set. Compare the original texture payloads and bulk files with the saved package. Check that materials read with the current mapping and retain the original parent, scalar and colour values, and texture assignments apart from the reported moves. Include rebuilt materials with unchanged slots in conflict checks. Leave incompatible layouts in **Needs review**.

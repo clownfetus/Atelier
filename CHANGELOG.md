@@ -8,6 +8,7 @@ The app, installers and update checker identify each release by its full number,
 ### Building and exporting mods
 
 - When you paint a small area of a supported DXT1 character diffuse texture, Atelier now keeps the original compressed blocks everywhere else, including in smaller mip levels. This works automatically with PNGs saved in external editors too.
+- Atelier uses the game's own compatibility checker on Windows after building a mod or repair. The receipt lists incompatible packages and potential risks. Incompatible exports stay in your export folder instead of being installed, and flagged repairs leave the original mod untouched.
 
 ## 1.3.2 — 2027-01-02
 
