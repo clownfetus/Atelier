@@ -20,7 +20,7 @@
 :is(#viewport-box,#library-preview,.editor-workarea) .viewer-rail > details > summary {
   position:relative; display:flex; align-items:center; justify-content:center; flex-direction:column;
   gap:5px; width:100%; min-height:clamp(52px,8vh,74px); flex:none; color:var(--muted);
-  font:var(--studio-type-detail); font-weight:500; line-height:1.3; letter-spacing:normal; padding:8px 2px;
+  font:var(--studio-type-detail); font-weight:500; line-height:1.3; letter-spacing:0; padding:8px 2px;
   border:0; border-radius:0; background:transparent; box-shadow:none; cursor:pointer; list-style:none; user-select:none;
 }
 .viewer-rail > details > summary::-webkit-details-marker { display:none; }
@@ -49,7 +49,7 @@
   text-align:left; color:var(--text); overflow-wrap:anywhere;
 }
 :is(#viewport-box,#library-preview,.editor-workarea) .viewer-rail > details:not([open]) > .viewer-tool { display:none; }
-.viewer-rail .viewer-tool h3 { font:var(--studio-type-title); letter-spacing:-.025em; color:var(--text); margin:0 0 12px; }
+.viewer-rail .viewer-tool h3 { font:var(--studio-type-title); letter-spacing:0; color:var(--text); margin:0 0 12px; }
 .viewer-rail .viewer-tool p { font:var(--studio-type-detail); color:var(--muted); line-height:1.55; }
 .viewer-rail:has(> details[open]) + :is(#viewport-body,#library-preview-stage) { margin-inline-end:var(--tool-size); }
 .viewer-rail[hidden], .viewer-rail [hidden] { display:none !important; }
@@ -189,7 +189,7 @@
 }
 #viewport-box[data-studio-pane="textures"] .assembly-panel-head { display:flex; gap:10px; flex-wrap:wrap; min-height:0; padding:0; }
 #viewport-box[data-studio-pane="textures"] .assembly-panel-head h3 {
-  margin:0; font:var(--studio-type-title); color:var(--text); letter-spacing:-.025em; text-transform:none;
+  margin:0; font:var(--studio-type-title); color:var(--text); letter-spacing:0; text-transform:none;
 }
 #viewport-box[data-studio-pane="textures"] .assembly-panel-head h3::before { display:none; }
 #viewport-box[data-studio-pane="textures"] #assembly-texture-cards {
@@ -219,7 +219,7 @@
 }
 #viewport-box[data-studio-pane="material"] #viewport-material-editor { padding-inline:var(--tool-space); }
 #viewport-box[data-studio-pane="material"] #viewport-material-editor .vp-editor-title h3 {
-  font:var(--studio-type-title); letter-spacing:-.025em;
+  font:var(--studio-type-title); letter-spacing:0;
 }
 #viewport-box #viewport-materials .vp-uv-toggle {
   justify-content:flex-start; border:0; padding:4px var(--tool-space); gap:16px; flex-wrap:wrap;

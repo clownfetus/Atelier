@@ -10,7 +10,7 @@
 }
 .technical-editor:has(.editor-workarea) .mat-head-titles { flex:1; min-width:0; }
 .technical-editor:has(.editor-workarea) .mat-head h2 {
-  font:var(--studio-type-title); letter-spacing:-.02em; margin:0; min-width:0; color:var(--text);
+  font:var(--studio-type-title); letter-spacing:0; margin:0; min-width:0; color:var(--text);
 }
 .technical-editor:has(.editor-workarea) .mat-head h2 > span {
   display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
@@ -39,7 +39,7 @@
 .editor-controls .editor-heading { margin:0 0 18px; padding:0; background:none; }
 .editor-controls .editor-heading h3 {
   margin:0; font:var(--studio-type-title); font-size:clamp(19px,1.6vw,25px); line-height:1.2;
-  letter-spacing:-.03em; font-weight:600; text-transform:none; color:var(--text);
+  letter-spacing:0; font-weight:600; text-transform:none; color:var(--text);
 }
 .editor-heading p, .editor-explanation {
   font:var(--studio-type-detail); color:var(--muted); line-height:1.5; margin:10px 0 0;
@@ -110,7 +110,7 @@
 }
 #material-overlay .editor-controls .mat-parameter > .mat-row { margin:0; padding:0; }
 #material-overlay .editor-controls .mat-parameter > .mat-row > label {
-  color:var(--text); font:var(--studio-type-label); letter-spacing:normal; text-transform:none;
+  color:var(--text); font:var(--studio-type-label); letter-spacing:0; text-transform:none;
   flex:auto; overflow-wrap:anywhere; white-space:normal; width:auto; min-width:0; margin:0;
 }
 #material-overlay .editor-controls .mat-colour-cards { display:block; margin:0; }
@@ -242,7 +242,7 @@
   padding:clamp(20px,5vh,52px) clamp(24px,4.6vw,86px); overflow:auto;
 }
 #curve-stage .curve-grad-shell { flex:1; min-width:0; margin:0; }
-#curve-stage h3 { margin:0 0 18px; font:var(--studio-type-title); letter-spacing:-.03em; }
+#curve-stage h3 { margin:0 0 18px; font:var(--studio-type-title); letter-spacing:0; }
 #curve-grad { height:clamp(36px,8cqh,92px); margin:0; border:none; border-radius:0; }
 #curve-stop-track { height:0; margin:0; }
 #curve-stop-track .curve-stop-handle {

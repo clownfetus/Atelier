@@ -13,7 +13,7 @@
   width:min(810px,calc(100vw - 32px)); height:min(656px,calc(100dvh - 32px));
 }
 .mesh-edit-modal:has(.editor-workarea) > h2 {
-  font:var(--studio-type-title); letter-spacing:-.02em; color:var(--text);
+  font:var(--studio-type-title); letter-spacing:0; color:var(--text);
   padding:12px 18px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
 }
 .mesh-workspace > .mesh-edit-content {

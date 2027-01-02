@@ -981,7 +981,7 @@
 }
 #as-stage .as-clip-head { display:flex; align-items:center; min-width:0; flex-wrap:wrap; justify-content:flex-start; }
 #as-stage .as-clip-heading, #as-stage .as-pending-name {
-  font:var(--studio-type-title); letter-spacing:-.02em; color:var(--text); flex:1; min-width:0;
+  font:var(--studio-type-title); letter-spacing:0; color:var(--text); flex:1; min-width:0;
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin:0;
 }
 #as-source-name, #as-stage .as-edit-state { color:var(--muted); font:var(--studio-type-detail); }
