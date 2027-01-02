@@ -188,6 +188,21 @@ class OracleBrowser(unittest.TestCase):
         self.assertIsNone(page.evaluate('state.render()'))
         self.assertEqual(self.errors, [])
 
+    def test_undefined_reciprocal_is_never_reported_as_a_colour_change(self):
+        # Eye coordinates can use a reciprocal radius. At radius zero a
+        # later clamp can turn infinity into a convincing but invalid colour.
+        key = (1, 3, 0)
+        nodes = (('texture', (4, 0)), ('texture', (5, 1)), ('uniform', key),
+                 ('sat', (2,)), ('fmul', (0, 3)), ('literal', (.25,)))
+        program = Program(3, nodes, (4, 1, 5), (key,), ((4, 0), (5, 1)), (), len(nodes))
+        base = self.reply['outputs'][0]
+        base.update(lanes=[['Gain', 0]], glsl=glsl(program, {key: ('/', .5, 'x')}))
+        self.summary.evaluate('el=>el.click()')
+        expect(self.pixel).to_have_text('#BC0089')
+        self.page.locator('.vp-oracle-inputs summary').evaluate('el=>el.click()')
+        expect(self.page.locator('.vp-oracle-inputs')).to_contain_text('1 → 1.125 gives')
+        self.assertEqual(self.errors, [])
+
     def test_second_uv_is_used_by_both_mesh_and_pixel_probe(self):
         self.reply = recipe(dual=True)
         page = self.page

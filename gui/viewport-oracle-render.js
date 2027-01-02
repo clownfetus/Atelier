@@ -69,7 +69,10 @@ function results(data, width, plan, scale) {
   const pixel = rgb(0), changes = new Map();
   if (!pixel.every(Number.isFinite)) throw Error('The shader returned an invalid colour.');
   plan.tests.forEach(({name, channel, value}, i) => {
-    const colour = rgb((i + 1) * width * 4);
+    const offset = (i + 1) * width * 4;
+    // Invalid preshader tests leave the target's cleared alpha at zero.
+    if (data[offset + 3] !== scale) return;
+    const colour = rgb(offset);
     const delta = Math.max(...colour.map((v, c) => Math.abs(v - pixel[c])));
     if (Number.isFinite(delta) && delta > 1e-5 && delta > (changes.get(name)?.delta || 0)) {
       changes.set(name, {name, channel, value, colour, delta, from:plan.values[plan.tests[i].indices[0]]});

@@ -435,19 +435,24 @@ def evaluate(program, uniforms, samples, *, direction=(0., 0., -1.), uv=None):
     return output
 
 
-def _transform(expr, value):
+def _transform(expr, value, guards):
     if expr == 'x':
         return value
     if type(expr) is float:
         _require(math.isfinite(expr))
         return f'({expr:.9e})'
     op, *operands = expr
-    args = [_transform(child, value) for child in operands]
+    args = [_transform(child, value, guards) for child in operands]
     if op == 'sat' and len(args) == 1:
         return f'oraSat({args[0]})'
     _require(len(args) == 2 and op in ('+', '-', '*', '/', 'max'))
     if op == 'max':
         return f'max({args[0]}, {args[1]})'
+    if op == '/':
+        # The cooked preshader rejects a zero divisor. A temporary control
+        # test (e.g. iris radius = 0) must obey the same rule before a
+        # texture sample or saturation can hide the invalid calculation.
+        guards.append(f'    if ({args[1]} == 0.0) discard;')
     return f'({args[0]} {op} {args[1]})'
 
 
@@ -492,7 +497,10 @@ def glsl(program, transforms=None):
             index = uniforms[args]
             value = f'ORA({index//4}).{"xyzw"[index%4]}'
             if transforms and args in transforms:
-                value = _transform(transforms[args], value)
+                guards = []
+                value = _transform(transforms[args], value, guards)
+                if guards:
+                    lines.extend(['#ifdef ORACLE_PROBE', *guards, '#endif'])
             refs.append(value)
             continue
         if op == 'texture':
