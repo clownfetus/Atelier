@@ -51,8 +51,16 @@ def check(tool, base, usmap, root):
     base = owned
 
     art = root / "art.png"
-    Image.new("RGB", (2048, 2048), (255, 0, 255)).save(art)
-    for mode, count, flags in (("stream", 12, []), ("inline", 1, ["--no-mips"])):
+    # A full repaint would force the normal writer even on single textures.
+    # Use a small opaque edit that could otherwise qualify for block reuse.
+    original = root / "original.png"
+    run("extract_texture", base, original, "--usmap", usmap)
+    with Image.open(original) as image:
+        edit = image.convert("RGB")
+    edit.paste((255, 0, 255), (0, 0, 64, 64))
+    edit.save(art)
+    for mode, count, flags in (("stream", 12, []), ("inline", 1, ["--no-mips"]),
+                               ("automatic", 12, ["--preserve-dxt1"])):
         out = root / mode / base.name
         out.parent.mkdir()
         run("inject_texture", base, art, out, "--usmap", usmap, *flags)
@@ -72,6 +80,12 @@ def check(tool, base, usmap, root):
             assert indices == list(range(start, end)), indices
         if count == 12:
             assert resources == origin["DataResources"]
+        if mode == "automatic":
+            # A multi-texture package must use the sibling-aware writer even when
+            # the caller requests block reuse for a character diffuse.
+            for suffix in (".uexp", ".ubulk", ".uptnl"):
+                streamed = (root / "stream" / base.name).with_suffix(suffix)
+                assert out.with_suffix(suffix).read_bytes() == streamed.read_bytes(), suffix
         decoded = root / (mode + ".png")
         run("extract_texture", out, decoded, "--usmap", usmap)
         with Image.open(decoded) as image:

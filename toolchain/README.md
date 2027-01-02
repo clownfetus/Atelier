@@ -153,7 +153,12 @@ An ambiguous target or missing sibling payload stops the operation.
 For a Windows integration check, run `python tests/native_multi_texture.py
 Tools/UAssetTool.exe <stock-uasset> <usmap>` with a current extraction of
 `Characters/1040/1040500/Texture/10401/T_1040500_10401_Equip_05_D` and its sidecars.
-The test verifies streaming, inline storage, read-back and refusal of incomplete inputs.
+The test checks streaming, inline storage, automatic block reuse fallback,
+read-back and refusal of incomplete inputs.
+
+`0005` — preserve original DXT1 blocks for small edits to eligible single-export
+textures. Packages with several objects always use the shared resource writer
+from patch 0004. See [the native check](../docs/DEVELOPMENT.md#checking-dxt1-texture-exports).
 
 Patches are plain `git format-patch` files applied in order to the pinned commit. To change one,
 check the commit out, edit, commit, and re-export with `git format-patch -1 --zero-commit`.

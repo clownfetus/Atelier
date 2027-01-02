@@ -38,7 +38,7 @@ index 3a0cd27..63089de 100644
          {
 diff --git a/src/UAssetTool/Texture/Dxt1Preservation.cs b/src/UAssetTool/Texture/Dxt1Preservation.cs
 new file mode 100644
-index 0000000..beedbe6
+index 0000000..067a5b9
 --- /dev/null
 +++ b/src/UAssetTool/Texture/Dxt1Preservation.cs
 @@ -0,0 +1,189 @@
@@ -60,7 +60,7 @@ index 0000000..beedbe6
 +        UAsset asset, FTexturePlatformData pd, string path, List<Image<Rgba32>> mips)
 +    {
 +        int width = mips[0].Width;
-+        if (pd.PixelFormat != "PF_DXT1" || pd.PackedData != 1 || pd.bIsVirtual
++        if (asset.Exports.Count != 1 || pd.PixelFormat != "PF_DXT1" || pd.PackedData != 1 || pd.bIsVirtual
 +            || pd.FirstMipToSerialize != 0 || pd.SizeX != width || pd.SizeY != width
 +            || mips[0].Height != width || width is < 128 or > 4096 || (width & (width - 1)) != 0
 +            || pd.Mips.Count != mips.Count || asset.DataResources?.Count != mips.Count)
@@ -232,7 +232,7 @@ index 0000000..beedbe6
 +    }
 +}
 diff --git a/src/UAssetTool/Texture/TextureInjector.cs b/src/UAssetTool/Texture/TextureInjector.cs
-index ce4524c..08640fd 100644
+index d70e78d..59edee8 100644
 --- a/src/UAssetTool/Texture/TextureInjector.cs
 +++ b/src/UAssetTool/Texture/TextureInjector.cs
 @@ -55,7 +55,7 @@ public class TextureInjectionResult
@@ -253,7 +253,7 @@ index ce4524c..08640fd 100644
      {
          var result = new TextureInjectionResult();
          try
-@@ -93,7 +93,10 @@ public class TextureInjector
+@@ -92,7 +92,10 @@ public class TextureInjector
              // dimensions and reads the whole chain — a truncated chain causes access violations).
              bool srgb = IsSrgb(tex);
              var mipImages = generateMips ? GenerateFullMipChain(image, srgb) : new List<Image<Rgba32>> { image.Clone() };
