@@ -444,6 +444,8 @@
 
   // One toast a launch when a maintainer answered or a status moved.
   async function checkOnLaunch() {
+    const local = await request('/api/reports');
+    if (!local.ok || !local.reports.length) return;  // Nothing sent from this PC: nothing to ask.
     const result = await request('/api/reports/refresh', {});
     badge(result.unread || 0);
     if (!result.unread) return;
