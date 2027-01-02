@@ -22,6 +22,8 @@
   let lastLibraryQuery = '';
   let reveal = ''; // A temporary tray view. Never rewrite the two search inputs.
   let summaryState = null;
+  let filteredRows = [];
+  let closeFilters = () => {};
   let activeProject = '';
   let profilesOverlay = null;
   let profilesOpener = null;
@@ -44,7 +46,8 @@
   }
 
   function clear() {
-    const fromActions = document.activeElement?.closest('.tray-filter-summary');
+    const fromPanel = document.activeElement?.closest('#tray-controls');
+    closeFilters();
     clearTimeout(searchTimer);
     searchTimer = 0;
     query = '';
@@ -56,7 +59,7 @@
     if (input) input.value = '';
     syncHeroChips();
     renderFilter();
-    if (fromActions) (input?.getClientRects().length ? input : document.getElementById('tray-controls-toggle'))?.focus();
+    if (fromPanel) input?.focus();
   }
 
   function toggleHero(heroId) {
@@ -151,19 +154,23 @@
     }
     const status = document.getElementById('tray-controls-status');
     if (status) status.textContent = reveal ? 'Filters paused' : filtered ? 'Filters active' : '';
-    if (allItems.length < 2 && !filtered) {
-      bar.hidden = true;
-      return;
+    filteredRows = filtered ? visibleItems : [];
+    bar.hidden = !allItems.length;
+    if (bar.hidden) { closeFilters(); return; }
+    const badge = document.getElementById('tray-filter-count');
+    if (badge) {
+      const selectedHero = document.querySelector('#mod-tray-heroes [aria-pressed=true]');
+      const active = [type !== 'all' && TYPE_LABELS[type], hero && selectedHero?.textContent].filter(Boolean);
+      badge.hidden = active.length === 0;
+      badge.textContent = String(active.length);
+      if (active.length && status) status.textContent += ' · ' + active.join(', ');
+      document.getElementById('tray-filter-clear').disabled = !local;
     }
-    bar.hidden = false;
-    const searchRow = bar.querySelector('.tray-search-row');
-    if (searchRow) searchRow.hidden = allItems.length < 2 && !hasActiveFilter();
     const pills = bar.querySelector('.tray-type-pills');
     const types = new Set(allItems.map(itemType));
     if (pills) {
       if (types.size <= 1) {
-        pills.hidden = true;
-        pills.replaceChildren();
+        pills.textContent = TYPE_LABELS[types.values().next().value];
         delete pills.dataset.sig;
       } else {
         pills.hidden = false;
@@ -191,31 +198,28 @@
         }
       }
     }
-    const summary = bar.querySelector('.tray-filter-summary');
-    if (summary) {
-      summary.hidden = !filtered || !visibleItems.length;
-      summary.replaceChildren();
-      if (!summary.hidden) {
-        const action = (label, handler) => {
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'tray-filter-link';
-          btn.textContent = label;
-          btn.addEventListener('click', handler);
-          summary.append(btn);
-        };
-        action('Include shown', () => setShownSelection(visibleItems, true));
-        action('Exclude shown', () => setShownSelection(visibleItems, false));
-        if (local) action('Clear tray filters', clear);
-      }
-    }
     syncHeroChips();
   }
 
-  function setShownSelection(items, selected) {
-    for (const item of items) item.selected = selected;
-    window.renderSidebar?.();
-    window.saveSelection?.();
+  function selectionActions() {
+    if (searchTimer) {
+      clearTimeout(searchTimer);
+      searchTimer = 0;
+      renderFilter();
+    }
+    const items = filteredRows;
+    if (!items.length) return [];
+    const setShown = selected => {
+      // A delayed project change or new search must not select a stale set.
+      if (items !== filteredRows || searchTimer) return;
+      for (const item of items) item.selected = selected;
+      window.renderSidebar?.();
+      window.saveSelection?.();
+    };
+    return [
+      {label:'Include shown', icon:'check', action:() => setShown(true)},
+      {label:'Exclude shown', icon:'minus', action:() => setShown(false)},
+    ];
   }
 
   // ── Selection Profiles modal ────────────────────────────────────────────────
@@ -436,23 +440,54 @@
 
   function init() {
     const toggle = document.getElementById('tray-controls-toggle');
-    if (toggle) {
-      const panels = [document.getElementById('tray-controls'), document.getElementById('tray-filename')];
-      const shortWindow = matchMedia('(max-height: 500px)');
-      const setExpanded = (expanded, animate = false) => {
-        if (!expanded && panels.some(panel => panel.contains(document.activeElement))) toggle.focus();
-        toggle.setAttribute('aria-expanded', String(expanded));
-        toggle.title = expanded ? 'Collapse tray controls' : 'Expand tray controls';
-        for (const panel of panels) panel.hidden = !expanded;
-        if (expanded && animate && window.AtelierMotion?.unfold) {
-          const tools = document.querySelector('#tray-controls .mod-tray-tools');
-          if (tools) window.AtelierMotion.unfold(tools, 'top', 220);
-        }
+    const panel = document.getElementById('tray-controls');
+    if (toggle && panel) {
+      // Keep the edited rows visible beside the filters. Older desktop hosts
+      // can use the same disclosure inside the tray without the top layer.
+      if (panel.showPopover) panel.popover = 'manual';
+      function place() {
+        if (panel.hidden || !panel.showPopover) return;
+        const tray = document.getElementById('sidebar').getBoundingClientRect();
+        const anchor = toggle.getBoundingClientRect();
+        const beside = tray.left >= panel.offsetWidth + 16;
+        const left = beside ? tray.left - panel.offsetWidth - 8 : tray.right - panel.offsetWidth;
+        const top = beside ? anchor.top : anchor.bottom + 4;
+        panel.style.left = Math.max(6, left) + 'px';
+        panel.style.top = Math.max(6, Math.min(top, innerHeight - panel.offsetHeight - 6)) + 'px';
+      }
+      closeFilters = (restore = false) => {
+        if (panel.hidden) return;
+        panel.hidePopover?.();
+        panel.hidden = true;
+        toggle.setAttribute('aria-expanded', 'false');
+        if (restore) toggle.focus();
       };
-      const useDefault = () => setExpanded(!shortWindow.matches, false);
-      toggle.addEventListener('click', () => setExpanded(toggle.getAttribute('aria-expanded') !== 'true', true));
-      shortWindow.addEventListener('change', useDefault);
-      useDefault();
+      toggle.addEventListener('click', () => {
+        if (!panel.hidden) return closeFilters(true);
+        panel.hidden = false;
+        toggle.setAttribute('aria-expanded', 'true');
+        panel.showPopover?.();
+        place();
+        panel.scrollTop = 0;
+        const current = panel.querySelector('.tray-type-pill[aria-pressed=true], button.tray-hero-chip, #tray-filter-done');
+        current.focus({preventScroll:true});
+      });
+      document.getElementById('tray-filter-close').addEventListener('click', () => closeFilters(true));
+      document.getElementById('tray-filter-done').addEventListener('click', () => closeFilters(true));
+      document.getElementById('tray-filter-clear').addEventListener('click', clear);
+      document.addEventListener('keydown', event => {
+        if (panel.hidden || event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        closeFilters(true);
+      }, true);
+      const dismissOutside = event => {
+        if (!panel.hidden && !panel.contains(event.target) && !toggle.contains(event.target)) closeFilters();
+      };
+      document.addEventListener('pointerdown', dismissOutside, true);
+      document.addEventListener('focusin', dismissOutside);
+      window.addEventListener('resize', place);
+      new ResizeObserver(place).observe(panel);
     }
     document.getElementById('tray-show-all')?.addEventListener('click', () => {
       if (!summaryState) return;
@@ -478,6 +513,8 @@
     if (next !== activeProject) {
       clearTimeout(searchTimer);
       searchTimer = 0;
+      closeFilters();
+      filteredRows = [];
       activeProject = next;
       reveal = '';
       knownProfileCount = 0;
@@ -497,6 +534,7 @@
     filter,
     updateControls,
     updateSelection,
+    selectionActions,
     showingIncluded: () => reveal === 'included',
     toggleHero,
     clear,

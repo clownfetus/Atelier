@@ -180,7 +180,7 @@ def run_motion_placements_checks(context, url, report, checks):
             tab.evaluate('__mode', mode)
             tab.evaluate("""() => {
               __effects=[];
-              AtelierLibraryTools.previewImage({label:'Motion preview',path:'Fixture/Preview',src:'/motion-image.png',caption:'Loaded image'},document.getElementById('add-asset-open'));
+              AtelierLibraryTools.previewImage({label:'Motion preview',path:'Fixture/Preview',src:'/motion-image.png',caption:'Loaded image'},document.getElementById('tray-menu-btn'));
             }""")
             tab.wait_for_function("document.querySelector('#library-preview img').complete && !document.querySelector('#library-preview img').hidden")
             effects = tab.evaluate('''__effects.filter(effect=>effect.el.matches('#library-preview img'))

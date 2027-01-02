@@ -66,19 +66,21 @@ def run_filter_checks(context, url, report, checks):
         tab.locator('#search-scope').click()
         search.fill('Body')
         expect(rows).to_have_count(2)
+        controls.click()
         tab.locator('.tray-type-pill[data-type=material]').click()
         expect(rows).to_have_count(1)
         expect(hidden).to_have_text('3 included · 2 hidden by both filters')
         tab.locator('.tray-type-pill[data-type=all]').click()
         search.fill('')
         expect(rows).to_have_count(3)
+        controls.click()
         tab.get_by_role('button', name='Hero A', exact=True).click()
         expect(rows).to_have_count(1)
         expect(hidden).to_have_text('3 included · 2 hidden by tray filters')
         tab.locator('#tray-search').fill('Trim')
         expect(rows).to_have_count(0)
         expect(hidden).to_have_text('3 included · 0 visible with tray filters')
-        controls.click()
+        expect(controls).to_have_attribute('aria-expanded', 'false')
         assert hidden.evaluate("""el => {
           const row = el.closest('#tray-visibility');
           return row.nextElementSibling?.id === 'sidebar-footer' && !row.closest('.mod-tray-body');
@@ -107,11 +109,12 @@ def run_filter_checks(context, url, report, checks):
         expect(toggle).to_be_in_viewport(ratio=1)
         expect(hidden).to_be_in_viewport(ratio=1)
         expect(tab.locator('#install-btn')).to_be_in_viewport(ratio=1)
-        checks.append('Library, type, hero and tray filters report every hidden inclusion; keyboard Show all preserves selection and filters when collapsed')
+        checks.append('Library, type, hero and tray filters report every hidden inclusion; keyboard Show all preserves selection and the tray filters')
 
 
 def run_composition_checks(context, url, report, checks):
     with tray_fixture(context, url) as (tab, _, _):
+        tab.locator('#tray-controls-toggle').click()
         result = tab.evaluate("""async () => {
           const host=document.getElementById('tray-composition');
           const segment=()=>host.querySelector('.mod-comp-seg[data-piece="material"]');
@@ -199,16 +202,17 @@ def run_arrival_checks(context, url, report, checks):
         items.reverse()
         tab.evaluate('loadSidebar()')
         assert tab.evaluate('impacts') == []
+        tab.locator('#tray-controls-toggle').click()
         items.extend([{**items[-1], 'token': t, 'game_rel': f'Characters/1029/1029001/{t}/MI_Body'} for t in ('d', 'e')])
         tab.evaluate('loadSidebar()')
         assert tab.evaluate('impacts') == ['is-ripple'], 'One bulk arrival must give one signal'
         tab.locator('#tray-controls-toggle').click()
-        items.append({**items[-1], 'token': 'f', 'game_rel': 'Characters/1029/1029001/f/MI_Body'})
+        items.extend([{**items[-1], 'token': t, 'game_rel': f'Characters/1029/1029001/{t}/MI_Body'} for t in ('f', 'g')])
         tab.evaluate('loadSidebar()')
         expected = ['is-ripple', 'is-tray-impact']
-        assert tab.evaluate('impacts') == expected, 'A collapsed tray must fall back to the Review edge'
+        assert tab.evaluate('impacts') == expected, 'A batch with filters closed must fall back to the Review edge'
         tab.evaluate("_applyActiveProject('Smoke B'); sidebarData = {}; renderSidebar(); loadSidebar()")
-        expect(tab.locator('#sidebar-list .sb-item')).to_have_count(6)
+        expect(tab.locator('#sidebar-list .sb-item')).to_have_count(7)
         assert not tab.evaluate("!!document.querySelector('.is-tray-impact, .mod-comp-seg.is-ripple')")
         assert tab.evaluate('impacts') == expected
         for mode in ('calm', 'off'):
@@ -287,7 +291,8 @@ def run_single_toggle_checks(context, url, report, checks):
           observed.disconnect();
           return output;
         }""")
-        assert result == dict(detached=0, stable=True, checked='false', dock=False, signals=1, moved=1, replay=False), result
+        # An invisible composition strip should not animate behind the list.
+        assert result == dict(detached=0, stable=True, checked='false', dock=False, signals=1, moved=0, replay=False), result
         tab.wait_for_function('_selectionSaves.size === 0')
         assert len(writes) == 1 and writes[0]['deselected'] == [items[2]['game_rel']], writes
         assert sorted(writes[0]['selected']) == sorted(item['game_rel'] for item in items if item['token'] != 'c')

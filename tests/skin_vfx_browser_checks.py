@@ -8,6 +8,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
+from viewer_navigation import open_model_tool
+
 
 ROOT = Path(__file__).resolve().parents[1]
 SKIN = '1031313'
@@ -82,10 +84,12 @@ def run_skin_vfx_checks(context, url, report, checks):
         tab.evaluate("AtelierViewport.openMesh('Meshes/SK_Standalone','Standalone preview')")
         tab.wait_for_function("document.getElementById('viewport-canvas').getAttribute('aria-busy') === 'false'")
         toggle = tab.locator('#viewport-skin-vfx-toggle')
+        open_model_tool(tab, 'material')
         assert toggle.is_hidden(), 'The integration only applies to character costumes.'
         tab.evaluate('AtelierViewport.close()')
 
         tab.evaluate("skin => AtelierViewport.open(skin,'Skin VFX verification fixture')", SKIN)
+        open_model_tool(tab, 'material')
         toggle.wait_for()
         with tab.expect_response('**/api/skin_vfx/setup') as discovery:
             toggle.click()
@@ -179,6 +183,7 @@ def run_skin_vfx_checks(context, url, report, checks):
 
         tab.locator('#viewport-model-menu > summary').click()
         tab.locator('#viewport-model-choice').select_option(label='Mesh 2 · Fixture form 1')
+        open_model_tool(tab, 'material')
         guide.wait_for()
         panel.get_by_role('button', name='Duplicate effect').click()
         assert panel.get_by_label('Effect name').input_value() == 'Left shoulder copy'

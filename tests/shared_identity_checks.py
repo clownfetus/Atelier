@@ -131,7 +131,8 @@ def run_shared_identity_checks(context, url, report, checks):
         tab.wait_for_function('nav.path.endsWith("/1029304")&&_gridStatus==="ready"')
         checks.append('Saved pins acquire readable character/skin labels and hero artwork across reload and keep their exact destination')
 
-        tab.locator('#add-asset-open').click()
+        tab.locator('#tray-menu-btn').click()
+        tab.locator('#ctx-menu').get_by_text('Add custom asset…', exact=True).click()
         tab.locator('#add-asset-source').fill(UI+'/T_Template')
         tab.locator('#add-asset-source').locator('..').get_by_role('button', name='Browse…', exact=True).click()
         row = tab.locator('.add-asset-browser-items button').first

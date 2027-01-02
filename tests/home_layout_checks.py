@@ -65,7 +65,7 @@ def _check(context, url, report, checks):
                     art:rect('.roster-art').height, artTop:rect('.roster-art').top,
                     tray:rect('#sidebar').width,
                     categories:Math.round(rect('#grid-area').top),
-                    caption:document.querySelector('#tray-composition').innerText.replace(/\s+/g,' ').trim(),
+                    caption:document.querySelector('#sel-count').innerText.replace(/\s+/g,' ').trim(),
                   };
                 }""")
                 tab.screenshot(path=str(report / f'library-shell-{theme}-{width}.png'), animations='disabled')
@@ -73,7 +73,7 @@ def _check(context, url, report, checks):
                 assert shell['queryWidth'] >= (250 if width == 1400 else 160), shell
                 assert shell['groups'] > 100 and shell['art'] >= 99 and shell['tray'] >= 240, shell
                 assert shell['artTop'] <= 350 and shell['categories'] <= (665 if width == 1400 else 620), shell
-                assert shell['caption'] == '1 texture included', shell
+                assert shell['caption'] == '1 of 1 included', shell
         checks.append('Library Home gives both themes a single header and hero toolbar, separated filters and an explicit tray count at 1400 and 1024')
         # Later sessions keep their card size; the biggest setting needs the most room.
         tab.locator('#library-size').select_option('236')
@@ -129,13 +129,13 @@ def _check(context, url, report, checks):
                 tab.evaluate("width=>{document.getElementById('sidebar').style.width=width+'px';document.getElementById('explorer').scrollTop=0}", width)
                 result = tab.evaluate("""() => {
                     const tray=document.getElementById('sidebar'), header=document.getElementById('sidebar-header'),
-                      tools=document.querySelector('.mod-tray-tools'),ribbon=document.getElementById('continue-ribbon');
-                    const buttons=[...document.querySelectorAll('.mod-tray-actions .btn')];
+                      tools=document.querySelector('.tray-search-row'),ribbon=document.getElementById('continue-ribbon');
+                    const buttons=[...tools.querySelectorAll('input, button')];
                     const fits=element=>{const r=element.getBoundingClientRect(),p=element.parentElement.getBoundingClientRect();
                       return r.left>=p.left && r.right<=p.right+1 && element.scrollWidth<=element.clientWidth+1;};
                     const r=ribbon.getBoundingClientRect(),before=ribbon.previousElementSibling.previousElementSibling.getBoundingClientRect();
-                    return {toolbarGap:tools.getBoundingClientRect().top+parseFloat(getComputedStyle(tools).paddingTop)-header.getBoundingClientRect().bottom>=12,
-                      buttons:buttons.every(fits),height:Math.abs(buttons[0].offsetHeight-buttons[1].offsetHeight)<1,
+                    return {toolbarGap:tools.getBoundingClientRect().top>=header.getBoundingClientRect().bottom,
+                      buttons:buttons.length===2 && buttons.every(fits),height:buttons.every(b=>b.offsetHeight>=30),
                       ribbonGap:r.top-before.bottom>=12,children:[...ribbon.children].filter(el=>el.getClientRects().length).every(fits),
                       artOwner:[...ribbon.children].filter(el=>el.getClientRects().length && el.matches('img,.continue-fallback')).length===1,
                       oneArt:[...ribbon.querySelectorAll(':scope > img, :scope > .continue-fallback')]

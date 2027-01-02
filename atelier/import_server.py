@@ -272,6 +272,19 @@ def _request(action, values, source=None, timeout=180):
                 raise
 
 
+def shader_resources(game_rel):
+    """Read cooked shader metadata without enabling shader maps on the preview worker."""
+    asset = _asset(game_rel)
+    identity, _, settings = _source()
+    probe = dict(settings, shader_probe=True)
+    worker = _Worker(identity, probe, '60000000')
+    try:
+        worker.initialize(probe)
+        return worker.request('shader_resources', {'asset': asset})
+    finally:
+        worker.close()
+
+
 def mesh(game_rel):
     asset = _asset(game_rel)
     source = _source()

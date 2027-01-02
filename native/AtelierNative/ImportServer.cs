@@ -104,10 +104,16 @@ sealed class ImportService : IDisposable
             var reader = GameProvider.Open(paks, request.GetProperty("aes").GetString()!,
                 request.GetProperty("usmap").GetString()!);
             provider = reader;
+            reader.ReadShaderMaps = request.TryGetProperty("shader_probe", out var probe) && probe.GetBoolean();
             return new { protocol = 1, pid = Environment.ProcessId, initializations = 1, files = reader.Files.Count };
         }
         if (provider == null) throw new InvalidOperationException("Initialize the import server first");
         requests++;
+        if (provider.ReadShaderMaps)
+        {
+            if (action != "shader_resources") throw new InvalidDataException("Expected a shader probe");
+            return ShaderResources.Read(provider, Asset(request.GetProperty("asset").GetString()!));
+        }
         return action switch
         {
             "mesh" => Mesh(request.GetProperty("asset").GetString()!),

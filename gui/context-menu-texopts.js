@@ -7,21 +7,38 @@ let _ctxOrigin = null;
 const _ctxMenu      = document.getElementById("ctx-menu");
 const _ctxFileInput = document.getElementById("ctx-file-input");
 
-function _ctxShow(e, items) {
-  e.preventDefault();
-  e.stopPropagation();
-  if (!items.length) return;
-  _ctxMenu.classList.toggle('over-viewport', !!e.currentTarget?.closest?.('#viewport-overlay.overlay'));
-  // Keep the previous pose until menu() retargets it below.
-  if (_ctxMenu.dataset.folding) { delete _ctxMenu.dataset.folding; _ctxMenu.inert = false; }
-  _ctxOpener = document.activeElement;
-  _ctxOrigin = e.currentTarget?.closest?.('.card') || null;
-  _ctxMenu.innerHTML = "";
+// Keep the actions flat for other callers. Only Library and Mod tray actions
+// have sections. The app, project and model menus retain their own order.
+function _ctxAssetActions(items, origin) {
+  if (!items.some(item => item.section)) return items;
+  const primary = [], info = [], paths = [], more = [];
+  for (const item of items) {
+    if (item.section === 'paths') paths.push(item);
+    else if (item.section === 'info') info.push(item);
+    else if (item.section === 'retry' && origin?.querySelector('.thumbnail-fallback-label')) primary.push(item);
+    else if (item.section === 'more' || item.section === 'retry') more.push(item);
+    else primary.push(item);
+  }
+  if (paths.length > 1) info.push({label:'Copy path', icon:'copy', children:paths});
+  else info.push(...paths);
+  if (info.length) {
+    if (primary.length) primary.push('sep');
+    primary.push(...info);
+  }
+  if (more.length) {
+    if (primary.length) primary.push('sep');
+    primary.push({label:'More actions', icon:'menu', children:more});
+  }
+  return primary;
+}
+
+function _ctxRender(items, navigate) {
+  _ctxMenu.replaceChildren();
   for (const item of items) {
     if (item === "sep") {
-      const d = document.createElement("div");
-      d.className = "ctx-sep";
-      _ctxMenu.appendChild(d);
+      const divider = document.createElement("div");
+      divider.className = "ctx-sep";
+      _ctxMenu.appendChild(divider);
       continue;
     }
     if (item.heading) {
@@ -35,24 +52,65 @@ function _ctxShow(e, items) {
     const el = document.createElement("button");
     el.className = "ctx-item" + (item.danger ? " danger" : "");
     if (item.title) el.title = item.title;
-    el.innerHTML = `<i data-lucide="${_esc(item.icon)}" size="13"></i><span>${_esc(item.label)}</span>`
+    el.innerHTML = `<i data-lucide="${_esc(item.icon)}" size="14"></i><span>${_esc(item.label)}</span>`
       + (item.shortcut ? `<span class="ctx-shortcut">${_esc(item.shortcut)}</span>` : "");
-    el.addEventListener("click", ev => { ev.stopPropagation(); _ctxHide(); item.action(); });
+    if (item.children) {
+      el.dataset.branch = item.label;
+      el.setAttribute('aria-keyshortcuts', 'ArrowRight');
+      el.insertAdjacentHTML('beforeend', '<i data-lucide="chevron-right" size="14" aria-hidden="true"></i>');
+    }
+    if (item.back) {
+      el.dataset.back = '';
+      el.setAttribute('aria-label', 'Back to actions from ' + item.label);
+      el.setAttribute('aria-keyshortcuts', 'ArrowLeft');
+    }
+    el.addEventListener("click", ev => {
+      ev.stopPropagation();
+      if (item.children || item.back) { navigate(item); return; }
+      _ctxHide();
+      item.action();
+    });
     _ctxMenu.appendChild(el);
   }
   lucide.createIcons({ nodes: [_ctxMenu] });
+}
+
+function _ctxShow(e, items) {
+  e.preventDefault();
+  e.stopPropagation();
+  if (!items.length) return;
+  _ctxMenu.classList.toggle('over-viewport', !!e.currentTarget?.closest?.('#viewport-overlay.overlay'));
+  // Keep the previous pose until menu() retargets it below.
+  if (_ctxMenu.dataset.folding) { delete _ctxMenu.dataset.folding; _ctxMenu.inert = false; }
+  _ctxOpener = document.activeElement;
+  _ctxOrigin = e.currentTarget?.closest?.('.card') || null;
+  const actions = _ctxAssetActions(items, _ctxOrigin);
   const anchor = !e.clientX && !e.clientY ? e.currentTarget?.getBoundingClientRect() : null;
   const x = anchor ? anchor.left : e.clientX;
   const y = anchor ? anchor.bottom : e.clientY;
-  _ctxMenu.classList.add("active");
-  const r = _ctxMenu.getBoundingClientRect();
   const inset = 4;
-  const place = (origin, size, limit) => {
-    const end = limit - size - inset;
-    return Math.max(inset, Math.min(origin <= end ? origin : origin - size, end));
-  };
-  _ctxMenu.style.left = place(x, r.width, window.innerWidth) + "px";
-  _ctxMenu.style.top = place(y, r.height, window.innerHeight) + "px";
+  const clamp = (position, size, limit) => Math.max(inset, Math.min(position, limit - size - inset));
+  const place = (position, size, limit) =>
+    clamp(position + size + inset > limit ? position - size : position, size, limit);
+  // Switch lists in place, including when there is no room beside the menu.
+  // Keep the original opener, and restore the exact parent on Back.
+  function navigate(item) {
+    const rows = item.back ? actions : [{icon:'arrow-left', label:item.label, back:true}, 'sep', ...item.children];
+    _ctxRender(rows, navigate);
+    _ctxMenu.style.left = clamp(left, _ctxMenu.offsetWidth, innerWidth) + 'px';
+    _ctxMenu.style.top = clamp(top, _ctxMenu.offsetHeight, innerHeight) + 'px';
+    _ctxMenu.scrollTop = 0;
+    const focus = item.back
+      ? [..._ctxMenu.querySelectorAll('[data-branch]')].find(button => button.dataset.branch === item.label)
+      : _ctxMenu.querySelector('button:not([data-back])');
+    focus?.focus();
+  }
+  _ctxRender(actions, navigate);
+  _ctxMenu.classList.add("active");
+  const left = place(x, _ctxMenu.offsetWidth, innerWidth);
+  const top = place(y, _ctxMenu.offsetHeight, innerHeight);
+  _ctxMenu.style.left = left + 'px';
+  _ctxMenu.style.top = top + 'px';
   _ctxMenu.scrollTop = 0;
   window.AtelierContinuity?.menu(_ctxMenu, x, y);
   _ctxMenu.querySelector("button")?.focus();
@@ -72,11 +130,18 @@ function _ctxHide() {
 _ctxMenu.addEventListener("keydown", e => {
   const buttons = [..._ctxMenu.querySelectorAll("button")];
   const index = buttons.indexOf(document.activeElement);
-  if (e.key === "Escape" || e.key === "Tab") {
-    _ctxHide();
-    if (e.key === "Escape") e.preventDefault();
-  } else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) {
+  const back = _ctxMenu.querySelector('[data-back]');
+  if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End','Escape'].includes(e.key)) {
     e.preventDefault();
+    e.stopPropagation();
+  }
+  if (back && (e.key === 'ArrowLeft' || e.key === 'Escape')) {
+    back.click();
+  } else if (e.key === 'ArrowRight' && buttons[index]?.hasAttribute('data-branch')) {
+    buttons[index].click();
+  } else if (e.key === "Escape" || e.key === "Tab") {
+    _ctxHide();
+  } else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) {
     const next = e.key === "Home" ? 0 : e.key === "End" ? buttons.length - 1
       : (index + (e.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
     buttons[next]?.focus();
@@ -231,8 +296,9 @@ window.AtelierAssetEditors = Object.freeze({
     const index = _matTextureSlots(matEditor).indexOf(slot);
     const row = document.getElementById('mattex'+index);
     if (!row) return;
-    const group = row.closest('details'); if (group) group.open = true;
-    row.scrollIntoView({block:'center'}); row.querySelector('button')?.focus();
+    window.AtelierMaterialNavigation.reveal(row);
+    row.scrollIntoView({block:'center'});
+    row.querySelector('button:enabled')?.focus({preventScroll:true});
   },
   texture(gameRel) {
     return editAsset({game_rel:gameRel, name:gameRel.split('/').pop(), file_type:'texture', skin_id:skinIdFromPath(gameRel)});
@@ -401,10 +467,10 @@ function _ctxItemsCard(card) {
     return items;
   }
   if (card.asset_path) {
-    items.push({icon: 'copy', label: 'Copy asset path', action: () => copyLibraryPath(card.asset_path)});
+    items.push({icon: 'copy', section:'paths', label: 'Copy asset path', action: () => copyLibraryPath(card.asset_path)});
     const objectPath = libraryObjectPath(card.asset_path);
     if (objectPath) items.push({
-      icon: 'copy', label: 'Copy object path', action: () => copyLibraryPath(objectPath, 'Object path'),
+      icon: 'copy', section:'paths', label: 'Copy object path', action: () => copyLibraryPath(objectPath, 'Object path'),
     });
   }
   if (card.nameplateRole === 'static_fallback' && card.hasAnimatedAtlas)
@@ -414,13 +480,13 @@ function _ctxItemsCard(card) {
   if (card.readOnly) return items;
   if (card.file_type === 'texture' && card.game_rel) {
     items.push(textureEditorMenuItem(card));
-    items.push(explorerMenuItem(card));
-    items.push({icon:'refresh-cw', label:'Retry preview', action:() => buildGrid(allItems.map(_makeCard), true)});
+    items.push({...explorerMenuItem(card), section:'info'});
+    items.push({icon:'refresh-cw', section:'retry', label:'Retry preview', action:() => buildGrid(allItems.map(_makeCard), true)});
   }
   if (card.game_rel && ['texture', 'material', 'mesh', 'vfx'].includes(card.file_type)) {
-    items.push({icon: 'compass', label: 'Where is this used…', action: () => window.AtelierAssetRefs?.openUsage(card.game_rel, document.activeElement)});
+    items.push({icon: 'compass', section:'info', label: 'Where is this used…', action: () => window.AtelierAssetRefs?.openUsage(card.game_rel, document.activeElement)});
   }
-  if (isColourId(card)) items.push({ icon: "link-2", label: "Open linked material", action: () => handleAssetClick(card) });
+  if (isColourId(card)) items.push({ icon: "layers", label: "Open linked material", action: () => handleAssetClick(card) });
   if (!card.imported) {
     if (card.file_type !== 'mesh' && !isColourId(card)) items.push({ icon: "download", label: "Edit this asset", action: () => handleAssetClick({ imported: card.imported, token: card.token, file_type: card.file_type, name: card.label, rel_path: card.rel_path, game_rel: card.game_rel }) });
     if (card.file_type === "mesh" && card.game_rel)
@@ -433,22 +499,20 @@ function _ctxItemsCard(card) {
     items.push({icon:'box',label:'Replace model…',action:()=>window.AtelierMeshEdit?.open({game_rel:card.game_rel,name:card.label})});
   if (card.file_type === "mesh" && card.game_rel)
     items.push({ icon: "download", label: "Open in Blender", action: () => openBlend(card.game_rel) });
-  if (card.game_rel && card.file_type !== 'texture') items.push(explorerMenuItem(card));
-  if (card.game_rel) items.push(findLibraryItem(card));
+  if (card.game_rel && card.file_type !== 'texture') items.push({...explorerMenuItem(card), section:'info'});
+  if (card.game_rel) items.push({...findLibraryItem(card), section:'more'});
   if (card.imported && card.file_type === "texture" && card.game_rel) {
-    if (items.length) items.push("sep");
     items.push({icon:'image-plus', label:'Replace with Image', action:() => {
       _ctxFileTarget = {gameRel:card.game_rel, project:_activeProjectName, nameplateRole:card.nameplateRole, origin:_ctxOrigin || _ctxOpener?.closest('.card')};
       _ctxFileInput.click();
     }});
     if (window.AtelierSMapsUI?.eligible(card)) items.push({
-      icon: 'palette', label: 'Process matching project S map…', action: () => processSMaps(card.game_rel),
+      icon: 'palette', section:'more', label: 'Process matching project S map…', action: () => processSMaps(card.game_rel),
     });
   }
   if (card.imported && card.token) {
-    if (items.length && items[items.length - 1] !== "sep") items.push("sep");
-    items.push({ icon:'rotate-ccw', label:'Revert to original', action:()=>revertImported(card) });
-    items.push({ icon: "trash-2", label: "Delete edits", danger: true, action: () => clearImported(card.token) });
+    items.push({ icon:'rotate-ccw', section:'more', label:'Revert to original', action:()=>revertImported(card) });
+    items.push({ icon: "trash-2", section:'more', label: "Delete edits", danger: true, action: () => clearImported(card.token) });
   }
   return items;
 }
@@ -461,25 +525,23 @@ function _ctxItemsSidebar(item) {
   }
   if (item.file_type === "mesh" && item.game_rel)
     items.push({ icon: "box", label: "Open in Blender", action: () => openBlend(item.game_rel) });
-  if (item.game_rel) items.push(explorerMenuItem({...item, imported:true}));
-  if (item.game_rel) items.push(findLibraryItem(item));
+  if (item.game_rel) items.push({...explorerMenuItem({...item, imported:true}), section:'info'});
+  if (item.game_rel) items.push({...findLibraryItem(item), section:'info'});
   if (item.file_type === "texture" && item.game_rel) {
-    if (items.length) items.push("sep");
     items.push(textureEditorMenuItem({...item, imported:true}));
     items.push({ icon: "image-plus", label: "Replace with Image", action: () => { _ctxFileTarget = {gameRel: item.game_rel, project: _activeProjectName, nameplateRole: item.nameplate_role}; _ctxFileInput.click(); } });
     if (window.AtelierSMapsUI?.eligible(item)) items.push({
-      icon: 'palette', label: 'Process matching project S map…', action: () => processSMaps(item.game_rel),
+      icon: 'palette', section:'more', label: 'Process matching project S map…', action: () => processSMaps(item.game_rel),
     });
-    items.push({ icon: "sliders-horizontal", label: "Export options…", action: () => openTexOpts(item) });
+    items.push({ icon: "sliders-horizontal", section:'more', label: "Export options…", action: () => openTexOpts(item) });
   }
-  if (items.length) items.push("sep");
-  items.push({ icon:'rotate-ccw', label:'Revert to original', action:()=>revertImported(item) });
-  items.push({ icon: _sbMarked.has(item.token) ? "square-check" : "square",
+  items.push({ icon:'rotate-ccw', section:'more', label:'Revert to original', action:()=>revertImported(item) });
+  items.push({ section:'more', icon: _sbMarked.has(item.token) ? "square-check" : "square",
                label: _sbMarked.has(item.token) ? "Unmark" : "Mark for bulk delete",
                action: () => _sbMarkClick(item, {}) });
   if (_sbMarked.size)
-    items.push({ icon: "trash-2", label: `Delete ${_sbMarked.size} marked`, danger: true, action: () => sbDeleteMarked() });
-  items.push({ icon: "trash-2", label: "Delete edits", danger: true, action: () => clearImported(item.token) });
+    items.push({ icon: "trash-2", section:'more', label: `Delete ${_sbMarked.size} marked`, danger: true, action: () => sbDeleteMarked() });
+  items.push({ icon: "trash-2", section:'more', label: "Delete edits", danger: true, action: () => clearImported(item.token) });
   return items;
 }
 

@@ -586,6 +586,17 @@ def register(app, R):
             response.status = 404
             return ""
         if request.query.get('rgba') == '1':
+            version = request.query.get('oracle_version')
+            if version is not None:
+                import hashlib
+                # Content-addressed assignments can change while the shader is being read.
+                with open(path, 'rb') as source:
+                    digest = hashlib.file_digest(source, 'sha256').hexdigest()[:20] + '.png'
+                    if version != os.path.basename(path) or version != digest:
+                        response.status = 409
+                        return b''
+                    source.seek(0)
+                    return R._texture_rgba(source)
             return R._texture_rgba(path)
         if request.query.get('max_dim') in ('256', '1024'):
             path = R._scaled_texture_png(path, int(request.query['max_dim']))

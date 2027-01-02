@@ -2,6 +2,7 @@
 """Real HTTP/browser checks of reviewed bulk saves and managed-job cancellation."""
 import json
 from pathlib import Path
+from viewer_navigation import open_edit_menu
 import threading
 from tempfile import TemporaryDirectory
 import time
@@ -87,8 +88,8 @@ def run_job_bulk_checks(page, context, url, report, checks):
         assert tab.locator('#bulk-edit-open').is_hidden()
         with patch.object(R,'read_curve',return_value={'ok':True,'channels':{'R':[{'time':0,'value':1}]},'stops':[]}):
             tab.evaluate('(item)=>openCurveEditor(item)',items[0])
-            tab.wait_for_selector('#bulk-edit-open:not([hidden])')
-        tab.locator('#bulk-edit-open').click()
+            tab.wait_for_selector('#bulk-edit-open:not([hidden])', state='attached')
+        open_edit_menu(tab).locator('#bulk-edit-open').click()
         tab.locator('#bulk-factor').fill('2')
         before = [path.read_bytes() for path in files]
         tab.locator('#bulk-preview').click()
@@ -187,8 +188,8 @@ def run_job_bulk_checks(page, context, url, report, checks):
         checks.append('Activity returns keyboard focus to the exact edited asset; a multi-asset result does not guess')
         with patch.object(R,'read_curve',return_value={'ok':True,'channels':{'R':[{'time':0,'value':1}]},'stops':[]}):
             tab.evaluate('(item)=>openCurveEditor(item)',items[0])
-            tab.wait_for_selector('#bulk-edit-open:not([hidden])')
-        tab.locator('#bulk-edit-open').click()
+            tab.wait_for_selector('#bulk-edit-open:not([hidden])', state='attached')
+        open_edit_menu(tab).locator('#bulk-edit-open').click()
         tab.set_viewport_size({'width':1024,'height':768})
         tab.keyboard.press('Tab');tab.keyboard.press('Shift+Tab');tab.keyboard.press('Escape')
         assert not tab.locator('#bulk-overlay').evaluate("n=>n.classList.contains('active')")

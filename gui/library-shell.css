@@ -78,7 +78,6 @@ body[data-page=library] #sidebar-header button:not(:hover, :active, [aria-expand
   border-color: transparent;
   box-shadow: none;
 }
-body[data-page=library] #sidebar-header #tray-controls-toggle:not(:hover, :active) { border-color: transparent; }
 
 /* Keep long folder paths on their own line. Home only needs three controls. */
 body[data-page=library] .library-header { padding-block: 12px 4px; }
@@ -238,7 +237,6 @@ body[data-page=library] #tray-composition .mod-comp-bar {
   opacity: 1;
 }
 body[data-page=library] #tray-composition .mod-comp-bar:has(:only-child) { opacity: 1; }
-body[data-page=library] #sidebar .mod-tray-actions .btn:not(:hover) { text-decoration: none; }
 body[data-page=library] #sidebar-footer {
   position: relative;
   z-index: 1;

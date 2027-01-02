@@ -65,14 +65,20 @@
       const parts = document.getElementById('assembly-search');
       if (parts?.getClientRects().length) return parts;
       const materials = document.getElementById('viewport-material-search');
-      return materials?.getClientRects().length || materials?.closest('#viewport-guided-advanced:not([hidden])')
-        ? materials : null;
+      if (materials?.getClientRects().length || materials?.closest('#viewport-guided-advanced:not([hidden])')) return materials;
+      return parts?.closest('#viewport-box.is-assembly') ? parts : null;
     }
     return document.body.dataset.page === 'workspace' ? null : document.getElementById('search-input');
   }
 
   function focusSearch(field) {
     if (!field || field.disabled) return;
+    if (!field.getClientRects().length && field.closest('#viewport-box')) {
+      const pane = field.id === 'assembly-search' ? 'parts' : 'material';
+      const tab = document.querySelector('#viewport-tools [data-studio-open="' + pane + '"]');
+      if (tab?.getAttribute('aria-expanded') === 'false') tab.click();
+      if (pane === 'parts') document.getElementById('assembly-geometry-tab')?.click();
+    }
     const advanced = field.closest('details#viewport-guided-advanced');
     if (advanced) advanced.open = true;
     field.focus();
@@ -91,11 +97,11 @@
         disabled: () => !search || search.disabled, action: () => focusSearch(search) },
       { group: 'Navigation', icon: 'refresh-cw', label: 'Refresh library view', keywords: 'reload grid', action: () => window.renderGrid?.() },
       { group: 'Mod tray', icon: 'download', label: 'Review & build mod…', keywords: 'export install pak', disabled: () => document.getElementById('install-btn')?.disabled, action: () => document.getElementById('install-btn')?.click() },
-      { group: 'Mod tray', icon: 'plus', label: 'Add custom asset…', keywords: 'new texture mesh material', action: () => document.getElementById('add-asset-open')?.click() },
+      { group: 'Mod tray', icon: 'plus', label: 'Add custom asset…', keywords: 'new texture mesh material', disabled: () => !project, action: () => window.openCustomAsset() },
       { group: 'Mod tray', icon: 'layers', label: 'Selection profiles…', keywords: 'presets variants checkboxes', disabled: () => !project, action: () => window.AtelierTrayFilters?.openProfiles() },
       { group: 'Mod tray', icon: 'palette', label: 'Looks & themes…', keywords: 'look presets hero theme colours swatches recolour gold symbiote neon', disabled: () => !project, action: () => window.AtelierHeroThemes?.open() },
       { group: 'Mod tray', icon: 'trash-2', label: 'Recently deleted (Project trash)…', keywords: 'trash undo restore recover', disabled: () => !project, action: () => window.AtelierTrash?.open() },
-      { group: 'Mod tray', icon: 'sparkles', label: 'Process S maps', keywords: 'specular diffuse blend', disabled: () => document.getElementById('process-s-maps')?.disabled || document.getElementById('process-s-maps-wrap')?.hidden, action: () => document.getElementById('process-s-maps')?.click() },
+      { group: 'Mod tray', icon: 'sparkles', label: 'Process S maps', keywords: 'specular diffuse blend', disabled: () => !window.AtelierSMapsUI?.canProcess(), action: () => window.processSMaps() },
       { group: 'Tools', icon: 'folder-open', label: 'Open a mod…', keywords: 'inspect pak utoc zip', action: () => window.AtelierModOpen?.open() },
       { group: 'Tools', icon: 'package', label: 'Installed mods & clean-test…', keywords: 'mods folder enable disable sandbox pause', action: () => window.AtelierModsDrawer?.open() },
       { group: 'Tools', icon: 'wrench', label: 'Repatch a mod…', keywords: 'fix repair broken patch', action: () => window.openRepatcher?.() },

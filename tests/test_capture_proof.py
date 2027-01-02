@@ -57,7 +57,7 @@ class CaptureProof(unittest.TestCase):
                 page.wait_for_timeout(120)
                 page.evaluate('__captureProof.setCamera()')
                 before=page.evaluate('__captureProof.camera()')
-                page.evaluate("document.getElementById('viewport-crop-preview').click()")
+                page.locator('#viewport-crop-preview').click()
                 panel=page.locator('#viewport-capture-proof')
                 panel.locator('.vp-proof-accept').wait_for()
                 page.wait_for_function("!document.querySelector('#viewport-capture-proof canvas').hidden")
@@ -75,7 +75,8 @@ class CaptureProof(unittest.TestCase):
                 self.assertEqual(page.evaluate('__captureProof.camera()'),before)
                 panel.get_by_role('button',name='Cancel',exact=True).click()
                 self.assertFalse(panel.is_visible())
-                page.evaluate("document.getElementById('viewport-crop-preview').click()")
+                self.assertEqual(page.evaluate("document.activeElement.id"), 'viewport-crop-preview')
+                page.locator('#viewport-crop-preview').click()
                 self.assertEqual(panel.get_by_label('Capture framing').input_value(),'fit')
                 panel.get_by_role('button',name='Cancel',exact=True).click()
             proof=page.evaluate("""async () => {

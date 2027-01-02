@@ -2,6 +2,7 @@
 """Toon display restoration, client-only cards and opt-in audio with synthetic geometry."""
 from base64 import b64decode, b64encode
 from pathlib import Path
+from viewer_navigation import open_model_tool
 from io import BytesIO
 from struct import pack
 from urllib.parse import parse_qs, urlsplit
@@ -61,6 +62,7 @@ window.__showcase={
         tab.wait_for_timeout(500);tab.evaluate('__showcase.watch();__inspection.swapMap([120,70,160])')
         baseline=tab.evaluate('__showcase.snapshot()')
         for value in ['full','calm','off']:
+            open_model_tool(tab, 'settings')
             motion(value);tab.locator('#viewport-showcase').click()
             tab.locator('.vp-showcase-backdrop').wait_for(state='visible',timeout=3000)
             if value == 'full':
@@ -95,6 +97,7 @@ window.__showcase={
         checks.append('Showcase stands on a neutral gradient with no dots or burst; the same drawing serves live and exported views')
         def setting(id,value,event='change'):
             tab.evaluate('([id,value,event])=>{const e=document.getElementById(id);e.value=value;e.dispatchEvent(new Event(event));}',[id,value,event])
+        open_model_tool(tab, 'settings')
         inspect_grid=tab.evaluate('__inspection.presentation().grid')
         tab.locator('#viewport-showcase').click()
         showcase_grid=tab.evaluate('__inspection.presentation().grid')
@@ -237,8 +240,8 @@ window.__showcase={
         tab.route('**/api/showcase_texture_ktx2?*', compressed)
         tab.evaluate("AtelierViewport.open('1029001','Comparison fixture')")
         tab.wait_for_function("document.getElementById('viewport-loading').style.display==='none' && document.querySelector('.vp-mat')")
+        open_model_tool(tab, 'settings')
         tab.locator('#viewport-showcase').click()
-        tab.locator('#viewport-settings-menu > summary').click()
         duo = tab.locator('#viewport-showcase-duo')
         module_path = '**/static/viewport-showcase-compare.js'
         pending = []
@@ -338,9 +341,8 @@ window.__showcase={
         tab.route('**/api/model_gltf?*', lambda route: route.fulfill(json=hair_model))
         tab.evaluate("AtelierViewport.open('1029001','Hair comparison fixture')")
         tab.wait_for_function("document.getElementById('viewport-status').textContent==='Materials ready'")
+        open_model_tool(tab, 'settings')
         tab.locator('#viewport-showcase').click()
-        if not tab.locator('#viewport-settings-menu').evaluate('el=>el.open'):
-            tab.locator('#viewport-settings-menu > summary').click()
         duo.click()
         tab.wait_for_function("document.getElementById('viewport-showcase-duo').textContent==='Single model'")
         assert tab.evaluate('__showcase.comparisonHair()') == {'masked':True, 'shadow':True}
@@ -378,9 +380,8 @@ window.__showcase={
         tab.evaluate("AtelierViewport.open('1029001','Donor comparison fixture')")
         tab.wait_for_function("document.getElementById('viewport-status').textContent==='Materials ready'")
         assert 'current haircut' in tab.locator('#viewport-original').get_attribute('title')
+        open_model_tool(tab, 'settings')
         tab.locator('#viewport-showcase').click()
-        if not tab.locator('#viewport-settings-menu').evaluate('el=>el.open'):
-            tab.locator('#viewport-settings-menu > summary').click()
         for attempt in range(1, len(invalid) + 1):
             with tab.expect_response(lambda response: '/api/material_original?' in response.url and
                                      parse_qs(urlsplit(response.url).query)['game_rel'] == [hair['game_rel']]):

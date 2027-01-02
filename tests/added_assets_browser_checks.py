@@ -40,10 +40,15 @@ def run_added_asset_checks(page, context, url, report, checks):
             tab.wait_for_function("window.atelierProject && !document.querySelector('.overlay.active')")
             tab.evaluate('async name => { await _selectProject(name); }', name)
             tab.locator('#page-library').click()
-            open_button = tab.locator('#add-asset-open')
-            assert open_button.inner_text() == 'Add custom asset…'
-            assert open_button.is_enabled() and tab.locator('#process-s-maps').is_hidden()
+            open_button = tab.locator('#tray-menu-btn')
+            add = tab.locator('#ctx-menu').get_by_role('button', name='Add custom asset…', exact=True)
+            process = tab.locator('#ctx-menu').get_by_role('button', name='Process S maps', exact=True)
+            def open_add():
+                open_button.click()
+                add.click()
             open_button.click()
+            assert add.is_enabled() and not process.count()
+            add.click()
             tab.locator('#add-asset-name').fill('MyPaint_D')
             tab.locator('#add-asset-files').set_input_files({'name': 'My paint.png', 'mimeType': 'image/png', 'buffer': image_bytes()})
             tab.locator('#add-asset-source').locator('..').get_by_role('button', name='Browse…', exact=True).click()
@@ -64,11 +69,13 @@ def run_added_asset_checks(page, context, url, report, checks):
             texture = 'Custom/Textures/MyPaint_D'
             tab.wait_for_function('gr => Object.values(sidebarData).some(row => row.game_rel === gr)', arg=texture)
             assert (root / (texture + '.png')).read_bytes() == image_bytes()
-            assert tab.locator('#process-s-maps').is_enabled()
+            open_button.click()
+            assert process.is_enabled()
+            tab.keyboard.press('Escape')
             checks.append('Add custom asset browses game folders and uploads a texture without T_; Process S maps appears once a D map is in the tray')
 
             # The exact same destination reports an error and preserves the form and saved image.
-            open_button.click(); tab.locator('#add-asset-name').fill('MyPaint_D')
+            open_add(); tab.locator('#add-asset-name').fill('MyPaint_D')
             tab.get_by_role('checkbox', name='Use exact name').check()
             tab.locator('#add-asset-files').set_input_files({'name': 'new.png', 'mimeType': 'image/png', 'buffer': image_bytes((1, 2, 3, 255))})
             tab.locator('#add-asset-source').fill(paths['texture']); tab.locator('#add-asset-folder').fill('Custom/Textures')
@@ -79,7 +86,7 @@ def run_added_asset_checks(page, context, url, report, checks):
             assert (root / (texture + '.png')).read_bytes() == image_bytes()
             tab.keyboard.press('Escape'); assert open_button.evaluate('node => node === document.activeElement')
 
-            open_button.click(); tab.locator('#add-asset-type').select_option('material')
+            open_add(); tab.locator('#add-asset-type').select_option('material')
             tab.locator('#add-asset-mode').select_option('game'); tab.locator('#add-asset-name').fill('MyMaterial')
             tab.locator('#add-asset-source').fill(paths['material']); tab.locator('#add-asset-folder').fill('/Game/Marvel/Custom/Materials')
             tab.locator('#add-asset-submit').click()
@@ -87,7 +94,7 @@ def run_added_asset_checks(page, context, url, report, checks):
             tab.wait_for_function('gr => Object.values(sidebarData).some(row => row.game_rel === gr)', arg=material)
             assert (root / (material + '.json')).is_file()
 
-            open_button.click(); tab.locator('#add-asset-type').select_option('mesh')
+            open_add(); tab.locator('#add-asset-type').select_option('mesh')
             tab.locator('#add-asset-name').fill('MyMesh'); tab.locator('#add-asset-folder').fill('Custom/Meshes')
             tab.locator('#add-asset-files').set_input_files([str(sources['mesh']), str(sources['mesh'].with_suffix('.uexp'))])
             assert not tab.locator('#add-asset-source').is_visible()
@@ -103,7 +110,7 @@ def run_added_asset_checks(page, context, url, report, checks):
             tab.wait_for_function("allItems.some(row => row.rel_path === 'Custom/Textures')")
             tab.wait_for_function("document.querySelectorAll('#grid-area .card').length === 3")
             assert tab.locator('#grid-area .card').count() == 3
-            open_button.click(); tab.locator('#add-asset-name').fill('Stale'); tab.locator('#add-asset-mode').select_option('game')
+            open_add(); tab.locator('#add-asset-name').fill('Stale'); tab.locator('#add-asset-mode').select_option('game')
             tab.locator('#add-asset-source').fill(paths['texture'])
             tab.evaluate("_activeProjectName = 'Smoke B'")
             tab.locator('#add-asset-submit').click()
@@ -117,7 +124,7 @@ def run_added_asset_checks(page, context, url, report, checks):
                 tab.set_viewport_size({'width': 1024, 'height': 768})
                 tab.evaluate('theme => { document.documentElement.dataset.theme = theme; }', theme)
                 tab.evaluate("document.querySelectorAll('.toast').forEach(node => node.remove())")
-                open_button.click(); tab.locator('#add-asset-name').fill('MyTexture')
+                open_add(); tab.locator('#add-asset-name').fill('MyTexture')
                 tab.locator('#add-asset-folder').fill('Custom/Textures')
                 tab.locator('#add-asset-source').fill(paths['texture'])
                 tab.get_by_role('checkbox', name='Use exact name').check()

@@ -49,7 +49,6 @@ Click **Compare** and drag the divider across the suit. Check the mask, webbing 
 ## 3. Export your mod
 
 1. In the **Mod tray**, tick all four edited textures (**Body**, **Head**, **Equip** and **Equip 02**). Enter `SpiderMan_Solar_Emerald` in **Mod filename**. If you want matching specular maps for the highlights, use **Process S maps** before opening the review.
-   If **Mod filename** is hidden, select **Expand tray controls**.
 2. Click **Review mod** and check the filename and included edits. Choose your **Destination**.
    - **Export only** saves the files in Atelier’s export folder. Click **Export mod** and wait for **Mod exported**.
    - **Export and install** also copies the files to the mods folder you set in **Menu → Settings**. Click **Export and install** and wait for **Mod installed**.

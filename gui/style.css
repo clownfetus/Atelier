@@ -451,20 +451,7 @@ svg.card-icon.folder-icon { display: block; }
 }
 #tray-selection[hidden], #tray-menu-btn[hidden] { display: none; }
 #tray-menu-btn, #tray-include-all, #tray-controls-toggle { min-height: 28px; padding: 0 8px; font: var(--studio-type-detail); }
-#tray-controls-toggle { position: relative; padding-inline: 6px; }
-#tray-controls-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
-#tray-controls-toggle[aria-expanded="false"]:has(+ #tray-controls-status:not(:empty))::after {
-  content: '';
-  position: absolute;
-  top: 3px;
-  right: 3px;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: currentColor;
-}
-.mod-tray-body, #tray-controls, #tray-filename { display: contents; }
-#tray-controls[hidden], #tray-filename[hidden] { display: none; }
+.mod-tray-body, #tray-filename { display: contents; }
 #sel-count { color: var(--text); font: var(--studio-type-detail); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 #sel-count[hidden] { display: none; }
 .sb-clear {
@@ -614,22 +601,24 @@ svg.card-icon.folder-icon { display: block; }
     min-height: 0;
     overflow-y: auto;
   }
-  #sidebar-list { min-height: 52px; padding-block: 3px; }
-  #tray-controls[hidden] ~ #sidebar-list { min-height: 0; }
+  #sidebar-list { min-height: 66px; }
   #sidebar-list .sb-item { padding-block: 4px; }
   #sidebar-list .sb-thumb { width: 36px; height: 36px; }
-  #sidebar-footer { display: flex; align-items: center; padding: 4px 6px; gap: 6px; }
-  #tray-filename:not([hidden]) { display: block; flex: 1; min-width: 0; }
-  #tray-filename label,
-  #sidebar-footer:has(#tray-filename:not([hidden]), #export-last-result:not([hidden])) #sel-count {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
+  #sidebar-footer { padding: 4px 8px; gap: 4px; }
+  #sidebar-footer #install-btn { min-height: 30px; padding-block: 2px; }
   #sidebar-footer #mod-name-input { height: 30px; min-height: 30px; padding-inline: 6px; }
-  #install-btn { width: auto; margin-inline-start: auto; padding: 2px 8px; }
+}
+@media (max-height: 400px) {
+  #sidebar-footer { grid-template-columns: minmax(0, 1fr) auto; }
+  #sidebar-footer #mod-name-input { grid-area: 2 / 1; }
+  #sidebar-footer #install-btn { grid-area: 2 / 2; padding-inline: 6px; }
+  #sidebar-footer #sel-count { justify-self: end; }
+  #sidebar-footer #tray-filename label { white-space: nowrap; }
+}
+@media (max-height: 350px) {
+  /* Keep the list and status reachable when Windows scaling leaves only a few lines. */
+  #sidebar { overflow-y: auto; }
+  .mod-tray-body { flex: 1 0 104px; }
 }
 @media (max-height: 260px) {
   #body, #sidebar-header, #sidebar-footer { padding-block: 2px; }
@@ -1562,6 +1551,8 @@ progress:not([value]) { display: none; }
   white-space: normal;
 }
 .ctx-item > span { min-width: 0; overflow-wrap: anywhere; }
+.ctx-item[data-branch] > :last-child { margin-inline-start:auto; }
+.ctx-item[data-back] { font-weight:600; }
 .ctx-item > .ctx-shortcut { flex: none; white-space: nowrap; }
 .ctx-item > svg { color: var(--muted); transition: color var(--studio-motion-fast) var(--studio-easing); }
 .ctx-item:hover { background: var(--bg3); }
@@ -2084,7 +2075,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
   :root[data-motion-mode="full"]:not([data-palette="contrast"]) input[type=range]:not(:disabled):is(:hover, :active)::-moz-range-thumb {
     transform: scale(1.18);
   }
-  :root[data-motion-mode="full"]:not([data-palette="contrast"]) #tray-controls-toggle svg,
   :root[data-motion-mode="full"]:not([data-palette="contrast"]) summary svg {
     transition: transform 260ms var(--spring-snappy);
   }

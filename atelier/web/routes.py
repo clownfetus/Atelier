@@ -97,7 +97,7 @@ _GLOBAL_API_PREFIXES = (
     "/api/validate_", "/api/catalogue/", "/api/mod_repair/", "/api/report/bundle/", "/api/reports/",
 )
 _READONLY_POST_ROUTES = frozenset({
-    "/api/thumb_status", "/api/prefetch_thumbs", "/api/skin_materials", "/api/material_pair",
+    "/api/thumb_status", "/api/prefetch_thumbs", "/api/skin_materials", "/api/material_pair", "/api/shader_oracle",
     "/api/project/export_dependencies", "/api/texture_impact",
     "/api/eye_preview", "/api/dye_preview", "/api/audio/wem/decode", "/api/audio/mix",
     "/api/open_explorer", "/api/open_with", "/api/open_blend", "/api/usmap_update_check",

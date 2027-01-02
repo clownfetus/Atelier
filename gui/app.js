@@ -1664,6 +1664,7 @@ const _vfxHistory = window.AtelierHistory?.create();
 // An earlier editor's controls must not remain active while reading a new
 // target, or after a failed read. The tool enables them from its own data.
 function _beginEditorRead(prefix) {
+  document.getElementById(prefix + '-reset').closest('.editor-history').open = false;
   for (const action of ['undo', 'redo', 'reset', 'save']) {
     const button = document.getElementById(prefix + '-' + action);
     button.disabled = true;
@@ -1786,6 +1787,7 @@ function _vfxHistoryState() {
     groups: (vfxEditor.groups || []).map(g => ({
       stops: g.stops,
       inten: g.inten,
+      beforeZero: g.beforeZero,
       restore_original: !!g.restore_original,
     })),
     scalars: vfxEditor.scalars || [],
@@ -1808,6 +1810,7 @@ function _vfxHistoryApply(dir) {
     if (!s) return;
     g.stops = s.stops;
     g.inten = s.inten;
+    g.beforeZero = s.beforeZero;
     if (s.restore_original && g.has_saved_edit) g.restore_original = true;
     else delete g.restore_original;
   });
@@ -1879,7 +1882,7 @@ function _matRefreshDirty() {
   const badge = document.getElementById("mat-dirty");
   if (badge) {
     badge.textContent = n ? `Unsaved changes · ${n} parameter${n === 1 ? "" : "s"}` : "All changes saved";
-    badge.classList.toggle("dirty", n > 0);
+    badge.dataset.dirty = String(n > 0);
   }
   const save = document.getElementById("mat-save");
   const reviewed = window.AtelierMaterialPair.ready(matEditor);
@@ -1955,8 +1958,7 @@ function matRevertDraft() {
   renderMatEditor(); dyeRefresh(0);
   document.getElementById("mat-status").textContent = "Unsaved parameters reverted to their saved values.";
   if (fromRevert) {
-    const undo = document.getElementById("mat-undo");
-    (undo.disabled ? document.getElementById("mat-param-search") : undo).focus();
+    document.querySelector('#material-overlay .editor-history summary').focus();
   }
 }
 function _matComparison(kind, index) {
@@ -2113,6 +2115,7 @@ async function openMaterialEditor(item, prepared = null) {
   window.AtelierAssetRefs?.clearMaterialBanner();
   clearTimeout(_dyeTimer); ++_dyePreviewRevision;
   const ov = document.getElementById("material-overlay");
+  window.AtelierMaterialNavigation.clear();
   window.AtelierMaterialBallUI?.clearHero(document.getElementById('mat-stage'));
   document.getElementById("mat-body").inert = false;
   document.getElementById("mat-title").textContent = item.partLabel || item.name;
@@ -2153,6 +2156,15 @@ async function openMaterialEditor(item, prepared = null) {
     draft:() => ({colors:openedEditor.colors, scalars:openedEditor.scalars}),
     current:() => matEditor === openedEditor && ov.classList.contains('active')});
   renderMatEditor();
+  if (item.shaderScalar) {
+    const index = openedEditor.scalars.findIndex(row => row.name === item.shaderScalar);
+    const field = document.getElementById('msn' + index);
+    if (field && current()) {
+      window.AtelierMaterialNavigation.reveal(field);
+      field.scrollIntoView({block:'center'});
+      field.focus({preventScroll:true});
+    }
+  }
   dyeRefresh(0);
   stopWorking('success');
   _syncBulkEditorAction('material');
@@ -2385,6 +2397,7 @@ async function matDyeOff(on) {
   }
   const seq = ++_matDyeOffSeq;
   editor.dyeOff = !!on;
+  editor.returnToDyes = !on;
   window.AtelierMaterialPair.changed(editor, 'The dye settings changed. Check the material again.');
   renderMatEditor();
   dyeRefresh(0);
@@ -2438,9 +2451,10 @@ function _matTexturesHtml(m, expanded) {
   const open = expanded.get("Textures") ?? (!m.colors?.length && !m.scalars?.length);
   let h = `<details class="mat-parameter-group mat-textures" data-mat-group="Textures" ${open ? "open" : ""}>
     <summary>Texture slots<span>${used ? `${used} of ${slots.length} using your images` : slots.length}</span><span class="mat-immediate-tag">Saves immediately</span></summary>
-    <p class="mat-texture-help">Give a slot your own image and it ships as a <b>new texture</b> that only this
-      material uses. The game texture stays as it is. ${m.hairSwap ? 'The donor costume and all swaps using this material will show the new image.' : "Other skins that only share the game texture don't change."} For 2D slots,
-      Atelier keeps the slot's texture format and each side must be a power of two, such as 1024 or 2048.</p>`;
+    ${m.hairSwap ? '<p class="mat-texture-help">The donor costume and all swaps using this material will show the new image.</p>' : ''}
+    <details class="editor-disclosure"><summary>Which images can I use?</summary>
+      <p class="mat-texture-help">A replacement belongs to this material. Other skins that only share the original texture keep their image. Use power-of-two dimensions for 2D images, such as 1024 or 2048 pixels. Atelier keeps the original texture format.</p>
+    </details>`;
   slots.forEach((slot, i) => {
     const own = custom[slot], cls = (m.textureClasses || {})[slot] || "Texture2D", is2d = cls === "Texture2D", isCube = cls === 'TextureCube';
     const thumb = own
@@ -2628,8 +2642,7 @@ function matFocusRegion(idx, event) {
     if (status) status.textContent = `Region ${idx} is hidden by the current parameter filters.`;
     return;
   }
-  const group = target.row.closest("details");
-  if (group) group.open = true;
+  window.AtelierMaterialNavigation.reveal(target.field);
   const smooth = event?.detail > 0 && window.AtelierMotionPolicy?.mode() === "full";
   target.row.scrollIntoView({block:"center",behavior:smooth ? "smooth" : "instant"});
   // The parameter's existing focus handler sets the persistent palette target.
@@ -2638,6 +2651,9 @@ function matFocusRegion(idx, event) {
 
 function matColourParameterHtml(c, i, expanded, label = "") {
   const name = _matEscape(c.name), group = `Colour ${i}`;
+  const region = /^Region\s+\d+\s*-\s*(.+)/i.exec(c.name);
+  const shortName = region?.[1].replace(/^Color\s*([AB])$/i, 'Dye $1');
+  const caption = label || (shortName ? _matEscape(shortName) : name);
   const hex = _rgbHex(c.rgba[0], c.rgba[1], c.rgba[2], c.inten);
   const alpha = Math.max(0, Math.min(1, Number(c.rgba[3]) || 0));
   const splitCls = alpha < 0.999 ? " is-split" : "";
@@ -2645,11 +2661,11 @@ function matColourParameterHtml(c, i, expanded, label = "") {
   const levels = `<span class="mat-tag">Intensity</span>
     <input type="range" id="mir${i}" min="0" max="10" step="0.05" value="${Math.min(c.inten, 10)}" oninput="matInten(${i},this.value,1)">
     <input class="mat-num" id="min${i}" type="number" step="0.05" value="${+c.inten.toFixed(3)}" oninput="matInten(${i},this.value,0)">
-    <span class="mat-tag mat-alpha-label">${label ? "Alpha" : "A"}</span>
+    <span class="mat-tag mat-alpha-label">Alpha</span>
     <input class="mat-num" id="matalpha${i}" type="number" step="0.01" value="${+c.rgba[3].toFixed(3)}" oninput="matAlpha(${i},this.value)">`;
   return `<div class="mat-parameter${label ? " mat-colour-card" : ""}" id="matrow${i}" data-param-name="${_matEscape((label ? label + " " : "") + c.name).toLowerCase()}" data-color-index="${i}" style="--mat-card-hex:${hex}" onclick="_setMatActiveColor(${i})">
     <div class="mat-row">
-      <label for="mathx${i}" title="${name}">${label || name}<span class="mat-changed" aria-hidden="true"></span></label>
+      <label for="mathx${i}" title="${name}">${caption}<span class="mat-changed" aria-hidden="true"></span></label>
       <span class="mat-color-well${splitCls}" id="matwell${i}" style="--mat-rgb:${hex};--mat-alpha-pct:${alphaPct}"><input type="color" id="matsw${i}" value="${hex}" onfocus="_setMatActiveColor(${i})" oninput="matColor(${i},this.value)"></span>
       <input class="mat-hex" id="mathx${i}" type="text" spellcheck="false"
         title="Type or paste a colour — ${COLOR_LABELS[_colorMode]}"
@@ -2657,12 +2673,11 @@ function matColourParameterHtml(c, i, expanded, label = "") {
         onfocus="_setMatActiveColor(${i})"
         oninput="matColorText(${i},this,true)"
         onchange="matColorText(${i},this)">
-      ${label ? "" : levels}
     </div>
     ${_matComparison("colors", i)}
-    ${label ? `<details class="mat-colour-levels" data-mat-group="${group}" ${expanded.get(group) ? "open" : ""}>
+    <details class="mat-colour-levels" data-mat-group="${group}" ${expanded.get(group) ? "open" : ""}>
       <summary>Intensity and alpha</summary><div class="mat-level-fields">${levels}</div>
-    </details>` : ""}
+    </details>
   </div>`;
 }
 
@@ -2690,15 +2705,21 @@ function matColourGroupsHtml(colors, expanded, direct) {
     groups.get(group).push(i);
   });
   if (!featured.size && !groups.size) return "";
-  let h = `<div class="mat-section with-ctl">${featured.size ? "Surface colours" : "Colour parameters"} ${colorModeSeg()}</div>`;
+  let h = "";
   if (featured.size) {
-    h += `<div class="mat-colour-cards">${Array.from(featured, ([i, label]) => matColourParameterHtml(colors[i], i, expanded, label)).join("")}</div>`;
+    h += `<div class="mat-colour-cards" data-tool-pane="colours find">${Array.from(featured, ([i, label]) => matColourParameterHtml(colors[i], i, expanded, label)).join("")}</div>`;
   }
   for (const [name, rows] of groups) {
     const open = expanded.get(name) ?? (name.startsWith("Dye region ") || !featured.size);
+    const extra = name.startsWith("Dye region ") ? rows.filter(i => !/-\s*Color[A-B]$/i.test(colors[i].name)) : [];
+    const others = extra.length === rows.length ? [] : extra;
     h += `<details class="mat-parameter-group inspector-section" data-mat-group="${name}" ${open ? "open" : ""}>
       <summary>${name}<span>${rows.length}</span></summary>
-      ${rows.map(i => matColourParameterHtml(colors[i], i, expanded)).join("")}
+      ${rows.filter(i => !others.includes(i)).map(i => matColourParameterHtml(colors[i], i, expanded)).join("")}
+      ${others.length ? `<details class="editor-disclosure mat-extra-dyes" data-mat-group="${name} settings" ${expanded.get(name + ' settings') ? 'open' : ''}>
+        <summary>More colour settings</summary>
+        ${others.map(i => matColourParameterHtml(colors[i], i, expanded)).join("")}
+      </details>` : ""}
     </details>`;
   }
   return h;
@@ -2729,8 +2750,9 @@ function applyMatFilter() {
   if (!matEditor) return;
   const body = document.getElementById("mat-body");
   if (!body) return;
-  const query = (matEditor.paramFilter || "").trim().toLowerCase();
-  const changedOnly = !!matEditor.changedOnly;
+  const finding = body.parentElement.dataset.activeTool === "find";
+  const query = finding ? (matEditor.paramFilter || "").trim().toLowerCase() : "";
+  const changedOnly = finding && !!matEditor.changedOnly;
   const rows = [...body.querySelectorAll(".mat-parameter")];
   let visibleCount = 0;
   for (const row of rows) {
@@ -2748,6 +2770,11 @@ function applyMatFilter() {
     const anyVisible = groupRows.some(r => !r.hidden);
     group.hidden = !anyVisible;
     if ((query || changedOnly) && anyVisible) group.open = true;
+    const extra = group.querySelector('.mat-extra-dyes');
+    if (extra) {
+      extra.hidden = !extra.querySelector('.mat-parameter:not([hidden])');
+      if ((query || changedOnly) && !extra.hidden) extra.open = true;
+    }
   }
   const cards = body.querySelector(".mat-colour-cards");
   if (cards) cards.hidden = ![...cards.querySelectorAll(".mat-parameter")].some(r => !r.hidden);
@@ -2809,55 +2836,62 @@ function renderMatEditor() {
   const visibleColour = c => !direct || !dyeRegion.test(c.name);
   if (!m.colors[matActiveColorIndex] || !visibleColour(m.colors[matActiveColorIndex]))
     matActiveColorIndex = m.colors.findIndex(visibleColour);
-  const previousPreview = body.querySelector("#dye-prev");
+  const previousPreview = document.getElementById("dye-prev");
   if (previousPreview?.dataset.url) URL.revokeObjectURL(previousPreview.dataset.url);
+  previousPreview?.remove();
   const filterValue = _matEscape(m.paramFilter || "");
   const changedOnly = !!m.changedOnly;
-  let h = `<div class="mat-workflow-toolbar">
-    <span id="mat-dirty" class="mat-dirty technical-state" role="status" aria-live="polite"></span>
-    <div class="mat-compare-controls"><span>Compare</span>
+  let h = `<div class="editor-file" data-tool-pane="file">${_matEscape(m.game_rel)}</div>
+  <div class="mat-workflow-toolbar" data-tool-pane="file find">
+    <div class="mat-compare-controls"><span>Compare with</span>
       <button type="button" id="mat-compare-saved" class="seg-btn ${m.compareMode === "saved" ? "on" : ""}" aria-pressed="${m.compareMode === "saved"}" onclick="matCompare('saved')">Saved values</button>
       <button type="button" id="mat-compare-original" class="seg-btn ${m.compareMode === "original" ? "on" : ""}" aria-pressed="${m.compareMode === "original"}" onclick="matCompare('original')">Game original</button>
     </div>
     <button type="button" id="mat-revert" class="btn" onclick="matRevertDraft()">Revert unsaved</button>
   </div>
-  <div class="mat-filter-bar">
-    <input id="mat-param-search" class="mat-filter-input" type="search" placeholder="Filter parameters…" aria-label="Filter material parameters" value="${filterValue}" oninput="matSetFilter(this.value)">
+  <div class="mat-filter-bar" data-tool-pane="find">
+    <input id="mat-param-search" class="mat-filter-input" type="search" placeholder="Search settings…" aria-label="Filter material parameters" value="${filterValue}" oninput="matSetFilter(this.value)">
     <button type="button" id="mat-changed-only" class="seg-btn ${changedOnly ? "on" : ""}" aria-pressed="${changedOnly}" onclick="matToggleChangedOnly()">Changed only</button>
   </div>
-  ${direct && matActiveColorIndex < 0 ? "" : '<div id="mat-project-palette"></div>'}
-  <p id="mat-filter-empty" class="mat-filter-empty" hidden>No parameters match this filter.</p>`;
-  h += materialReplacementHtml(m, expanded);
+  <p id="mat-filter-empty" data-tool-pane="find" class="mat-filter-empty" hidden>No parameters match this filter.</p>
+  <label class="editor-input" data-tool-pane="regions">Dye region
+    <select id="mat-region-choice" aria-label="Dye region"></select>
+  </label>`;
   if (m.dyeable) {
-    const reg  = m.dyeView === "regions";
-    h += direct ? '<div class="mat-section">Undyed preview</div>'
-      : `<div class="mat-section with-ctl">Dye preview <span id="mat-dye-used" class="mat-tag">${dyeRegionSummary(m)}</span>
-        <span class="seg" id="mat-dye-preview-mode" role="group" aria-label="Dye preview">
-          <button id="mat-dye-view-preview" class="seg-btn ${reg ? "" : "on"}" aria-pressed="${!reg}" onclick="dyeView('preview')">Dyed</button>
-          <button id="mat-dye-view-regions" class="seg-btn ${reg ? "on" : ""}" aria-pressed="${reg}" onclick="dyeView('regions')"${m.dyeMask ? "" : " disabled"}>Region map</button>
-        </span></div>`;
-    h += `<div class="mat-row" style="align-items:flex-start;gap:16px">
-        <img id="dye-prev" alt="${direct ? "Undyed texture" : reg ? "Colour region map" : "Dye preview"}"
-             style="width:230px;height:230px;object-fit:contain;background:#0d0d10;border:1px solid var(--bd);border-radius:6px">
-        <div style="flex:1;font-size:12px;line-height:1.5" class="muted">
-          ${direct ? "Dyeing is off. Use the BaseColor slot below to choose your painted image."
-            : reg ? `Every texel of this skin belongs to one of the mask's <b>regions</b>, and each region
-              is one set of <b>Region N</b> colours below. The numbers on the map are those N.
-              Grey is undyed — no Region colour reaches it.`
-                : `This skin recolours through its <b>ColorID</b> mask — the diffuse is shared across chromas,
-              so the <b>Region N</b> colours below are what actually change its look.
-              Edit any of them to see this update live.`}
-          ${direct ? "" : `<div id="mat-dye-legend">${_dyeLegendHtml(m)}</div>`}
-          <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn" onclick="dyeDownload()"><i data-lucide="download" size="13"></i> Download ${direct ? "undyed" : "dyed"} texture</button>
-            <button class="btn" onclick="matTexturesDownload()"><i data-lucide="folder-down" size="13"></i> Download all textures</button>
-          </div>
+    const reg = !direct && m.dyeView === "regions";
+    h += `<img id="dye-prev" alt="${direct ? "Undyed texture" : reg ? "Colour region map" : "Dye preview"}">`;
+    if (!direct) {
+      h += `<div data-tool-pane="regions" class="mat-dye-map">
+        <div id="mat-dye-preview-mode" role="group" aria-label="Dye preview">
+          <button type="button" id="mat-dye-view-preview" aria-pressed="${!reg}" onclick="dyeView('preview')">Dyed</button>
+          <button type="button" id="mat-dye-view-regions" aria-pressed="${reg}" onclick="dyeView('regions')"${m.dyeMask ? "" : " disabled"}>Region map</button>
         </div>
+        <details class="editor-disclosure" ${reg || expanded.get('Dye coverage') ? 'open' : ''} data-mat-group="Dye coverage">
+          <summary>Which areas change? <span id="mat-dye-used">${dyeRegionSummary(m)}</span></summary>
+          <p class="editor-explanation">The numbers on the region map match the list below. Grey areas keep their original colour.</p>
+          <div id="mat-dye-legend">${_dyeLegendHtml(m)}</div>
+        </details>
+      </div>`;
+    }
+    h += `<div data-tool-pane="file">
+        <button class="editor-action" onclick="dyeDownload()"><i data-lucide="download"></i> Download ${direct ? "undyed" : "dyed"} texture</button>
+        <button class="editor-action" onclick="matTexturesDownload()"><i data-lucide="folder-down"></i> Download all textures</button>
       </div>
-      ${_dyeOffHtml(m)}`;
+      <div data-tool-pane="textures">${_dyeOffHtml(m)}</div>`;
   }
+  h += materialReplacementHtml(m, expanded);
   const textures = _matTexturesHtml(m, expanded);
   if (direct) h += textures;
+  if (matActiveColorIndex >= 0) {
+    h += `<details class="editor-disclosure" data-tool-pane="regions colours find" data-mat-group="Palette"
+        ${expanded.get('Palette') ? 'open' : ''}>
+      <summary>Project palette</summary><div id="mat-project-palette"></div>
+    </details>
+    <details class="editor-disclosure" data-tool-pane="regions colours find" data-mat-group="Notation"
+        ${expanded.get('Notation') ? 'open' : ''}>
+      <summary>Colour format</summary>${colorModeSeg()}
+    </details>`;
+  }
   h += matColourGroupsHtml(m.colors, expanded, direct);
   const visibleScalar = s => !direct || !(dyeRegion.test(s.name) || s.name === "UseDyeingGBChannel");
   const scalarCount = m.scalars.filter(visibleScalar).length;
@@ -2880,8 +2914,9 @@ function renderMatEditor() {
   // a dye-off toggle above, and replacing the body would throw both away along with the only
   // controls that material has.
   if (!m.colors.length && !m.scalars.length)
-    h += `<div class="mat-empty">This material exposes no editable colour or scalar parameters.</div>`;
+    h += `<div class="mat-empty" data-tool-pane="file">This material exposes no editable colour or scalar parameters.</div>`;
   body.innerHTML = h;
+  window.AtelierMaterialNavigation.mount(m, direct, enteringDirect);
   const maskName = typeof m.dyeMask === "string" && m.dyeMask ? body.querySelector("[data-dye-mask-name]") : null;
   if (maskName) maskName.textContent = m.dyeMask.split("/").pop();
   lucide.createIcons({ nodes: [body] });
@@ -2915,7 +2950,11 @@ function renderMatEditor() {
     getArtworkPath: () => matEditor?.game_rel || "",
   });
   applyMatFilter();
-  if (toggleFocused) document.getElementById("mat-dye-off")?.focus();
+  if (toggleFocused) {
+    const toggle = document.getElementById("mat-dye-off");
+    if (toggle?.getClientRects().length) toggle.focus();
+    else body.parentElement.querySelector('.viewer-rail [aria-expanded=true]')?.focus();
+  }
   if (enteringDirect && textures) body.querySelector(".opt-row")?.scrollIntoView({block: "start"});
 }
 
@@ -3141,6 +3180,7 @@ async function saveMaterial() {
       const group = invalid.closest("details");
       if (group) group.open = true;
     }
+    window.AtelierMaterialNavigation.reveal(invalid);
     invalid.focus();
     matColorText(Number(invalid.closest("[data-color-index]").dataset.colorIndex), invalid);
     return;
@@ -3353,7 +3393,7 @@ async function closeMaterialEditor(force = false, receipt = null) {
     const badge = document.getElementById('mat-dirty');
     if (badge) {
       badge.textContent = 'All changes saved';
-      badge.classList.remove('dirty');
+      badge.dataset.dirty = 'false';
     }
     const caption = stage.querySelector('.material-ball-caption');
     if (caption) caption.textContent = 'Saved preview';
@@ -3536,8 +3576,8 @@ function _bulkEditsReady() {
   }
   return true;
 }
-function _bulkTypeSelection(type) {
-  const eligible = item => item.file_type === type && item.game_rel;
+function _bulkTypeSelection(...types) {
+  const eligible = item => types.includes(item.file_type) && item.game_rel;
   return {edited: Object.values(sidebarData).filter(item => item.selected && eligible(item)),
     folder: AtelierLibraryTools.filter(allItems.map(_makeCard), _libraryQuery().toLowerCase()).filter(eligible)};
 }
@@ -3565,13 +3605,11 @@ document.getElementById('bulk-edit-open').addEventListener('click', () => {
       selection.edited.unshift({name:matEditor.name, game_rel:matEditor.game_rel, file_type:'material'});
     window.AtelierBulkEdit.open(selection, _activeProjectName, {kind:'material', includesOpen:true}); return;
   }
-  const eligible = item => ['curve','vfx'].includes(item.file_type) && item.game_rel;
-  const query = _libraryQuery().toLowerCase();
-  const folder = AtelierLibraryTools.filter(allItems.map(_makeCard), query).filter(eligible);
+  const selection = _bulkTypeSelection('curve', 'vfx');
   const current = _bulkEditorKind === 'curve' ? curveEditor : vfxEditor;
-  const edited = Object.values(sidebarData).filter(i => i.selected && eligible(i) && i.game_rel !== current.game_rel);
+  const edited = selection.edited.filter(i => i.game_rel !== current.game_rel);
   edited.unshift({name:current.name,game_rel:current.game_rel,file_type:_bulkEditorKind});
-  window.AtelierBulkEdit.open({edited, folder}, _activeProjectName, {includesOpen:true});
+  window.AtelierBulkEdit.open({edited, folder:selection.folder}, _activeProjectName, {includesOpen:true});
 });
 window.addEventListener('atelier-bulk-saved', event => {
   if (event.detail.project === _activeProjectName) {
@@ -3581,12 +3619,12 @@ window.addEventListener('atelier-bulk-saved', event => {
     else if (_bulkEditorKind === 'vfx' && vfxEditor && !_vfxDirty()) openVfxEditor(vfxEditor);
   }
 });
-document.getElementById('add-asset-open').addEventListener('click', () => {
+function openCustomAsset() {
   if (matEditor || curveEditor || vfxEditor || window.AtelierViewport?.hasPendingEdits?.()) {
     toast('Close the asset editor and resolve its drafts before adding an asset.', 'warning'); return;
   }
   window.AtelierAddAsset.open(nav.path || '');
-});
+}
 window.addEventListener('atelier-asset-added', async event => {
   const result = event.detail;
   if (result.project !== _activeProjectName) return;
@@ -3604,7 +3642,6 @@ function processSMaps(source = null) {
   }
   return window.AtelierSMapsUI.process(source);
 }
-document.getElementById('process-s-maps').addEventListener('click', () => processSMaps());
 window.addEventListener('atelier-s-maps-error', event => {
   if (event.detail.project === _activeProjectName) toast(event.detail.error, 'warning', 8000);
 });
@@ -3835,7 +3872,7 @@ function materialFormLabel(item) {
   return /\/Lobby\//i.test(item.game_rel) ? "Lobby" : "Gameplay";
 }
 
-function sbSubLabel(item) {
+function sbSubLabel(item, compact = false) {
   const form = materialFormLabel(item);
   const prefix = form ? form + ' · ' : '';
   if (item.file_type === "audio") {
@@ -3848,6 +3885,10 @@ function sbSubLabel(item) {
     if (bits.length) return bits.join(" · ");
   }
   if (item.char_name || item.skin_id) {
+    if (compact) {
+      const skin = item.skin_name;
+      return prefix + (skin && !/^(default|original)$/i.test(skin) ? skin : item.char_name || item.skin_id);
+    }
     return prefix + `${item.char_name || item.skin_id} / ${item.skin_name || ""}`;
   }
   const parts = (item.game_rel || "").split("/").filter(Boolean);
@@ -4346,7 +4387,7 @@ function renderSidebar({filterOnly = false, quietTrayPath, savedPath} = {}) {
     el.dataset.fileType = item.file_type || "";
     const h = handlerFor(item.file_type);
     el.innerHTML = `
-      <button class="sb-clear" title="Delete"><i data-lucide="x" size="12"></i></button>
+      <button class="sb-clear" title="Delete" aria-label="Delete ${_esc(item.name || item.game_rel)}"><i data-lucide="x" size="12"></i></button>
       <div class="sb-thumb">
         ${h.preview
           ? `<img src="${_esc(trayPreviewUrl(item))}"
@@ -4355,7 +4396,7 @@ function renderSidebar({filterOnly = false, quietTrayPath, savedPath} = {}) {
       </div>
       <div class="sb-info">
         <div class="sb-name"><span class="sb-filename"></span>${_sbOptBadge(item)}</div>
-        <div class="sb-sub">${_esc(sbSubLabel(item))}</div>
+        <div class="sb-sub" title="${_esc(sbSubLabel(item))}">${_esc(sbSubLabel(item, true))}</div>
       </div>
       <button type="button" class="sb-check" role="checkbox" aria-checked="${!!item.selected}"
               aria-label="Include ${_esc(item.name || item.game_rel)} in export"><i data-lucide="check" size="12" aria-hidden="true"></i></button>
@@ -5151,12 +5192,34 @@ window.applySelectionProfile = function applySelectionProfile(name, entry, asset
 };
 
 document.getElementById("tray-menu-btn").addEventListener("click", e => {
-  const items = [
+  const project = _activeProjectName;
+  const items = [{icon:'plus', label:'Add custom asset…', action:openCustomAsset}];
+  if (window.AtelierSMapsUI?.canProcess()) {
+    items.push({icon:'sparkles', label:'Process S maps', title:AtelierSMapsUI.hint,
+      action:() => { if (project === _activeProjectName) processSMaps(); }});
+  }
+  const bulk = [];
+  const included = new Set(Object.values(sidebarData).filter(item => item.selected).map(item => item.file_type));
+  function batch(label, icon, ...types) {
+    if (!types.some(type => included.has(type))) return;
+    bulk.push({label, icon, action:() => {
+      if (project !== _activeProjectName || !_bulkEditsReady()) return;
+      const selection = _bulkTypeSelection(...types);
+      if (selection.edited.length) AtelierBulkEdit.open(selection, project, {kind:types[0], source:'edited'});
+    }});
+  }
+  batch('Materials…', 'palette', 'material');
+  batch('VFX and curves…', 'sparkles', 'vfx', 'curve');
+  batch('Widgets…', 'layers', 'widget');
+  if (bulk.length) items.push({icon:'layers', label:'Bulk edit', children:bulk});
+  const shown = window.AtelierTrayFilters?.selectionActions() || [];
+  if (shown.length) items.push('sep', ...shown);
+  items.push('sep',
     { icon: "palette", label: "Looks & themes…", action: () => window.AtelierHeroThemes?.open() },
     { icon: "link-2", label: "Linked colours…", action: () => window.AtelierLinkedColours.open() },
     { icon: "layers", label: "Selection profiles…", action: () => window.AtelierTrayFilters?.openProfiles() },
     { icon: "rotate-ccw", label: "Recently deleted…", action: () => window.AtelierTrash?.open() },
-  ];
+  );
   if (Object.keys(sidebarData).length) {
     items.push("sep");
     items.push({ icon: "trash-2", label: "Remove all edits…", danger: true, action: removeAllEdits });

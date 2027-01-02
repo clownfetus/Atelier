@@ -12,11 +12,14 @@ window.__viewCues = {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(1,2,1), new THREE.MeshStandardMaterial({color:0xaaaabb}));
     modelRoot.add(mesh);
     inspection.show();
+    // A user pan owns the camera even if the View panel is still resizing.
+    controls.dispatchEvent({type:'start'});
     controls.target.set(.2,.3,.4);
     camera.position.set(.2,.3,3.4);
     camera.zoom=1.25;
     camera.updateProjectionMatrix();
     controls.update();
+    controls.dispatchEvent({type:'end'});
   },
   select(id, value) {
     const el = document.getElementById(id);

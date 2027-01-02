@@ -1,0 +1,339 @@
+/* Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md. */
+/* Keep the pane, its tools and the keyboard focus order stable across editors. */
+:is(#material-overlay,#vfx-overlay,#curve-overlay) .technical-editor:has(.editor-workarea) {
+  display:flex; flex-direction:column; width:calc(100% - 32px); max-width:none;
+  height:calc(100% - 32px); max-height:calc(100% - 32px); min-width:0; min-height:0;
+  padding:0; overflow:hidden; gap:0;
+}
+.technical-editor:has(.editor-workarea) .mat-head {
+  flex:none; gap:12px; align-items:center; padding:10px 18px; border:0; box-shadow:none; background:var(--bg2);
+}
+.technical-editor:has(.editor-workarea) .mat-head-titles { flex:1; min-width:0; }
+.technical-editor:has(.editor-workarea) .mat-head h2 {
+  font:var(--studio-type-title); letter-spacing:-.02em; margin:0; min-width:0; color:var(--text);
+}
+.technical-editor:has(.editor-workarea) .mat-head h2 > span {
+  display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.technical-editor:has(.editor-workarea) .mat-head :is(.mat-hero-badge,.mat-hero-watermark,.mat-subpath,h2 > svg) { display:none; }
+.technical-editor:has(.editor-workarea) .mat-foot {
+  background:var(--bg2); flex:none; border:0; padding:10px 16px; min-height:0; gap:10px;
+}
+.technical-editor:has(.editor-workarea) .mat-foot .mat-status {
+  max-height:min(20vh,96px); overflow:auto; overflow-wrap:anywhere; min-width:0; flex:1;
+}
+.technical-editor:has(.editor-workarea) .mat-foot .primary { margin:0; min-width:112px; }
+.editor-workarea.viewer-workarea {
+  display:flex; position:relative; flex:1 1 0; min-width:0; min-height:0; max-height:none; width:100%;
+  padding:0; margin:0; gap:0; overflow:hidden; background:var(--md-sys-color-surface-container);
+  --tool-size:clamp(320px,30vw,426px);
+}
+.editor-workarea > .viewer-rail > [data-tool="file"] { margin-top:auto; }
+.editor-workarea [data-tool-hidden] { display:none !important; }
+.editor-workarea > .editor-controls {
+  display:block; order:1; max-width:none; min-width:0; min-height:0; height:auto; max-height:none;
+  width:var(--tool-size); flex:0 0 var(--tool-size); overflow:auto; overscroll-behavior:contain;
+  margin:0; padding:var(--tool-space); background:var(--bg2); border:0; border-radius:0;
+  color:var(--text); overflow-wrap:anywhere; scrollbar-gutter:stable; scrollbar-width:thin;
+}
+.editor-controls .editor-heading { margin:0 0 18px; padding:0; background:none; }
+.editor-controls .editor-heading h3 {
+  margin:0; font:var(--studio-type-title); font-size:clamp(19px,1.6vw,25px); line-height:1.2;
+  letter-spacing:-.03em; font-weight:600; text-transform:none; color:var(--text);
+}
+.editor-heading p, .editor-explanation {
+  font:var(--studio-type-detail); color:var(--muted); line-height:1.5; margin:10px 0 0;
+}
+.editor-heading p:empty { display:none; }
+.editor-controls :is(input,select,button,textarea) { min-width:0; max-width:100%; }
+.editor-controls :is(label,button,summary) { white-space:normal; overflow-wrap:anywhere; }
+.editor-controls :is(.editor-disclosure,.mat-parameter-group) {
+  margin:0; padding:0; border:0; border-bottom:1px solid var(--border); box-shadow:none; background:none; border-radius:0;
+}
+.editor-controls :is(.editor-disclosure,.mat-parameter-group) > summary {
+  color:var(--text); padding:12px 0; font:var(--studio-type-label); cursor:pointer; letter-spacing:0; text-transform:none;
+}
+.editor-controls .editor-disclosure[open] { padding-bottom:12px; }
+.editor-controls .editor-action {
+  display:flex; align-items:center; gap:10px; padding:12px 0; min-height:40px; width:100%; text-align:left;
+  color:var(--text); border:none; border-bottom:1px solid var(--border); border-radius:0; box-shadow:none;
+  font:var(--studio-type-label); background:transparent;
+}
+.editor-controls .editor-action:hover:enabled { color:var(--acc); text-decoration:underline; }
+.editor-controls .editor-input {
+  display:flex; width:100%; flex-wrap:wrap; align-items:center; justify-content:space-between;
+  font:var(--studio-type-label); gap:8px; padding:10px 0; border-bottom:1px solid var(--border);
+}
+.editor-controls .editor-input > :is(input,select) { min-height:34px; max-width:65%; }
+.editor-file { font:var(--studio-type-detail); line-height:1.5; padding:0 0 12px; user-select:text; overflow-wrap:anywhere; }
+@container viewer (max-width:840px) {
+  .editor-workarea > .editor-controls { --tool-size:292px; padding:14px; }
+}
+@container viewer (max-width:675px) {
+  .editor-workarea:not([data-active-tool=""]) > :not(.viewer-rail,.editor-controls) { visibility:hidden; }
+  .editor-workarea > .editor-controls {
+    position:absolute; inset:0 70px 0 0; width:auto; z-index:3; padding:16px;
+  }
+}
+@media (max-width:760px), (max-height:540px) {
+  :is(#material-overlay,#vfx-overlay,#curve-overlay) .technical-editor:has(.editor-workarea) {
+    width:calc(100% - 8px); height:calc(100% - 8px); max-height:calc(100% - 8px);
+  }
+  .technical-editor:has(.editor-workarea) :is(.mat-head,.mat-foot) { padding:6px 10px; gap:6px; }
+  .technical-editor:has(.editor-workarea) .mat-head h2 { font:var(--studio-type-label); }
+  .technical-editor:has(.editor-workarea) .mat-foot button { min-height:32px; padding:4px 8px; }
+}
+
+/* Materials. The sphere and the dye preview share the same stage. */
+#material-overlay .material-editor-workspace.editor-workarea { display:flex; flex:1 1 0; overflow:hidden; }
+#material-overlay .editor-workarea > #mat-body { overflow:auto; padding:var(--tool-space); min-width:0; }
+#material-overlay .editor-workarea > :is(#mat-dye-stage,#mat-stage) {
+  flex:1; min-height:0; min-width:0; max-width:none; border:0; margin:0; overflow:auto;
+}
+#material-overlay #mat-dye-stage:not([hidden]) {
+  display:grid; grid-template-rows:minmax(0,1fr) auto; gap:16px; padding:var(--tool-space);
+  background:var(--md-sys-color-surface-container); font:var(--studio-type-detail); color:var(--muted);
+}
+#material-overlay #dye-prev {
+  align-self:center; justify-self:center; width:100%; height:100%; min-width:0; min-height:0;
+  object-fit:contain; border:none; border-radius:0;
+}
+#material-overlay .editor-controls .mat-parameter-group { background:none; border:0; margin:0; border-radius:0; overflow:visible; }
+#material-overlay .editor-controls .mat-parameter-group > summary {
+  padding:12px 0; border-bottom:1px solid var(--border); font:var(--studio-type-label);
+  color:var(--text); background:none; text-transform:none; letter-spacing:0;
+}
+#material-overlay .editor-workarea:is([data-active-tool="regions"],[data-active-tool="values"]) .mat-parameter-group > summary { display:none; }
+#material-overlay .editor-controls .mat-parameter {
+  border:0; background:none; border-bottom:1px solid var(--border); padding:12px 0; margin:0;
+  border-radius:0; box-shadow:none;
+}
+#material-overlay .editor-controls .mat-parameter > .mat-row { margin:0; padding:0; }
+#material-overlay .editor-controls .mat-parameter > .mat-row > label {
+  color:var(--text); font:var(--studio-type-label); letter-spacing:normal; text-transform:none;
+  flex:auto; overflow-wrap:anywhere; white-space:normal; width:auto; min-width:0; margin:0;
+}
+#material-overlay .editor-controls .mat-colour-cards { display:block; margin:0; }
+#material-overlay .editor-controls .mat-parameter[data-color-index] > .mat-row {
+  display:grid; grid-template-columns:36px minmax(0,1fr) auto; align-items:center; gap:4px 10px;
+}
+#material-overlay .editor-controls .mat-parameter[data-color-index] .mat-color-well {
+  grid-area:1 / 1; height:34px; width:34px; border-radius:50%; margin:0;
+}
+#material-overlay .editor-controls .mat-parameter[data-color-index] input[type=color] {
+  width:100%; height:100%; display:block; padding:0; border:none; border-radius:50%;
+}
+#material-overlay .editor-controls .mat-parameter[data-color-index] label { grid-area:1 / 2; }
+#material-overlay .editor-controls .mat-parameter .mat-hex {
+  grid-area:1 / 3; max-width:15ch; width:10ch; text-align:right; font:var(--studio-type-detail);
+  min-height:34px; padding:4px; border-color:transparent; background:none; color:var(--muted);
+}
+#material-overlay .editor-controls .mat-parameter .mat-hex:is(:hover,:focus) { border-color:var(--acc); color:var(--text); }
+#material-overlay .editor-controls .mat-parameter .mat-hex.bad { border-color:var(--status-error-text); }
+#material-overlay .editor-controls .mat-parameter .mat-reference { margin:8px 0 0; padding:0; flex-wrap:wrap; }
+#material-overlay .editor-controls .mat-colour-levels { margin:5px 0 0; padding:0; border:none; }
+#material-overlay .editor-controls .mat-colour-levels summary {
+  padding:4px 0; color:var(--muted); font:var(--studio-type-detail); cursor:pointer; background:none;
+}
+#material-overlay .editor-controls .mat-level-fields {
+  display:grid; grid-template-columns:minmax(72px,auto) minmax(36px,1fr) 78px; gap:8px; align-items:center; padding:8px 0;
+}
+#material-overlay .editor-controls .mat-level-fields input[type=number] { width:100%; grid-column:3; }
+#material-overlay .editor-controls .mat-level-fields .mat-alpha-label { min-width:0; grid-column:1; }
+#material-overlay .editor-controls [data-mat-group="Scalars"] .mat-row {
+  display:grid; grid-template-columns:minmax(0,1fr) 95px; gap:6px 12px;
+}
+#material-overlay .editor-controls [data-mat-group="Scalars"] label { grid-area:1 / 1 / 2 / -1; }
+#material-overlay .editor-controls [data-mat-group="Scalars"] input { width:100%; margin:0; }
+#material-overlay .editor-controls :is(.mat-filter-bar,.mat-workflow-toolbar) {
+  position:static; padding:0; margin:0 0 14px; border:0; box-shadow:none; background:none; flex-wrap:wrap;
+}
+#material-overlay .editor-controls .mat-filter-input { min-width:125px; }
+#material-overlay .editor-controls .mat-compare-controls { flex-wrap:wrap; }
+#material-overlay .editor-controls .mat-compare-controls > span { width:100%; }
+#material-overlay .editor-controls #mat-dye-preview-mode { display:flex; gap:0; margin:12px 0 0; }
+#material-overlay .editor-controls #mat-dye-preview-mode button {
+  flex:1; padding:10px 0; margin:0; box-shadow:none; background:none; color:var(--muted);
+  border-radius:0; border:none; border-bottom:1px solid var(--border); min-height:36px;
+}
+#material-overlay .editor-controls #mat-dye-preview-mode button:is([aria-pressed=true],:hover) {
+  border-color:var(--text); color:var(--text); font-weight:600;
+}
+#material-overlay .editor-controls #mat-dye-used { display:block; margin-top:6px; color:var(--muted); font:var(--studio-type-detail); }
+#material-overlay .editor-controls .mat-dye-map { margin:0 0 6px; }
+#material-overlay .editor-controls .mat-dye-map .dye-legend { grid-template-columns:1fr; }
+#material-overlay .editor-controls .mat-color-well:focus-within { outline:2px solid var(--acc); outline-offset:2px; }
+#material-overlay .editor-controls .mat-parameter.is-palette-target:has(input:focus) label { color:var(--acc); }
+@container viewer (min-width:578px) and (max-width:675px) {
+  #material-overlay .editor-workarea > :is(#mat-dye-stage,#mat-stage) { visibility:visible; }
+  #material-overlay .editor-workarea > #mat-body { position:static; --tool-size:280px; }
+  #material-overlay .material-hero-plate { width:min(100%,230px); }
+}
+@container material-controls (max-width:282px) {
+  #material-overlay .editor-controls .mat-parameter[data-color-index] > .mat-row { grid-template-columns:36px 1fr; }
+  #material-overlay .editor-controls .mat-parameter[data-color-index] .mat-hex { grid-area:2 / 2; text-align:left; width:100%; }
+}
+
+/* Secondary edit commands share an upward-opening menu above Save. */
+.technical-editor .mat-foot { overflow:visible; }
+.editor-history { position:relative; padding:0; margin:0; flex:none; border:0; }
+.editor-history > summary {
+  display:flex; align-items:center; gap:8px; min-height:36px; padding:5px 12px; list-style:none;
+  font:var(--studio-type-label); cursor:pointer; color:var(--text); border-radius:var(--studio-shape-small);
+}
+.editor-history > summary::after { content:''; width:6px; height:6px; transform:rotate(45deg); border-inline-start:1.5px solid; border-top:1.5px solid; }
+.editor-history > summary:hover, .editor-history[open] > summary { background:var(--md-sys-color-surface-container-high); }
+.editor-history > div {
+  position:absolute; z-index:10; bottom:calc(100% + 6px); right:0; width:min(254px,55vw);
+  max-height:65vh; overflow-y:auto; padding:6px; background:var(--bg2);
+  border:1px solid var(--border); border-radius:var(--studio-shape-small); box-shadow:0 5px 24px #0002;
+}
+.technical-editor .mat-foot .editor-history button:not([hidden]) {
+  margin:0; width:100%; min-width:0; display:flex; align-items:center; justify-content:flex-start; text-align:left;
+  border:0; box-shadow:none; background:transparent; border-radius:0; min-height:38px; white-space:normal; color:var(--text);
+}
+.technical-editor .mat-foot .editor-history button:hover:enabled { background:var(--md-sys-color-surface-container-high); }
+.technical-editor .mat-foot .editor-history button:disabled { opacity:.55; }
+#material-overlay .editor-controls .mat-parameter[data-color-index] .eyedropper-btn {
+  grid-area:1 / 4; display:grid; place-items:center; width:32px; height:34px; padding:0;
+  background:none; border:0; box-shadow:none; border-radius:0;
+}
+#material-overlay .editor-controls .mat-parameter[data-color-index] .eyedropper-btn:hover { color:var(--acc); }
+#material-overlay .editor-controls .mat-parameter[data-color-index] > .mat-row:has(.eyedropper-btn) {
+  grid-template-columns:36px minmax(0,1fr) auto 32px; column-gap:6px;
+}
+#material-overlay .editor-controls .mat-parameter:not(.is-ref-diff,.is-modified) .mat-reference { display:none; }
+#material-overlay .editor-controls .mat-parameter .mat-colour-levels > summary { margin-inline-start:42px; }
+#material-overlay .editor-controls .mat-parameter.mat-texture > .mat-row {
+  display:grid; grid-template-columns:48px minmax(0,1fr); gap:6px 10px; align-items:center;
+}
+#material-overlay .editor-controls .mat-texture .mat-texture-thumb { grid-area:1 / 1 / 3; }
+#material-overlay .editor-controls .mat-texture > .mat-row > :is(label,.mat-texture-name) { grid-column:2; }
+#material-overlay .editor-controls .mat-texture > .mat-row > :is(button,.mat-tag) { grid-column:1 / -1; }
+#material-overlay .editor-controls .mat-texture > .mat-row > button {
+  padding:8px 0; display:flex; justify-content:flex-start; border:none; background:none; box-shadow:none; color:var(--acc);
+}
+#material-overlay .editor-controls .mat-textures .mat-texture-help { margin:8px 0; font:var(--studio-type-detail); line-height:1.5; }
+#material-overlay .editor-controls :is(.opt-help,.opt-row) { overflow-wrap:anywhere; }
+#material-overlay .editor-controls :is(.mat-toggle-row,.toggle-row) { align-items:flex-start; }
+#material-overlay .editor-controls .opt-help { padding:4px 0; }
+@container material-controls (max-width:282px) {
+  #material-overlay .editor-controls .mat-parameter[data-color-index] > .mat-row:has(.eyedropper-btn) {
+    grid-template-columns:36px minmax(0,1fr) 32px;
+  }
+  #material-overlay .editor-controls .mat-parameter[data-color-index] .eyedropper-btn { grid-area:1 / 3; }
+}
+@media (max-width:460px) {
+  .editor-history > div { width:min(260px,86vw); }
+}
+
+/* A key is edited in one place, even when several channels share a stop. */
+#curve-body.editor-workarea {
+  --curve-red:#c84349; --curve-green:#087650; --curve-blue:#326eb7; --plot-surface:var(--md-sys-color-surface-container);
+  padding:0; max-height:none; overflow:hidden; background:var(--plot-surface);
+}
+:root[data-theme=dark] #curve-body { --curve-red:#ff9288; --curve-green:#62d8a4; --curve-blue:#85baff; }
+#curve-body [data-ch=R] { --trace:var(--curve-red); }
+#curve-body [data-ch=G] { --trace:var(--curve-green); }
+#curve-body [data-ch=B] { --trace:var(--curve-blue); }
+#curve-body [data-ch=A] { --trace:var(--text); }
+#curve-stage {
+  position:relative; display:flex; flex:1; min-width:0; min-height:0; align-items:safe center;
+  padding:clamp(20px,5vh,52px) clamp(24px,4.6vw,86px); overflow:auto;
+}
+#curve-stage .curve-grad-shell { flex:1; min-width:0; margin:0; }
+#curve-stage h3 { margin:0 0 18px; font:var(--studio-type-title); letter-spacing:-.03em; }
+#curve-grad { height:clamp(36px,8cqh,92px); margin:0; border:none; border-radius:0; }
+#curve-stop-track { height:0; margin:0; }
+#curve-stop-track .curve-stop-handle {
+  top:clamp(-46px,-4cqh,-18px); transform:translate(-50%,-50%); border:2px solid white; border-radius:50%;
+  width:22px; height:22px; min-height:0; min-width:0; background:var(--stop-color); box-shadow:0 0 0 1px #0006;
+}
+#curve-stop-track .curve-stop-handle::before { display:none; }
+#curve-stop-track .curve-stop-handle:is(.is-active,:hover) { box-shadow:0 0 0 2px #0009,0 0 0 4px #fff9; }
+#curve-plot {
+  position:relative; height:clamp(110px,36cqh,445px); margin:38px 0 54px;
+  background-image:linear-gradient(to bottom,var(--border) 1px,transparent 1px),
+    linear-gradient(to right,var(--border) 1px,transparent 1px); background-size:25% 25%;
+  border-right:1px solid var(--border); border-bottom:1px solid var(--border);
+}
+#curve-body.no-grid #curve-plot { background:none; border:none; }
+#curve-axis, #curve-low, #curve-high, #curve-position {
+  position:absolute; color:var(--muted); font:var(--studio-type-detail); font-variant-numeric:tabular-nums;
+}
+#curve-axis { width:100%; top:calc(100% + 14px); display:flex; justify-content:space-between; }
+#curve-high, #curve-low { right:calc(100% + 16px); }
+#curve-high { top:0; transform:translateY(-50%); }
+#curve-low { bottom:0; transform:translateY(50%); }
+#curve-position { bottom:12px; left:18px; }
+#curve-stage .curve-grad-hint { font:var(--studio-type-detail); color:var(--muted); }
+#curve-lines, #curve-markers { position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
+#curve-lines polyline { vector-effect:non-scaling-stroke; fill:none; stroke:var(--trace); stroke-width:2.5; stroke-linejoin:round; }
+#curve-cursor { position:absolute; height:100%; border-left:1px dashed var(--muted); }
+#curve-markers .curve-point {
+  position:absolute; transform:translate(-50%,-50%); background:transparent; padding:0; margin:0; cursor:pointer;
+  width:25px; height:25px; min-height:0; min-width:0; border:0; border-radius:50%; box-shadow:none;
+}
+#curve-markers .curve-point::after {
+  content:''; position:absolute; inset:7px; background:var(--plot-surface); border:2px solid var(--trace); border-radius:50%;
+}
+#curve-markers .curve-point:is(:hover,:focus-visible,[aria-pressed=true]) { z-index:1; }
+#curve-markers .curve-point:is(:hover,:focus-visible,[aria-pressed=true])::after { inset:4px; border-width:3px; background:var(--bg2); }
+#curve-body[data-channel=R] #curve-plot [data-ch]:not([data-ch=R]),
+#curve-body[data-channel=G] #curve-plot [data-ch]:not([data-ch=G]),
+#curve-body[data-channel=B] #curve-plot [data-ch]:not([data-ch=B]),
+#curve-body[data-channel=A] #curve-plot [data-ch]:not([data-ch=A]) {
+  opacity:var(--other-channel-opacity,.45); visibility:var(--other-channel-visibility,visible);
+}
+#curve-body.solo { --other-channel-visibility:hidden; }
+#curve-body #curve-plot .curve-point[data-ch]:hover { opacity:1; }
+#curve-controls .curve-key { display:block; background:none; margin:0; padding:0; border:none; box-shadow:none; }
+#curve-controls [hidden] { display:none !important; }
+#curve-controls .curve-key :is(input[type=number],select) {
+  padding:6px; width:118px; max-width:62%; font:var(--studio-type-label); font-variant-numeric:tabular-nums;
+  text-align:right; color:var(--text); background:transparent; border-color:transparent; height:auto;
+}
+#curve-controls .curve-key :is(input,select):is(:focus,:hover) { background:var(--bg2); border-color:var(--border2); }
+#curve-controls .curve-ch-head { margin:0; padding:0; }
+#curve-controls .curve-channel-pick > span { width:18px; height:18px; border-radius:50%; background:var(--trace); }
+#curve-controls .curve-channel-pick small { margin-left:auto; color:var(--muted); font:var(--studio-type-detail); }
+#curve-controls .curve-channel-pick[aria-pressed=true]::after { content:'✓' / ''; }
+@container viewer (max-width:860px) {
+  #curve-stage { padding-inline:26px; }
+  #curve-high, #curve-low { display:none; }
+  #curve-position { position:static; }
+  #curve-stage { flex-direction:column; align-items:stretch; gap:14px; justify-content:safe center; }
+  #curve-stage .curve-grad-shell { flex:none; }
+}
+@container viewer (max-height:445px) {
+  #curve-stage { padding-block:16px; }
+  #curve-position { display:none; }
+  #curve-stage h3 { margin:0 0 10px; }
+  #curve-plot { margin-block:20px 36px; }
+}
+
+/* Collections use the same tools as effects, with an overview of shared values. */
+#vfx-overlay .mat-head #vfx-vision-lens { display:none; }
+#vfx-overlay #vfx-body.editor-workarea { overflow:hidden; padding:0; }
+#mpc-stage { flex:1; min-width:0; overflow:auto; padding:clamp(16px,5vw,84px); overflow-wrap:anywhere; }
+#mpc-stage h3 { font:var(--studio-type-title); margin:0 0 8px; }
+#mpc-stage p { font:var(--studio-type-detail); line-height:1.5; color:var(--muted); margin:0 0 22px; }
+#mpc-stage button {
+  display:flex; width:100%; align-items:center; gap:16px; background:none;
+  padding:14px 0; border:none; border-radius:0; border-bottom:1px solid var(--border);
+  font:var(--studio-type-label); text-align:left; white-space:normal; color:var(--text);
+}
+#mpc-stage button:is(:hover,:focus-visible) { color:var(--acc); background:var(--bg2); }
+#mpc-stage .mpc-sample { width:32%; height:56px; flex:none; border-radius:var(--studio-shape-small); border:1px solid var(--border); }
+.mpc-readout { margin-left:auto; font:var(--studio-text-detail) var(--studio-mono); }
+#mpc-controls .mpc-row { padding:16px 0; border-bottom:1px solid var(--border); }
+#mpc-controls .mpc-row > label:first-child { font:var(--studio-type-label); color:var(--text); }
+.mpc-format .seg { display:flex; flex-wrap:wrap; }
+.mpc-row :is(.mpc-value,.mpc-swatch) { display:flex; align-items:center; gap:10px; margin:8px 0; }
+.mpc-row :is(input[type=range],.mat-hex) { width:auto; flex:1; min-width:0; }
+.mpc-row input.mat-num { width:86px; margin-left:auto; }
+.mpc-swatch input[type=color] { width:60px; height:36px; }
+@container viewer (max-width:820px) {
+  #mpc-stage { padding:18px; }
+  #mpc-stage button { gap:8px; }
+}

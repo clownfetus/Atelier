@@ -113,6 +113,94 @@ On first run, select your Marvel Rivals installation. The wizard fetches the
 current key and mapping when available. See [first-run setup](USER_GUIDE.md#first-run-setup)
 for manual setup and Blender paths.
 
+### Viewer navigation
+
+Use `gui/viewer-rail.js` and `gui/viewer-navigation.css` for the common
+right-hand tools. The Studio controller in `gui/viewport-compact.js` routes
+the active task to Assembly. Use `open_model_tool` from
+`tests/viewer_navigation.py` to reach a control in a browser check. Verify
+the first pick after resizing, a second pick, keyboard focus and the camera
+after a handoff. Exercise the split and zoom with both texture layers loaded.
+
+The other editors use `AtelierViewerRail.mount` with one controls column
+and the shared rules in `gui/editor-navigation.css`. Assign each section
+to one or more tools with `data-tool-pane`. The rail owns `data-tool-hidden`.
+Keep eligibility, search filters and pending reads independent of this flag.
+Use `open_editor_tool` and `open_edit_menu` in workflow tests. Run
+`python tests/run_checks.py --suite test_editor_rails.py` and the focused
+browser scenarios for the affected editors. Check a narrow window with the
+panel open and again after Escape. In asset context menus, test both pointer
+activation and Shift+F10 with arrow keys.
+
+### Inspecting a cooked material with Shader Oracle
+
+Use a configured Windows scratch `ATELIER_DATA_DIR` with rebuilt `atelier-native`
+and `retoc-shaders` tools plus the pinned `oracle-dxc` files. The private reader
+exits after the query. The regular preview reader keeps its existing settings.
+See [Inspect a pixel](USER_GUIDE.md#inspect-a-pixel-with-shader-oracle) for the
+Model Studio workflow.
+
+```powershell
+.\.venv\Scripts\python.exe tests\native_shader_oracle.py --inspect
+.\.venv\Scripts\python.exe tests\native_shader_oracle.py
+.\.venv\Scripts\python.exe tests\native_shader_oracle.py --asset Characters/1026/1026101/Materials/MI_1026101_Body
+.\.venv\Scripts\python.exe tests\native_shader_oracle.py --evaluate
+```
+
+`--inspect` shows the material chain, cooked resource metadata and the candidate
+maps listed in the owning package. Select exact identifiers from those results
+with `--quality`, `--vertex-factory`, `--shader-type`, `--permutation` and, where
+present, `--pipeline`. The default fixture selects the SM6 no-lightmap BasePass
+pixel shader for the unlimited GPU skin vertex factory and permutation 0 on
+`MI_1028500_Weapon_01`. The cooked quality sentinel `Num` is preserved literally.
+
+The material and package must agree on the owner and package ID. The package's
+optional list of maps can be empty. When populated it must include the selected
+map. In every case the [shader reader](../toolchain/README.md) checks the entire
+ordered stage table in the matching Marvel Chunk0 archive. Read the winning
+patch first and keep older containers mounted for unchanged shader groups.
+The optional depth pass must come from the same map and vertex factory.
+
+`--evaluate` uses the same fixed selector as Model Studio. It reports supported
+outputs, sampled resources and parameter names. The reader verifies the Material
+buffer layout, texture and sampler bindings, then resolves saved overrides from
+child to parent. [Preshader evaluation](../atelier/shader_preshaders.py) supports
+direct parameters, swizzles and a bounded set of scalar transforms from the
+[UE 5.3 preshader instruction set](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/Engine/Shader/UE__Shader__EPreshaderOpcode?application_version=5.3).
+Unresolved lanes remain unknown. The runtime update set establishes membership.
+Before assigning colour banks, the evaluator tests 42 individual RGB lanes
+against 14 region and bank combinations plus an undyed control. The resulting
+palette represents saved or draft values. Frame-time overrides are unknown.
+
+The [slicer](../atelier/shader_slice.py) walks the live dependencies of each
+output independently. It emits WebGL2 arithmetic from a fixed set of operations.
+Unrecognised live operations, texture coordinates, resource pairs or view inputs
+make that output unavailable. A second UV pair is accepted for a verified
+`ShadowColor(UV1)` binding on geometry that supplies it. The eye pass verifies
+six bindings and calculates the sample coordinates for each one from the same
+head-on view, including displacement and iris scaling. The normal inspection
+uses a flat tangent frame. Roughness inspection uses a head-on view while Studio
+lighting supplies a camera direction in the mesh tangent frame. The static glow
+term excludes rim lighting, exposure and scene effects. The depth mask shows
+the verified red-channel input before scene-dependent coverage.
+
+Run the synthetic suites with `tests/run_checks.py` and the `test_shader_*.py`
+suite names. For the independent Windows check install Playwright Chromium and
+provide LLVM-MinGW clang++ on PATH or with `--compiler`.
+
+```powershell
+.\.venv\Scripts\python.exe tests\native_shader_render.py --compiler C:\llvm-mingw\bin\clang++.exe
+```
+
+This developer test checks the full pixel programme digest before using Direct3D
+12 WARP on a 32×32 triangle. It compares controlled float targets with the CPU
+and browser evaluators. It also checks a mirrored second UV set on hair and
+dependent eye samples with changes to iris size, refraction and pupil position. If a
+patch changes a digest, review the entire fixture signature, resource bindings
+and reference conditions before updating the test. The desktop application
+never runs this harness or a game's binary shader. Keep shader files, listings,
+asset dumps and project data outside the repository.
+
 ## Keeping Repatch texture history current
 
 An Unreal `.usmap` describes how to decode properties. Paths can change even when
@@ -418,7 +506,12 @@ The existing Niagara editor mounts `gui/vfx-motionboard.js` over
 controls call the same `vfxVal`, `vfxStop`, `vfxAlpha` and `vfxInten` operations.
 `vfx-motionboard-data.js` shares uniform LUT sampling and conservative binding
 interpretation between the tracks and the bounded Canvas 2D particle proxy.
-Standalone RichCurve assets and MPCs keep their existing editors and formats.
+The Colour panel samples the native table at editable stop times during
+original comparison. A zero intensity keeps an in-memory copy of the RGB
+ratios for a return drag or undo. Only the actual stops are exported.
+For standalone RichCurve assets, `gui/curve-graph.js` draws the current keys
+and a Hermite approximation for cubic segments. Display samples never
+replace saved keys. MPCs use their named colour and scalar fields.
 
 The playhead is normalized LUT input, synchronized across tracks. Preview duration,
 60 fps stepping, speed and looping do not establish Niagara seconds or actual

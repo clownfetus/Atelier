@@ -1,8 +1,8 @@
 /* Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md. */
 /* Audio & Voice Line Studio dialog — neutral Material 3 charcoal & paper chrome */
 #audio-studio-dialog {
-  width: min(1320px, calc(100vw - 48px));
-  height: min(900px, calc(100vh - 44px));
+  width:calc(100vw - 32px);
+  height:calc(100dvh - 32px);
   max-width: none;
   max-height: none;
   margin: auto;
@@ -87,21 +87,28 @@
 }
 .as-tool-pill.is-ready .as-tool-dot { background: var(--status-complete); }
 
-/* ── Two-pane workbench ─────────────────────────────────────────────────────── */
-.as-workbench {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: clamp(354px, 37%, 470px) minmax(0, 1fr);
+/* Sound browser is one tool in the rail shared with the visual editors. */
+#as-controls:has(#as-browser:not([data-tool-hidden])) {
+  display:flex; flex-direction:column; padding-bottom:0; overflow:auto;
 }
-@media (max-width: 780px) {
-  .as-workbench {
-    grid-template-columns: 1fr;
-    grid-template-rows: 240px minmax(0, 1fr);
-  }
-}
+#as-controls:has(#as-browser:not([data-tool-hidden])) .editor-heading { margin-bottom:10px; flex-shrink:0; }
+.as-workbench .editor-heading { flex:none; }
+#as-browse-filters > summary { display:flex; justify-content:space-between; gap:8px; width:100%; }
+#as-browse-filters > summary::after { content:""; align-self:center; width:6px; height:6px; border-right:1.5px solid; border-bottom:1.5px solid; transform:rotate(45deg); }
+#as-browse-filters[open] > summary::after { transform:rotate(225deg); }
+#as-filter-summary { font:var(--studio-type-detail); color:var(--muted); margin-left:auto; }
+#as-browse-filters .as-filters { margin-top:10px; display:flex; flex-wrap:wrap; gap:8px; }
+#as-browse-filters .as-filters label { flex:1 1 112px; min-width:0; }
+#as-browse-filters .as-filters select { width:100%; }
+#as-controls .as-browser-list { padding:6px 0; min-height:128px; scrollbar-width:thin; }
+#as-controls .as-browser-foot { padding:8px 0; flex-wrap:wrap; }
+#as-browser { flex:1 0 0; min-height:0; background:none; border:0; }
+#as-browser .as-browser-top { padding:0; background:none; border:0; }
+#as-controls .as-bank { border:0; border-radius:0; background:none; border-bottom:1px solid var(--border); }
+#as-controls .as-bank > button:hover { background:var(--bg3); }
+#as-controls .as-bank > button { border-radius:0; }
+#as-controls .as-cat-pill { border-radius:var(--studio-shape-xs); }
 
-/* ── Left pane: Bank & subtitle browser ─────────────────────────────────────── */
 .as-browser {
   display: flex;
   flex-direction: column;
@@ -857,10 +864,7 @@
 .as-subtitle-card.is-compact .as-subtitle-quote {
   font-size: var(--studio-text-detail);
 }
-.as-secondary-stack {
-  display: grid;
-  gap: 8px;
-}
+
 .as-drop-copy {
   display: grid;
   gap: 2px;
@@ -970,74 +974,84 @@
 }
 #audio-studio-dialog #as-reset-btn[hidden] { display: none; }
 
-.as-compact-nav, .as-compact-transport:empty { display: none; }
+/* Leave the waveform and transport still when another tab opens. */
+#as-stage {
+  flex:1; padding:clamp(12px,3.5vw,56px); justify-content:safe center; overflow:auto;
+  background:var(--bg); scrollbar-gutter:auto; gap:24px;
+}
+#as-stage .as-clip-head { display:flex; align-items:center; min-width:0; flex-wrap:wrap; justify-content:flex-start; }
+#as-stage .as-clip-heading, #as-stage .as-pending-name {
+  font:var(--studio-type-title); letter-spacing:-.02em; color:var(--text); flex:1; min-width:0;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin:0;
+}
+#as-source-name, #as-stage .as-edit-state { color:var(--muted); font:var(--studio-type-detail); }
+#as-stage .as-edit-state[data-state="original"] { display:none; }
+#as-stage .as-wave-card { border:0; border-radius:0; --as-wave-height:clamp(130px,34cqh,420px); overflow:visible; }
+#as-stage .as-transport { padding:12px 0; border:none; background:none; }
+#as-stage .as-wave-notice { padding-inline:0; }
+#as-stage .as-empty-stage::before { content:none; }
+#as-controls .as-ab-segment { display:flex; }
+#as-controls .as-ab-segment > button { min-height:36px; flex:1; }
+#as-listen-options, .as-mix-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:18px; }
+#as-controls :is(.as-mix-card, .as-subtitle-card) {
+  margin-top:14px; padding:0; background:none; border-radius:0; border:none; box-shadow:none; min-width:0;
+}
+#as-controls .as-switch-row { padding:12px 0; align-items:center; }
+#as-controls .as-advanced { padding-top:18px; }
+#as-controls .as-advanced-grid { gap:20px 12px; align-items:end; }
+#as-controls .as-advanced-grid input[type=number] { width:100%; }
+#as-controls .as-advanced-grid label { min-width:0; }
+#as-controls .as-dropzone { flex-direction:column; align-items:stretch; padding:20px; gap:18px; }
+#as-controls .as-drop-actions { flex-wrap:wrap; }
+#as-controls :is(.as-subtitle-top,.as-subtitle-actions,.as-subtitle-fields) { display:flex; align-items:flex-start; flex-wrap:wrap; gap:8px; }
+#as-controls .as-subtitle-fields .as-field { width:100%; }
+#as-controls .as-subtitle-fields input { width:100%; }
+#as-controls .as-clip-details { display:grid; gap:10px; margin-bottom:12px; }
+#as-file-tools { margin-top:18px; display:grid; justify-items:start; gap:12px; }
+#as-file-tools .as-tool-pill { margin:0; }
+#as-controls .as-clip-crumb { color:var(--text); font:var(--studio-type-label); }
+#as-controls .as-test-tools { padding:12px 0; border-bottom:1px solid var(--border); }
+.as-foot .editor-history > div button:not([hidden]) {
+  display:flex; justify-content:flex-start; margin:0; width:100%; padding:8px 12px;
+  border:none; box-shadow:none; background:transparent; color:var(--text);
+}
+.as-foot .editor-history button:not(:disabled):hover { background:var(--bg3); }
+@container viewer (max-width:850px) {
+  #as-stage { padding:16px; gap:12px; }
+  #as-stage .as-clip-heading { flex-basis:100%; }
+  #as-stage .as-clip-head { gap:4px 12px; }
+}
+@container viewer (max-height:430px) {
+  #as-stage { padding:10px 16px; gap:6px; }
+  #as-stage .as-clip-heading { flex-basis:auto; font:var(--studio-type-label); }
+  #as-stage .as-wave-card { --as-wave-height:clamp(56px,36cqh,150px); }
+  #as-stage .as-transport { padding:6px 0; }
+  #as-stage .as-clip-head { min-height:18px; flex-wrap:nowrap; }
+  #as-stage .as-edit-state { max-width:40%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #as-controls { padding-block:10px; }
+}
+@container viewer (max-height:215px) {
+  #as-stage { padding:3px 8px; gap:2px; }
+  #as-stage .as-transport { padding:2px 0; gap:2px; }
+  #as-stage .as-play-btn { height:30px; min-height:28px; padding:2px 8px; }
+  #as-controls .editor-heading { margin-bottom:6px; }
+  #as-controls .editor-heading h3 { font:var(--studio-type-label); }
+}
+@media (max-width:780px), (max-height:530px) {
+  #audio-studio-dialog { width:calc(100vw - 8px); height:calc(100dvh - 8px); }
+  .as-head,.as-foot { padding:4px 8px; gap:6px; }
+  .as-head-icon { display:none; }
+  .as-foot-actions { gap:4px; }
+  .as-head h2 { font-size:15px; }
+  .as-foot-actions .btn { min-height:28px; padding:2px 6px; }
+  .as-foot .editor-history > summary { padding:4px; min-height:28px; }
+  .as-status { font-size:var(--studio-text-micro); }
+}
+@media (max-width:400px) {
+  .as-foot-actions .btn svg { display:none; }
+  .as-foot-actions { font:var(--studio-type-detail); }
+}
 
-@media (max-width: 960px) {
-  .as-head-sub { display: none; }
-  .as-foot { padding: 8px 12px; }
-  .as-subtitle-top, .as-dropzone { flex-wrap: wrap; }
-  .as-transport { gap: 6px; }
-}
-@media (max-width: 780px) and (min-height: 541px) {
-  .as-workbench { grid-template-rows: minmax(230px, 45%) minmax(0, 1fr); }
-  .as-browser-top { grid-template-columns: 1fr 1fr; padding: 6px 10px; }
-  .as-filters { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
-  .as-browser-foot { padding-block: 3px; }
-}
-@media (max-width: 620px) {
-  .as-foot { flex-wrap: wrap; }
-  .as-foot-actions { gap: 4px; flex-wrap: wrap; flex-shrink: 1; }
-  .as-foot-actions .btn { padding-inline: 6px; }
-  .as-advanced-grid { grid-template-columns: minmax(0, 1fr); }
-  .as-browser-top { display: flex; flex-direction: column; }
-  .as-head-title, .as-head h2 { font-size: 14px; }
-}
-
-@media (max-width: 780px) and (max-height: 540px), (max-height: 350px) {
-  #audio-studio-dialog { width: min(1060px, calc(100vw - 16px)); height: calc(100vh - 16px); }
-  .as-head, .as-foot { padding: 4px 8px; gap: 6px; }
-  .as-head-icon, .as-head-sub { display: none; }
-  .as-head-actions { flex-shrink: 1; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
-  .as-foot { flex-wrap: nowrap; }
-  .as-foot-actions .btn { min-height: 28px; padding: 2px 6px; }
-  .as-status { font-size: var(--studio-text-micro); }
-  .as-compact-nav {
-    display: flex;
-    gap: 4px;
-    padding: 3px 8px;
-    border-bottom: 1px solid var(--border);
-    flex-shrink: 0;
-  }
-  .as-compact-nav .btn { min-height: 28px; padding: 2px 8px; }
-  .as-compact-nav .btn[aria-pressed="true"] { background: var(--md-sys-color-primary-container); }
-  .as-workbench { display: flex; }
-  .as-workbench > * { flex: 1; min-width: 0; }
-  [data-compact-pane="browse"] .as-compact-transport,
-  [data-compact-pane="browse"] .as-stage,
-  [data-compact-pane="editor"] .as-browser { display: none; }
-  .as-browser { border: 0; }
-  .as-browser-top, .as-stage { padding: 6px 8px; }
-  .as-browser-foot { padding: 4px 8px; flex-wrap: wrap; }
-  .as-browser-top, .as-stage { gap: 6px; }
-  .as-browser { overflow-y: auto; overflow-anchor: none; }
-  .as-browser-list { min-height: 48px; }
-  .as-compact-transport { flex-shrink: 0; }
-  .as-compact-transport .as-transport { padding: 3px 8px; gap: 4px; }
-}
-
-@media (max-height: 300px) {
-  .as-head h2 { font-size: 14px; }
-  .as-head-actions { flex-shrink: 0; flex-wrap: nowrap; }
-  .as-head-actions .btn, .as-foot-actions .btn { min-height: 28px; padding: 2px 6px; }
-  .as-tool-pill { padding: 5px; }
-  #as-tool-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-}
 
 .audio-tools-dialog {
   width: min(640px, calc(100vw - 28px));

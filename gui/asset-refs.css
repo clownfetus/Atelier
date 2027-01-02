@@ -31,6 +31,9 @@
   gap: 6px;
   flex-shrink: 0;
 }
+.shared-banner .btn:not(.primary) {
+  color: color-mix(in srgb, var(--acc) 80%, var(--text));
+}
 .shared-banner .btn {
   min-height: 28px;
   padding: 3px 10px;

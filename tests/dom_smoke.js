@@ -20,6 +20,7 @@ function mkEl(id) {
     id, value: "", textContent: "", _html: "", dataset: {},
     style: { setProperty(name, value){ this[name] = String(value); }, getPropertyValue(name){ return this[name] || ""; } },
     children: [], parentNode: null,
+    get parentElement(){ return this.parentNode; },
     get firstElementChild(){ return this.children[0] ?? null; },
     get nextElementSibling(){
       const siblings = this.parentNode?.children;
@@ -29,6 +30,10 @@ function mkEl(id) {
     setAttribute(name, value){ this.attributes[name] = String(value); },
     getAttribute(name){ return this.attributes[name] ?? null; },
     removeAttribute(name){ delete this.attributes[name]; },
+    toggleAttribute(name, force = !(name in this.attributes)){
+      if (force) this.setAttribute(name, ""); else this.removeAttribute(name);
+      return !!force;
+    },
     contains(){ return false; },
     classList: { add(){}, remove(){}, toggle(){}, contains(){return false;} },
     addEventListener(){}, removeEventListener(){},
@@ -41,6 +46,7 @@ function mkEl(id) {
       return child;
     },
     appendChild(child){ return this.insertBefore(child, null); },
+    append(...nodes){ for (const node of nodes) this.appendChild(node); },
     prepend(...nodes){ for (const node of nodes.reverse()) this.insertBefore(node, this.firstElementChild); },
     replaceChildren(...nodes){
       for (const child of this.children) child.parentNode = null;
@@ -65,6 +71,7 @@ function mkEl(id) {
     { get(){ return this._html; }, set(v){ this._html = v; this.replaceChildren(); } });
   return (els[id] = el);
 }
+mkEl("material-editor-workspace").append(mkEl("mat-stage"), mkEl("mat-dye-stage"), mkEl("mat-body"));
 sandbox.document = {
   getElementById: mkEl,
   createElement: () => mkEl("created" + Math.random()),
@@ -81,6 +88,7 @@ const dispatchBeforeUnload = () => {
 };
 Object.assign(sandbox, { addEventListener(type, listener){ if (type === "beforeunload") beforeUnloadListeners.push(listener); }, dispatchEvent(){ return true; }, location: { href: "" }, matchMedia: () => ({matches:false, addEventListener(){}}) });
 sandbox.window = sandbox;
+sandbox.AbortController = AbortController;
 sandbox.CustomEvent = class { constructor(type, init = {}) { this.type = type; this.detail = init.detail ?? null; } };
 sandbox.localStorage = { _d:{}, getItem(k){return this._d[k] ?? null;}, setItem(k,v){this._d[k]=String(v);} };
 sandbox.lucide = { createIcons(){} };
@@ -101,7 +109,7 @@ sandbox.cancelAnimationFrame = clearTimeout;
 vm.createContext(sandbox);
 // Same shared-service order as index.html. Motion/SVG rendering is covered by the
 // real-browser suite; this harness exercises the existing editor render assertions.
-for (const filename of ["folder-icons.js", "library-pins.js", "thumbnails.js", "library-tools.js", "review-tables.js", "export-review.js", "job-tools.js", "costume-textures.js", "material-pair.js", "app.js", "curve-vfx-editors.js", "setup-settings.js", "context-menu-texopts.js"]) {
+for (const filename of ["folder-icons.js", "library-pins.js", "thumbnails.js", "library-tools.js", "review-tables.js", "export-review.js", "job-tools.js", "costume-textures.js", "material-pair.js", "viewer-rail.js", "material-navigation.js", "app.js", "curve-graph.js", "curve-vfx-editors.js", "setup-settings.js", "context-menu-texopts.js"]) {
   vm.runInContext(fs.readFileSync(path.join(ROOT, "gui", filename), "utf8"), sandbox, { filename: "gui/" + filename });
   if (filename === "app.js") {
     // Upgraded WebView2 can reload between these two parser-blocking scripts.

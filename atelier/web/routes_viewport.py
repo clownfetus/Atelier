@@ -279,6 +279,7 @@ def register(app, R):
 
     def _viewport_material_payload(gr, params):
         import hashlib
+        from atelier import hostos, tools
         from atelier.handlers.meshmat import texture_role
         from atelier.handlers.material_preview import eye_emission, eye_material, luna_split_eye_textures
         params = _preview_surface(params)
@@ -315,7 +316,11 @@ def register(app, R):
         eye = atlas or eye_material(params)
         eye_version = hashlib.sha256(json.dumps([versions, params.get('colors'), params.get('scalars'),
             params.get('inherited_colors'), params.get('inherited_scalars'), customs], sort_keys=True).encode()).hexdigest() if eye else '0'
+        oracle_input = texs.get('IrisBaseColor') if eye and not atlas else texs.get('BaseColor') if not eye else None
+        oracle = bool(gr and oracle_input and hostos.IS_WINDOWS and R.import_server.available()
+                      and os.path.isfile(tools.SHADER_RETOC) and os.path.isfile(tools.ORACLE_DXC))
         return {'game_rel': gr, 'token': R.token(gr) if gr else None, **params, 'textures': texs, 'texture_roles': roles, 'texture_urls': texture_urls,
+                'shader_oracle': oracle,
                 'texture_sources': texture_sources,
                 'tex_ver': versions, 'dyeable': dyeable,
                 'dye_ver': _dye_version(gr, texs) if dyeable else '0', 'eye_preview': eye, 'eye_ver': eye_version,
@@ -527,6 +532,8 @@ def register(app, R):
         """Straight RGBA bytes for inspecting channels that are independent of alpha."""
         from PIL import Image
         with Image.open(png) as source:
+            response.set_header('X-Atelier-Width', str(source.width))
+            response.set_header('X-Atelier-Height', str(source.height))
             pixels = source.convert('RGBA').tobytes()
         response.content_type = 'application/octet-stream'
         response.set_header('Cache-Control', 'no-store')
@@ -610,6 +617,32 @@ def register(app, R):
         return {'ok': True, 'bundle': bundle}
 
 
+    @app.post("/api/shader_oracle")
+    def api_shader_oracle():
+        """Read-only, project-scoped inspection. No client-supplied shader selectors or code."""
+        import subprocess
+        from atelier import shader_evaluation
+        response.set_header('Cache-Control', 'no-store')
+        body = request.json
+        if (not isinstance(body, dict) or not isinstance(body.get('game_rel'), str)
+                or not isinstance(body.get('edit_revision'), str) or len(body['game_rel']) > 1024):
+            response.status = 400
+            return {'ok': False, 'reason': 'Select a material on the model first.'}
+        try:
+            recipe = shader_evaluation.preview(body['game_rel'], body['edit_revision'])
+            for output in recipe['outputs']:
+                for texture in output['inputs']:
+                    if 'version' not in texture:
+                        texture['version'] = _tex_version(texture['path'])
+            return {'ok': True, **recipe}
+        except R.jobs.Cancelled:
+            raise
+        except shader_evaluation.PreviewUnavailable as error:
+            return {'ok': False, 'reason': str(error)}
+        except (KeyError, TypeError, IndexError, OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+            return {'ok': False, 'reason': 'Atelier couldn’t verify this material’s shader and inputs.'}
+
+
     @app.get("/api/texture_png")
     def api_texture_png():
         """Decode a texture game_rel to PNG and serve it (for the viewport to apply as a mesh map)."""
@@ -618,6 +651,12 @@ def register(app, R):
             response.status = 400
             return b""
         try:
+            version = request.query.get("oracle_version")
+            if version is not None:
+                R._c.validate_game_rel(gr)
+                if not version or version != _tex_version(gr):
+                    response.status = 409
+                    return b""
             png = R._texture_png(gr, original=True) if request.query.get("original") == "1" else R._texture_png(gr)
         except Exception as e:
             response.status = 500
@@ -625,7 +664,11 @@ def register(app, R):
             return json.dumps({"error": str(e)})
         if png and os.path.exists(png):
             if request.query.get('rgba') == '1':
-                return _texture_rgba(png)
+                pixels = _texture_rgba(png)
+                if version is not None and version != _tex_version(gr):
+                    response.status = 409
+                    return b""
+                return pixels
             max_dim_raw = request.query.get("max_dim", "")
             if max_dim_raw.isdigit():
                 try:

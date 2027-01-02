@@ -11,6 +11,7 @@ import time
 
 from playwright.sync_api import sync_playwright
 from dev_session import browser_cookies
+from viewer_navigation import open_model_tool
 
 ROOT = Path(__file__).resolve().parents[1]
 MESH = 'Characters/1044/1044001/Meshes/SK_1044_1044001_Lobby'
@@ -112,7 +113,9 @@ def main():
             assert state['playing'], 'The real standing idle did not start'
             for pose in ('idle', 'rest'):
                 if pose == 'rest':
+                    open_model_tool(page, 'pose')
                     page.locator('#viewport-animation').select_option('')
+                    page.keyboard.press('Escape')
                     page.wait_for_timeout(150)
                     state = result['rest'] = page.evaluate('__bladePreview.inspect()')
                     page.screenshot(path=str(report / 'blade-rest.png'))

@@ -103,9 +103,11 @@ const node = (tag,text,cls) => {
 const button = text => {const el=node('button',text,'btn');el.type='button';return el;};
 const describeMark = mark => mark.time.toFixed(2)+'s' + (mark.note ? ' · '+mark.note : '');
 
-export function mountFitEvidence({host,anchors,camera,controls,getTime,setTime,setRest,draw}) {
+export function mountFitEvidence({host,evidenceHost,anchors,camera,controls,getTime,setTime,setRest,draw}) {
   const panel=node('details',null,'mesh-fit-evidence'), summary=node('summary','Review bookmarks and rig anchors');
-  panel.append(summary);host.after(panel);
+  panel.append(summary);
+  if(evidenceHost)evidenceHost.append(panel);
+  else host.after(panel);
   const marks=createFitBookmarks();
   let chosen=null, ready=false, previewingRest=false, lastStatus='', lastWitness='', disposed=false;
   const bookmarkHint=node('p','Waiting for a compatible shared pose…');

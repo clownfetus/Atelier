@@ -3,7 +3,7 @@
 from io import BytesIO
 import base64
 import json
-import re
+from viewer_navigation import open_model_tool
 from pathlib import Path
 import struct
 from urllib.parse import parse_qs, urlsplit
@@ -505,6 +505,7 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
         tab.evaluate("document.getElementById('settings-motion').value='full';document.getElementById('settings-motion').dispatchEvent(new Event('change'))")
         tab.wait_for_selector('#grid-area .card')
         tab.evaluate("AtelierViewport.open('1029001','Inspection fixtures — synthetic geometry')")
+        open_model_tool(tab, 'material')
         tab.locator('#assembly-material-browse').click()
         tab.wait_for_selector('.vp-mat'); tab.wait_for_function("document.getElementById('viewport-loading').style.display==='none'")
         skin = tab.evaluate('url => __inspection.skinWeightFixture(url)', skin_weight_fixture())
@@ -614,6 +615,7 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
         checks.append('Hero Gallery loads the selected scene and cancels its archive requests when leaving')
         checks.append('Edited and Original render authored hair masks, DirectX normal strength and the second UV shadow texture')
         assert tab.evaluate("__inspection.canon('MI_1029001_10290_Body')===__inspection.canon('MI_1029100_10290_Body') && __inspection.canon('MI_1029001_10290_Body')!==__inspection.canon('MI_1029001_10291_Body')")
+        open_model_tool(tab, 'material')
         assert tab.locator('#viewport-material-editor').is_hidden()
         assert not tab.locator('#viewport-box input[type=color]:visible').count()
         tab.locator('.vp-material-select').first.click()
@@ -652,6 +654,7 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
         assert tab.evaluate('__inspection.state().drafts')==drafts,'Loading a second form must preserve unsaved recolours'
         models(); tab.locator('#viewport-model-choice').select_option('0')
         tab.wait_for_function('__inspection.state().visible[0] && !document.getElementById("viewport-model-choice").disabled')
+        open_model_tool(tab, 'material')
         tab.locator('.vp-material-select').filter(has_text='Body').click()
         assert tab.locator('#viewport-material-editor .vp-hex').first.input_value()=='#70459B'
         tab.locator('.vp-revert-material').click()
@@ -673,8 +676,8 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
                 assert tab.locator('#viewport-box').evaluate('(el)=>el.scrollWidth===el.clientWidth')
                 tab.keyboard.press('Escape')
                 assert tab.evaluate("""() => {
-                  const a=document.getElementById('viewport-inspect-tools').getBoundingClientRect(),b=document.getElementById('viewport-tools').getBoundingClientRect();
-                  return a.right+6<=b.left;
+                  const a=document.getElementById('viewport-tools').getBoundingClientRect(),b=document.getElementById('viewport-canvas').getBoundingClientRect();
+                  return b.right<=a.left+1 && !document.getElementById('viewport-inspect-tools').getClientRects().length;
                 }"""), (theme,width,'overlapping stage controls')
                 tab.screenshot(path=str(report/f'viewer-{theme}-{width}.png'))
         checks.append('Inspection toolbar fits both themes at three sizes; wide geometry stays framed in all camera presets')
@@ -696,7 +699,7 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
             # Fractional device pixels can clip a small fraction of a button's border.
             expect(tab.locator('#viewport-close')).to_be_in_viewport(ratio=.99)
             tab.locator('#viewport-close').click(trial=True)
-            expect(tab.locator('#viewport-fit')).to_be_in_viewport(ratio=.99)
+            expect(tab.locator('#viewport-fit')).to_be_hidden()
             expect(tab.locator('#viewport-canvas')).to_be_in_viewport()
             for selector in ('#viewport-settings-menu', '#viewport-model-menu'):
                 menu = tab.locator(selector)
@@ -704,36 +707,35 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
                 expect(menu.locator('.vp-popover')).to_be_in_viewport(ratio=.99)
                 tab.keyboard.press('Escape')
                 expect(menu.locator('summary').first).to_be_focused()
-        # Move the same real trigger near the lower-right corner to exercise the flip.
-        # Browser viewport sizes above represent the available CSS pixels at higher zoom.
+        # At high zoom, the last rail item scrolls into sight. Its column
+        # stays anchored to the work area independently of that scroll.
         model_menu = tab.locator('#viewport-model-menu')
         model_trigger = model_menu.locator('summary').first
         model_panel = model_menu.locator('.vp-popover')
-        style = tab.add_style_tag(content='#viewport-model-menu > summary { position:fixed; bottom:10px; right:6px; }')
-        try:
-            model_trigger.focus()
-            tab.keyboard.press('Enter')
-            expect(model_panel).to_have_attribute('data-floating-placement', re.compile(r'^top'))
-            expect(model_panel).to_be_in_viewport(ratio=.99)
-            assert model_panel.evaluate('el => typeof el.showPopover !== "function" || el.matches(":popover-open")')
-            tab.keyboard.press('Tab')
-            expect(model_menu.locator('#viewport-model-choice')).to_be_focused()
-            tab.keyboard.press('Escape')
-            expect(model_trigger).to_be_focused()
-            expect(model_panel).to_be_hidden()
-        finally:
-            style.evaluate('el => el.remove()')
-        checks.append('Model menu flips inward at the lower edge and retains keyboard navigation and focus')
-        # System fallback fonts give the header actions different intrinsic widths.
+        model_trigger.press('Enter')
+        expect(model_panel).to_be_in_viewport(ratio=.99)
+        assert model_panel.evaluate("""panel => {
+          const rail = document.getElementById('viewport-tools').getBoundingClientRect();
+          const r = panel.getBoundingClientRect();
+          return Math.abs(rail.left - r.right) < 1 && Math.abs(rail.top - r.top) < 1;
+        }""")
+        tab.keyboard.press('Tab')
+        expect(model_menu.locator('#viewport-model-choice')).to_be_focused()
+        tab.keyboard.press('Escape')
+        expect(model_trigger).to_be_focused()
+        expect(model_panel).to_be_hidden()
         fallback = tab.add_style_tag(
-            content='#viewport-box #viewport-head button { font-family: monospace; letter-spacing: .75px; }')
+            content='#viewport-box #viewport-tools :is(summary,button) { font-family:monospace; letter-spacing:.75px; }')
         try:
-            for selector in ('#viewport-panels', '#viewport-showcase', '#viewport-mat-save',
-                             '#viewport-expand', '#viewport-close'):
-                expect(tab.locator(selector)).to_be_in_viewport(ratio=.99)
+            for selector in ('[data-studio-open="material"]', '#viewport-settings-menu > summary',
+                             '#viewport-capture-menu > summary', '#viewport-model-menu > summary', '#viewport-close'):
+                control = tab.locator(selector)
+                control.scroll_into_view_if_needed()
+                expect(control).to_be_in_viewport(ratio=.99)
+                assert control.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
         finally:
             fallback.evaluate('el => el.remove()')
-        checks.append('Model Studio keeps Close and its scrollable menus inside very short viewports with both default and wider fallback fonts')
+        checks.append('At high zoom the rail scrolls without moving the panel, retains focus and fits fallback fonts')
         tab.set_viewport_size({'width':1400,'height':900})
         models(); tab.locator('#viewport-obj-section > summary').click()
         tab.locator('.vp-solo').first.click()
@@ -767,6 +769,7 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
         from editor_improvements_browser_checks import hold_choice_motion, assert_choice_motion
         hold_choice_motion(tab)
         for mode in ('original','wipe','edited'):
+            settings()
             tab.locator('#viewport-'+mode).click()
             tab.wait_for_function('(mode)=>document.getElementById("viewport-"+mode).getAttribute("aria-pressed")==="true"',arg=mode)
             if mode=='wipe':
@@ -849,6 +852,10 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
         tab.mouse.click(point['x'],point['y'])
         assert tab.locator('.vp-mat.is-picked').get_attribute('data-material') == 'MI_Body'
         assert not tab.locator('#material-overlay.active').count()
+        # Opening Colours moves the canvas. Double-click the visible body
+        # in its new position after the panel has taken its share of the width.
+        tab.wait_for_function("!__inspection.state().animating && Math.abs(__inspection.state().aspect - document.querySelector('#viewport-canvas').clientWidth / document.querySelector('#viewport-canvas').clientHeight) < 1e-6")
+        point = tab.evaluate('__inspection.point()')
         before_focus=tab.evaluate('__inspection.state().position')
         tab.mouse.dblclick(point['x'],point['y'])
         tab.wait_for_function('!__inspection.presentation().moving')
@@ -1000,6 +1007,7 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
                     second=tab.evaluate('__inspection.bones()')
                     assert max(abs(a-b) for a,b in zip(first,second))>1e-5
                     assert .65 < tab.evaluate('__inspection.height()')/rest_height < 1.35
+                    open_model_tool(tab, 'pose')
                     tab.locator('#viewport-play').click()
                     paused=tab.evaluate('__inspection.bones()'); tab.wait_for_timeout(200)
                     assert paused==tab.evaluate('__inspection.bones()')

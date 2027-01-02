@@ -41,11 +41,13 @@ export function createCaptureProof({paint, identity}) {
     if (!dialog.open) return;
     ++request; dialog.close(); proof = null; canvas.width = canvas.height = 0;
     if (document.getElementById('viewport-overlay').classList.contains('active'))
-      menu.querySelector('summary')?.focus({preventScroll:true});
+      (menu.open ? button : menu.querySelector('summary'))?.focus({preventScroll:true});
   }
   button?.addEventListener('click', () => {
     generation = identity(); select.value = currentMode();
-    menu.open = false; dialog.showModal(); preview();
+    // The rail shares width with the stage. Keep the camera aspect and
+    // the triggering control stable while the framing dialog is open.
+    dialog.showModal(); preview();
 
     select.focus({preventScroll:true});
   });

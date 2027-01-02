@@ -68,7 +68,6 @@ The game mod only needs the baked texture.
 1. Close the preview. In the **Mod tray**, include
    `T_1029001_10290_Weapons_01_D` and enter `Magik_Striped_Soulsword` in
    **Mod filename**.
-   If **Mod filename** is hidden, select **Expand tray controls**.
 2. Click **Review mod**. Check that the review includes one texture, set
    **Destination** to **Export only**, then click **Export mod**.
 3. When **Mod exported** appears, choose **Show exported files**. Keep the

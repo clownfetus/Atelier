@@ -26,7 +26,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / 'native/AtelierShader'
 LOCK = SOURCE / 'build.lock.json'
-COMMANDS = ('dump-shaders', 'extract-shader', 'patch-shader', 'pack', 'unpack', 'info')
+COMMANDS = ('dump-shaders', 'shader-map', 'package-shader-maps', 'extract-shader', 'patch-shader', 'pack', 'unpack', 'info')
 
 
 def digest(path, algorithm='sha256'):

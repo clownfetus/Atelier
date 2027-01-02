@@ -223,7 +223,7 @@
       "platforms": [
         "windows"
       ],
-      "version": "3.11.1-atelier.1",
+      "version": "3.11.1-atelier.2",
       "description": "Hardened retoc (full IoStore checks and path containment): native/AtelierShader on pinned upstream retoc-rivals, built with a pinned Rust/llvm-mingw toolchain",
       "files": {
         "windows": [
@@ -235,7 +235,7 @@
         ]
       },
       "reproducible": {
-        "shaders/retoc-rivals-cli.exe": "d8f173202a31096005ebddd4878b2636823e38f15ad40aef91cd16343dc3b17f"
+        "shaders/retoc-rivals-cli.exe": "400daae52f3e9b6d9d4b311fde6933e4098362b8a7bacd61bd5d8fbc1df360a5"
       },
       "probe": {
         "args": [
@@ -243,6 +243,8 @@
         ],
         "expect": [
           "dump-shaders",
+          "shader-map",
+          "package-shader-maps",
           "extract-shader",
           "patch-shader",
           "pack",
@@ -252,6 +254,57 @@
       },
       "license": "MIT OR Apache-2.0 (retoc-rivals, repak-rivals, Atelier shader commands)",
       "source": "native/AtelierShader on natimerry/retoc-rivals@8c3a7e9 (inputs: native/AtelierShader/build.lock.json)"
+    },
+    {
+      "name": "oracle-dxc",
+      "kind": "release",
+      "platforms": [
+        "windows"
+      ],
+      "version": "1.9.2602",
+      "description": "Disassemble verified SM6 pixel shaders for Shader Oracle",
+      "license": "LLVM/NCSA, MIT and Microsoft DirectX Shader Compiler notices",
+      "assets": {
+        "windows": {
+          "url": "https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.9.2602/dxc_2026_02_20.zip",
+          "sha256": "a1e89031421cf3c1fca6627766ab3020ca4f962ac7e2caa7fab2b33a8436151e",
+          "extract": {
+            "bin/x64/dxc.exe": {
+              "to": "AtelierNative/oracle/dxc.exe",
+              "sha256": "b9cff94181248e080804b385da8964b6319fd07760721baa9053a891cf7a727f"
+            },
+            "bin/x64/dxcompiler.dll": {
+              "to": "AtelierNative/oracle/dxcompiler.dll",
+              "sha256": "b86a738ece4c05dbe2d9bbb29668a2ccb28a0740773c9b027cdc61e8d07b4d75"
+            },
+            "bin/x64/dxil.dll": {
+              "to": "AtelierNative/oracle/dxil.dll",
+              "sha256": "058f2f52a680c38b223a5615b7df969def21f77e577562e5099d971dede992de"
+            },
+            "LICENSE-LLVM.txt": {
+              "to": "AtelierNative/oracle/LICENSE-LLVM.txt",
+              "sha256": "729615317e28dd03907e46f0fc3b5e88f7853cee61d1a1471d2749335516b46f"
+            },
+            "LICENSE-MS.txt": {
+              "to": "AtelierNative/oracle/LICENSE-MS.txt",
+              "sha256": "734f72f239fe7b07b4c7203f294c1a7ce27095687278bab7e56d630d7c672963"
+            },
+            "LICENSE-MIT.txt": {
+              "to": "AtelierNative/oracle/LICENSE-MIT.txt",
+              "sha256": "903df5512f7d02609fed0c780a9b704f5a3eeb6e4d84ebe42a29845c81899a3c"
+            }
+          }
+        }
+      },
+      "probe": {
+        "args": [
+          "--version"
+        ],
+        "expect": [
+          "dxcompiler"
+        ]
+      },
+      "source": "https://github.com/microsoft/DirectXShaderCompiler"
     },
     {
       "name": "asset-repair",

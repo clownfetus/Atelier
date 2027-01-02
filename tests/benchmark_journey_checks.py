@@ -111,7 +111,7 @@ def run_benchmark_journey(page, url, report, checks, *, capture=True):
         expect(summary).to_be_in_viewport(ratio=1)
         expect(rows).to_have_count(0)
         expect(tray.locator('#sidebar-list')).to_be_empty()
-        duplicates = tray.locator(':is(#tray-composition, #sel-count, .tray-filter-summary):visible')
+        duplicates = tray.locator(':is(#tray-composition, #sel-count, #tray-controls):visible')
         expect(duplicates).to_have_count(0)
         expect(tray.get_by_role('status')).to_have_count(1)
         show = tray.get_by_role('button', name='Show included edits', exact=True)

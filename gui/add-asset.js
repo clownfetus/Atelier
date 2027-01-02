@@ -21,7 +21,7 @@
       stopWorking = window.AtelierMaterialSaveFeedback?.saving(status,
         () => busy && overlay.classList.contains('active') && project === atelierProject(), kind.value);
   }
-  function hide() { stopMotion(); overlay.classList.remove('active'); document.getElementById('add-asset-open').focus(); }
+  function hide() { stopMotion(); overlay.classList.remove('active'); document.getElementById('tray-menu-btn').focus(); }
   function message(text, error = false) { status.textContent = text; status.classList.toggle('is-error', error); }
   function refresh() {
     const upload = mode.value === 'file';

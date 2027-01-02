@@ -74,7 +74,12 @@
     clearTimeout(sourceTimer); ++searchRevision;
     stopMotion();
     panel.removeAttribute('data-batch-result');
-    overlay.classList.remove('active'); if (opener?.isConnected) opener.focus();
+    overlay.classList.remove('active');
+    if (opener?.isConnected) {
+      const edit = opener.closest('.editor-history');
+      if (edit && !opener.hidden) edit.open = true;
+      opener.focus();
+    }
   }
   function stopMotion() {
     stopWorking?.(); stopWorking = null;

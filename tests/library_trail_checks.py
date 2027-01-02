@@ -188,6 +188,7 @@ def run_scopes(context, url, report, checks):
         expect(tray).to_have_value('Absent')
         tray.fill('MI_Body')
         expect(rows).to_have_count(1)
+        tab.locator('#tray-controls-toggle').press('Enter')
         tab.get_by_role('button', name='Clear tray filters').press('Enter')
         expect(tray).to_be_focused()
         expect(folder).to_have_value('Body')
@@ -544,6 +545,8 @@ def _continue_after_reload(tab, mesh, report):
     assert original['mesh_game_rel'] == mesh and original['object_name'] == 'Arm fixture 1', original
     assert original['project'] == 'Smoke A' and original['game_rel'] == 'Materials/MI_Body', original
     tab.keyboard.press('Escape')
+    expect(tab.locator('[data-studio-open=material]')).to_be_focused()
+    tab.keyboard.press('Escape')
     expect(tile).to_be_focused()
 
     tab.reload()
@@ -555,6 +558,8 @@ def _continue_after_reload(tab, mesh, report):
     restored = tab.evaluate('AtelierViewport.sessionSelection()')
     assert restored == original, (original, restored)
     tab.screenshot(path=str(report / 'library-continue-real-studio.png'))
+    tab.keyboard.press('Escape')
+    expect(tab.locator('[data-studio-open=material]')).to_be_focused()
     tab.keyboard.press('Escape')
     expect(button).to_be_focused()
 

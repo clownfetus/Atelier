@@ -257,7 +257,11 @@ improve scanning without obscuring the action.
 
 In addition to those corner roles:
 
-- **Mod tray rows & composition strip:** `#sidebar-list .sb-item` uses `10 px` rounded corners.
+- **Mod tray rows and filters** use a flat list with a 54 px minimum row height, 36 px
+  thumbnails and a 1 px divider. A checked box marks inclusion. Keep search, the
+  filename, the included count and **Review mod** visible in a populated tray.
+  **Filter** opens file type and hero choices beside the list. The composition
+  strip lives inside this panel. The header **…** menu holds batch and file tools.
   `#tray-composition .mod-comp-bar` renders at `6 px` height, `2 px` gaps, full-pill corners
   (`--studio-shape-full`), and full opacity (`opacity: 1`), including the `audio`
   (`#AA98E8` dark / `#755CB4` light) segment alongside `texture`, `mesh`, `material`, `vfx` and `other`.
@@ -433,8 +437,8 @@ A filter changes what is visible, not what is included. When Library hides
 every row, show one summary such as **394 included · 0 visible with this
 search**, not competing totals and an empty state. **Show included edits**
 reveals those edits without clearing either search. **Return to filtered
-tray** restores the previous view. Keep the summary visible when the tray
-controls collapse and available to Review as a description.
+tray** restores the previous view. Keep the summary visible when Filter closes
+and available to Review as a description.
 
 In the Mod tray, keep the included totals immediate. In Full, transform the existing
 composition segments only on a changed mix. A single new visible path gets a
@@ -497,11 +501,11 @@ Changing an image retains its chosen location; changing a location retains the
 image. Failed validation keeps the previous assignment and editor input. Replies
 are bound to their originating project and material editor.
 
-Model Studio has its own blue/slate surface tokens, labelled header, broad stage,
-contextual right inspector and bottom playback bar. Its main action is Save changes.
-Model/part visibility and material-set choices live in Model; camera, lighting,
-backdrop, wireframe, grid, dye regions and bloom live in View settings. Menus open
-one at a time, close on outside click and consume Escape before the workspace closes.
+Model Studio has its own blue/slate surface tokens, labelled header, broad stage
+and right-hand tools. Its main action is Save changes. Use Parts for geometry,
+Colours for the selected surface, Textures for images and Model for form and
+workspace choices. View holds camera, comparison, lighting and surface settings.
+Pose holds the playback controls. Escape closes the current tool first.
 Related materials share a readable group and expose a part picker only when needed.
 No material is selected on open. Colour and hex inputs, Saved/Current swatches and
 per-material restore appear after selection; exact shader parameters stay collapsed.
@@ -709,6 +713,29 @@ Colour ID texture cards open the material that uses that exact mask. When severa
 materials share it, ask on each visit and show the full paths. Return focus to
 the originating card on dismissal. Use the same image on the material card and
 its Mod tray entry. Opening either card leaves the project unchanged.
+
+Use the right-hand rail for Model Studio, texture preview, materials, curves,
+effects, model replacement and audio. Give each tool an icon and a short label. Open a single column on its left. A second
+activation or Escape returns space to the preview and focus to the trigger.
+Keep the canvas and draft mounted through panel changes. Collapse optional
+controls before shrinking hit targets. At high zoom let the rail scroll
+independently and keep the active column reachable.
+
+Use the open panel’s heading and first sentence to explain what to do next.
+A pick on the graph or model opens the corresponding field. Keep Save and
+required warnings in view. Put secondary commands in Edit. In Library and
+Mod tray context menus, keep common actions near the pointer. Copy path and
+More actions open in the same space. Back and Escape return to the parent
+item without losing the original asset.
+
+Shader Oracle is a disclosure in the verified surface inspector. Keep it closed
+until requested. Explain the next pick in plain language, pair the current
+colour with its value and put editable dyes first. Keep texture coordinates
+and individual test results in Technical details. Only link controls
+that have a field on the selected material. Identify inherited values and the
+limits of a static or front-view result. Preserve the ordinary display during
+comparison, capture and unsupported inspections. Escape returns focus to the
+disclosure without clearing a draft.
 
 Material parameters are grouped into surface colours, dye regions and scalars.
 **Paint the texture directly** hides region controls and opens **Texture slots**
