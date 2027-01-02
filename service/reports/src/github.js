@@ -3,7 +3,7 @@
 
 const API = 'https://api.github.com';
 let cachedKey = null; // { pem, key }
-let cachedToken = null; // { token, expires }
+const cachedTokens = new Map(); // repo -> { token, expires }
 
 const b64url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)))
   .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -75,19 +75,22 @@ async function call(env, method, path, auth, body) {
   return response.status === 204 ? null : response.json();
 }
 
-export async function installationToken(env, now = Date.now()) {
-  if (cachedToken && cachedToken.expires - now > 5 * 60_000) return cachedToken.token;
+// A token for one repository, with Issues: write only. The private reports repo and the public
+// Atelier repo each get their own, so a missing installation on one can't stop the other.
+export async function installationToken(env, repo = env.GITHUB_REPO, now = Date.now()) {
+  const cached = cachedTokens.get(repo);
+  if (cached && cached.expires - now > 5 * 60_000) return cached.token;
   const jwt = await appJwt(env, now);
-  const installation = await call(env, 'GET', `/repos/${env.GITHUB_REPO}/installation`, jwt);
+  const installation = await call(env, 'GET', `/repos/${repo}/installation`, jwt);
   const result = await call(env, 'POST', `/app/installations/${installation.id}/access_tokens`, jwt,
-    { repositories: [env.GITHUB_REPO.split('/')[1]], permissions: { issues: 'write' } });
-  cachedToken = { token: result.token, expires: Date.parse(result.expires_at) || now + 3_000_000 };
-  return cachedToken.token;
+    { repositories: [repo.split('/')[1]], permissions: { issues: 'write' } });
+  cachedTokens.set(repo, { token: result.token, expires: Date.parse(result.expires_at) || now + 3_000_000 });
+  return result.token;
 }
 
-export async function createIssue(env, issue) {
-  const token = await installationToken(env);
-  const path = `/repos/${env.GITHUB_REPO}/issues`;
+export async function createIssue(env, issue, repo = env.GITHUB_REPO) {
+  const token = await installationToken(env, repo);
+  const path = `/repos/${repo}/issues`;
   try {
     return await call(env, 'POST', path, token, issue);
   } catch (error) {
@@ -99,7 +102,24 @@ export async function createIssue(env, issue) {
   }
 }
 
+export async function getIssue(env, number, repo = env.GITHUB_REPO) {
+  return call(env, 'GET', `/repos/${repo}/issues/${number}`, await installationToken(env, repo));
+}
+
+export async function listComments(env, number, page = 1, repo = env.GITHUB_REPO) {
+  return call(env, 'GET', `/repos/${repo}/issues/${number}/comments?per_page=100&page=${page}`,
+    await installationToken(env, repo));
+}
+
+export async function addComment(env, number, body, repo = env.GITHUB_REPO) {
+  return call(env, 'POST', `/repos/${repo}/issues/${number}/comments`, await installationToken(env, repo), { body });
+}
+
+export async function addLabels(env, number, labels, repo = env.GITHUB_REPO) {
+  return call(env, 'POST', `/repos/${repo}/issues/${number}/labels`, await installationToken(env, repo), { labels });
+}
+
 export function resetCaches() {
   cachedKey = null;
-  cachedToken = null;
+  cachedTokens.clear();
 }

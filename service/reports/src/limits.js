@@ -15,6 +15,24 @@ export const LIMITS = {
   reportsPerDay: 300,
   bytesPerDay: 3 * GB,
   storageCapBytes: 8 * GB,      // Well under R2's free 10 GB.
+  followupsPerReportPerDay: 20,
+  messageChars: 5000,
+  statusBatch: 50,              // Reports one status call can ask about.
+};
+
+// How long attachments are kept once a report is filed. The report text and the ticket stay.
+export const RETENTION = {
+  afterCloseDays: 30,           // After the issue is closed.
+  unansweredDays: 90,           // After filing, while the issue is open with no /reply.
+};
+
+// GitHub is read on demand, never through a webhook. Each issue's summary is cached in the
+// bucket this long, and one request or daily run makes at most this many GitHub calls
+// (Cloudflare's free plan allows 50 outside requests per invocation).
+export const GITHUB = {
+  cacheMs: 10 * 60_000,
+  statusCalls: 30,
+  dailyCalls: 40,
 };
 
 export async function readJson(bucket, key) {
@@ -52,14 +70,15 @@ export class LimitError extends Error {
 
 export const day = (now = Date.now()) => new Date(now).toISOString().slice(0, 10);
 
-function secondsToMidnight(now) {
+export function secondsToMidnight(now) {
   const next = new Date(now);
   next.setUTCHours(24, 0, 0, 0);
   return Math.max(60, Math.ceil((next - now) / 1000));
 }
 
-// Take one report of `bytes` from today's allowances and the storage cap, or refuse.
-export async function reserve(bucket, installHash, bytes, now = Date.now()) {
+// Take one report of `bytes` from today's allowances and the storage cap, or refuse. A follow-up
+// passes reports = 0: its files count against the same bytes, but not against the report count.
+export async function reserve(bucket, installHash, bytes, now = Date.now(), reports = 1) {
   const today = day(now);
   const wait = secondsToMidnight(now);
   await updateJson(bucket, 'stats/storage.json', { bytes: 0 }, stats => {
@@ -70,23 +89,23 @@ export async function reserve(bucket, installHash, bytes, now = Date.now()) {
   });
   try {
     await updateJson(bucket, `limits/${today}/all.json`, { reports: 0, bytes: 0 }, used => {
-      if (used.reports + 1 > LIMITS.reportsPerDay || used.bytes + bytes > LIMITS.bytesPerDay) {
+      if (used.reports + reports > LIMITS.reportsPerDay || used.bytes + bytes > LIMITS.bytesPerDay) {
         throw new LimitError(429, 'The report service has had a lot of reports today. Try again tomorrow, or save the report as a ZIP.', wait);
       }
-      return { reports: used.reports + 1, bytes: used.bytes + bytes };
+      return { reports: used.reports + reports, bytes: used.bytes + bytes };
     });
     try {
       await updateJson(bucket, `limits/${today}/install-${installHash}.json`, { reports: 0, bytes: 0 }, used => {
-        if (used.reports + 1 > LIMITS.installReportsPerDay) {
+        if (reports && used.reports + reports > LIMITS.installReportsPerDay) {
           throw new LimitError(429, `You can send ${LIMITS.installReportsPerDay} reports a day. Try again tomorrow.`, wait);
         }
         if (used.bytes + bytes > LIMITS.installBytesPerDay) {
           throw new LimitError(429, 'You have sent a lot of attachments today. Send this report without them, or try again tomorrow.', wait);
         }
-        return { reports: used.reports + 1, bytes: used.bytes + bytes };
+        return { reports: used.reports + reports, bytes: used.bytes + bytes };
       });
     } catch (error) {
-      await release(bucket, `limits/${today}/all.json`, 1, bytes);
+      await release(bucket, `limits/${today}/all.json`, reports, bytes);
       throw error;
     }
   } catch (error) {
@@ -115,7 +134,7 @@ export async function recountStorage(bucket, now = Date.now()) {
     for (const object of page.objects) bytes += object.size;
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
-  // Reports still uploading have reserved space for files that aren't there yet.
+  // Reports and follow-ups still uploading have reserved space for files that aren't there yet.
   let reserved = 0;
   cursor = undefined;
   do {
@@ -124,6 +143,11 @@ export async function recountStorage(bucket, now = Date.now()) {
       const ticket = (await readJson(bucket, object.key))?.value;
       if (ticket?.state === 'uploading') {
         reserved += ticket.files.filter(f => !f.uploaded).reduce((sum, f) => sum + f.bytes, 0);
+      }
+      for (const message of ticket?.messages || []) {
+        if (message.state === 'uploading') {
+          reserved += message.files.filter(f => !f.uploaded).reduce((sum, f) => sum + f.bytes, 0);
+        }
       }
     }
     cursor = page.truncated ? page.cursor : undefined;

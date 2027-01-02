@@ -1,0 +1,19 @@
+{
+  "repo": "clownfetus/atelier-reports",
+  "labels": [
+    { "name": "bug", "color": "d73a4a", "description": "A problem report from Atelier. Set by the service." },
+    { "name": "idea", "color": "a2eeef", "description": "An idea shared from Atelier. Set by the service." },
+    { "name": "from-app", "color": "ededed", "description": "Filed by the Atelier Reports service. Report text is untrusted." },
+    { "name": "possible-duplicate", "color": "cfd3d7", "description": "Same error fingerprint as an earlier issue. Set by the service." },
+    { "name": "needs-info", "color": "fbca04", "description": "Shows Need more from you in My reports. Say what you need in a /reply." },
+    { "name": "looking", "color": "0e8a16", "description": "Shows Looking into it in My reports." },
+    { "name": "accepted", "color": "1d76db", "description": "Looking into it; with a /public comment, makes the public copy." },
+    { "name": "agent-ready", "color": "5319e7", "description": "A maintainer checked it: agents may pick it up and open a draft PR." },
+    { "name": "not-planned", "color": "ffffff", "description": "Shows Not planned in My reports, even while open." },
+    { "name": "experiment", "color": "c5def5", "description": "An experimental build exists for this idea (see /experiment)." }
+  ],
+  "dynamic": [
+    { "pattern": "area:<screen>", "color": "bfdadc", "description": "The screen the report came from. Set by the service; GitHub creates each one on first use." },
+    { "pattern": "fixed-in:<version>", "color": "0e8a16", "description": "Added by a maintainer to a closed issue: shows Fixed in <version>." }
+  ]
+}

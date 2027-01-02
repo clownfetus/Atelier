@@ -75,7 +75,7 @@ describe('reports service', () => {
     assert.ok(github.jwt.exp - github.jwt.iat <= 600);
     const [issue] = github.issues;
     assert.equal(issue.title, 'Problem: Export failed with an error');
-    assert.deepEqual(issue.labels, ['bug', 'from-app']);
+    assert.deepEqual(issue.labels, ['bug', 'from-app', 'area:library']);
     assert.match(issue.body, /Atelier 1\.3\.0 \(Windows app\)/);
     const link = /\[report\.zip\]\((\S+)\) \(1 KB\)/.exec(issue.body)[1];
     assert.ok(link.startsWith(`${BASE}/v1/files/${data.id}/report.zip?sig=`));
