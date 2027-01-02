@@ -204,6 +204,7 @@ class ShellTransitionsTest(unittest.TestCase):
         }''')
         batch = page.get_by_role('button', name='Build all profiles (2)')
         expect(batch).to_be_hidden()
+        page.locator('#export-review-options > summary').click()
         kit = page.locator('#export-review-kit')
         kit.check()
         kit.focus()

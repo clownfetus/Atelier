@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from atelier import backups, kept_settings  # noqa: E402
@@ -48,6 +49,13 @@ class BackupStore(unittest.TestCase):
         root.mkdir(parents=True, exist_ok=True)
         return root
 
+    def rewrite_file(self, path, content):
+        # The backup change detector uses size and mtime, not the simulated
+        # scheduler clock. Explicitly advance mtime even on a coarse clock.
+        before = path.stat()
+        path.write_bytes(content)
+        os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns + 2_000_000_000))
+
     def objects(self):
         return sorted(p for p in (self.folder / "objects").rglob("*") if p.is_file())
 
@@ -76,7 +84,7 @@ class BackupStore(unittest.TestCase):
         self.clock.now += 60
         self.assertEqual(self.store.back_up("Alpha", "settled")["state"], "unchanged")
         self.assertEqual(len(self.manifests("Alpha")), 1)
-        (root / "a.txt").write_text("two", encoding="utf-8")
+        self.rewrite_file(root / "a.txt", b"two")
         self.assertEqual(self.store.back_up("Alpha", "settled")["state"], "created")
         self.assertEqual(len(self.manifests("Alpha")), 2)
         self.assertEqual([row["reason"] for row in self.store.list("Alpha")], ["settled", "manual"])
@@ -136,8 +144,8 @@ class BackupStore(unittest.TestCase):
         self.store.back_up("Beta")  # Oldest of all, but Beta's only backup.
         for _ in range(3):
             self.clock.now += 10
-            (alpha / "big.bin").write_bytes(os.urandom(4000))
-            self.store.back_up("Alpha")
+            self.rewrite_file(alpha / "big.bin", os.urandom(4000))
+            self.assertEqual(self.store.back_up("Alpha")["state"], "created")
         self.assertEqual(len(self.manifests("Alpha")), 3)
         latest_alpha = self.manifests("Alpha")[-1].name
         # Room for about two backups' objects.
@@ -156,16 +164,90 @@ class BackupStore(unittest.TestCase):
         self.assertEqual({p.parent.name + p.name for p in self.objects()}, referenced)
 
     def test_backups_in_the_same_second_keep_the_newest(self):
-        root = self.project("One", {"a.bin": os.urandom(4096)})
-        self.store.back_up("One", "before-experiment")
-        (root / "a.bin").write_bytes(os.urandom(5000))
-        newest = self.store.back_up("One", "before-copy-back")["snapshot"]  # Sorts first by name.
-        first, second = (self.folder / "snapshots" / f"{row['id']}.json" for row in reversed(self.store.list("One")))
-        self.assertEqual(self.store.list("One")[0]["id"], newest)
-        self.assertLessEqual(first.stat().st_mtime_ns, second.stat().st_mtime_ns)
+        root = self.project("One", {"a.bin": b"first"})
+        atomic_json = backups._atomic_json
+
+        def write_with_coarse_timestamp(path, data):
+            atomic_json(path, data)
+            os.utime(path, ns=(1_790_000_000_000_000_000,) * 2)
+
+        with patch.object(backups, "_atomic_json", side_effect=write_with_coarse_timestamp):
+            first = self.store.back_up("One", "before-experiment")["snapshot"]
+            (root / "a.bin").write_bytes(b"newest bytes")
+            newest = self.store.back_up("One", "before-copy-back")["snapshot"]
+        self.assertEqual([row["id"] for row in self.store.list("One")], [newest, first])
         self.assertEqual(self.store.back_up("One", "manual")["state"], "unchanged")
-        self.store._prune(str(self.folder), {"max_gb": 1000 / 1024 ** 3})
+        self.store._prune(str(self.folder), {"max_gb": 1 / backups.GB})
         self.assertEqual([row["id"] for row in self.store.list("One")], [newest])
+        restored = Path(self.store.restore(newest)["path"])
+        self.assertEqual((restored / "a.bin").read_bytes(), b"newest bytes")
+
+    def test_same_second_order_survives_restart_and_more_than_nine_backups(self):
+        root = self.project("One", {"a.bin": b"original"})
+        atomic_json = backups._atomic_json
+
+        def write_with_coarse_timestamp(path, data):
+            atomic_json(path, data)
+            os.utime(path, ns=(1_790_000_000_000_000_000,) * 2)
+
+        ids = []
+        with patch.object(backups, "_atomic_json", side_effect=write_with_coarse_timestamp):
+            for i in range(12):
+                (root / "a.bin").write_bytes(bytes(i + 1))
+                result = self.store.back_up("One", "manual")
+                self.assertEqual(result["state"], "created")
+                ids.append(result["snapshot"])
+            fresh = backups.Backups(self.data, self.projects, environ={}, default=str(self.folder),
+                                    clock=self.clock, disk_usage=lambda _path: self.usage)
+            (root / "a.bin").write_bytes(b"last after restart")
+            ids.append(fresh.back_up("One", "manual")["snapshot"])
+        self.assertEqual([row["id"] for row in fresh.list("One")], list(reversed(ids)))
+        fresh._prune(str(self.folder), {"max_gb": 1 / backups.GB})
+        self.assertEqual([row["id"] for row in fresh.list("One")], [ids[-1]])
+
+    def test_same_second_prunes_oldest_across_projects_not_reason_or_project_name(self):
+        alpha = self.project("Alpha", {"a.bin": b"alpha first"})
+        beta = self.project("Beta", {"a.bin": b"beta first"})
+        atomic_json = backups._atomic_json
+
+        def write_with_coarse_timestamp(path, data):
+            atomic_json(path, data)
+            os.utime(path, ns=(1_790_000_000_000_000_000,) * 2)
+
+        with patch.object(backups, "_atomic_json", side_effect=write_with_coarse_timestamp):
+            oldest = self.store.back_up("Alpha", "before-experiment")["snapshot"]
+            beta_first = self.store.back_up("Beta", "before-copy-back")["snapshot"]
+            (alpha / "a.bin").write_bytes(b"alpha second bytes")
+            alpha_latest = self.store.back_up("Alpha")["snapshot"]
+            (beta / "a.bin").write_bytes(b"beta second bytes")
+            beta_latest = self.store.back_up("Beta")["snapshot"]
+        oldest_path = self.folder / "snapshots" / f"{oldest}.json"
+        room = self.store.total_bytes() - oldest_path.stat().st_size - len(b"alpha first")
+        self.assertEqual(self.store._prune(str(self.folder), {"max_gb": room / backups.GB}), [oldest])
+        self.assertEqual([row["id"] for row in self.store.list("Alpha")], [alpha_latest])
+        self.assertEqual([row["id"] for row in self.store.list("Beta")], [beta_latest, beta_first])
+
+    def test_legacy_same_second_tie_keeps_both_until_a_new_snapshot(self):
+        root = self.project("One", {"a.bin": b"first"})
+        first = self.store.back_up("One", "before-experiment")["snapshot"]
+        (root / "a.bin").write_bytes(b"second bytes")
+        second = self.store.back_up("One", "before-copy-back")["snapshot"]
+        stamp = first.split("/", 1)[1][:16]
+        legacy = []
+        for snapshot, reason in ((first, "before-experiment"), (second, "before-copy-back")):
+            path = self.folder / "snapshots" / f"{snapshot}.json"
+            old = self.folder / "snapshots" / backups.slug("One") / f"{stamp}-{reason}.json"
+            if path != old:
+                path.rename(old)
+            os.utime(old, ns=(1_790_000_000_000_000_000,) * 2)
+            legacy.append(f"{backups.slug('One')}/{old.stem}")
+        self.assertEqual(self.store._prune(str(self.folder), {"max_gb": 1 / backups.GB}), [])
+        self.assertEqual({row["id"] for row in self.store.list("One")}, set(legacy))
+        (root / "a.bin").write_bytes(b"third and newest bytes")
+        newest = self.store.back_up("One", "manual")["snapshot"]
+        self.store._prune(str(self.folder), {"max_gb": 1 / backups.GB})
+        self.assertEqual([row["id"] for row in self.store.list("One")], [newest])
+        self.assertEqual((Path(self.store.restore(newest)["path"]) / "a.bin").read_bytes(), b"third and newest bytes")
 
     def test_limit_never_removes_the_only_backups(self):
         self.project("Alpha", {"big.bin": os.urandom(5000)})

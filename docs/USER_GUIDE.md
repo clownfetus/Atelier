@@ -142,7 +142,9 @@ Open **Settings → Export & tools → Project backups** to:
   Windows and `~/Atelier Backups` on Linux. Atelier refuses a folder inside its
   data folder, because **Reset data** deletes that folder;
 - set the maximum size in GB (20 by default). At the limit, the oldest backups
-  are removed first, but the latest backup of each project is always kept;
+  are removed first, but the latest backup of each project is always kept.
+  If older backups have indistinguishable timestamps, Atelier keeps all that
+  could be the latest until a newer backup is made;
 - choose **Restore a copy…** under a project, pick a backup and confirm.
   Atelier creates a new project named “*name* (restored *date*)”. The project
   the backup came from is never changed.
@@ -229,9 +231,9 @@ open the material instead.
 
 ### Check both forms before export
 
-In **Review mod**, expand **Gameplay and Lobby coverage**. Choose a costume ID
-if several costumes share a file. The table checks the current project’s texture
-and material links. **Shared** counts the same path once. **Separate** means the
+In **Review mod**, open **Export options → Gameplay and Lobby coverage**.
+Choose a costume ID if several costumes share a file. The table checks the
+current project’s texture and material links. **Shared** counts the same path once. **Separate** means the
 other form has its own file. Choose an **Untouched** or **Excluded** link to open
 that form and inspect the exact slot in Assembly. This does not add it to the tray.
 
@@ -458,9 +460,13 @@ illustrated walkthrough from choosing a costume to exporting a mod.
    If **Mod filename** is hidden, select **Expand tray controls**. In a
    900 × 500 window the tray starts collapsed so there’s room to work.
    If the tray is empty, **Find an asset** takes you to the Library search.
-5. Click **Review mod**. Check the project, filename and included assets in
-   the side pane. Under **Destination**, choose **Export only** or
-   **Export and install**, then confirm. Opening the review does not build a mod.
+5. Click **Review mod**. Check the project, filename and included files.
+   Expand **Excluded changes** to see what you left out. If a selected edit
+   can’t be exported, Atelier opens that list and shows the reason.
+6. Under **Destination**, choose **Export only** or **Export and install**.
+   Check the destination above the buttons, then confirm. Opening the review
+   does not build a mod. For a ZIP and README, open **Export options** and
+   tick **Write release kit** before confirming.
 
 **Shared textures** lists selected textures in shared folders such as
 `Characters/Common` and in `Environment`. Other costumes or scenes may use
@@ -542,9 +548,9 @@ filename. It uses the latest saved contents of each included file.
    | Body | Yes | No | Yes |
    | Full | Yes | Yes | Yes |
 
-4. Open **Review mod**, tick **Write release kit** and choose **Build all
-   profiles (2)**. This action appears for standard mods with at least two
-   saved profiles. Each variant goes into the export folder. Batch builds
+4. In **Review mod → Export options**, tick **Write release kit** and choose
+   **Build all profiles (2)**. This action appears for standard mods with at
+   least two saved profiles. Each variant goes into the export folder. Batch builds
    never install mods, even if a single build would use **Export and install**.
 5. Open the kit folder. Read `README.md` for filenames and any skipped
    variants. Open each ZIP and check that the matching `.pak`, `.utoc` and

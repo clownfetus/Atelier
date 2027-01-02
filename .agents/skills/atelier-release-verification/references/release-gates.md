@@ -50,6 +50,8 @@ A known mismatch blocks release readiness. Update the owning skill or reference 
 
 ## Spot-check changed workflows
 
+For **Review mod**, check a mixed selection at 1024 × 600 and a missing dependency at 820 × 420. Keep the failure reason and **Refresh review** in view. Exercise **Export options** by keyboard and confirm that closing it preserves the release kit choice.
+
 For inspector or Review mod UI changes, run the [scoped browser accessibility audit](../../../../tests/a11y/README.md) as separate evidence. Check dark and light states after theme transitions settle. Resolve or record remaining manual contrast findings on gradients and mixed backgrounds.
 
 Choose the checks that cover the change. Use configured, isolated app data and a fresh report directory for native tests. [Development guide](../../../../docs/DEVELOPMENT.md)
