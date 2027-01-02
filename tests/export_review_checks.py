@@ -27,6 +27,11 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
     review.on('pageerror', lambda error: errors.append(str(error)))
     wait_links, held_links = [], []
 
+    def show_options():
+        options = review.locator('#export-review-options')
+        if not options.evaluate('node => node.open'):
+            options.locator(':scope > summary').click()
+
     def dependencies(route, data):
         if wait_links:
             wait_links.pop()
@@ -167,6 +172,7 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         expect(rows.filter(has=review.get_by_text('Included', exact=True))).to_have_count(3)
         assert rows.filter(has=review.get_by_text('Included', exact=True)).locator('code').all_text_contents() == expected_included
         blocked = rows.filter(has=review.get_by_text('Cannot export', exact=True))
+        expect(overlay.locator('.export-review-notice')).to_contain_text('Unsupported export type: blueprint')
         expect(blocked.locator('code')).to_have_text('Blueprints/BP_Fixture')
         expect(blocked.get_by_text('Unsupported export type: blueprint')).to_be_visible()
         unselected = rows.filter(has=review.get_by_text('Not selected', exact=True))
@@ -193,6 +199,7 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         delayed, before = held_links.pop()
         assert before['selected'] == sorted(expected_included)
         assert delayed.request.headers['x-atelier-project'] == quote('Review Ω')
+        show_options()
         review.locator('#export-review-kit').check()
         destination.select_option('export')
         wait_links.append(True)
@@ -222,6 +229,7 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
             expect(confirm).to_be_disabled()
         review.locator('#export-review-refresh').click()
         expect(confirm).to_be_enabled()
+        show_options()
         review.locator('#export-review-kit').uncheck()
         destination.select_option('install')
         review.keyboard.press('Escape')
@@ -727,6 +735,7 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         }""")
         filename.fill('MyRecolour')
         destination.select_option('install')
+        show_options()
         kit = overlay.locator('#export-review-kit')
         kit.check()
         before = len(installs)
@@ -771,6 +780,7 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         for target in ('export', 'install'):
             review.locator('#export-review-refresh').click()
             destination.select_option(target)
+            show_options()
             kit.check()
             confirm.click()
             wait_for_request(pending, 'release kit')
@@ -930,7 +940,8 @@ def run_linked_texture_feedback_checks(context, url, report, checks):
         tab.evaluate('sidebarData.first.selected = false')
         release_status()
         expect(panel.get_by_role('alert')).to_contain_text('Refresh the review')
-        expect(panel.get_by_role('alert')).to_be_in_viewport()
+        expect(panel.get_by_role('alert')).to_be_in_viewport(ratio=1)
+        expect(panel.locator('#export-review-title')).to_be_in_viewport(ratio=1)
         expect(panel.locator('button.primary:visible')).to_have_text('Refresh review')
         expect(labels).to_have_count(0)
         panel.locator('#export-review-refresh').click()

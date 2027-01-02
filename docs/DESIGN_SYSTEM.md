@@ -722,9 +722,13 @@ baseline; resetting to game defaults remains a separate persistence action.
 Partial saves and edits made during a save retain the remaining draft. The 3D
 editor provides saved-color comparison swatches and an explicit unsaved count.
 
-Export first reviews included names/types/paths, exclusions and reasons, project
-and destination. Confirmation,
-overwrite and retry revalidate the captured project, selection and settings.
+**Review mod** keeps the project and inclusion count above the file list and
+the destination and actions below it. Pair filename and destination when space
+allows. Keep blockers ahead of the files. Show included paths immediately and
+open exclusions when a selected edit cannot ship. Group release kits, coverage
+and help under **Export options**. Keep an enabled release kit visible in the
+summary when collapsed. Confirmation, overwrite and retry revalidate the
+captured project, selection and settings.
 Unsaved material/viewport drafts and in-flight saves return focus to the relevant
 editor without discarding changes. The build remains indeterminate because the
 existing endpoint reports completion rather than a measured progress percentage.
