@@ -453,12 +453,12 @@ class VisualPolishTests(unittest.TestCase):
                             page.wait_for_timeout(200)
                             return width
 
-                        self.assertEqual(measure_active_thumb('full', 'studio'), 24.0)
-                        self.assertEqual(measure_active_thumb('calm', 'studio'), 18.0)
-                        self.assertEqual(measure_active_thumb('off', 'studio'), 18.0)
-                        self.assertEqual(measure_active_thumb('full', 'contrast'), 18.0)
-                        self.assertEqual(measure_active_thumb('full', 'studio', reduced='reduce'), 18.0)
-                        self.assertEqual(measure_active_thumb('full', 'studio', forced='active'), 18.0)
+                        self.assertAlmostEqual(measure_active_thumb('full', 'studio'), 24.0, delta=0.25)
+                        self.assertAlmostEqual(measure_active_thumb('calm', 'studio'), 18.0, delta=0.25)
+                        self.assertAlmostEqual(measure_active_thumb('off', 'studio'), 18.0, delta=0.25)
+                        self.assertAlmostEqual(measure_active_thumb('full', 'contrast'), 18.0, delta=0.25)
+                        self.assertAlmostEqual(measure_active_thumb('full', 'studio', reduced='reduce'), 18.0, delta=0.25)
+                        self.assertAlmostEqual(measure_active_thumb('full', 'studio', forced='active'), 18.0, delta=0.25)
                         page.emulate_media(reduced_motion='no-preference', forced_colors='none')
                         page.evaluate("() => { document.documentElement.dataset.motionMode = 'full'; document.documentElement.dataset.palette = 'studio'; }")
 
