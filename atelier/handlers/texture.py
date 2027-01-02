@@ -1135,6 +1135,23 @@ def texture_size(game_rel, work_base=None):
     return (1024, 1024)
 
 
+def _stock_diffuse(game_rel, work_base):
+    """Block reuse requires a current exact source, even on a legacy cache hit."""
+    from atelier import asset_cache
+    from atelier.index import index_lookup
+    if not game_rel.startswith('Characters/') or not game_rel.endswith('_D'):
+        return False
+    source = asset_cache.get(game_rel) or {}
+    pak = source.get('pak')
+    stamp = source.get('source_stamp')
+    path = game_rel + '.uasset'
+    prefix = 'Marvel/Content/Marvel/'
+    return bool(pak and isinstance(stamp, list) and all(stamp)
+                and source.get('cache_path') == work_base and source.get('pfx') == prefix
+                and index_lookup().get(path.lower()) == (path, pak, prefix)
+                and stamp == asset_cache.source_stamp(pak))
+
+
 def stage_inject(stage, game_rel, opts=None):
     """Stage one texture: inject the edited PNG into the vanilla .uasset via UAssetTool.
     Staged file is placed at the pak game path so create_mod_iostore packs it correctly.
@@ -1169,10 +1186,8 @@ def stage_inject(stage, game_rel, opts=None):
         blank_note = ("blanked" if format_has_alpha(fmt)
                       else f"blanked to opaque black — {fmt or 'this format'} has no alpha channel")
     else:
-        # An authored .dds wins over the .png: UAssetTool takes DDS directly and keeps the base's pixel
-        # format, so hand-authored block data ships as-is instead of being recompressed from RGBA. That
-        # matters for index maps like the ColorID/DyeingTexture masks (see decode_dds) — a recompressor
-        # can nudge alpha across one of the 255/7 region steps and reassign the region.
+        # An authored DDS still wins. The ordinary injector decodes that input and
+        # regenerates mips, so it must never be treated as a stock PNG edit.
         src = import_base + ".dds"
         if not os.path.exists(src):
             src = import_base + ".png"
@@ -1188,8 +1203,12 @@ def stage_inject(stage, game_rel, opts=None):
     os.makedirs(os.path.dirname(out_ua), exist_ok=True)
     args = ["inject_texture", os.path.abspath(work_base + ".uasset"), os.path.abspath(src),
             os.path.abspath(out_ua), "--usmap", USMAP]
+    from atelier.added_assets import record as added_record
+    added = added_record(game_rel)
     if opts.get("no_mips"):
         args.append("--no-mips")
+    elif not added and not any(opts.values()) and src.endswith('.png') and _stock_diffuse(game_rel, work_base):
+        args.append("--preserve-dxt1")
     r = uat(args)
     if r.returncode or not os.path.isfile(out_ua) or not os.path.getsize(out_ua):
         raise RuntimeError("inject failed: " + (((r.stderr or "") + (r.stdout or "")).strip()[-200:] or "unknown"))
@@ -1207,8 +1226,6 @@ def stage_inject(stage, game_rel, opts=None):
         except Exception as e:
             print(f"  [warn] {game_rel}: texture group not applied: {e}", file=sys.stderr, flush=True)
             notes.append("texture group FAILED: %s" % e)
-    from atelier.added_assets import record as added_record
-    added = added_record(game_rel)
     if (added and added['file_type'] == 'texture') or group_changed:
         from atelier.handlers.custom_texture import repair_export_tail
         with tempfile.TemporaryDirectory(prefix='texture-tail-') as scratch:

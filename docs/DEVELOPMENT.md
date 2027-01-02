@@ -631,6 +631,26 @@ Use these report directories for the current phase:
 
 Follow the one-time link printed for port 8770, switch the appearance selector, browse Characters and a skin folder, then open a material/3D preview and verify export controls. The isolated destination remains `test-mods`. Optional portrait metadata checks run in the background at launch; the image cache is independent of projects and exports. Cached artwork works offline; uncached artwork falls back to a symbol if unavailable. Restart Python after changes to the catalogue parser or browse routes.
 
+### Checking DXT1 texture exports
+
+Rebuild UAssetTool after changing the patches. Older builds continue to encode
+the whole image. Use an opaque 2048 × 2048 character diffuse with all four
+package files for the native check. The test works on temporary copies.
+
+```powershell
+.\.venv\Scripts\python.exe scripts\toolchain.py build --only UAssetTool --dest Tools
+.\.venv\Scripts\python.exe tests\native_dxt1.py --tool Tools\UAssetTool.exe --usmap $mapping --base $stockTexture
+```
+
+For a normal character `_D` PNG export, Atelier checks the cached package against
+the current game index and container stamps. The injector accepts opaque square
+power-of-two DXT1 textures from 128 to 4096 pixels with the original dimensions
+and a complete, recognised mip layout. It compares exact decoded pixels with
+the saved PNG and tracks each changed 4 × 4 block through the 2 × 2 box filter.
+The normal encoder handles the whole image when more than one third of blocks
+are affected at the top level or across the chain, or if any check fails.
+Revisit the footprint calculation if the mip filter changes.
+
 ### Independent Windows DDS readback
 
 For a change to BC7 DDS recovery, run Microsoft's standalone

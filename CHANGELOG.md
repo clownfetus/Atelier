@@ -5,6 +5,10 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+### Building and exporting mods
+
+- When you paint a small area of a supported DXT1 character diffuse texture, Atelier now keeps the original compressed blocks everywhere else, including in smaller mip levels. This works automatically with PNGs saved in external editors too.
+
 ## 1.3.2 — 2027-01-02
 
 ### Reports and ideas
