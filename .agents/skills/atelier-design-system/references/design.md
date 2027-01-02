@@ -2,6 +2,8 @@
 
 Use these references at the task's Git revision. The [brand bible](../../../../docs/brand/Atelier_Brand_Bible_v1.3.pdf) defines the identity. The [design system](../../../../docs/DESIGN_SYSTEM.md) describes current UI behaviour and ownership. Use the [motion specification](../../../../docs/motion-v2/SPEC.md), [decisions](../../../../docs/motion-v2/DECISIONS.md) and [handoff](../../../../docs/motion-v2/HANDOFF.md) for motion. Verify what a release shipped at its own source commit.
 
+For [Shader Oracle](../../../../docs/USER_GUIDE.md#inspect-a-pixel-with-shader-oracle), check the selected part and the paused, unavailable and sampled states. Pair the picked colour with text and keep numeric tests under Technical details. Verify keyboard navigation to the existing control, Escape and the ordinary preview after closing.
+
 | Area | Apply in Atelier |
 | --- | --- |
 | Mark and wordmark | Use the exact [master](../../../../gui/brand/atelier-mark.svg) at 32 px and above and the [small mark](../../../../gui/brand/atelier-mark-small.svg) below. Preserve the separate texture tile, mesh block and disc, their circular seat and the open gaps. Use the [generator](../../../../scripts/brand_mark.py) for the application exports and the checked-in outlines for the wordmark. |

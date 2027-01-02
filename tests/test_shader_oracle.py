@@ -39,6 +39,31 @@ class ShaderIdentity(unittest.TestCase):
         self.assertEqual(result['resource_index'], 1)
         self.assertEqual(result['map_hash'], 'a'*40)
 
+    def test_unlisted_map_requires_the_full_cooked_stage_table(self):
+        self.package['map_hashes'] = []
+        for table in (None, [], [0], [3, 0], [0, 3, 3], [0, True]):
+            with self.subTest(table=table), patch.dict(self.resource, stages=table), self.assertRaises(ValueError):
+                self.resolve()
+        self.resource['stages'] = [0, 3]
+        self.assertEqual(self.resolve()['index'], 49)
+        self.package['map_hashes'] = ['b'*40]
+        with self.assertRaises(ValueError):
+            self.resolve()
+
+    def test_patch_library_search_preserves_the_selected_container(self):
+        with (patch.object(oracle.index, '_index_utocs', return_value=[
+                'pakchunkCharacter-Windows.utoc', 'Patch_Old_P.utoc', 'Patch_New_P.utoc']),
+              patch.object(oracle, '_query', side_effect=[oracle.MissingMap(), self.archive]) as query):
+            archive, name = oracle._archive(self.resource['map_hash'])
+            self.assertEqual(archive, self.archive)
+            self.assertEqual(name, 'Patch_Old_P.utoc')
+            self.assertEqual(query.call_args_list[0].args[1].name, 'Patch_New_P.utoc')
+        with (patch.object(oracle.index, '_index_utocs', return_value=['Patch_ABC_P.utoc']),
+              patch.object(oracle, '_query', side_effect=ValueError('ambiguous')) as query,
+              self.assertRaises(ValueError)):
+            oracle._archive(self.resource['map_hash'])
+        self.assertEqual(query.call_count, 1)
+
     def test_does_not_guess_across_permutations_or_stages(self):
         for key, value in dict(resource_index=-1, frequency=0, vertex_factory='3'*16,
                                shader_type='4'*16, permutation=2, pipeline='5'*16).items():

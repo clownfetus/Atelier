@@ -12,6 +12,7 @@ import { createPreviewGltfLoader } from './viewport-preview-gltf.js';
 import { isRimShell, presentationClock } from './viewport-preparation.js';
 import { confirmHairEdit, donorPaths, hairColourScope, loadStockHairCompanion, selectionAfterSwap } from './viewport-hair.js';
 import { createViewportInspection } from './viewport-inspection.js';
+import { createShaderOracle } from './viewport-oracle.js';
 import { createSurfaceDetail, optionalSurfaceMaps } from './viewport-detail.js';
 import { createViewportIsolation } from './viewport-isolation.js';
 import { createViewportAnimation } from './viewport-animation.js';
@@ -191,6 +192,27 @@ const surfaceIsolation = createViewportIsolation({
   changed:() => { assembly?.syncIsolation(); assembly?.sync(); invalidateFrame(); },
 });
 const taskRail = createStudioTaskRail();
+const shaderOracle = createShaderOracle({
+  label:materialLabel,
+  renderer:() => renderer, fetch:materialFetch, invalidate:invalidateFrame, verified:verifiedBinding,
+  stamp:() => generation + '/' + materialGeneration + '/' + viewportProject,
+  current:(name, info) => selectedMaterial === name && matData[name] === info &&
+    viewportProject === window.atelierProject?.() && $('viewport-overlay').classList.contains('active'),
+  owns:(name, material) => matsByName[name]?.includes(material),
+  hasUV1:name => matsByName[name]?.length && matsByName[name].every(m => m.userData.hasShadowUV !== false),
+  edits:name => edited[name],
+  jump(name, key, vector) {
+    if (!vector) return pickMaterial(name, true, null, null, false, key);
+    const row = [...$('viewport-mat-section').querySelectorAll('.vp-color-field')]
+      .find(field => field.dataset.material === name && field.dataset.parameter === key);
+    if (!row) return;
+    for (let parent = row.parentElement; parent; parent = parent.parentElement) {
+      if (parent.tagName === 'DETAILS') parent.open = true;
+    }
+    row.scrollIntoView({block:'nearest'});
+    row.querySelector('.vp-hex')?.focus({preventScroll:true});
+  },
+});
 let compactStudio;
 const recolour = createViewportRecolour({
   taskRail, label:name => materialLabel(name),
@@ -341,6 +363,7 @@ function beginGalleryLoad() {
 }
 
 function cancelMaterialLoad() {
+  shaderOracle.clear();
   $('viewport-material-retry').hidden = true;
   $('viewport-material-retry').onclick = null;
   clearTextureBacklight();
@@ -580,6 +603,8 @@ function init(roomPixels) {
     },
   });
   inspection = createViewportInspection({renderer, scene, camera, controls, grid, modelRoot,
+    oracleLayer:enabled => shaderOracle.render(enabled && !recolour.pending() && !artwork.active()),
+    checkOracle:() => shaderOracle.check(),
     lights:[hemisphere,key,fill,rim], objects:() => objects,
     primaryMeshRel:() => {
       const idx = objects.findIndex(o => o.loaded && o.root.visible && o.kind !== 'weapon');
@@ -1643,7 +1668,7 @@ function canSelectMaterial(name) {
   return false;
 }
 
-function pickMaterial(name, openEditor = true, surface = null, textureSlot = null, restoring = false) {
+function pickMaterial(name, openEditor = true, surface = null, textureSlot = null, restoring = false, shaderScalar = null) {
   if (matData[name]?.preview_game_rel || !canSelectMaterial(name)) return false;
   const isolated = surfaceIsolation.active();
   if (!surface && !openEditor && !restoring) {
@@ -1663,6 +1688,7 @@ function pickMaterial(name, openEditor = true, surface = null, textureSlot = nul
   selection.selected(surface);
   $('viewport-material-search').value = '';
   buildPanel();
+  if (surface?.uv) shaderOracle.pick(surface.uv, surface.uv1);
   if (surface && $('viewport-material-editor').dataset.colourRegionsLead === 'true') $('viewport-mat-section').scrollTop = 0;
   const row = [...document.querySelectorAll('#viewport-mat-list .vp-mat')].find(row => row.dataset.material === name);
   row?.scrollIntoView({block:'nearest', inline:'nearest'});
@@ -1682,6 +1708,7 @@ function pickMaterial(name, openEditor = true, surface = null, textureSlot = nul
   if (typeof window.openMaterialEditor !== 'function') { $('viewport-material-editor').querySelector('input')?.focus(); return; }
   const partLabel = textureSlot && textureSlot === capeLiningSlot(info) ? 'Cape lining' : materialLabel(name);
   const item = {name:info.game_rel.split('/').pop(), game_rel:info.game_rel, partLabel};
+  if (shaderScalar) item.shaderScalar = shaderScalar;
   const skin = currentSkin || meshSkin;
   item.hairSwap = donorPaths(matData, [info]).length > 0;
   if (!item.hairSwap && lobbyShape === null && verifiedBinding(info) && info.mapping_via === 'imports' &&
@@ -2621,7 +2648,7 @@ function buildMaterialInspector(names = Object.keys(matData)) {
   editor.replaceChildren(); editor.hidden = !info; $('viewport-material-empty').hidden = guided || !!info;
   if (guided) { advancedHost.replaceChildren(); advancedHost.hidden = !info; }
   editor.dataset.material = selectedMaterial || '';
-  if (!info) { window.AtelierMaterialBallUI?.unmount(oldBall); setLead(false); recolour.discard(null, !hadMaterial); nativeRegions.clear(!hadMaterial); return; }
+  if (!info) { shaderOracle.clear(); window.AtelierMaterialBallUI?.unmount(oldBall); setLead(false); recolour.discard(null, !hadMaterial); nativeRegions.clear(!hadMaterial); return; }
   const name = selectedMaterial;
   const heading = document.createElement('div'); heading.className = 'vp-editor-title';
   const title = document.createElement('h3');
@@ -2679,6 +2706,7 @@ function buildMaterialInspector(names = Object.keys(matData)) {
     $('viewport-canvas').focus();
   });
   heading.append(dismiss); editor.append(heading);
+  shaderOracle.attach(editor, name, info);
   const stamp = generation, project = viewportProject, gameRel = info.game_rel;
   const textureDriven = Object.values(info.textures || {}).some(Boolean) || !!info.texture_sources?.length;
   const modelPreview = textureDriven && assembly?.active() && assembly.materialPreviewSection(name, info);
@@ -3067,6 +3095,7 @@ function refreshViewportEditStatus(count = pendingColourCount()) {
 }
 
 function refreshFoot() {
+  shaderOracle.refresh();
   const n = pendingColourCount();
   const save = $('viewport-mat-save');
   save.disabled = saving || n === 0 || !!inspection?.capturing();
@@ -3636,6 +3665,7 @@ window.addEventListener('keydown', e => {
     const menu = document.querySelector('#viewport-box .vp-menu[open]');
     if (menu) {menu.open=false;menu.querySelector('summary').focus();return;}
     if (skinVfx?.dismiss()) return;
+    if (shaderOracle.dismiss()) return;
     if (assembly?.restoreIsolation(true)) return;
     if (compactStudio?.dismissPanels()) return;
     close();

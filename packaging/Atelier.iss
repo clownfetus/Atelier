@@ -139,6 +139,12 @@ Source: "dist\Atelier\Tools\UAssetTool.exe"; DestDir: "{app}\Tools"; Flags: igno
 Source: "dist\Atelier\Tools\AtelierNative\AtelierNative.exe"; DestDir: "{app}\Tools\AtelierNative"; Flags: ignoreversion
 Source: "dist\Atelier\Tools\AtelierNative\CUE4Parse-Natives.dll"; DestDir: "{app}\Tools\AtelierNative"; Flags: ignoreversion
 Source: "dist\Atelier\Tools\AtelierNative\oo2core_9_win64.dll"; DestDir: "{app}\Tools\AtelierNative"; Flags: ignoreversion
+Source: "dist\Atelier\Tools\AtelierNative\oracle\dxc.exe"; DestDir: "{app}\Tools\AtelierNative\oracle"; Flags: ignoreversion
+Source: "dist\Atelier\Tools\AtelierNative\oracle\dxcompiler.dll"; DestDir: "{app}\Tools\AtelierNative\oracle"; Flags: ignoreversion
+Source: "dist\Atelier\Tools\AtelierNative\oracle\dxil.dll"; DestDir: "{app}\Tools\AtelierNative\oracle"; Flags: ignoreversion
+Source: "dist\Atelier\Tools\AtelierNative\oracle\LICENSE-LLVM.txt"; DestDir: "{app}\Tools\AtelierNative\oracle"; Flags: ignoreversion
+Source: "dist\Atelier\Tools\AtelierNative\oracle\LICENSE-MS.txt"; DestDir: "{app}\Tools\AtelierNative\oracle"; Flags: ignoreversion
+Source: "dist\Atelier\Tools\AtelierNative\oracle\LICENSE-MIT.txt"; DestDir: "{app}\Tools\AtelierNative\oracle"; Flags: ignoreversion
 Source: "dist\Atelier\Tools\AtelierAudioTools\AtelierAudioTools.exe"; DestDir: "{app}\Tools\AtelierAudioTools"; Flags: ignoreversion
 Source: "dist\Atelier\Tools\AtelierAudioTools\licenses\*"; DestDir: "{app}\Tools\AtelierAudioTools\licenses"; Flags: ignoreversion
 Source: "dist\Atelier\Tools\asset-repair\AtelierAssetRepair.exe"; DestDir: "{app}\Tools\asset-repair"; Flags: ignoreversion

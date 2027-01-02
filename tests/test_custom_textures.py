@@ -481,6 +481,41 @@ class CustomTextureTests(unittest.TestCase):
             result.close()
         return int(statuses[0].split()[0]), data, dict(headers)
 
+    def test_oracle_custom_inputs_preserve_rgb_at_alpha_zero_and_reject_stale_bytes(self):
+        colour = (100, 50, 12, 0)
+        name = self.assign(data=png(color=colour))['BaseColor']['file']
+        route = '/api/material_custom_texture/preview'
+        query = dict(game_rel=MI, slot='BaseColor', oracle_version=name, rgba='1')
+        status, data, headers = self.call('GET', route, query)
+        self.assertEqual(status, 200)
+        self.assertEqual((headers['X-Atelier-Width'], headers['X-Atelier-Height']), ('8', '8'))
+        self.assertEqual(data, bytes(colour)*64)
+        self.assertEqual(self.call('GET', route, dict(query, oracle_version='stale.png'))[:2], (409, b''))
+        Path(CT.image_path(MI, 'BaseColor', str(self.project))).write_bytes(png())
+        self.assertEqual(self.call('GET', route, query)[:2], (409, b''))
+
+    def test_oracle_post_only_resolves_the_requested_project_material_and_its_revision(self):
+        from atelier import shader_evaluation as engine
+        payload = dict(game_rel=MI, edit_revision='current', shader='ignored', quality='ignored')
+        row = dict(inputs=[dict(path=BASE_TEX), dict(path='Private/T_Slot', version='custom.png')])
+        def resolve(path, revision):
+            self.assertEqual(Path(C.get_import_root()), self.project)
+            return dict(schema=1, game_rel=path, edit_revision=revision, outputs=[row])
+        with patch.object(engine, 'preview', side_effect=resolve) as read:
+            status, data, headers = self.call('POST', '/api/shader_oracle', body=payload)
+        read.assert_called_once_with(MI, 'current')
+        self.assertEqual((status, headers['Cache-Control']), (200, 'no-store'))
+        inputs = json.loads(data)['outputs'][0]['inputs']
+        self.assertIn('version', inputs[0])
+        self.assertEqual(inputs[1]['version'], 'custom.png')
+        with patch.object(engine, 'preview', side_effect=RuntimeError('private tool details')):
+            status, data, _ = self.call('POST', '/api/shader_oracle', body=payload)
+            self.assertFalse(json.loads(data)['ok'])
+            self.assertNotIn(b'private tool details', data)
+        with patch.object(engine, 'preview') as read:
+            self.assertEqual(self.call('POST', '/api/shader_oracle', body=dict(game_rel=MI))[0], 400)
+            read.assert_not_called()
+
     def test_material_thumbnails_show_stock_then_saved_colours_without_importing(self):
         target = self.project / (MI + ".json")
         target.unlink()

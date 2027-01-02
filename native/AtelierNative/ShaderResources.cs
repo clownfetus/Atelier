@@ -19,6 +19,7 @@ static class ShaderResources
             throw new InvalidDataException("Expected a stock Marvel material path");
         var material = provider.LoadPackageObject(path) as UMaterialInterface
             ?? throw new InvalidDataException("Expected a material or material instance");
+        var selected = material;
         var chain = new List<string>();
         var owner = path[Mount.Length..];
         while (true)
@@ -54,8 +55,29 @@ static class ShaderResources
             if (resources.Count >= 64)
                 throw new InvalidDataException("Too many material shader maps");
             var pixels = new List<object>();
+            // Some stock package-store entries omit their optional map list.
+            // Record *all* referenced resource ordinals so the archive can
+            // independently confirm every stage, including non-mesh shaders.
+            var stages = new Dictionary<int, int>();
+            void Stage(FShader shader)
+            {
+                int ordinal = shader.ResourceIndex, stage = (int)shader.Target.Frequency;
+                if (ordinal is < 0 or >= 8192 ||
+                    (stages.TryGetValue(ordinal, out int previous) && previous != stage))
+                    throw new InvalidDataException("Inconsistent shader resource ordinal");
+                stages[ordinal] = stage;
+            }
+            void ReadStages(FShaderMapContent table)
+            {
+                foreach (var shader in table.Shaders) Stage(shader);
+                foreach (var pipeline in table.ShaderPipelines)
+                    foreach (var shader in pipeline.Shaders)
+                        if (shader is not null) Stage(shader);
+            }
+            ReadStages(content);
             foreach (var mesh in content.OrderedMeshShaderMaps)
             {
+                ReadStages(mesh);
                 if (mesh.ShaderTypes.Length != mesh.Shaders.Length || mesh.ShaderPermutations.Length != mesh.Shaders.Length)
                     throw new InvalidDataException("Inconsistent mesh shader arrays");
                 for (int i = 0; i < mesh.Shaders.Length; i++)
@@ -91,7 +113,10 @@ static class ShaderResources
                 quality = map.ShaderMapId.QualityLevel.ToString(),
                 feature = map.ShaderMapId.FeatureLevel.ToString(),
                 platform = map.ShaderPlatform.ToString(),
-                map_hash = hash.ToString().ToLowerInvariant(), pixels, parameters
+                map_hash = hash.ToString().ToLowerInvariant(), pixels, parameters,
+                stages = Enumerable.Range(0, stages.Count).All(stages.ContainsKey)
+                    ? Enumerable.Range(0, stages.Count).Select(i => stages[i]).ToArray() : null,
+                preshaders = inputs is null ? null : ShaderPreshaders.Read(inputs, selected, provider)
             });
         }
         // A package can still have candidate map hashes when CUE4Parse could

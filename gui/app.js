@@ -2153,6 +2153,15 @@ async function openMaterialEditor(item, prepared = null) {
     draft:() => ({colors:openedEditor.colors, scalars:openedEditor.scalars}),
     current:() => matEditor === openedEditor && ov.classList.contains('active')});
   renderMatEditor();
+  if (item.shaderScalar) {
+    const index = openedEditor.scalars.findIndex(row => row.name === item.shaderScalar);
+    const field = document.getElementById('msn' + index);
+    if (field && current()) {
+      field.closest('details').open = true;
+      field.scrollIntoView({block:'center'});
+      field.focus({preventScroll:true});
+    }
+  }
   dyeRefresh(0);
   stopWorking('success');
   _syncBulkEditorAction('material');

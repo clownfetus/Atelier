@@ -8,6 +8,8 @@ Both Gameplay and Lobby previews try the compatible full-body Lobby idle first. 
 
 Textured materials need their authored model geometry. In Assembly, choose a verified surface and **Isolate material preview**. If several groups share its material, click the part or select its section with the keyboard. **Restore view** and Escape return to the same camera, draft and selection. An unbound Library entry cannot reuse an earlier hit. No property-only shader currently qualifies for a sphere. A UV sample is diagnostic only.
 
+On Windows, use [Shader Oracle](../../../../docs/USER_GUIDE.md#inspect-a-pixel-with-shader-oracle) on a verified part to test colour controls at an exact UV. Record the instance, output, coordinate pairs, draft state and observed response. Check the saved result separately. Static glow omits scene effects and the chosen palette may change at runtime.
+
 For Cosmic Warlock, check the exact master and inputs in [the viewer](../../../../gui/viewport-materials.js). The `warlockRing` approximation needs `Characters/1046/1046CommonMaterial/302/M_1046302_Body`, GalaxyMask, the BaseTexture1 trail, positive BlackHole_OS W and the BlackHoleColor, Step2Color and Step3Color values. A section without the trail omits the ring. The separate `cosmicSurface` path needs XKTex2, XKTexMask and a supported base map. Neither a costume name nor a matching master basename identifies a shader.
 
 In texture recolour, switching tabs pauses a preview on the same part. Resolve the paused preview before changing parts. Applying the alternative recipe discards it.

@@ -115,15 +115,17 @@ for manual setup and Blender paths.
 
 ### Inspecting a cooked material with Shader Oracle
 
-This Windows developer check reads stock shader metadata. Use an isolated,
-configured `ATELIER_DATA_DIR` with rebuilt `atelier-native` and `retoc-shaders`
-tools. The private material reader exits after the query. The normal preview
-reader keeps its existing settings.
+Use a configured Windows scratch `ATELIER_DATA_DIR` with rebuilt `atelier-native`
+and `retoc-shaders` tools plus the pinned `oracle-dxc` files. The private reader
+exits after the query. The regular preview reader keeps its existing settings.
+See [Inspect a pixel](USER_GUIDE.md#inspect-a-pixel-with-shader-oracle) for the
+Model Studio workflow.
 
 ```powershell
 .\.venv\Scripts\python.exe tests\native_shader_oracle.py --inspect
 .\.venv\Scripts\python.exe tests\native_shader_oracle.py
 .\.venv\Scripts\python.exe tests\native_shader_oracle.py --asset Characters/1026/1026101/Materials/MI_1026101_Body
+.\.venv\Scripts\python.exe tests\native_shader_oracle.py --evaluate
 ```
 
 `--inspect` shows the material chain, cooked resource metadata and the candidate
@@ -133,11 +135,52 @@ present, `--pipeline`. The default fixture selects the SM6 no-lightmap BasePass
 pixel shader for the unlimited GPU skin vertex factory and permutation 0 on
 `MI_1028500_Weapon_01`. The cooked quality sentinel `Num` is preserved literally.
 
-Each lookup requires the material and package to agree on the owner and map.
-The [shader reader](../toolchain/README.md) resolves the ordered map entry
-to a pixel shader in the Marvel Chunk0 library. Missing or ambiguous matches
-fail. The result identifies a compiled variant. Runtime pass selection, GPU
-bindings, colour evaluation and per-pixel tracing still require separate proof.
+The material and package must agree on the owner and package ID. The package's
+optional list of maps can be empty. When populated it must include the selected
+map. In every case the [shader reader](../toolchain/README.md) checks the entire
+ordered stage table in the matching Marvel Chunk0 archive. Read the winning
+patch first and keep older containers mounted for unchanged shader groups.
+The optional depth pass must come from the same map and vertex factory.
+
+`--evaluate` uses the same fixed selector as Model Studio. It reports supported
+outputs, sampled resources and parameter names. The reader verifies the Material
+buffer layout, texture and sampler bindings, then resolves saved overrides from
+child to parent. [Preshader evaluation](../atelier/shader_preshaders.py) supports
+direct parameters, swizzles and a bounded set of scalar transforms from the
+[UE 5.3 preshader instruction set](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/Engine/Shader/UE__Shader__EPreshaderOpcode?application_version=5.3).
+Unresolved lanes remain unknown. The runtime update set establishes membership.
+Before assigning colour banks, the evaluator tests 42 individual RGB lanes
+against 14 region and bank combinations plus an undyed control. The resulting
+palette represents saved or draft values. Frame-time overrides are unknown.
+
+The [slicer](../atelier/shader_slice.py) walks the live dependencies of each
+output independently. It emits WebGL2 arithmetic from a fixed set of operations.
+Unrecognised live operations, texture coordinates, resource pairs or view inputs
+make that output unavailable. A second UV pair is accepted for a verified
+`ShadowColor(UV1)` binding on geometry that supplies it. The eye pass verifies
+six bindings and calculates the sample coordinates for each one from the same
+head-on view, including displacement and iris scaling. The normal inspection
+uses a flat tangent frame. Roughness inspection uses a head-on view while Studio
+lighting supplies a camera direction in the mesh tangent frame. The static glow
+term excludes rim lighting, exposure and scene effects. The depth mask shows
+the verified red-channel input before scene-dependent coverage.
+
+Run the synthetic suites with `tests/run_checks.py` and the `test_shader_*.py`
+suite names. For the independent Windows check install Playwright Chromium and
+provide LLVM-MinGW clang++ on PATH or with `--compiler`.
+
+```powershell
+.\.venv\Scripts\python.exe tests\native_shader_render.py --compiler C:\llvm-mingw\bin\clang++.exe
+```
+
+This developer test checks the full pixel programme digest before using Direct3D
+12 WARP on a 32×32 triangle. It compares controlled float targets with the CPU
+and browser evaluators. It also checks a mirrored second UV set on hair and
+dependent eye samples with changes to iris size, refraction and pupil position. If a
+patch changes a digest, review the entire fixture signature, resource bindings
+and reference conditions before updating the test. The desktop application
+never runs this harness or a game's binary shader. Keep shader files, listings,
+asset dumps and project data outside the repository.
 
 ## Keeping Repatch texture history current
 

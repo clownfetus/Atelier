@@ -13,7 +13,12 @@ import tempfile
 from atelier import config, hostos, import_server, index, tools
 
 LIBRARY = 'ShaderArchive-Marvel_Chunk0-PCD3D_SM6-PCD3D_SM6'
+BASE_ARCHIVE = 'pakchunkShaderAsset-Windows.utoc'
 _PIXEL = 3
+
+
+class MissingMap(ValueError):
+    """No matching map in this container. Other reader failures must propagate."""
 
 
 def _hex(value, size):
@@ -40,8 +45,10 @@ def _resource(material, package, quality):
         raise ValueError('Unknown cooked material quality')
     resource = _one([r for r in material['resources'] if r['quality'] == quality
                      and r['platform'] == 'SP_PCD3D_SM6' and r['feature'] == 'SM6'], 'SM6 resource')
-    if resource.get('map_hash') not in maps:
+    if not _hex(resource.get('map_hash'), 40) or maps and resource['map_hash'] not in maps:
         raise ValueError('The owning package does not reference this material shader map')
+    if not maps and not resource.get('stages'):
+        raise ValueError('The package omitted its map list and the stage table is incomplete')
     return resource
 
 
@@ -64,6 +71,14 @@ def resolve_pixel(material, package, archive, *, quality, vertex_factory, shader
             or not isinstance(members, list) or archive.get('count') != len(members)
             or type(ordinal) is not int or not 0 <= ordinal < len(members)):
         raise ValueError('Shader archive does not match the selected material resource')
+    stages = resource.get('stages')
+    if stages is not None and (
+            not isinstance(stages, list) or len(stages) != len(members)
+            or any(type(stage) is not int or stage != entry.get('frequency') or entry.get('resource_index') != i
+                   or not _hex(entry.get('hash'), 40)
+                   for i, (stage, entry) in enumerate(zip(stages, members)))
+            or len({entry['hash'] for entry in members}) != len(members)):
+        raise ValueError('The cooked stage table disagrees with the shader archive')
     member = members[ordinal]
     if (member.get('resource_index') != ordinal or member.get('frequency') != _PIXEL
             or not _hex(member.get('hash'), 40)
@@ -73,7 +88,8 @@ def resolve_pixel(material, package, archive, *, quality, vertex_factory, shader
     return {**pixel, **member, 'library': LIBRARY, 'map_hash': resource['map_hash'],
             'map_index': archive['map_index'], 'owner': material['owner'],
             'package_id': material['package_id'], 'quality': quality,
-            'parameters': resource.get('parameters', [])}
+            'map_listed': bool(package['map_hashes']),
+            'parameters': resource.get('parameters', []), 'preshaders': resource.get('preshaders')}
 
 
 def _query(*args):
@@ -83,6 +99,9 @@ def _query(*args):
         out = Path(temp) / 'result.json'
         result = hostos.run_exe([tools.SHADER_RETOC, *map(str, args), '--output', str(out)],
                                 env=config.retoc_env(), stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
+        if (result.returncode and args[0] == 'shader-map' and result.stderr.strip().endswith(
+                (b'Shader map not found in this library', b'Shader library not found'))):
+            raise MissingMap('Map absent from this shader archive')
         if result.returncode or not out.is_file() or out.stat().st_size > 8 * 1024 * 1024:
             raise ValueError(f'Could not verify {args[0]} with the installed shader reader')
         data = json.loads(out.read_bytes())
@@ -113,16 +132,52 @@ def inspect_material(game_rel):
     return material, package
 
 
-def lookup_pixel(game_rel, *, quality, vertex_factory, shader_type, permutation, pipeline=None):
+def archive_inputs(first=None):
+    """Use the same mounted headers and group payloads for lookup and extraction.
+
+    A patch often replaces the shader index but references unchanged compressed
+    chunks in an older patch or the base library.
+    """
+    paks = Path(config.PAKS)
+    patches = [Path(path).name for path in reversed(index._index_utocs())
+               if Path(path).name.lower().endswith('_p.utoc')]
+    names = [*patches, BASE_ARCHIVE]
+    if first is not None:
+        names = names[names.index(first):]
+    return [paks / name for name in [*names, 'global.utoc']]
+
+
+def _archive(map_hash):
+    """Keep library-local indices paired with the archive that actually owns them."""
+    sources = archive_inputs()
+    for start, container in enumerate(sources[:-1]):
+        try:
+            archive = _query('shader-map', *sources[start:],
+                             '--library', LIBRARY, '--map-hash', map_hash)
+            return archive, container.name
+        except MissingMap:
+            continue
+    raise MissingMap('No stock archive contains this material shader map')
+
+
+def lookup_pixel(game_rel, *, quality, vertex_factory, shader_type, permutation, pipeline=None, include_depth=False):
     """Locate an exact shader without extracting its bytecode or starting a renderer."""
     source = import_server.source_version()
     material, package = inspect_material(game_rel)
     resource = _resource(material, package, quality)
-    paks = Path(config.PAKS)
-    archive = _query('shader-map', paks / 'pakchunkShaderAsset-Windows.utoc', paks / 'global.utoc',
-                     '--library', LIBRARY, '--map-hash', resource['map_hash'])
+    archive, shader_container = _archive(resource['map_hash'])
     if source != import_server.source_version():
         raise ValueError('The game changed during shader lookup')
     result = resolve_pixel(material, package, archive, quality=quality, vertex_factory=vertex_factory,
                            shader_type=shader_type, permutation=permutation, pipeline=pipeline)
-    return dict(result, chain=material['chain'], container=material['container'])
+    if include_depth:
+        try:
+            # FDepthOnlyPS is independent of the base pass, but must come from
+            # the same permutation owner, vertex factory and exact shader map.
+            depth = resolve_pixel(material, package, archive, quality=quality, vertex_factory=vertex_factory,
+                                  shader_type='8c1d69d3d4b7a1ad', permutation=0)
+        except ValueError:
+            pass
+        else:
+            result['depth'] = {key: depth[key] for key in ('hash', 'size', 'index')}
+    return dict(result, chain=material['chain'], container=material['container'], shader_container=shader_container)

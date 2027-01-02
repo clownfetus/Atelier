@@ -1157,11 +1157,13 @@ export function createViewportInspection(api) {
     try {
     if (liveRig) writeLightPreset(LIGHT_PRESETS['studio-fixed']);
     if(canonical)grid.visible=false;
+    const inspect = api.oracleLayer?.(interactive && !showcase && !original && comparison === 'edited' &&
+      !regions && !wireframe && (lighting === 'flat' || lighting === 'studio'));
     modelRoot.traverse(mesh => {
       if (!mesh.isMesh) return;
       restore.push([mesh, mesh.material]);
       const shown = m => m.userData?.heldDuplicate || (m.userData?.previewAbilityWeapon && !showAbilityWeapons)
-        ? replacedCopy : !m.visible ? m : displayMaterial(m, original, showcase, toon, mesh, detail);
+        ? replacedCopy : !m.visible ? m : (inspect?.(m) || displayMaterial(m, original, showcase, toon, mesh, detail));
       mesh.material = Array.isArray(mesh.material) ? mesh.material.map(shown) : shown(mesh.material);
       if (interactive) preparation.observe(mesh);
     });
@@ -1175,6 +1177,7 @@ export function createViewportInspection(api) {
           effects.renderGallery(() => renderer.render(scene, camera), uvMarker);
         } else withViewLights(followCamera, () => renderer.render(scene, camera));
       } finally { renderer.autoClear = previousClear; }
+      if (inspect) api.checkOracle?.();
       if (!canonical && lighting !== 'flat' && !(regions && !showcase)) effects.drawBloom();
       if (interactive && comic && showcaseMode && !showcasePresented) {
         showcasePresented = true;

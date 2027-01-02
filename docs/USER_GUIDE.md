@@ -871,6 +871,37 @@ shared mask path, so other materials using that mask can also appear undyed.
 
 ![Atelier’s material editor with colour, dye and scalar controls](../images/material-editor.png)
 
+### Inspect a pixel with Shader Oracle
+
+Wondering why a piece of armour looks brown? Click it on the edited model
+and open **Shader Oracle**. Atelier checks which settings affect the spot you
+picked. If two dyes mix there, you can go straight to either dye. Click another
+spot on the same part to check it. Picking a spot leaves your work unchanged.
+This feature needs Windows, the shader tools and a verified material. The first
+check can take a few seconds.
+
+- **Base colour** shows the material before lighting. The swatch and hex value
+  describe the sampled point. **Studio lighting** combines supported channels
+  under Model Studio’s lights. Its sample still reports base colour.
+- **Choose a setting to edit** takes you to the usual colour or material
+  controls. **Other settings** lists more influences. Some settings come from
+  a parent material and have no field on the selected part.
+- **Technical details** shows the source textures and the strongest change
+  Atelier found by testing one value at a time. Enter texture coordinates and
+  choose **Sample** to check a precise spot. Some hair uses a second pair of
+  coordinates for shadows. **Paint the texture directly** turns off dye for
+  that material.
+
+Only available views appear. **Roughness** and **Eye colour** use a front view for a repeatable
+measurement. **Static glow** excludes rim light and moving effects. **Cutout mask**
+shows the mask input before scene effects determine visibility. The preview uses
+the saved palette and your current colour draft. Game lighting, live effects and
+runtime palette changes can affect how the character looks in play.
+
+Use **Edited** with Studio lighting to resume a paused inspection. Close the
+section or press Escape to restore the ordinary preview. Save or revert changes
+with the usual material controls.
+
 ### Replace a material
 
 Open the target material and expand **Replace material**. Search by character,

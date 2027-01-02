@@ -722,6 +722,15 @@ baseline; resetting to game defaults remains a separate persistence action.
 Partial saves and edits made during a save retain the remaining draft. The 3D
 editor provides saved-color comparison swatches and an explicit unsaved count.
 
+Shader Oracle is a disclosure in the verified surface inspector. Keep it closed
+until requested. Explain the next pick in plain language, pair the current
+colour with its value and put editable dyes first. Keep texture coordinates
+and individual test results in Technical details. Only link controls
+that have a field on the selected material. Identify inherited values and the
+limits of a static or front-view result. Preserve the ordinary display during
+comparison, capture and unsupported inspections. Escape returns focus to the
+disclosure without clearing a draft.
+
 Export first reviews included names/types/paths, exclusions and reasons, project
 and destination. Confirmation,
 overwrite and retry revalidate the captured project, selection and settings.
