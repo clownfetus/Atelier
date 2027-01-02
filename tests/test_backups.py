@@ -155,6 +155,18 @@ class BackupStore(unittest.TestCase):
                 referenced.add(row["sha256"])
         self.assertEqual({p.parent.name + p.name for p in self.objects()}, referenced)
 
+    def test_backups_in_the_same_second_keep_the_newest(self):
+        root = self.project("One", {"a.bin": os.urandom(4096)})
+        self.store.back_up("One", "before-experiment")
+        (root / "a.bin").write_bytes(os.urandom(5000))
+        newest = self.store.back_up("One", "before-copy-back")["snapshot"]  # Sorts first by name.
+        first, second = (self.folder / "snapshots" / f"{row['id']}.json" for row in reversed(self.store.list("One")))
+        self.assertEqual(self.store.list("One")[0]["id"], newest)
+        self.assertLessEqual(first.stat().st_mtime_ns, second.stat().st_mtime_ns)
+        self.assertEqual(self.store.back_up("One", "manual")["state"], "unchanged")
+        self.store._prune(str(self.folder), {"max_gb": 1000 / 1024 ** 3})
+        self.assertEqual([row["id"] for row in self.store.list("One")], [newest])
+
     def test_limit_never_removes_the_only_backups(self):
         self.project("Alpha", {"big.bin": os.urandom(5000)})
         self.project("Beta", {"big.bin": os.urandom(5000)})

@@ -123,6 +123,17 @@ def _iso(timestamp):
     return datetime.datetime.fromtimestamp(timestamp, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _age_key(path):
+    """Sorts manifests oldest first. Names only hold whole seconds, so backups made in the same
+    second are ordered by when they were written."""
+    name = os.path.basename(path)
+    try:
+        written = os.stat(path).st_mtime_ns
+    except OSError:
+        written = 0
+    return name[:16], written, name
+
+
 def _format_bytes(count):
     return f"{count / GB:.1f} GB" if count >= GB else f"{count / 1024 ** 2:.0f} MB"
 
@@ -269,13 +280,14 @@ class Backups:
                     continue
                 if isinstance(data, dict) and isinstance(data.get("files"), list):
                     rows.append((snapshot, path, data))
-        rows.sort(key=lambda row: (row[0].split("/", 1)[1][:16], row[0]))
+        rows.sort(key=lambda row: (*_age_key(row[1]), row[0]))
         return rows
 
     def _latest(self, folder, name):
         directory = self._snapshot_dir(folder, name)
         try:
-            names = sorted(n for n in os.listdir(directory) if n.endswith(".json") and not n.startswith("."))
+            names = sorted((n for n in os.listdir(directory) if n.endswith(".json") and not n.startswith(".")),
+                           key=lambda n: _age_key(os.path.join(directory, n)))
         except OSError:
             return None
         for manifest in reversed(names):
