@@ -619,6 +619,14 @@ svg.card-icon.folder-icon { display: block; }
   /* Keep the list and status reachable when Windows scaling leaves only a few lines. */
   #sidebar { overflow-y: auto; }
   .mod-tray-body { flex: 1 0 104px; }
+  /* After Hide returns focus to the build receipt, keep both export actions
+     on the same line even if the tray can only show one row. */
+  #sidebar-footer:has(#export-last-result:not([hidden])) {
+    grid-template-columns: max-content minmax(0, 1fr);
+  }
+  #sidebar-footer:has(#export-last-result:not([hidden])) #mod-name-input { grid-column: 1 / -1; }
+  #sidebar-footer:has(#export-last-result:not([hidden])) #install-btn { grid-area: 3 / 1; align-self: stretch; }
+  #sidebar-footer #export-last-result { grid-area: 3 / 2; align-self: stretch; padding-inline: 4px; }
 }
 @media (max-height: 260px) {
   #body, #sidebar-header, #sidebar-footer { padding-block: 2px; }
