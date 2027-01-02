@@ -8,6 +8,7 @@ from PIL import Image
 from playwright.sync_api import expect
 
 from assembly_browser_checks import HOOK, MESH
+from viewer_navigation import open_model_tool
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -127,6 +128,7 @@ def run_taste_workbench_checks(context, url, report, checks):
         tab.screenshot(path=str(report / 'signal-rail-light.png'))
         checks.append('Signal Rail distinguishes a saved project asset from the active material draft at 1280px and 1024px, also in light/reduced-motion')
 
+        open_model_tool(tab, 'settings')
         tab.locator('#viewport-wipe').click()
         proof = tab.locator('#viewport-proof')
         pin = proof.get_by_role('button', name='Pin saved values')
@@ -147,6 +149,7 @@ def run_taste_workbench_checks(context, url, report, checks):
         expect(rail).to_be_hidden()
         checks.append('Proof Bench pins saved values by keyboard without altering the viewport wipe; another part restores the original reference')
         assert not edits, edits
+        open_model_tool(tab, 'settings')
         tab.locator('#viewport-edited').click()
         expect(proof).to_be_hidden()
         expect(rail).to_be_hidden()
@@ -161,6 +164,7 @@ def run_taste_workbench_checks(context, url, report, checks):
         }""")
         tab.emulate_media(reduced_motion='no-preference')
         tab.locator('#settings-motion').select_option('full', force=True)
+        open_model_tool(tab, 'material')
         tab.get_by_role('tab', name='Whole texture').click()
         target = tab.get_by_label('Target hex colour', exact=True)
         target.fill('#BB4466')
