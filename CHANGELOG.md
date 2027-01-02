@@ -5,6 +5,8 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+## 1.3.1 — 2027-01-02
+
 ### Editing and previews
 
 - **Make private** is now available in the shared texture warning. Use one private image for matching Gameplay and Lobby surfaces on the same costume, or change just one form.
