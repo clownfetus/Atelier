@@ -722,6 +722,13 @@ baseline; resetting to game defaults remains a separate persistence action.
 Partial saves and edits made during a save retain the remaining draft. The 3D
 editor provides saved-color comparison swatches and an explicit unsaved count.
 
+Use the right-hand rail for Model Studio and texture preview. Give each
+tool an icon and a short label. Open a single column on its left. A second
+activation or Escape returns space to the preview and focus to the trigger.
+Keep the canvas and draft mounted through panel changes. Collapse optional
+controls before shrinking hit targets. At high zoom let the rail scroll
+independently and keep the active column reachable.
+
 Shader Oracle is a disclosure in the verified surface inspector. Keep it closed
 until requested. Explain the next pick in plain language, pair the current
 colour with its value and put editable dyes first. Keep texture coordinates

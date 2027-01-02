@@ -252,6 +252,7 @@ class OracleBrowser(unittest.TestCase):
         self.summary.evaluate('el=>el.click()')
         expect(self.pixel).to_have_text('#FF0089')
         expect(page.locator('.vp-oracle-result')).to_contain_text('Region 2 uses the blue mask here.')
+        expect(page.locator('.vp-oracle-result li .vp-oracle-swatch')).to_have_attribute('title', '#FFFFFF')
         page.evaluate('state.render();state.invalidateProgram()')
         expect(page.locator('.vp-oracle [role=status]')).to_contain_text('could not draw')
         self.assertIsNone(page.evaluate('state.render()'))

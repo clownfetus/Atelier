@@ -50,6 +50,11 @@ A known mismatch blocks release readiness. Update the owning skill or reference 
 
 ## Spot-check changed workflows
 
+For viewer changes run Studio recovery, compact and continuity checks plus
+the viewport, workspace, Assembly and Library browser scenarios. Check the
+right rail and the open tool at narrow and wide sizes. Verify camera and
+draft continuity, capture cancellation and the texture comparison divider.
+
 For inspector or Review mod UI changes, run the [scoped browser accessibility audit](../../../../tests/a11y/README.md) as separate evidence. Check dark and light states after theme transitions settle. Resolve or record remaining manual contrast findings on gradients and mixed backgrounds.
 
 Choose the checks that cover the change. Use configured, isolated app data and a fresh report directory for native tests. [Development guide](../../../../docs/DEVELOPMENT.md)

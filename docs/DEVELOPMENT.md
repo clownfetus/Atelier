@@ -113,6 +113,15 @@ On first run, select your Marvel Rivals installation. The wizard fetches the
 current key and mapping when available. See [first-run setup](USER_GUIDE.md#first-run-setup)
 for manual setup and Blender paths.
 
+### Viewer navigation
+
+Use `gui/viewer-rail.js` and `gui/viewer-navigation.css` for the common
+right-hand tools. The Studio controller in `gui/viewport-compact.js` routes
+the active task to Assembly. Use `open_model_tool` from
+`tests/viewer_navigation.py` to reach a control in a browser check. Verify
+the first pick after resizing, a second pick, keyboard focus and the camera
+after a handoff. Exercise the split and zoom with both texture layers loaded.
+
 ### Inspecting a cooked material with Shader Oracle
 
 Use a configured Windows scratch `ATELIER_DATA_DIR` with rebuilt `atelier-native`

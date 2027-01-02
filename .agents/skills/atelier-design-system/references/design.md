@@ -29,6 +29,10 @@ For the three repository skill icons, use the approved SVG pair in each skill. O
 
 ## Verify the changed interaction
 
+Model Studio and texture preview use a right-hand rail. Keep one tool
+column beside the preview. Check active, closed, keyboard and high-zoom
+states, including long filenames and a visible save failure.
+
 Check the [Library](../../../../docs/USER_GUIDE.md) header with opaque art, transparent corners and a missing artwork response. The scene in `gui/continuity.js` reads each edge independently. Preserve the artwork's aspect ratio, legible controls, the sharp subject and the theme fallback. Allow for a wrapped costume name and keep narrow-window actions reachable.
 
 For Model Studio, confirm the proposed change is visible before the save action becomes available. Changing a hair layer or artwork placement invalidates the previous review. Keep the keyboard path to cancel and return to the same selection. Use the status text and the resulting project files to verify success.

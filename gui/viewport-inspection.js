@@ -65,7 +65,7 @@ export function createViewportInspection(api) {
   proof.hidden = true;
   proof.setAttribute('role', 'group');
   proof.setAttribute('aria-label', 'Material comparison evidence');
-  $('viewport-body').before(proof);
+  $('viewport-workarea').before(proof);
   const proofLabel = document.createElement('strong');
   proofLabel.tabIndex = -1;
   const proofNote = document.createElement('span');
@@ -112,7 +112,7 @@ export function createViewportInspection(api) {
   const pickSurfaceAtRay = createViewportPicking(raycaster, modelRoot);
   const surfaceAtRay = () => api.withSurfaceIsolation ? api.withSurfaceIsolation(pickSurfaceAtRay) : pickSurfaceAtRay();
   let hoverFrame = 0, hoverTimer = 0, pendingHover = null, lastHover = -Infinity;
-  let down = null, opener = null, assetsLoading = false;
+  let down = null, opener = null, assetsLoading = false, firstPick = null;
   let related = null;
   // The inspector module, CPU wireframe and source image are requested only on opening UV X-Ray.
   let uvInspector = null, uvSurface = null, uvOpen = false, uvRequest = 0;
@@ -225,7 +225,7 @@ export function createViewportInspection(api) {
       } else if (!uvInspector) uvMessage(text, 'warning');
     }
   }
-  function clearUV() { clearHover(); uvSurface = null; clearUvMarker(); uvInspector?.clear(); }
+  function clearUV() { clearHover(); firstPick = null; uvSurface = null; clearUvMarker(); uvInspector?.clear(); }
   uvToggle.addEventListener('click', () => openUV());
   function dismissUV(event) {
     if (!uvOpen || event.defaultPrevented || event.key !== 'Escape' ||
@@ -1286,16 +1286,24 @@ export function createViewportInspection(api) {
     clearHover();
     down = {x:event.clientX, y:event.clientY, button:event.button};
   });
+  // The first click may open Colours and move the model. A native double
+  // click still belongs to the surface under the first press.
+  renderer.domElement.addEventListener('mousedown', event => {
+    if (event.detail !== 2) firstPick = null;
+    else if (down) down.repeat = true;
+  });
   document.addEventListener('visibilitychange', () => { if (document.hidden) clearHover(); });
   renderer.domElement.addEventListener('pointerup', event => {
     if (!capture && down?.button === 0 && Math.hypot(event.clientX-down.x, event.clientY-down.y) < 5) {
+      if (down.repeat && firstPick) { down = null; return; }
       const hit = pick(event);
+      firstPick = null;
       if (api.pickingArea?.()) {
         if (hit) api.pickArea?.(hit);
       } else if (api.pickingColour?.()) {
         if (hit) api.pickColour?.(hit);
       } else if (hit && api.pickMaterial(hit.name, false, hit) !== false) {
-        uvSurface = hit;
+        uvSurface = firstPick = hit;
         if (uvOpen) uvInspector?.select(hit);
       }
     }
@@ -1303,7 +1311,10 @@ export function createViewportInspection(api) {
   });
   renderer.domElement.addEventListener('dblclick', event => {
     if (capture || event.button !== 0 || api.pickingArea?.() || api.pickingColour?.()) return;
-    const hit = pick(event); if (!hit) return;
+    const hit = firstPick || pick(event);
+    firstPick = null;
+    if (!hit) return;
+    api.resize();
     hit.object.updateWorldMatrix(true,false);
     if (hit.object.isSkinnedMesh) hit.object.computeBoundingBox();
     frame(true,true,new THREE.Box3().setFromObject(hit.object));
@@ -1316,6 +1327,9 @@ export function createViewportInspection(api) {
     const select = $('viewport-view');
     if (capture || !Object.hasOwn(directions, value)) { select.value = view; return; }
     api.resetModelArrival?.();
+    // A preset can be selected before the observer sees the View panel.
+    // Fit against its new width before locking the chosen orbit distance.
+    api.resize();
     view = value; select.value = value;
     if (!orbitViews.has(value) || bounds().isEmpty()) { frame(); return; }
 
@@ -1487,7 +1501,8 @@ export function createViewportInspection(api) {
   });
   const wipeLine = $('viewport-wipe-line');
   window.AtelierCompare?.bind({original:$('viewport-original'), edited:$('viewport-edited'),
-    compare:$('viewport-wipe'), range:$('viewport-wipe-range'), handle:wipeLine, surfaces:[$('viewport-canvas')]});
+    compare:$('viewport-wipe'), range:$('viewport-wipe-range'), handle:wipeLine, surfaces:[$('viewport-canvas')],
+    menu:$('viewport-settings-menu')});
   const moveWipe = event => {
     const rect = $('viewport-stage').getBoundingClientRect();
     const percent = Math.round(Math.max(0,Math.min(100,(event.clientX-rect.left)/rect.width*100)));
@@ -1513,6 +1528,7 @@ export function createViewportInspection(api) {
     $('viewport-expand').setAttribute('aria-pressed', String(expanded));
     $('viewport-expand').setAttribute('aria-label', expanded ? 'Restore workspace size' : 'Expand workspace');
     $('viewport-expand').title = expanded ? 'Restore workspace size' : 'Expand workspace';
+    $('viewport-expand').querySelector('span').textContent = $('viewport-expand').title;
   });
 
   function palette() {
@@ -2187,5 +2203,12 @@ export function createViewportInspection(api) {
     selectSurface:surface=>{uvSurface=surface;if(uvOpen)uvInspector?.select(surface);},
     inspectSurface:surface=>{uvSurface=surface;if(!uvOpen)openUV();else uvInspector?.select(surface);},
     retireTexture:effects.retireTexture, presentationState:()=>({...effects.state(),moving:!!cameraMove,assetsLoading,showcase:showcaseMode,grid:grid.visible,floorMode:grid.userData.getMode?.()||'grid'}),
-    resized:() => { if (fitOnResize && !capture && !cameraMove) frame(true);drawShowcase();gameStage.redraw(); }, capturing:() => !!capture, isShowcase:() => showcaseMode};
+    resized:() => {
+      // A previous capture can hide the output row. Opening Capture again
+      // must leave the shot as framed, including after a cancellation.
+      if (fitOnResize && !capture && !cameraMove && !$('viewport-capture-menu').open) frame(true);
+      drawShowcase();
+      gameStage.redraw();
+    },
+    capturing:() => !!capture, isShowcase:() => showcaseMode};
 }

@@ -78,6 +78,7 @@
 <link rel="stylesheet" href="/static/library-shell.css">
 <link rel="stylesheet" href="/static/lifecycle.css">
 <link rel="stylesheet" href="/static/visual-assets.css">
+<link rel="stylesheet" href="/static/viewer-navigation.css">
 </head>
 <body data-page="library">
 
@@ -422,123 +423,131 @@
   <div id="viewport-box" role="dialog" aria-modal="true" aria-labelledby="viewport-title">
     <div id="viewport-head">
       <div class="vp-workspace-identity"><span class="vp-workspace-label"><i data-lucide="box" size="15"></i><span id="viewport-workspace-label">Model Studio</span></span><h2><span class="vp-costume-art" aria-hidden="true"><img id="viewport-skin-icon" alt="" hidden><img id="viewport-hero-logo" class="hero-emblem" alt="" hidden></span><span id="viewport-title">3D Preview</span></h2></div>
-      <button id="viewport-inspector-mode" type="button" aria-controls="viewport-body" aria-pressed="true" title="Switch between guided recolour and Assembly tools without reloading the model">Assembly</button>
-      <div id="viewport-view-actions" role="group" aria-label="View options">
-        <button id="viewport-panels" type="button" aria-expanded="true" aria-controls="assembly-geometry viewport-materials assembly-textures">Hide panels</button>
-        <button id="viewport-showcase" type="button" aria-pressed="false" aria-label="Showcase"><i data-lucide="eye" size="16" aria-hidden="true"></i><span>Showcase</span></button>
-      </div>
       <span id="viewport-unsaved" role="status"></span>
-      <div id="viewport-task-rail" role="group" aria-label="Next action">
-        <button id="viewport-mat-save" aria-describedby="viewport-save-feedback" aria-keyshortcuts="Control+S Meta+S" disabled>Save changes</button>
-      </div>
-      <details id="viewport-capture-menu" class="vp-menu"><summary title="Capture an image or turntable" aria-label="Capture"><i data-lucide="camera" size="18"></i><span>Capture</span></summary><div class="vp-popover vp-capture-panel">
-        <h3>Capture this view</h3>
-        <button id="viewport-saved-looks" type="button">Save or compare looks…</button>
-        <label>Image name<input id="viewport-capture-name" maxlength="100" placeholder="Edited skin"></label>
-        <button id="viewport-crop-preview" type="button">Preview capture framing</button>
-        <button id="viewport-poster">Save poster PNG</button><button id="viewport-share-card" type="button" title="Use a static halftone trim in the footer only">Save share card PNG</button><button id="viewport-spec-sheet">Save spec sheet PNG</button><button id="viewport-turnaround">Save turnaround sheet PNG</button><button id="viewport-turntable">Save turntable WebP</button><button id="viewport-turntable-webm">Save turntable WebM</button>
-        <button id="viewport-galacta-portrait" type="button" title="Download a 684 × 684 PNG without labels or swatches">Save Galacta portrait PNG</button>
-        <button id="capture-last-output" type="button" hidden>View last output</button>
-        <p>Includes the current palette. Save a single view, four angles on one sheet, or a full 360° turntable.</p>
-      </div></details>
-      <button class="sb-clear" id="viewport-expand" title="Expand workspace" aria-label="Expand workspace" aria-pressed="false"><i data-lucide="square" size="16"></i></button>
       <button class="sb-clear" id="viewport-close" title="Close preview" aria-label="Close preview"><i data-lucide="x" size="16"></i></button>
     </div>
-    <div id="viewport-save-feedback" role="status">
-      <i class="vp-status-icon" data-outcome="warning" data-lucide="alert-triangle" size="16" aria-hidden="true"></i>
-      <i class="vp-status-icon" data-outcome="error" data-lucide="x" size="16" aria-hidden="true"></i>
-      <span id="viewport-save-message"></span>
-    </div>
-    <div id="viewport-recolour-error" role="status"></div>
-    <div id="viewport-compact-bar" hidden></div>
-    <div id="viewport-body">
-      <div id="viewport-stage">
-        <div id="viewport-inspect-tools">
-          <div class="vp-segment" role="group" aria-label="Texture comparison">
-            <button id="viewport-edited" aria-pressed="true">Edited</button>
-            <button id="viewport-original" aria-pressed="false">Original</button>
-          </div>
-          <button id="viewport-wipe" aria-pressed="false" title="Compare original and edited side by side"><i data-lucide="columns-2" size="17"></i><span>Compare</span></button>
-        </div>
-        <div id="viewport-peni-forms" class="vp-segment" role="group" aria-label="Peni Parker preview" hidden>
-          <button type="button" data-peni-view="pilot" aria-pressed="false">Peni</button>
-          <button type="button" data-peni-view="mech" aria-pressed="true">SP//dr</button>
-          <button type="button" data-peni-view="both" aria-pressed="false">Both</button>
-        </div>
-        <div id="viewport-tools" role="group" aria-label="Studio settings">
-          <details id="viewport-model-menu" class="vp-menu"><summary><i data-lucide="layers" size="17"></i><span id="viewport-model-label">Model</span><i data-lucide="chevron-down" size="14"></i></summary><div class="vp-popover">
-            <h3>Model</h3>
-            <div class="vp-popover-group">Mesh &amp; parts</div>
-            <label class="vp-setting">Preview mesh<select id="viewport-model-choice" aria-label="Preview mesh"></select></label>
-            <p id="viewport-model-hint">Preview one mesh at a time, or combine parts below.</p>
-            <div id="viewport-lobby-form-controls" hidden>
-              <button type="button" class="vp-text-button" id="viewport-load-lobby-forms">Load lobby forms</button>
-              <label class="vp-setting" id="viewport-lobby-form-row" hidden>Costume form<select id="viewport-lobby-form" aria-label="Costume form"></select></label>
+    <div class="viewer-workarea" id="viewport-workarea">
+      <nav id="viewport-tools" class="viewer-rail" aria-label="Model tools">
+        <button type="button" data-studio-open="parts" aria-expanded="false" aria-controls="assembly-geometry"><i data-lucide="box" size="22" aria-hidden="true"></i><span>Parts</span></button>
+        <button type="button" data-studio-open="material" aria-expanded="false" aria-controls="viewport-materials"><i data-lucide="palette" size="22" aria-hidden="true"></i><span>Colours</span></button>
+        <button type="button" data-studio-open="textures" aria-expanded="false" aria-controls="assembly-textures"><i data-lucide="image" size="22" aria-hidden="true"></i><span>Textures</span></button>
+        <details id="viewport-settings-menu" class="vp-menu"><summary><i data-lucide="eye" size="22" aria-hidden="true"></i><span>View</span></summary><div class="vp-popover viewer-tool">
+          <h3>Compare changes</h3>
+          <div id="viewport-inspect-tools">
+            <div class="vp-segment" role="group" aria-label="Texture comparison">
+              <button id="viewport-edited" aria-pressed="true">Edited</button>
+              <button id="viewport-original" aria-pressed="false">Original</button>
             </div>
-            <details id="viewport-obj-section"><summary>Body parts &amp; weapons <span id="viewport-obj-count"></span></summary>
-              <div id="viewport-obj-head"><button id="viewport-show-all" class="vp-text-button">Show all parts</button></div>
-              <div id="viewport-obj-list"></div>
-            </details>
-            <button id="viewport-ability-weapons" type="button" class="vp-text-button" aria-pressed="false" hidden title="Show or hide integrated ability weapons in the preview">Ability weapons</button>
-            <div id="viewport-chroma-row" style="display:none"><label for="viewport-chroma">Material set</label><select id="viewport-chroma"></select></div>
-            <button type="button" class="vp-text-button" id="viewport-used-textures">Textures used by this costume</button>
-            <button type="button" class="vp-text-button" id="viewport-first-recolour">First recolour checklist</button>
-            <div class="vp-popover-group vp-popover-group--sep">Blender &amp; export</div>
-            <button id="viewport-mesh-edit" title="Choose a replacement for the visible model"><i data-lucide="box" size="16"></i> Replace model…</button>
-            <button id="viewport-blender-send" disabled title="Send the visible body and held weapons into a running Blender session with Atelier Live Bridge enabled"><i data-lucide="arrow-right" size="16"></i> Send to Blender (live)</button>
-            <details class="vp-blender-help"><summary>Set up live Blender</summary><p>Requires Blender 4.2 or newer. <a href="/api/blender_extension" download="Atelier-Live-Bridge.zip">Download Atelier Live Bridge</a>, then in Blender open Preferences → Add-ons → Install from Disk and choose the ZIP. Enable it and keep Blender open. Live send adds to the open scene; save your Blender file to keep the result.</p></details>
-            <button id="viewport-blender-btn" disabled title="Export a standalone .blend with packed materials and textures"><i data-lucide="box" size="16"></i> Export portable .blend</button>
-          </div></details>
-          <details id="viewport-settings-menu" class="vp-menu"><summary><span>View settings</span><i data-lucide="chevron-down" size="14"></i></summary><div class="vp-popover">
-            <div id="viewport-compact-tools" hidden><h3>Studio tools</h3></div>
-            <h3>View settings</h3>
-            <label class="vp-setting">Camera
-        <select id="viewport-view" aria-label="Camera view">
-          <option value="perspective">Perspective</option>
-          <option value="front">Front</option><option value="back">Back</option>
-          <option value="left">Left</option><option value="right">Right</option>
-          <option value="top">Top</option><option value="custom" hidden>Free orbit</option>
-        </select>
-      </label>
-      <button type="button" class="vp-text-button" id="viewport-face" hidden title="Centre this angle on the face. Press F to fit the whole model.">Frame face</button>
-      <label class="vp-setting">Lighting
-        <select id="viewport-lighting" aria-label="Preview lighting">
-          <option value="studio">Studio</option><option value="studio-fixed">Studio (fixed)</option><option value="hero-gallery">Hero Gallery</option><option value="dramatic" hidden>Dramatic rim</option><option value="warm" hidden>Warm hero</option><option value="flat">Flat albedo</option><option value="emissive">Emissive only</option>
-          <optgroup label="In-game maps">
-            <option value="tokyo2099">Tokyo 2099 Neon</option>
-            <option value="klyntar">Klyntar Dark</option>
-            <option value="wakanda">Wakanda Sun</option>
-            <option value="yggsgard">Yggsgard Gold</option>
-          </optgroup>
-        </select>
-      </label>
-      <label class="vp-setting">Backdrop <select id="viewport-backdrop" aria-label="Preview backdrop"><option value="gradient">Studio</option><option value="game">Game stage</option><option value="emblem" hidden>Hero emblem</option><option value="story" hidden>Hero artwork</option><option value="cyclorama" hidden>Studio cyclorama</option><option value="atelier-dark" hidden>Atelier obsidian</option><option value="blueprint" hidden>Technical blueprint</option><option value="halftone" hidden>Comic halftone</option><option value="gallery-plinth" hidden>Gallery plinth</option><option value="paper-studio" hidden>Paper studio</option><option value="solid">Plain colour</option><option value="checker">Transparent</option></select></label>
-      <label class="vp-setting">Vision lens <select id="viewport-vision-lens" aria-label="Colourblind and contrast simulation lens" title="Preview-only colourblind and contrast check; never alters exports"></select></label>
-      <label class="vp-setting">Studio plinth <select id="viewport-floor-style" aria-label="Studio plinth style"><option value="grid">Standard grid</option><option value="polar">Polar drafting plinth</option><option value="cyc">Cyclorama cove</option></select></label>
-      <input id="viewport-backdrop-color" type="color" value="#14161b" hidden aria-label="Backdrop colour">
-      <div class="vp-toggle-settings">
-        <button id="viewport-grid" aria-pressed="true" title="Toggle floor grid (G)"><i data-lucide="layout-grid" size="16"></i> Floor grid</button>
-        <button id="viewport-wireframe" aria-pressed="false" title="Toggle wireframe (W)"><i data-lucide="box" size="16"></i> Wireframe</button>
-        <button id="viewport-bloom" aria-pressed="false" title="Optional emissive glow; uses more GPU memory">Bloom</button>
-        <button id="viewport-pbr" aria-pressed="false" title="Preview extra Normal and ORM maps up to 1024 px on Edited and Original. Skips ambiguous masks and side-by-side Showcase.">Surface detail (PBR)</button>
-      </div>
-      <button id="viewport-regions" aria-pressed="false" disabled title="Project labelled dye regions onto the model">Dye regions</button>
-      <button id="viewport-showcase-duo" type="button" aria-pressed="false" hidden title="Place the untouched original costume beside your edited costume in Showcase">Compare side by side</button>
-      <details id="viewport-qa-section" class="vp-qa-section">
-        <summary>Pre-flight mesh QA</summary>
-        <div class="vp-qa-body">
-          <div id="viewport-qa-summary" class="vp-qa-summary" role="status">Open to inspect geometry and skin weights.</div>
-          <div class="vp-qa-actions">
-            <button id="viewport-qa-ghost" type="button" aria-pressed="false" title="Overlay the untouched vanilla mesh as a translucent wireframe">Original silhouette</button>
-            <button id="viewport-qa-backfaces" type="button" aria-pressed="false" title="Highlight inside-out triangles and flipped normals in red">Flipped normals</button>
-            <button id="viewport-qa-stress" type="button" aria-pressed="false" title="Cycle poses to spot skinning tears and clipping">Pose stress test</button>
+            <button id="viewport-wipe" aria-pressed="false" title="Compare original and edited side by side"><i data-lucide="columns-2" size="17"></i><span>Compare</span></button>
           </div>
+          <div class="vp-popover-group vp-popover-group--sep">Camera and lighting</div>
+          <button id="viewport-fit" title="Fit visible objects (F)"><i data-lucide="scan-box" size="18"></i> Fit view</button>
+          <button class="vp-text-button" id="viewport-expand" title="Expand workspace" aria-label="Expand workspace" aria-pressed="false"><i data-lucide="square" size="16"></i><span>Expand workspace</span></button>
+          <div id="viewport-view-actions" role="group" aria-label="Presentation">
+          <button id="viewport-showcase" type="button" aria-pressed="false" aria-label="Showcase"><i data-lucide="eye" size="16" aria-hidden="true"></i><span>Showcase</span></button>
+          </div>
+          <label class="vp-setting">Camera
+      <select id="viewport-view" aria-label="Camera view">
+        <option value="perspective">Perspective</option>
+        <option value="front">Front</option><option value="back">Back</option>
+        <option value="left">Left</option><option value="right">Right</option>
+        <option value="top">Top</option><option value="custom" hidden>Free orbit</option>
+      </select>
+          </label>
+          <button type="button" class="vp-text-button" id="viewport-face" hidden title="Centre this angle on the face. Press F to fit the whole model.">Frame face</button>
+          <label class="vp-setting">Lighting
+      <select id="viewport-lighting" aria-label="Preview lighting">
+        <option value="studio">Studio</option><option value="studio-fixed">Studio (fixed)</option><option value="hero-gallery">Hero Gallery</option><option value="dramatic" hidden>Dramatic rim</option><option value="warm" hidden>Warm hero</option><option value="flat">Flat albedo</option><option value="emissive">Emissive only</option>
+        <optgroup label="In-game maps">
+          <option value="tokyo2099">Tokyo 2099 Neon</option>
+          <option value="klyntar">Klyntar Dark</option>
+          <option value="wakanda">Wakanda Sun</option>
+          <option value="yggsgard">Yggsgard Gold</option>
+        </optgroup>
+      </select>
+          </label>
+          <label class="vp-setting">Backdrop <select id="viewport-backdrop" aria-label="Preview backdrop"><option value="gradient">Studio</option><option value="game">Game stage</option><option value="emblem" hidden>Hero emblem</option><option value="story" hidden>Hero artwork</option><option value="cyclorama" hidden>Studio cyclorama</option><option value="atelier-dark" hidden>Atelier obsidian</option><option value="blueprint" hidden>Technical blueprint</option><option value="halftone" hidden>Comic halftone</option><option value="gallery-plinth" hidden>Gallery plinth</option><option value="paper-studio" hidden>Paper studio</option><option value="solid">Plain colour</option><option value="checker">Transparent</option></select></label>
+          <label class="vp-setting">Colour vision <select id="viewport-vision-lens" aria-label="Colourblind and contrast simulation lens" title="Preview-only colourblind and contrast check; never alters exports"></select></label>
+          <label class="vp-setting">Floor <select id="viewport-floor-style" aria-label="Studio plinth style"><option value="grid">Standard grid</option><option value="polar">Polar drafting plinth</option><option value="cyc">Cyclorama cove</option></select></label>
+          <input id="viewport-backdrop-color" type="color" value="#14161b" hidden aria-label="Backdrop colour">
+          <div class="vp-popover-group vp-popover-group--sep">Surface details</div>
+          <div class="vp-toggle-settings">
+      <button id="viewport-grid" aria-pressed="true" title="Toggle floor grid (G)"><i data-lucide="layout-grid" size="16"></i> Floor grid</button>
+      <button id="viewport-wireframe" aria-pressed="false" title="Toggle wireframe (W)"><i data-lucide="box" size="16"></i> Wireframe</button>
+      <button id="viewport-bloom" aria-pressed="false" title="Optional emissive glow; uses more GPU memory">Bloom</button>
+      <button id="viewport-pbr" aria-pressed="false" title="Preview extra Normal and ORM maps up to 1024 px on Edited and Original. Skips ambiguous masks and side-by-side Showcase.">Surface detail (PBR)</button>
+          </div>
+          <button id="viewport-regions" aria-pressed="false" disabled title="Project labelled dye regions onto the model">Dye regions</button>
+          <button id="viewport-showcase-duo" type="button" aria-pressed="false" hidden title="Place the untouched original costume beside your edited costume in Showcase">Compare side by side</button>
+          <details id="viewport-qa-section" class="vp-qa-section">
+      <summary>Check the model</summary>
+      <div class="vp-qa-body">
+        <div id="viewport-qa-summary" class="vp-qa-summary" role="status">Open to inspect geometry and skin weights.</div>
+        <div class="vp-qa-actions">
+          <button id="viewport-qa-ghost" type="button" aria-pressed="false" title="Overlay the untouched vanilla mesh as a translucent wireframe">Original silhouette</button>
+          <button id="viewport-qa-backfaces" type="button" aria-pressed="false" title="Highlight inside-out triangles and flipped normals in red">Flipped normals</button>
+          <button id="viewport-qa-stress" type="button" aria-pressed="false" title="Cycle poses to spot skinning tears and clipping">Pose stress test</button>
         </div>
-      </details>
-      <p id="viewport-showcase-note" hidden>Turn off Showcase to use wireframe, dye regions, mesh QA or texture comparison.</p>
-      <details class="vp-shortcuts"><summary>Navigation &amp; shortcuts</summary><p>Drag to orbit · Right-drag to pan · Scroll to zoom<br>Arrow keys pan · Shift + arrows orbit (focus the model)<br>F — fit · W — wireframe · G — grid<br>1 — front · 3 — right · 7 — top<br>Double-click a part to frame it.</p><span id="viewport-stats" role="status">No model loaded</span></details>
-      </div></details>
-        </div>
+      </div>
+          </details>
+          <p id="viewport-showcase-note" hidden>Turn off Showcase to use wireframe, dye regions, mesh QA or texture comparison.</p>
+          <details class="vp-shortcuts"><summary>Navigation &amp; shortcuts</summary><p>Drag to orbit · Right-drag to pan · Scroll to zoom<br>Arrow keys pan · Shift + arrows orbit (focus the model)<br>F — fit · W — wireframe · G — grid<br>1 — front · 3 — right · 7 — top<br>Double-click a part to frame it.</p><span id="viewport-stats" role="status">No model loaded</span></details>
+          </div></details>
+        <details id="viewport-pose-menu" class="vp-menu">
+          <summary><i data-lucide="square-user-round" size="22" aria-hidden="true"></i><span>Pose</span></summary>
+          <div class="vp-popover viewer-tool">
+            <h3>Pose and animation</h3>
+            <p>Pick a pose or pause an animation on a frame.</p>
+            <div id="viewport-playback"><select id="viewport-animation" aria-label="Pose and animation"><option value="">Rest pose</option></select><button id="viewport-play" disabled aria-pressed="false">Play</button><div id="viewport-scrub-wrap" hidden><input type="range" id="viewport-scrub" min="0" max="1" step="0.01" value="0" aria-label="Scrub animation frame" title="Drag to freeze on any frame for Showcase or inspection"><span id="viewport-scrub-time" aria-hidden="true">0.0s</span></div></div>
+          </div>
+        </details>
+        <details id="viewport-capture-menu" class="vp-menu"><summary title="Capture an image or turntable" aria-label="Capture"><i data-lucide="camera" size="22" aria-hidden="true"></i><span>Capture</span></summary><div class="vp-popover viewer-tool vp-capture-panel">
+          <h3>Capture this view</h3>
+          <button id="viewport-saved-looks" type="button">Save or compare looks…</button>
+          <label>Image name<input id="viewport-capture-name" maxlength="100" placeholder="Edited skin"></label>
+          <button id="viewport-crop-preview" type="button">Preview capture framing</button>
+          <div class="vp-popover-group vp-popover-group--sep">Still images</div>
+          <button id="viewport-poster">Save poster PNG</button><button id="viewport-share-card" type="button" title="Use a static halftone trim in the footer only">Save share card PNG</button><button id="viewport-spec-sheet">Save spec sheet PNG</button><button id="viewport-turnaround">Save turnaround sheet PNG</button>
+          <button id="viewport-galacta-portrait" type="button" title="Download a 684 × 684 PNG without labels or swatches">Save Galacta portrait PNG</button>
+          <div class="vp-popover-group vp-popover-group--sep">Rotating model</div>
+          <button id="viewport-turntable">Save turntable WebP</button><button id="viewport-turntable-webm">Save turntable WebM</button>
+          <button id="capture-last-output" type="button" hidden>View last output</button>
+          <p>Includes the current palette. Save a single view, four angles on one sheet, or a full 360° turntable.</p>
+        </div></details>
+        <details id="viewport-model-menu" class="vp-menu"><summary><i data-lucide="settings" size="22" aria-hidden="true"></i><span>Model</span></summary><div class="vp-popover viewer-tool">
+          <h3 id="viewport-model-label">Model</h3>
+          <div id="viewport-peni-forms" class="vp-segment" role="group" aria-label="Peni Parker preview" hidden>
+            <button type="button" data-peni-view="pilot" aria-pressed="false">Peni</button>
+            <button type="button" data-peni-view="mech" aria-pressed="true">SP//dr</button>
+            <button type="button" data-peni-view="both" aria-pressed="false">Both</button>
+          </div>
+          <div class="vp-popover-group">Choose what to show</div>
+          <label class="vp-setting">Body<select id="viewport-model-choice" aria-label="Preview mesh"></select></label>
+          <p id="viewport-model-hint">Preview one mesh at a time, or combine parts below.</p>
+          <div id="viewport-lobby-form-controls" hidden>
+            <button type="button" class="vp-text-button" id="viewport-load-lobby-forms">Load lobby forms</button>
+            <label class="vp-setting" id="viewport-lobby-form-row" hidden>Costume form<select id="viewport-lobby-form" aria-label="Costume form"></select></label>
+          </div>
+          <details id="viewport-obj-section"><summary>Show or hide parts and weapons <span id="viewport-obj-count"></span></summary>
+            <div id="viewport-obj-head"><button id="viewport-show-all" class="vp-text-button">Show all parts</button></div>
+            <div id="viewport-obj-list"></div>
+          </details>
+          <button id="viewport-ability-weapons" type="button" class="vp-text-button" aria-pressed="false" hidden title="Show or hide integrated ability weapons in the preview">Ability weapons</button>
+          <div id="viewport-chroma-row" style="display:none"><label for="viewport-chroma">Material set</label><select id="viewport-chroma"></select></div>
+          <button type="button" class="vp-text-button" id="viewport-used-textures">Textures used by this costume</button>
+          <button type="button" class="vp-text-button" id="viewport-first-recolour">First recolour checklist</button>
+          <div class="vp-popover-group vp-popover-group--sep">Replace or export the model</div>
+          <button id="viewport-mesh-edit" title="Choose a replacement for the visible model"><i data-lucide="box" size="16"></i> Replace model…</button>
+          <button id="viewport-blender-send" disabled title="Send the visible body and held weapons into a running Blender session with Atelier Live Bridge enabled"><i data-lucide="arrow-right" size="16"></i> Send to Blender (live)</button>
+          <details class="vp-blender-help"><summary>Set up live Blender</summary><p>Requires Blender 4.2 or newer. <a href="/api/blender_extension" download="Atelier-Live-Bridge.zip">Download Atelier Live Bridge</a>, then in Blender open Preferences → Add-ons → Install from Disk and choose the ZIP. Enable it and keep Blender open. Live send adds to the open scene; save your Blender file to keep the result.</p></details>
+          <button id="viewport-blender-btn" disabled title="Export a standalone .blend with packed materials and textures"><i data-lucide="box" size="16"></i> Export portable .blend</button>
+          <div class="vp-popover-group vp-popover-group--sep">Layout</div>
+          <button id="viewport-inspector-mode" type="button" aria-controls="viewport-body" title="Switch between guided recolour and Assembly tools without reloading the model">Use guided recolouring</button>
+          <button id="viewport-panels" type="button" aria-expanded="false" aria-controls="assembly-geometry viewport-materials assembly-textures">Show all panels</button>
+        </div></details>
+      </nav>
+      <div id="viewport-body">
+      <div id="viewport-stage">
         <div id="viewport-texture-backlight" aria-hidden="true" hidden>
           <div class="vp-spectrum"><i></i></div>
         </div>
@@ -563,10 +572,6 @@
         </div>
       </div>
       <aside id="viewport-materials" aria-label="Material inspector">
-        <div class="vp-uv-toggle">
-          <button id="viewport-uv-toggle" aria-expanded="false" aria-controls="viewport-uv-panel" title="Inspect a surface's texture and mesh UV layout">UV X-Ray</button>
-          <button id="viewport-skin-vfx-toggle" type="button" aria-expanded="false" aria-controls="viewport-skin-vfx-panel" hidden>Skin VFX</button>
-        </div>
         <section id="viewport-uv-panel" aria-label="UV X-Ray inspector" hidden></section>
         <section id="viewport-skin-vfx-panel" aria-label="Skin VFX" hidden>
           <header class="skin-vfx-header skin-vfx-row">
@@ -646,18 +651,31 @@
             <button id="viewport-mat-reset" disabled>Revert all unsaved changes</button>
           </div>
         </div>
+        <div class="vp-uv-toggle" role="group" aria-label="Inspect this costume">
+          <button id="viewport-uv-toggle" aria-expanded="false" aria-controls="viewport-uv-panel" title="See where the texture fits on the model"><i data-lucide="layout-grid" size="16" aria-hidden="true"></i>UV X-Ray</button>
+          <button id="viewport-skin-vfx-toggle" type="button" aria-expanded="false" aria-controls="viewport-skin-vfx-panel" title="Attach or adjust effects on this costume" hidden><i data-lucide="sparkles" size="16" aria-hidden="true"></i>Skin VFX</button>
+        </div>
+        <div id="viewport-recolour-footer"></div>
+        <div id="viewport-task-rail" role="group" aria-label="Next action">
+          <button id="viewport-mat-save" aria-describedby="viewport-save-feedback" aria-keyshortcuts="Control+S Meta+S" disabled>Save changes</button>
+        </div>
       </aside>
     </div>
+    </div>
+    <div id="viewport-save-feedback" role="status">
+      <i class="vp-status-icon" data-outcome="warning" data-lucide="alert-triangle" size="16" aria-hidden="true"></i>
+      <i class="vp-status-icon" data-outcome="error" data-lucide="x" size="16" aria-hidden="true"></i>
+      <span id="viewport-save-message"></span>
+    </div>
+    <div id="viewport-recolour-error" role="status"></div>
     <ul id="viewport-signal" aria-label="Edit state for the selected part" hidden>
       <li data-asset-type="texture"><strong>Texture</strong><span></span></li>
       <li data-asset-type="mesh"><strong>Mesh</strong><span></span></li>
       <li data-asset-type="material"><strong>Material</strong><span></span></li>
     </ul>
     <div id="viewport-foot">
-      <button id="viewport-fit" title="Fit visible objects (F)"><i data-lucide="scan-box" size="18"></i> Fit view</button>
-      <div id="viewport-playback"><select id="viewport-animation" aria-label="Pose and animation"><option value="">Rest pose</option></select><button id="viewport-play" disabled aria-pressed="false">Play</button><div id="viewport-scrub-wrap" hidden><input type="range" id="viewport-scrub" min="0" max="1" step="0.01" value="0" aria-label="Scrub animation frame" title="Drag to freeze on any frame for Showcase or inspection"><span id="viewport-scrub-time" aria-hidden="true">0.0s</span></div></div>
       <button id="viewport-capture-cancel" hidden>Cancel capture</button>
-      <span id="viewport-navigation">Drag to orbit <span aria-hidden="true">·</span> Pan <span aria-hidden="true">·</span> Zoom</span>
+      <span id="viewport-navigation">Click a part to edit <span aria-hidden="true">·</span> Drag to rotate <span aria-hidden="true">·</span> Scroll to zoom</span>
       <div class="vp-status-line">
         <span id="viewport-status" role="status" aria-live="polite">Ready</span>
         <button type="button" id="viewport-material-retry" class="btn btn-sm" hidden>Retry textures</button>
@@ -665,7 +683,6 @@
         <i class="vp-status-icon" data-outcome="warning" data-lucide="alert-triangle" size="18" aria-hidden="true"></i>
         <i class="vp-status-icon" data-outcome="error" data-lucide="x" size="18" aria-hidden="true"></i>
       </div>
-      <div id="viewport-recolour-footer"></div>
     </div>
   </div>
 </div>
@@ -1509,6 +1526,7 @@
 <script src="/static/library-pins.js"></script>
 <script src="/static/thumbnails.js"></script>
 <script src="/static/creative-compare.js"></script>
+<script src="/static/viewer-rail.js"></script>
 <script src="/static/library-tools.js"></script>
 <script src="/static/vendor/tanstack-virtual/virtual-core.js"></script>
 <script src="/static/library-window.js"></script>

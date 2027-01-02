@@ -7,6 +7,7 @@ from urllib.parse import parse_qs, urlparse
 
 from PIL import Image
 from playwright.sync_api import expect
+from viewer_navigation import open_model_tool
 
 ROOT = Path(__file__).resolve().parents[1]
 HOOK = r"""
@@ -268,6 +269,7 @@ def run_workspace_checks(context, url, report, checks):
         assert page.locator('#viewport-box').get_attribute('role') == 'region'
         assert page.locator('#viewport-box').get_attribute('aria-modal') is None
         assert page.locator('#workspace-step-edit').get_attribute('aria-current') == 'step'
+        open_model_tool(page, 'material')
         expect(page.get_by_label('Part to recolour')).to_be_visible()
         expect(page.locator('#viewport-mat-head h3')).to_be_hidden()
         assert page.locator('#viewport-view-actions').is_hidden()
@@ -280,6 +282,7 @@ def run_workspace_checks(context, url, report, checks):
         assert page.locator('#workspace-dock').is_visible()
         assert 'Save a colour change' in page.locator('#workspace-dock-status').inner_text()
         assert page.locator('#workspace-review').is_disabled()
+        open_model_tool(page, 'material')
         advanced = page.locator('#viewport-guided-advanced')
         open_advanced = advanced.locator(':scope > summary')
         chooser = page.get_by_label('Part to recolour')
@@ -423,7 +426,7 @@ def run_workspace_checks(context, url, report, checks):
         reject_material = False
         save_button.click()
         page.wait_for_function('!AtelierViewport.hasPendingEdits()')
-        assert not issue.inner_text()
+        assert issue.is_hidden() and not issue.locator('#viewport-save-message').text_content()
         assert len(material_requests) == 2 and material_requests[0] == material_requests[1]
         page.set_viewport_size({'width': 1400, 'height': 900})
         checks.append('A failed Workspace save leaves the draft and a readable retry message beside Save changes at 900x600')
@@ -655,7 +658,9 @@ def run_workspace_checks(context, url, report, checks):
         page.evaluate("AtelierViewport.open('1029001','Magik / Original costume')")
         page.wait_for_selector('#viewport-overlay.active')
         page.evaluate('__workspace.settled()')
+        open_model_tool(page, 'settings')
         assert page.locator('#viewport-view-actions').is_visible()
+        open_model_tool(page, 'material')
         assert page.locator('#viewport-box.is-assembly').is_visible()
         assert page.locator('#viewport-uv-toggle').is_visible()
         page.locator('#viewport-model-menu > summary').click()
@@ -684,6 +689,10 @@ def run_workspace_checks(context, url, report, checks):
             page.evaluate('active => __workspace.setRelatedFixture(active)', related)
             page.wait_for_function('n=>__workspace.renderCount()>n', arg=before, timeout=3000)
         checks.append('Ability material visibility and related highlighting work without continuous idle redraws')
+        page.locator('#viewport-settings-menu > summary').click()
+        # The panel changes the available canvas width after the click.
+        page.evaluate('__workspace.settled()')
+        page.wait_for_function('n => __workspace.renderCount() > n', arg=before)
         before = sleep_when_static()
         page.locator('#viewport-wipe').click()
         page.wait_for_function("document.getElementById('viewport-wipe').getAttribute('aria-pressed')==='true'")
@@ -697,7 +706,8 @@ def run_workspace_checks(context, url, report, checks):
         before = sleep_when_static()
         page.evaluate('__workspace.settleAnimation()')
         page.wait_for_function('n=>__workspace.renderCount()>=n', arg=before+4)
-        page.locator('#viewport-play').evaluate('el=>el.click()')
+        page.locator('#viewport-pose-menu > summary').click()
+        page.locator('#viewport-play').click()
         assert page.locator('#viewport-play').get_attribute('aria-pressed') == 'false'
         before = sleep_when_static()
         from studio_drag_probe import drag_probe

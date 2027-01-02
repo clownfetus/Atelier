@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from playwright.sync_api import expect
 from interface_roles_checks import check_focus_ring
+from viewer_navigation import open_model_tool
 import json
 from PIL import Image
 
@@ -286,12 +287,14 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False, isola
         open_mesh = "mesh=>AtelierViewport.openMesh(mesh,'Assembly verification · synthetic mannequin')"
         if not isolation_only:
             tab.evaluate(open_mesh, 'Meshes/SK_StandaloneFixture')
+            open_model_tool(tab, 'parts')
             tab.wait_for_selector('.assembly-section')
             assert tab.locator('#viewport-workspace-label').text_content() == 'Assembly View'
             tab.locator('#viewport-close').click()
         else:
             tab.evaluate("document.querySelectorAll('#project-overlay,#setup-overlay').forEach(n=>n.classList.remove('active'))")
         tab.evaluate(open_mesh, MESH)
+        open_model_tool(tab, 'all')
         tab.wait_for_selector('.assembly-section')
         tab.wait_for_function("document.getElementById('viewport-canvas').getAttribute('aria-busy')==='false'")
         if audit_only:
@@ -319,6 +322,7 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False, isola
         tab.wait_for_function("document.getElementById('viewport-canvas').getAttribute('aria-busy')==='false'")
         assert tab.evaluate('window.__assembly.meshes()') == [MESH]
         assert not thumbnails and not effects_reads, 'Opening Assembly must not extract every texture or effect'
+        open_model_tool(tab, 'all')
         search = tab.get_by_role('searchbox', name='Find a surface or material')
         search.fill('Torso fixture')
         assert tab.locator('.assembly-section').count() == 1
@@ -540,11 +544,11 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False, isola
         assert material_path.is_visible()
         inspector.get_by_text('Material details', exact=True).click()
         before = tab.evaluate('__assembly.state()')
-        tab.get_by_role('button', name='Hide panels').click()
+        tab.keyboard.press('Escape')
         assert tab.locator('#assembly-geometry').is_hidden() and tab.locator('#viewport-materials').is_hidden()
         assert tab.locator('#assembly-textures').is_hidden()
         tab.wait_for_function('width=>__assembly.state().canvas[2]>width',arg=before['canvas'][2])
-        tab.get_by_role('button', name='Show panels').click()
+        open_model_tool(tab, 'all')
         tab.wait_for_selector('.assembly-texture-card')
         after = tab.evaluate('__assembly.state()')
         assert before['surface'] == after['surface'] and before['decodes'] == after['decodes']
@@ -744,6 +748,7 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False, isola
             tab.evaluate('(theme)=>{localStorage.setItem("atelier.theme",theme);location.reload()}',theme)
             tab.wait_for_function('window.__assembly && window.atelierProject?.()')
             tab.evaluate("AtelierViewport.open('1029001','Assembly verification · synthetic mannequin')")
+            open_model_tool(tab, 'all')
             tab.wait_for_selector('.assembly-section')
             tab.wait_for_function("document.getElementById('viewport-canvas').getAttribute('aria-busy')==='false'")
             assert tab.locator('#viewport-workspace-label').text_content() == 'Assembly View'
@@ -775,10 +780,12 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False, isola
         assert tab.locator('#viewport-body').evaluate('el=>el.scrollWidth<=el.clientWidth+2')
         assert tab.locator('.assembly-geometry-actions > button, .assembly-model-actions > summary').evaluate_all('controls=>controls.every(control=>{const r=control.getBoundingClientRect(),panel=control.closest(".assembly-sidebar-content").getBoundingClientRect();return r.top>=panel.top&&r.bottom<=panel.bottom;})'), 'Compact geometry actions must remain visible'
         assert tab.locator('#assembly-geometry').evaluate('el=>el.getBoundingClientRect().width<190'), 'Compact panel widths must override theme defaults'
+        open_model_tool(tab, 'settings')
         tab.locator('#viewport-showcase').click()
         assert tab.locator('#viewport-stage').evaluate('el=>el.classList.contains("vp-showcase")')
         assert tab.locator('#viewport-uv-toggle').is_disabled()
         tab.locator('#viewport-showcase').click()
+        open_model_tool(tab, 'all')
         assert tab.locator('#viewport-uv-toggle').is_enabled() and tab.locator('.assembly-section').first.is_visible()
         checks.append('Assembly supports light/dark and reduced motion, fits 1024px, and keeps the editing layout when toggling Showcase')
 
@@ -815,18 +822,24 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False, isola
         checks.append('At 1024×768 the travelling cells and clipped swatch handoff work in light and dark')
 
         tab.set_viewport_size({'width':700,'height':1000})
+        box = tab.locator('#viewport-box')
+        expect(box).to_have_attribute('data-studio-pane', 'material')
+        tab.keyboard.press('Escape')
+        expect(tab.locator('#viewport-canvas')).to_be_visible()
         tab.wait_for_function('''() => {
           const [width, height, clientWidth, clientHeight] = __assembly.state().canvas;
-          return clientWidth > 650 && Math.abs(width - clientWidth * devicePixelRatio) < 2
+          const rail = document.getElementById('viewport-tools');
+          return clientWidth + rail.clientWidth > 680 && Math.abs(width - clientWidth * devicePixelRatio) < 2
             && Math.abs(height - clientHeight * devicePixelRatio) < 2;
         }''')
         click_surface()
-        tab.wait_for_function('__compactWorklight.length === 3')
-        pulse = tab.evaluate('__compactWorklight.at(-1)')
-        assert pulse == {'theme':'light', 'flight':0, 'route':0, 'clipped':True}, pulse
-        tab.locator('.assembly-worklight').wait_for(state='detached')
+        expect(box).to_have_attribute('data-studio-pane', 'material')
+        expect(tab.locator('#viewport-material-editor')).to_be_visible()
+        expect(tab.locator('#assembly-textures')).to_be_hidden()
+        assert tab.evaluate('__compactWorklight.length') == 2
         tab.set_viewport_size({'width':1024,'height':768})
-        checks.append('A stacked 700px inspector keeps the swatch pulse without a route through the texture shelf')
+        open_model_tool(tab, 'all')
+        checks.append('At 700px one panel opens for the surface, with no animated route to a hidden texture shelf')
 
         effects = [{'name':f'NS_AssemblyFixture_LongEffectName_{i:02d}',
                     'game_rel':f'VFX/NS_AssemblyFixture_{i:02d}', 'sources':[MESH]} for i in range(1, 31)]
@@ -971,7 +984,7 @@ def assert_brand_presentation(tab):
                 return 'rgb('+[...sample.getImageData(0,0,1,1).data].slice(0,3).join(',')+')'; };
               const contrast = (a,b) => AtelierColourFit.contrast(rgb(a),rgb(b));
               const head=css('#viewport-head').backgroundColor, title=css('#viewport-title');
-              const control=css('#viewport-panels'), box=css('#viewport-box');
+              const control=css('#viewport-tools [data-studio-open="parts"]'), box=css('#viewport-box');
               // Compare is an active accent; a disabled Save is intentionally neutral.
               const ink=document.createElement('span'); ink.style.color='var(--acc)';
               document.getElementById('viewport-box').append(ink);
@@ -979,7 +992,7 @@ def assert_brand_presentation(tab):
               const path=css('.assembly-path'), divider=css('#viewport-wipe-line','::after');
               return { edge:box.borderTopWidth, teal:box.borderTopColor==='rgb(69, 171, 145)',
                 header:contrast(title.color,head), label:contrast(css('.vp-workspace-label').color,head),
-                control:contrast(control.color,control.backgroundColor), size:control.fontSize, height:control.minHeight,
+                control:contrast(control.color,css('#viewport-tools').backgroundColor), size:control.fontSize, height:control.minHeight,
                 title:title.fontSize, path:path.fontFamily, divider:divider.backgroundColor===accent,
                 previewRadius:css('.assembly-texture-preview').borderTopLeftRadius,
                 swatchRadius:css('.assembly-material-swatch').borderTopLeftRadius,
@@ -989,7 +1002,8 @@ def assert_brand_presentation(tab):
             assert styles['edge'] == '3px' and styles['teal'], (preset,mode,styles)
             assert styles['header'] >= 5 and styles['label'] >= 5, (preset,mode,styles)
             assert styles['control'] >= 4.5 and styles['complete'] >= 4.5, (preset,mode,styles)
-            assert (styles['size'],styles['height'],styles['title']) == ('13px','36px','20px'), styles
+            assert styles['size'] == '12px' and styles['title'] == '20px', styles
+            assert float(styles['height'].removesuffix('px')) >= 52, styles
             assert (styles['previewRadius'],styles['swatchRadius']) == ('8px','4px'), styles
             assert 'Fragment Mono' in styles['path'] and styles['divider'] and styles['handle'] >= 3, styles
 
@@ -1095,6 +1109,8 @@ def run_library_roundtrip_checks(tab, report, checks, texture, binding, reply_ma
         point = model_point()
         tab.mouse.click(point['x'],point['y'])
         tab.wait_for_function("__assembly.state().surface === 'Torso fixture'")
+        if tab.locator('#viewport-box').get_attribute('data-studio-pane') != 'all':
+            open_model_tool(tab, 'textures')
         diffuse.click()
         expect(reveal).to_be_visible()
 
@@ -1358,6 +1374,7 @@ def run_library_roundtrip_checks(tab, report, checks, texture, binding, reply_ma
     expect(exact_card).to_be_focused()
     tab.wait_for_function('!__assembly.state().handoffPending')
     exact_card.press('Space')
+    tab.locator('#library-preview-file > summary').press('Enter')
     tab.locator('#library-preview').get_by_role('button', name='Show on model', exact=True).press('Enter')
     expect(reveal).to_be_focused()
     restored_lobby = tab.evaluate('__assembly.state()')

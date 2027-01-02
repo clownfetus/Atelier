@@ -256,7 +256,7 @@ def journey(page, url, report, mode, theme, art, names):
     enter(missing)
     opener = card(missing + '/Meshes')
     opener.press('p')
-    path = page.locator('#library-preview-path')
+    path = page.locator('#library-preview-art-path')
     expect(path).to_have_text(missing + '/Meshes')
     retry = page.locator('#library-preview-retry')
     expect(retry).to_be_visible()

@@ -178,6 +178,8 @@ class Placement(unittest.TestCase):
             page.route('**/api/skin_materials',materials)
             def start():
                 page.locator('.vp-art-start').click()
+                # The first pick opens Colours and moves the model to the right.
+                point = page.evaluate("__assembly.point('Torso fixture')")
                 page.mouse.click(point['x'],point['y'])
                 page.wait_for_function("""document.querySelector('.vp-art-body:not([hidden])') ||
                     document.querySelector('.vp-art-start:not([hidden])')""")

@@ -605,11 +605,25 @@ on the left, choose **Remove left look** and confirm.
 
 Open a costume to inspect it in 3D. If an exact full-body render is available
 from the installed game, Atelier shows it while the model loads and removes
-it when loading ends. Click a part of the model to jump to its **Colour regions**
-when available, switch between **Original** and **Edited**, or drag the
-**Compare** wipe between textures. Change the lighting, isolate parts, or use
-**Assembly View**’s panels (toggleable via **Hide panels**) to inspect the
-selected surface’s material and texture slots.
+it when loading ends. Click a part to open **Colours**. You can also choose it
+by name under **Parts**. The tools are on the right. Select the same tool
+again or press **Escape** to give the model the whole window.
+
+- **Colours** shows the selected surface's editable colours. Open **Shader
+  Oracle** here to check which settings affect the spot you picked.
+- **Textures** lists the selected material's images. Choose one to inspect
+  it or reveal it in the Library.
+- **View** has the camera, lighting and **Original**, **Edited** and
+  **Compare** choices. Drag the divider to see your changes.
+- **Pose** lets you choose an animation and pause on a frame.
+- **Capture** saves pictures, turntables and looks.
+- **Model** includes the available forms and editing modes. On a wide
+  screen, **Show all panels** opens the Assembly panels together.
+
+For a texture in the Library, open **Quick preview**. Use **Channels** to
+see one component, **Compare** to check an edited image against its original,
+**View** for zoom and transparency, or **File** for related actions.
+**Compare** appears when an original is available.
 
 Choose **Frame face** when the eyes are visible to centre the current pose.
 Press **F** to fit the whole model again. **Studio** keeps the lights with
@@ -619,7 +633,7 @@ normal and packed surface maps up to 1024 px to **Original** and **Edited**.
 It skips ambiguous maps and the side-by-side Showcase view. These lighting
 controls only change the preview.
 
-Select an exact surface in **Assembly → Geometry** and choose **Isolate
+Select an exact surface in **Parts → Geometry** and choose **Isolate
 surface in preview** to inspect it without reframing the camera. Choose **Restore
 view** or press **Escape** to return to the previous view. Isolation
 does not change saved visibility, material edits or mod exports.
@@ -874,7 +888,7 @@ shared mask path, so other materials using that mask can also appear undyed.
 ### Inspect a pixel with Shader Oracle
 
 Wondering why a piece of armour looks brown? Click it on the edited model
-and open **Shader Oracle**. Atelier checks which settings affect the spot you
+and open **Colours → Shader Oracle**. Atelier checks which settings affect the spot you
 picked. If two dyes mix there, you can go straight to either dye. Click another
 spot on the same part to check it. Picking a spot leaves your work unchanged.
 This feature needs Windows, the shader tools and a verified material. The first
@@ -994,7 +1008,7 @@ skipped paths. Original S inputs and a batch record are kept in
 
 ## Animated nameplates
 An animated nameplate's **static fallback** can be edited as an image, but changing
-it does not replace the animated card. **Quick preview → HUD frame** shows
+it does not replace the animated card. **Quick preview → View → HUD frame** shows
 the banner mask without saving or changing the texture. The static fallback
 warning stays visible when the preset changes and before replacing an image.
 In Library or the preview, select the fallback and use
@@ -1170,7 +1184,7 @@ separate artwork.
 
 ## Skin VFX attachments
 
-Open a rigged costume in **Model Studio → Skin VFX**.
+Open a rigged costume in **Model Studio → Colours → Skin VFX**.
 Search for a Niagara system or paste its object path, then choose a target bone.
 From the Library, right-click a Niagara system and choose **Copy object path**
 to paste its reference into the **Niagara system** field or Project Galacta’s VFX Lab.

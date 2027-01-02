@@ -563,8 +563,9 @@ def check_technical_editors(context, url, checks):
           opener.focus(); showLibrarySpecimen(card); previewLibraryCard(card, opener);
         }""")
         preview = tab.locator('#library-preview')
-        caption = preview.locator('.library-preview-footer > span')
+        caption = preview.locator('#library-preview-caption')
         expect(caption).to_contain_text('Static fallback')
+        preview.locator('#library-preview-view > summary').press('Enter')
         hud = preview.get_by_role('button', name='HUD frame', exact=True)
         hud.press('Enter')
         preset = preview.get_by_label('HUD frame preset')
@@ -578,6 +579,7 @@ def check_technical_editors(context, url, checks):
         hud.press('Enter')
         expect(caption).to_contain_text('Static fallback')
         expect(caption).not_to_contain_text('Preview only')
+        preview.locator('#library-preview-file > summary').press('Enter')
         with tab.expect_response('**/api/nameplates/animated_textures?*'):
             preview.get_by_role('button', name='Find animated texture').press('Enter')
         expect(preview).to_be_hidden()

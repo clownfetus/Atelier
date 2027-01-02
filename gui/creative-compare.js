@@ -3,7 +3,7 @@
 // another editor, or a screen reader navigating the document.
 (() => {
   'use strict';
-  function bind({original, edited, compare, range, handle, surfaces = []}) {
+  function bind({original, edited, compare, range, handle, surfaces = [], menu}) {
     const pressed = button => button?.getAttribute('aria-pressed') === 'true';
     const toggle = () => compare ? (pressed(compare) ? edited : compare)
       : (pressed(original) ? edited : original);
@@ -30,9 +30,14 @@
           event.preventDefault(); reset();
         } else if (event.key.toLowerCase() === 'c') {
           const next = toggle();
-          if (!next || next.disabled || !next.getClientRects().length) return;
+          if (!next || next.disabled) return;
+          // Comparison remains a local shortcut when its controls live in a
+          // closed disclosure. Hidden or unavailable features still opt out.
+          const trigger = menu?.querySelector('summary');
+          const closed = menu && !menu.open && menu.contains(next);
+          if (next.closest('[inert],[hidden]') || !(closed ? trigger : next)?.getClientRects().length) return;
           event.preventDefault(); next.click();
-          if (isRange && !pressed(compare)) next.focus({preventScroll:true});
+          if (isRange && !pressed(compare)) (closed ? trigger : next).focus({preventScroll:true});
         }
       });
     }

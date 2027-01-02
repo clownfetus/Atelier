@@ -65,14 +65,20 @@
       const parts = document.getElementById('assembly-search');
       if (parts?.getClientRects().length) return parts;
       const materials = document.getElementById('viewport-material-search');
-      return materials?.getClientRects().length || materials?.closest('#viewport-guided-advanced:not([hidden])')
-        ? materials : null;
+      if (materials?.getClientRects().length || materials?.closest('#viewport-guided-advanced:not([hidden])')) return materials;
+      return parts?.closest('#viewport-box.is-assembly') ? parts : null;
     }
     return document.body.dataset.page === 'workspace' ? null : document.getElementById('search-input');
   }
 
   function focusSearch(field) {
     if (!field || field.disabled) return;
+    if (!field.getClientRects().length && field.closest('#viewport-box')) {
+      const pane = field.id === 'assembly-search' ? 'parts' : 'material';
+      const tab = document.querySelector('#viewport-tools [data-studio-open="' + pane + '"]');
+      if (tab?.getAttribute('aria-expanded') === 'false') tab.click();
+      if (pane === 'parts') document.getElementById('assembly-geometry-tab')?.click();
+    }
     const advanced = field.closest('details#viewport-guided-advanced');
     if (advanced) advanced.open = true;
     field.focus();

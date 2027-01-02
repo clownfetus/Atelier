@@ -544,6 +544,8 @@ def _continue_after_reload(tab, mesh, report):
     assert original['mesh_game_rel'] == mesh and original['object_name'] == 'Arm fixture 1', original
     assert original['project'] == 'Smoke A' and original['game_rel'] == 'Materials/MI_Body', original
     tab.keyboard.press('Escape')
+    expect(tab.locator('[data-studio-open=material]')).to_be_focused()
+    tab.keyboard.press('Escape')
     expect(tile).to_be_focused()
 
     tab.reload()
@@ -555,6 +557,8 @@ def _continue_after_reload(tab, mesh, report):
     restored = tab.evaluate('AtelierViewport.sessionSelection()')
     assert restored == original, (original, restored)
     tab.screenshot(path=str(report / 'library-continue-real-studio.png'))
+    tab.keyboard.press('Escape')
+    expect(tab.locator('[data-studio-open=material]')).to_be_focused()
     tab.keyboard.press('Escape')
     expect(button).to_be_focused()
 

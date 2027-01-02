@@ -66,9 +66,10 @@ function element(tag, text, className) {
   if (text) el.textContent = text;
   return el;
 }
-function swatch(colour, data) {
+function swatch(colour) {
   const chip = element('span', '', 'vp-oracle-swatch');
-  chip.style.backgroundColor = hex(colour, data);
+  chip.style.backgroundColor = colour;
+  chip.title = colour.toUpperCase();
   chip.setAttribute('aria-hidden', 'true');
   return chip;
 }
@@ -88,14 +89,18 @@ export function createShaderOracle(api) {
     if (!valid) return;
     active ||= panel(name, info);
     host.append(active.node);
+    return active.node;
   }
 
   function panel(name, info) {
     const revision = info.edit_revision, stamp = api.stamp();
     const node = element('details', '', 'vp-oracle');
-    const summary = element('summary', 'Shader Oracle');
+    const summary = element('summary');
+    const icon = element('i');
+    icon.dataset.lucide = 'pipette';
+    icon.setAttribute('aria-hidden', 'true');
     const summaryValue = element('span', oracleHint);
-    summary.append(summaryValue);
+    summary.append(icon, element('strong', 'Shader Oracle'), summaryValue);
     const status = element('p');
     status.setAttribute('role', 'status');
     const paused = element('p', 'Preview paused. Return to the edited model with Studio lighting and finish any paint preview to resume.');
@@ -209,7 +214,7 @@ export function createShaderOracle(api) {
       const title = element('div', '', 'vp-oracle-pixel');
       const value = output.data && output.name !== 'normal' ? short(pixel[0]) : hex(pixel, output.data);
       const kind = output.data ? labels[output.name] : 'Picked colour';
-      title.append(swatch(pixel, output.data), element('strong', kind), element('code', value));
+      title.append(swatch(hex(pixel, output.data)), element('strong', kind), element('code', value));
       title.title = (output.data ? 'Encoded RGB ' : 'Linear RGB ') + pixel.map(short).join(', ');
       const moreOpen = result.querySelector('details')?.open;
       result.replaceChildren(title);
@@ -225,11 +230,17 @@ export function createShaderOracle(api) {
       const edit = rows.filter(row => row.editable);
       // Show editable dyes first. Within a group preserve the measured order of influence.
       edit.sort((a,b) => Number(!!b.dye) - Number(!!a.dye));
-      const item = ({label, region, effect, parameter, vector, editable}) => {
+      const item = ({label, region, dye, effect, parameter, vector, editable}) => {
         const row = element('li');
         const action = element(editable ? 'button' : 'span');
         const key = effect.name;
-        action.append(element('span', label));
+        if (dye && vector) {
+          // Input colours use the editor's HDR display curve. The picked
+          // pixel above is the actual output of the selected shader.
+          const dyeColour = api.edits(name)?.[key] ?? parameter.value;
+          action.append(swatch(api.colourHex?.(dyeColour) ?? hex(dyeColour, false)));
+        }
+        action.append(element('span', label, 'vp-oracle-setting'));
         if (region) action.append(element('small', region));
         if (editable) {
           action.type = 'button';
@@ -342,13 +353,15 @@ export function createShaderOracle(api) {
         if (paused.hidden !== enabled) paused.hidden = enabled;
         return enabled ? material => material.name === name && api.owns(name, material) ? surface.material(material) : null : null;
       },
-      dismiss() {
+      dismiss(focus = true) {
         if (!node.open) return false;
-        node.open = false; summary.focus(); return true;
+        node.open = false;
+        if (focus) summary.focus();
+        return true;
       },
     };
   }
   return {attach, clear, pick:(uv, uv1) => active?.pick(uv, uv1), refresh:() => active?.refresh(),
     check:() => active?.check(),
-    render:enabled => active?.render(enabled), dismiss:() => active?.dismiss()};
+    render:enabled => active?.render(enabled), dismiss:focus => active?.dismiss(focus)};
 }

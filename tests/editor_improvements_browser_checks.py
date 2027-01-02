@@ -119,6 +119,10 @@ def _texture_inspector(tab):
 
     tab.evaluate("asset=>previewLibraryCard({type:'asset',file_type:'texture',imported:true,label:'Texture fixture',game_rel:asset})", asset)
     dialog = tab.locator('#library-preview')
+    compare = dialog.locator('#library-preview-compare-group > summary')
+    view = dialog.locator('#library-preview-view > summary')
+    channels = dialog.locator('#library-preview-channels > summary')
+    compare.click()
     hold_choice_motion(tab)
     dialog.get_by_role('button', name='Compare', exact=True).click()
     wipe = dialog.get_by_role('slider', name='Original and edited split')
@@ -129,18 +133,21 @@ def _texture_inspector(tab):
     wipe.evaluate("el=>{el.value=25;el.dispatchEvent(new Event('input',{bubbles:true}));}")
     assert tab.evaluate("__choices[0].playState === 'idle'"), 'Dragging should cancel the before/after pin'
     width = wipe.bounding_box()['width']
-    assert width < 300, f'Wipe width {width} is not aligned with the portrait texture'
+    image = dialog.locator('#library-preview-edited img').bounding_box()
+    assert abs(width - image['width']) < 1 and abs(width * 2 - image['height']) < 2, (width, image)
     picture = wipe.bounding_box()
     tab.mouse.move(picture['x'] + width * .1, picture['y'] + picture['height'] * .5)
     dialog.locator('#library-preview-pixel').get_by_text('#FF0000', exact=False).wait_for()
     tab.mouse.move(picture['x'] + width * .9, picture['y'] + picture['height'] * .5)
     dialog.locator('#library-preview-pixel').get_by_text('#00FF00', exact=False).wait_for()
+    view.click()
     dialog.get_by_role('button', name='200%').click()
     assert wipe.bounding_box()['width'] == 1024
     stage = dialog.locator('.library-preview-stage')
     assert stage.evaluate('el => {el.scrollLeft=100;el.scrollTop=100;return el.scrollLeft>0 && el.scrollTop>0;}')
     pan = stage.evaluate('el => [el.scrollLeft,el.scrollTop]')
-    dialog.get_by_role('button', name='R', exact=True).click()
+    channels.click()
+    dialog.get_by_role('button', name='Red', exact=True).click()
     dialog.locator('#library-preview-canvas').wait_for()
     assert stage.evaluate('el => [el.scrollLeft,el.scrollTop]') == pan
     assert wipe.input_value() == '25'
@@ -152,6 +159,7 @@ def _texture_inspector(tab):
     }""")
     dialog.wait_for(state='hidden')
     tab.evaluate("asset=>previewLibraryCard({type:'asset',file_type:'texture',imported:true,label:'Texture fixture',game_rel:asset})", asset)
+    compare.click()
     dialog.get_by_role('button', name='Compare', exact=True).click()
     wipe.wait_for()
     assert wipe.bounding_box()['width'] == 1024 and wipe.input_value() == '25'
@@ -165,11 +173,15 @@ def _texture_inspector(tab):
     wipe.wait_for()
     assert wipe.input_value() == '50'
     assert stage.evaluate('el => [el.scrollLeft,el.scrollTop]') == pan
+    view.click()
     dialog.get_by_role('button', name='Fit', exact=True).click()
     drag_probe(tab, wipe, 'library-split')
+    compare.click()
     dialog.get_by_role('button', name='Edited', exact=True).click()
+    view.click()
     dialog.get_by_role('button', name='Fit', exact=True).click()
-    dialog.get_by_role('button', name='R', exact=True).click()
+    channels.click()
+    dialog.get_by_role('button', name='Red', exact=True).click()
     canvas = dialog.locator('#library-preview-canvas')
     canvas.wait_for()
     assert canvas.evaluate("el => [...el.getContext('2d').getImageData(30,900,1,1).data]") == [215, 215, 215, 255]
@@ -190,6 +202,7 @@ def _hud_frame_and_external_texture_save(tab):
     dialog = tab.locator('#library-preview')
     edited = dialog.locator('#library-preview-edited img')
     edited.wait_for()
+    dialog.locator('#library-preview-view > summary').click()
     hud = dialog.get_by_role('button', name='HUD frame', exact=True)
     overlay = dialog.locator('#library-preview-hud-overlay')
     preset = dialog.get_by_label('HUD frame preset')
@@ -200,7 +213,7 @@ def _hud_frame_and_external_texture_save(tab):
     assert overlay.get_attribute('data-preset') == 'crosshair'
     hud.click()
     overlay.wait_for(state='hidden')
-    caption = dialog.locator('.library-preview-footer > span')
+    caption = dialog.locator('#library-preview-caption')
     assert caption.inner_text() == 'Original game texture'
 
     target = Path(config.project_base(asset, config.project_dir('Smoke A')) + '.png')

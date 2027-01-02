@@ -295,6 +295,7 @@ def run_texture_impact_checks(context, url, report, checks):
 
 
 def run_library_workflow_checks(page, context, url, report, checks):
+    from playwright.sync_api import expect
     run_texture_impact_checks(context, url, report, checks)
     run_late_thumbnail_focus(context, url, checks)
     run_texture_piece_handoff(context, url, report, checks)
@@ -546,12 +547,12 @@ def run_library_workflow_checks(page, context, url, report, checks):
         try:
             assert target.locator('#library-preview-close').evaluate('el => el.matches(":focus-visible")')
             target.keyboard.press('Tab')
-            rgb = target.locator('#library-preview [data-channel="rgb"]')
-            assert rgb.evaluate('el => el.matches(":focus-visible")')
+            channels = target.locator('#library-preview-channels > summary')
+            assert channels.evaluate('el => el.matches(":focus-visible")')
         finally:
             held.pop().fulfill(body=png, content_type='image/png')
         target.locator('#library-preview-edited img').wait_for()
-        assert rgb.evaluate('el => el.matches(":focus-visible")')
+        assert channels.evaluate('el => el.matches(":focus-visible")')
         checks.append('Retry keeps keyboard focus in the preview and a late response respects the next focus move')
         target.wait_for_function('document.querySelector("#library-preview img").naturalWidth > 0')
         preview = target.locator('#library-preview')
@@ -597,7 +598,10 @@ def run_library_workflow_checks(page, context, url, report, checks):
         texture.click()
         target.wait_for_selector('#library-preview[open]')
         assert '/api/preview?' in target.locator('#library-preview img').get_attribute('src') and not launches
-        assert preview.get_by_role('group', name='Texture channels').is_visible()
+        channels.press('Enter')
+        expect(preview.get_by_role('group', name='Texture channels')).to_be_visible()
+        target.keyboard.press('Escape')
+        expect(channels).to_be_focused()
         target.keyboard.press('Escape')
         preview.wait_for(state='hidden')
         menu = target.get_by_role('button', name='Open in default image app')

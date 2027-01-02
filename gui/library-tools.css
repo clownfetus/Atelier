@@ -202,22 +202,53 @@
 .lp-frame.is-wipe :is(#library-preview-original, #library-preview-edited), .lp-frame.is-wipe .lp-wipe-line { transition: none; }
 .lp-frame.is-wipe #library-preview-edited { clip-path: inset(0 0 0 var(--preview-split)); }
 .lp-frame.is-wipe #library-preview-original { clip-path: inset(0 calc(100% - var(--preview-split)) 0 0); }
-.library-preview-toolbar {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px;
-  padding: 8px 16px; border-bottom: 1px solid var(--border);
-  background: var(--bg2);
+/* Use the same open column as Model Studio for textures. Plain artwork
+   keeps its original small preview with a single keyboard stop. */
+#library-preview.is-texture {
+  width:min(97vw, 1540px); height:min(94vh, 1120px); max-height:calc(100dvh - 12px);
 }
-.library-preview-toolbar[hidden] { display: none; }
-.lp-group { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: var(--studio-shape-small); background: var(--bg); overflow: hidden; }
-.lp-group[hidden] { display: none; }
-.lp-btn {
-  appearance: none; border: 0; background: transparent; color: var(--muted);
-  padding: 4px 9px; font: var(--studio-type-detail); font-weight: 500; cursor: pointer;
-  transition: background-color var(--studio-motion-fast) var(--studio-easing), color var(--studio-motion-fast) var(--studio-easing);
+#library-preview.is-texture[open] { display:flex; flex-direction:column; }
+#library-preview .viewer-workarea { --tool-size:clamp(270px, 25vw, 370px); }
+#library-preview .library-preview-stage { min-width:0; flex:1; }
+#library-preview.is-texture .library-preview-stage { min-height:0; height:auto; }
+#library-preview .library-preview-heading { align-items:center; }
+#library-preview .library-preview-heading h2 { margin:0; }
+#library-preview .library-preview-heading p:empty, #library-preview-art-actions:empty { display:none; }
+#library-preview-close { background:transparent; color:var(--muted); border:none; box-shadow:none; padding:6px; }
+#library-preview-close:hover { color:var(--text); background:var(--bg3); }
+#library-preview-title { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+#library-preview .viewer-tool { display:flex; flex-direction:column; align-items:stretch; }
+#library-preview .viewer-tool h3 { margin-bottom:6px; }
+#library-preview .viewer-tool p { margin:4px 0 18px; }
+#library-preview-path { font-family:var(--studio-mono); overflow-wrap:anywhere; }
+#library-preview .lp-btn, #library-preview-actions button {
+  appearance:none; display:flex; align-items:center; justify-content:flex-start; gap:14px;
+  min-height:46px; width:100%; padding:10px 2px; border:0; border-bottom:1px solid var(--border);
+  background:transparent; border-radius:0; color:var(--text); box-shadow:none;
+  font:var(--studio-type-body); font-weight:480; white-space:normal; text-align:start; cursor:pointer;
 }
-.lp-group .lp-btn + .lp-btn { border-left: 1px solid var(--border); }
-.library-preview-toolbar > .lp-btn { border: 1px solid var(--border); border-radius: var(--studio-shape-small); background: var(--bg); }
-.library-preview-toolbar > .lp-btn[hidden], .lp-select[hidden] { display: none; }
+#library-preview .lp-btn:hover, #library-preview-actions button:hover { background:var(--bg3); color:var(--acc); }
+#library-preview .lp-btn[aria-pressed=true] { font-weight:620; }
+#library-preview .lp-btn[aria-pressed=true]::after { content:'✓' / ''; margin-left:auto; color:var(--acc); }
+#library-preview .lp-btn i {
+  width:20px; height:20px; display:grid; place-items:center; font:500 var(--studio-text-detail)/1 var(--studio-mono);
+}
+#library-preview .lp-btn[data-channel=rgb] i { background:linear-gradient(135deg,#ec8b84 0 33%,#74bd96 33% 66%,#77a6de 66%); border-radius:50%; }
+#library-preview .lp-btn[data-channel=r] i { color:var(--studio-icon-material); }
+#library-preview .lp-btn[data-channel=g] i { color:var(--studio-icon-mesh); }
+#library-preview .lp-btn[data-channel=b] i { color:var(--studio-icon-texture); }
+#library-preview .lp-sample { display:flex; align-items:center; gap:14px; margin-top:auto; padding-top:20px; }
+#library-preview .lp-sample i { width:42px; height:42px; border:1px solid var(--border); border-radius:50%; }
+#library-preview .lp-sample code { display:block; color:var(--muted); font:var(--studio-type-detail); margin-top:3px; }
+#library-preview .lp-select { margin-top:12px; width:100%; }
+#library-preview .lp-pixel { font:400 var(--studio-text-detail)/1.4 var(--studio-mono); }
+#library-preview .lp-pixel:empty { display:none; }
+@media (max-height:500px), (max-width:560px) {
+  #library-preview .library-preview-heading, #library-preview .library-preview-footer { padding:6px 10px; gap:4px 10px; }
+  #library-preview .library-preview-heading h2 { font:var(--studio-type-label); }
+  #library-preview .library-preview-footer { max-height:23vh; overflow:auto; font-size:var(--studio-text-micro); }
+  #library-preview .lp-pixel { font-size:var(--studio-text-micro); }
+}
 .lp-select {
   min-height: 26px; padding: 2px 8px; border: 1px solid var(--border); border-radius: var(--studio-shape-small);
   background: var(--bg); color: var(--text); font: var(--studio-type-detail); cursor: pointer;
@@ -225,14 +256,6 @@
 .lp-hud-overlay { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
 .lp-hud-overlay[hidden] { display: none; }
 .lp-hud-overlay svg { display: block; width: 100%; height: 100%; }
-.lp-btn:hover { background: var(--bg3); color: var(--text); }
-.lp-btn[aria-pressed="true"] { background: var(--bg3); color: var(--text); font-weight: 600; }
-.lp-btn[data-channel="r"][aria-pressed="true"] { box-shadow: inset 0 -2px 0 #e06c75; }
-.lp-btn[data-channel="g"][aria-pressed="true"] { box-shadow: inset 0 -2px 0 #7cc87e; }
-.lp-btn[data-channel="b"][aria-pressed="true"] { box-shadow: inset 0 -2px 0 #61afef; }
-.lp-btn[data-channel="a"][aria-pressed="true"] { box-shadow: inset 0 -2px 0 var(--text); }
-.lp-pixel { margin-left: auto; padding: 2px 8px; border-radius: var(--studio-shape-xs); border: 1px solid var(--border); background: var(--bg); font-family: var(--studio-mono); font-size: var(--studio-text-micro); color: var(--text); white-space: nowrap; }
-.lp-pixel:empty { display: none; }
 .lp-wipe-wrap { position: absolute; inset: 0; pointer-events: none; }
 .lp-wipe-wrap[hidden] { display: none; }
 .lp-wipe-line { position: absolute; top: 0; bottom: 0; left: var(--preview-split); width: 2px; background: var(--acc); transform: translateX(-1px); box-shadow: 0 0 8px rgb(0 0 0 / 45%); }
@@ -259,8 +282,7 @@
 .library-preview-message { margin: auto; text-align: center; color: var(--muted); }
 .library-preview-message:empty { display: none; }
 .library-preview-footer { padding: 12px 16px; display: flex; gap: 12px; justify-content: space-between; align-items: center; color: var(--muted); font: var(--studio-type-detail); flex-wrap: wrap; }
-.lp-footer-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-#library-preview-actions { display: flex; align-items: center; gap: 8px; }
+#library-preview-art-actions { display:flex; gap:8px; flex-wrap:wrap; }
 .library-preview-footer [hidden] { display: none; }
 
 /* Specimen Shelf: put type and edit status under the artwork, not over it. */

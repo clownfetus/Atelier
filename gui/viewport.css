@@ -100,60 +100,19 @@
 }
 .vp-showcase-backdrop,.vp-game-backdrop {position:absolute;inset:58px 0 0;width:100%;height:calc(100% - 58px);pointer-events:none;}
 #viewport-stage.vp-showcase:is([data-backdrop=gradient],[data-backdrop=emblem],[data-backdrop=story],[data-backdrop=cyclorama],[data-backdrop=atelier-dark],[data-backdrop=blueprint],[data-backdrop=halftone],[data-backdrop=gallery-plinth],[data-backdrop=paper-studio]) .vp-showcase-backdrop {background:#14161b;}
-#viewport-inspect-tools, #viewport-tools { position:absolute; z-index:5; top:20px; display:flex; align-items:center; gap:12px; padding:0; background:transparent; border:0; }
-#viewport-inspect-tools { left:22px; }
-#viewport-inspect-tools {max-width:330px;flex-wrap:wrap;gap:8px;pointer-events:none;}
-#viewport-inspect-tools > * {pointer-events:auto;}
-#viewport-inspect-tools .vp-segment {background:var(--surface-workspace);border-color:var(--border2);box-shadow:0 4px 14px rgb(0 0 0 / 16%);border-radius:var(--studio-shape-full);}
-#viewport-inspect-tools > button, #viewport-tools > .vp-menu > summary {background:var(--surface-workspace);border-color:var(--border2);box-shadow:0 4px 14px rgb(0 0 0 / 16%);border-radius:var(--studio-shape-full);}
-#viewport-stage.vp-showcase #viewport-inspect-tools > button {background:var(--surface-workspace);}
-#viewport-tools { right:22px; }
-#viewport-peni-forms { position:absolute;z-index:5;top:70px;left:22px;
-  background:var(--surface-workspace);border-color:var(--border2);box-shadow:0 4px 14px rgb(0 0 0 / 16%);border-radius:var(--studio-shape-full); }
+#viewport-inspect-tools, #viewport-peni-forms { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px; }
 #viewport-box #viewport-peni-forms button { min-width:0;min-height:32px;padding:5px 12px; }
 #viewport-peni-forms button:focus-visible { outline-offset:-3px; }
 .vp-segment { display:flex; border:1px solid var(--border2); border-radius:var(--studio-shape-full); background:var(--bg2); overflow:hidden; }
 #viewport-box .vp-segment button { border:0; border-radius:0; min-width:78px; background:transparent; }
 #viewport-box .vp-segment button[aria-pressed=true] { background:var(--md-sys-color-primary); color:var(--md-sys-color-on-primary); }
-.vp-menu { position:relative; }
-#viewport-box .vp-menu > summary { display:flex; align-items:center; justify-content:center; gap:8px; list-style:none; user-select:none; white-space:nowrap; border-radius:var(--studio-shape-full); }
 #viewport-box summary::-webkit-details-marker { display:none; }
-.vp-popover { position:absolute; z-index:12; top:calc(100% + 10px); right:0; width:292px; padding:24px; border:1px solid var(--border2); border-radius:var(--studio-shape-dialog); background:var(--surface-workspace); box-shadow:0 12px 40px #0003; max-height:min(66vh,650px,var(--vp-popover-room,650px)); overflow:auto; }
-/* Model Studio's menus unfold downwards from under their buttons and fold back up into them (P4b.7).
-   The details content stays painted while the panel folds; Off and reduced motion cut. */
-@keyframes vp-popover-unfold { from { clip-path:inset(0 -56px 100% -56px); translate:0 -6px; } to { clip-path:inset(-56px); translate:0 0; } }
-@keyframes vp-popover-fold { from { clip-path:inset(-56px); translate:0 0; } to { clip-path:inset(0 -56px 100% -56px); translate:0 -6px; } }
-.vp-menu[open] > .vp-popover { animation:vp-popover-unfold var(--studio-motion-unfold) var(--studio-easing-unfold); }
-.vp-menu:not([open]) > .vp-popover { animation:vp-popover-fold var(--studio-motion-fold) var(--studio-easing-exit) forwards; }
-/* Only closing waits for the fold; opening shows the content at once, so it is there from the first frame. */
-.vp-menu:not([open])::details-content { transition:content-visibility var(--studio-motion-fold) allow-discrete; }
-:root[data-motion=reduce] .vp-menu::details-content { transition:none; }
-@media (prefers-reduced-motion:reduce) { .vp-menu::details-content { transition:none; } }
 .vp-popover h3 { margin:0 0 12px; font-size:var(--studio-text-body); font-weight:600; }
 .vp-popover-group { font-size:var(--studio-text-micro); font-weight:600; text-transform:uppercase; letter-spacing:var(--studio-label-tracking); color:var(--muted); margin:4px 0 8px; }
 .vp-popover-group--sep { margin-top:16px; padding-top:12px; border-top:1px solid var(--border); }
 .vp-popover p { color:var(--muted); font-size:var(--studio-text-detail); line-height:1.6; margin:12px 0; }
 #viewport-model-menu .vp-setting { flex-direction:column;align-items:stretch;gap:8px; }
 #viewport-box #viewport-model-choice, #viewport-box #viewport-chroma { width:100%;min-width:0;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
-#viewport-model-menu .vp-popover { width:340px;max-width:calc(100vw - 40px); }
-#viewport-box #viewport-model-menu .vp-popover[data-floating] {
-  position:fixed; inset:auto; margin:0; box-sizing:border-box; overscroll-behavior:contain;
-  max-width:var(--vp-floating-width,calc(100vw - 24px)); max-height:min(650px,var(--vp-floating-height,66vh));
-}
-#viewport-box #viewport-model-menu .vp-popover[data-floating]:not([data-floating-placement]) { visibility:hidden; }
-@keyframes vp-popover-unfold-up { from { clip-path:inset(100% -56px 0 -56px); translate:0 6px; } to { clip-path:inset(-56px); translate:0 0; } }
-@keyframes vp-popover-fold-down { from { clip-path:inset(-56px); translate:0 0; } to { clip-path:inset(100% -56px 0 -56px); translate:0 6px; } }
-#viewport-model-menu[open] > [data-floating-placement^=top] { animation-name:vp-popover-unfold-up; }
-#viewport-model-menu:not([open]) > [data-floating-placement^=top] { animation-name:vp-popover-fold-down; }
-@supports (transition-behavior:allow-discrete) {
-  #viewport-box #viewport-model-menu .vp-popover[data-floating][popover] {
-    transition:display var(--studio-motion-fold) allow-discrete, overlay var(--studio-motion-fold) allow-discrete;
-  }
-}
-:root[data-motion=reduce] #viewport-box #viewport-model-menu .vp-popover[data-floating] { transition:none; }
-@media (prefers-reduced-motion:reduce) {
-  #viewport-box #viewport-model-menu .vp-popover[data-floating] { transition:none; }
-}
 #viewport-model-menu select option { white-space:normal;overflow-wrap:anywhere; }
 .vp-setting { display:flex; align-items:center; justify-content:space-between; gap:16px; margin:12px 0; font-size:var(--studio-text-detail); color:var(--muted); }
 #viewport-box .vp-setting select { width:160px; padding:6px 8px; }
@@ -367,11 +326,24 @@
   margin:0 0 18px; border-block:1px solid var(--border);
   color:var(--text); font:var(--studio-type-detail); overflow-wrap:anywhere;
 }
-.vp-oracle summary { cursor:pointer; padding:10px 0; }
-.vp-oracle > summary { font-weight:600; font-size:var(--studio-text-body); }
-.vp-oracle > summary span { display:block; color:var(--muted); font:var(--studio-type-detail); padding:3px 0 0 16px; }
+.vp-oracle > summary {
+  display:grid; grid-template-columns:24px 1fr auto; align-items:center; column-gap:8px;
+  list-style:none; font:var(--studio-type-body); padding-block:14px;
+}
+.vp-oracle > summary > :is(i,svg) { width:20px; height:20px; grid-area:1 / 1 / 3; color:var(--muted); }
+.vp-oracle > summary strong { font-weight:600; }
+.vp-oracle > summary span { grid-area:2 / 2; color:var(--muted); font:var(--studio-type-detail); padding-top:3px; }
 .vp-oracle > summary span:empty { display:none; }
+.vp-oracle > summary::after {
+  content:""; grid-area:1 / 3 / 3; width:7px; height:7px; margin-right:6px;
+  border:solid currentColor; border-width:1.5px 1.5px 0 0; transform:rotate(45deg);
+}
+.vp-oracle[open] > summary::after { transform:rotate(135deg); }
+.vp-colour-controls > summary { cursor:pointer; font:var(--studio-type-label); padding:4px 0 12px; }
+.vp-colour-controls > summary[hidden] { display:none; }
 .vp-oracle[open] { padding-bottom:8px; }
+.vp-oracle summary { cursor:pointer; }
+.vp-oracle details summary { padding:10px 0; }
 .vp-oracle p { color:var(--muted); margin:6px 0; line-height:1.45; }
 .vp-oracle p:empty { display:none; }
 .vp-oracle .vp-oracle-guide { color:var(--text); margin:0 0 10px; }
@@ -392,12 +364,16 @@
   border:0; padding:5px 0; text-align:left; background:none; font:inherit;
   height:auto; white-space:normal; box-shadow:none; overflow-wrap:anywhere;
 }
-#viewport-box .vp-oracle li button { color:var(--acc); cursor:pointer; }
+#viewport-box .vp-oracle li button { cursor:pointer; }
 #viewport-box .vp-oracle li button::after {
   content:""; width:6px; height:6px; margin:0 5px 0 2px; flex:none;
   border:solid currentColor; border-width:1.5px 1.5px 0 0; transform:rotate(45deg);
 }
-.vp-oracle li span:first-child { flex:1; }
+.vp-oracle li .vp-oracle-setting { flex:1; }
+.vp-oracle li .vp-oracle-swatch { width:28px; height:28px; margin-inline-end:6px; }
+.vp-oracle li { border-top:1px solid var(--border); }
+.vp-oracle li > span, #viewport-box .vp-oracle li button { min-height:46px; color:var(--text); }
+#viewport-box .vp-oracle li button:is(:hover,:focus-visible) { color:var(--acc); }
 #viewport-box .vp-oracle li button:is(:hover,:focus-visible) > span { text-decoration:underline; text-underline-offset:3px; }
 .vp-oracle li small { color:var(--muted); font-size:var(--studio-text-detail); }
 .vp-oracle details summary { color:var(--muted); border-top:1px solid var(--border); }
@@ -659,10 +635,11 @@
 .vp-status-line { display:contents; }
 .vp-status-icon { display:none; }
 #viewport-status { color:var(--muted); font-size:var(--studio-text-detail); flex:0 1 auto; min-width:0; max-width:32%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:right; }
-#viewport-foot:has(#viewport-status > button, #viewport-recolour-footer:not(:empty)) { flex-wrap:wrap; }
+#viewport-foot:has(#viewport-status > button) { flex-wrap:wrap; }
 #viewport-recolour-footer {
-  display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end;
-  gap:8px 12px; min-width:0; max-width:100%; margin-inline-start:auto;
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-start;
+  gap:8px 12px; min-width:0; max-width:100%; padding-inline:var(--tool-space);
+  flex:none; max-height:28%; overflow:auto;
 }
 #viewport-recolour-footer:empty { display:none; }
 #viewport-recolour-footer :is(.vp-recolour-actions,.vp-recolour-feedback) { margin:0; }
@@ -691,8 +668,6 @@
 #viewport-loading > .vp-poster { z-index:0; }
 #viewport-loading > :is(.viewport-loader-slot,#viewport-loading-msg) { position:relative; z-index:1; }
 #viewport-loading:has(> .vp-poster) #viewport-loading-msg { text-shadow:0 1px 4px #0d151f; }
-#viewport-stage:has(#viewport-loading[style*="display: flex"]) > #viewport-inspect-tools,
-#viewport-stage:has(#viewport-loading[style*="display: flex"]) > #viewport-tools { visibility:hidden; }
 #viewport-hidden { position:absolute; inset:70px 0 0; display:flex; align-items:center; justify-content:center; flex-direction:column; gap:12px; color:var(--text); pointer-events:none; }
 #viewport-show-hidden { pointer-events:auto; }
 #viewport-axes { position:absolute; right:20px;bottom:18px; width:56px;height:56px;pointer-events:none; opacity:.75; }
@@ -714,8 +689,6 @@
   #viewport-head { gap:8px; }
   .vp-workspace-identity { gap:12px; }
   .vp-workspace-label { padding-right:12px; }
-  #viewport-inspect-tools, #viewport-tools { gap:8px;top:16px; }
-  #viewport-inspect-tools { left:16px; } #viewport-tools { right:16px; }
   #viewport-box .vp-segment button { min-width:64px; padding:7px 12px; }
   #viewport-navigation { display:none; }
 }
@@ -725,10 +698,6 @@
   #viewport-head { padding:8px 12px; }
   .vp-workspace-label { font-size:var(--studio-text-micro); }
   #viewport-unsaved { display:none; }
-  #viewport-box #viewport-wipe span, #viewport-box #viewport-model-menu > summary > svg:first-child { display:none; }
-  #viewport-inspect-tools { gap:4px;left:12px; }
-  #viewport-tools { right:12px;gap:8px; }
-  #viewport-box .vp-menu > summary { padding:7px 12px; }
   #viewport-mat-head { padding:16px 16px 12px; }
   #viewport-material-editor { padding:16px; }
   .vp-material-search { margin-inline:16px; }
@@ -756,8 +725,6 @@
   #viewport-foot { flex-wrap:wrap;gap:8px;min-height:52px; }
   #viewport-status { flex-basis:100%;max-width:100%;text-align:left;font-size:var(--studio-text-micro); }
   #viewport-animation { max-width:170px; }
-  #viewport-tools,#viewport-inspect-tools { top:12px; }
-  #viewport-box .vp-popover { width:260px;max-height:min(54vh,var(--vp-popover-room,650px)); }
 }
 @media (max-width: 600px) {
   #viewport-box #viewport-head { gap:4px; padding-inline:6px; }
@@ -908,22 +875,22 @@
 
 /* One commit rail. A disabled control is never the filled call to action. */
 #viewport-task-rail { display:flex; flex:none; align-items:center; }
-#viewport-head #viewport-task-rail > button[hidden] { display:none; }
-#viewport-head #viewport-task-rail > button {
+#viewport-box #viewport-task-rail > button[hidden] { display:none; }
+#viewport-box #viewport-task-rail > button {
   min-height:var(--control-height,34px); padding:6px 14px;
   border-radius:var(--shape-commit,var(--studio-shape-full)); white-space:nowrap;
   font:var(--type-group,var(--studio-type-label)); box-shadow:none;
 }
-#viewport-head #viewport-task-rail > button:enabled {
+#viewport-box #viewport-task-rail > button:enabled {
   background:var(--action-rest,var(--drop)); border-color:transparent; color:var(--on-action-rest,var(--on-drop));
 }
-#viewport-head #viewport-task-rail > button:enabled:hover {
+#viewport-box #viewport-task-rail > button:enabled:hover {
   background:var(--action-hover,var(--studio-primary-hover)); color:var(--on-action-hover,var(--on-drop));
 }
-#viewport-head #viewport-task-rail > button:enabled:active {
+#viewport-box #viewport-task-rail > button:enabled:active {
   background:var(--action-pressed,var(--drop)); color:var(--on-action-pressed,var(--on-drop));
 }
-#viewport-head #viewport-task-rail > button:disabled,
+#viewport-box #viewport-task-rail > button:disabled,
 #viewport-box .vp-recolour-actions .vp-recolour-apply {
   background:transparent; border-color:var(--line); color:var(--muted); opacity:1; box-shadow:none;
 }
@@ -936,7 +903,7 @@
 #viewport-box .vp-recolour-path code { font:var(--type-path,var(--studio-type-detail)); }
 #viewport-box .vp-recolour-path summary:hover { color:var(--text); }
 @media (max-width:1050px) {
-  #viewport-head #viewport-task-rail > button { padding-inline:9px; font-size:var(--studio-text-detail); }
+  #viewport-box #viewport-task-rail > button { padding-inline:9px; font-size:var(--studio-text-detail); }
 }
 
 /* Compare layers always share the source's UV frame and pan. The split clips

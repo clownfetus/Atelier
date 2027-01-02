@@ -11,7 +11,7 @@
     if (sizes.has(saved?.size)) prefs.size = saved.size;
     if (sorts.has(saved?.sort)) prefs.sort = saved.sort;
   } catch (_) {}
-  let orderBy = prefs.sort, finishPreviewFade;
+  let orderBy = prefs.sort, finishPreviewFade, previewRail;
   let type = 'all', status = 'all', callbacks = {}, previewDialog, previewOpener, previewReveal, previewReturn;
   let hudModulePromise = null;
   const UI_TEXTURE_RE = /(?:^|\/)(?:ui|nameplates?|sprays?|crosshairs?|reticles?)(?:\/|$)|(?:nameplateframe|playerheadframe|herohead|herogallery|killicon|item_kill|item_herohead|lordicon|abilityicon|skillicon|crosshair|reticle)/i;
@@ -324,7 +324,11 @@
   let lastTextureView = null;
   function previewPan() {
     const stage = previewElement('stage');
-    return [stage.scrollLeft, stage.scrollTop];
+    // When hiding a tool makes the whole image fit, the browser clamps the
+    // scroll offset. Keep that axis until there is room to pan again.
+    const [x, y] = previewState?.pan || [0, 0];
+    return [stage.scrollWidth > stage.clientWidth ? stage.scrollLeft : x,
+            stage.scrollHeight > stage.clientHeight ? stage.scrollTop : y];
   }
   const previewElement = id => document.getElementById('library-preview-' + id);
 
@@ -343,6 +347,7 @@
       (stage.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)) / height);
     frame.style.width = `${width * scale}px`;
     frame.style.height = `${height * scale}px`;
+    if (previewState.pan) stage.scrollTo(...previewState.pan);
   }
 
   function previewUrl(src, query) { return src + (src.includes('?') ? '&' : '?') + query; }
@@ -390,9 +395,18 @@
     layer.channel = channel;
   }
 
+  function previewSwatch(hex) {
+    const sample = previewElement('sample'), swatch = sample.closest('.lp-sample').querySelector('i');
+    const label = hex || 'Move over the image';
+    if (sample.textContent === label) return;
+    sample.textContent = label;
+    swatch.hidden = !hex;
+    if (hex) swatch.style.backgroundColor = hex;
+  }
+
   function updatePixelReadout() {
     const state = previewState, frame = previewElement('frame'), readout = previewElement('pixel');
-    if (!state?.isTexture || frame.hidden) { readout.textContent = ''; return; }
+    if (!state?.isTexture || frame.hidden) { readout.textContent = ''; previewSwatch(); return; }
     const rect = frame.getBoundingClientRect();
     const x = (state.pointer?.clientX - rect.left) / rect.width;
     const y = (state.pointer?.clientY - rect.top) / rect.height;
@@ -402,6 +416,7 @@
     const size = `${w} × ${h} px`;
     if (!inside || !layer.pixels) {
       readout.textContent = size;
+      previewSwatch();
       if (inside) requestPreviewPixels(state, layer);
       return;
     }
@@ -409,6 +424,7 @@
     const [r, g, b, a] = layer.pixels.subarray(i, i + 4);
     const hex = '#' + [r, g, b].map(value => value.toString(16).padStart(2, '0')).join('').toUpperCase();
     readout.textContent = `${size} · (${px}, ${py}) ${hex} · A ${a}`;
+    previewSwatch(hex);
   }
 
   function clearPreviewPin() {
@@ -479,7 +495,7 @@
     const pixelsMissing = !imageMissing && state.channel !== 'rgb' && layers.find(layer => !layer.pixels);
     const blocked = imageMissing || pixelsMissing;
     // Hiding the frame to decode channels collapses its scroll area.
-    if (blocked && !frame.hidden) state.pan ??= previewPan();
+    if (blocked && !frame.hidden) state.pan = previewPan();
     frame.hidden = !!blocked;
     const hideRetry = !(imageMissing?.status === 'error' || imageMissing?.status === 'timeout' || pixelsMissing?.pixelError);
     // Hand off focus before hiding Retry. A late response must not move it again.
@@ -506,10 +522,6 @@
       previewElement('wipe-wrap').hidden = state.compare !== 'wipe';
       frame.classList.toggle('is-wipe', state.compare === 'wipe');
       resizePreviewFrame();
-      if (state.pan) {
-        previewElement('stage').scrollTo(...state.pan);
-        state.pan = null;
-      }
       if (state.pinPending && state.compare === 'wipe') {
         state.pinPending = false;
         const wrap = previewElement('wipe-wrap');
@@ -525,7 +537,7 @@
     if (state !== previewState) return;
     const scope = state.staticFallback ? 'Static fallback. The animation uses a separate atlas. ' : '';
     const text = scope + (hint ? 'Preview only · ' + hint : state.baseCaption);
-    const caption = previewDialog.querySelector('.library-preview-footer > span');
+    const caption = previewElement('caption');
     if (caption.textContent !== text) caption.textContent = text;
   }
 
@@ -590,8 +602,8 @@
     const outgoing = previewState;
     outgoing?.handoff?.stop?.();
     if (outgoing) {
-      const {isTexture, path, project, zoom, wipe, pan} = outgoing;
-      lastTextureView = isTexture && path ? {project, path, zoom, wipe, pan:pan || previewPan()} : null;
+      const {isTexture, path, project, zoom, wipe} = outgoing;
+      lastTextureView = isTexture && path ? {project, path, zoom, wipe, pan:previewPan()} : null;
     }
     outgoing?.abort.abort();
     const layers = [outgoing?.edited, outgoing?.original].filter(Boolean);
@@ -639,6 +651,7 @@
     if (toolbar) toolbar.hidden = !previewState.isTexture;
     toolbar?.querySelectorAll('[data-channel]').forEach(btn => {
       btn.setAttribute('aria-pressed', String(btn.dataset.channel === previewState.channel));
+      if (btn.dataset.channel === previewState.channel) previewElement('channel-name').textContent = btn.querySelector('span').textContent;
     });
     toolbar?.querySelectorAll('[data-zoom]').forEach(btn => {
       btn.setAttribute('aria-pressed', String(btn.dataset.zoom === previewState.zoom));
@@ -688,52 +701,92 @@
     if (!previewDialog) {
       previewDialog = document.createElement('dialog'); previewDialog.id = 'library-preview';
       previewDialog.setAttribute('aria-labelledby', 'library-preview-title');
-      previewDialog.innerHTML =
-        '<div class="library-preview-heading"><div><h2 id="library-preview-title"></h2><p id="library-preview-path"></p></div><button type="button" class="btn" id="library-preview-close">Close</button></div>' +
-        '<div class="library-preview-toolbar" id="library-preview-toolbar" hidden>' +
-          '<div class="lp-group" role="group" aria-label="Texture channels">' +
-            '<button type="button" class="lp-btn" data-channel="rgb" aria-pressed="true">RGB</button>' +
-            '<button type="button" class="lp-btn" data-channel="r" aria-pressed="false">R</button>' +
-            '<button type="button" class="lp-btn" data-channel="g" aria-pressed="false">G</button>' +
-            '<button type="button" class="lp-btn" data-channel="b" aria-pressed="false">B</button>' +
-            '<button type="button" class="lp-btn" data-channel="a" aria-pressed="false">A</button>' +
-          '</div>' +
-          '<div class="lp-group" id="library-preview-compare-group" role="group" aria-label="Compare original and edited" hidden>' +
-            '<button type="button" class="lp-btn" data-compare="edited" aria-pressed="true">Edited</button>' +
-            '<button type="button" class="lp-btn" data-compare="original" aria-pressed="false">Original</button>' +
-            '<button type="button" class="lp-btn" data-compare="wipe" aria-pressed="false">Compare</button>' +
-          '</div>' +
-          '<div class="lp-group" role="group" aria-label="Zoom">' +
-            '<button type="button" class="lp-btn" data-zoom="fit" aria-pressed="true">Fit</button>' +
-            '<button type="button" class="lp-btn" data-zoom="100" aria-pressed="false">1:1</button>' +
-            '<button type="button" class="lp-btn" data-zoom="200" aria-pressed="false">200%</button>' +
-          '</div>' +
-          '<button type="button" class="lp-btn" id="library-preview-checker" aria-pressed="false" title="Toggle transparency checkerboard">Checker</button>' +
-          '<button type="button" class="lp-btn" id="library-preview-hud" aria-pressed="false" title="Preview inside an in-game HUD frame mask" hidden>HUD frame</button>' +
-          '<select class="lp-select" id="library-preview-hud-preset" aria-label="HUD frame preset" hidden></select>' +
-          '<span class="lp-pixel" id="library-preview-pixel"></span>' +
-        '</div>' +
-        '<div class="library-preview-stage" id="library-preview-stage">' +
-          '<div class="lp-frame" id="library-preview-frame" hidden>' +
-            '<div class="lp-layer" id="library-preview-edited"><img alt="" hidden><canvas id="library-preview-canvas" hidden></canvas></div>' +
-            '<div class="lp-layer" id="library-preview-original" hidden><canvas id="library-preview-original-canvas"></canvas></div>' +
-            '<div class="lp-hud-overlay" id="library-preview-hud-overlay" hidden></div>' +
-            '<div class="lp-wipe-wrap" id="library-preview-wipe-wrap" hidden>' +
-              '<span class="lp-wipe-label lp-wipe-left">Original</span>' +
-              '<span class="lp-wipe-label lp-wipe-right">Edited</span>' +
-              '<div class="lp-wipe-line"></div>' +
-              '<input type="range" id="library-preview-wipe" min="0" max="100" value="50" aria-label="Original and edited split">' +
-            '</div>' +
-          '</div>' +
-          '<p class="library-preview-message" id="library-preview-message" role="status"></p>' +
-        '</div>' +
-        '<div class="library-preview-footer"><span role="status"></span><div class="lp-footer-actions" role="group" aria-label="Texture actions"><div id="library-preview-actions"></div><button type="button" class="btn" id="library-preview-retry">Retry preview</button></div></div>';
+      previewDialog.innerHTML = `
+        <div class="library-preview-heading">
+          <div><h2 id="library-preview-title"></h2><p id="library-preview-art-path"></p></div>
+          <button type="button" class="btn" id="library-preview-close" aria-label="Close"><i data-lucide="x" size="20" aria-hidden="true"></i></button>
+        </div>
+        <div class="viewer-workarea">
+          <nav class="library-preview-toolbar viewer-rail" id="library-preview-toolbar" aria-label="Texture tools" hidden>
+            <details id="library-preview-channels">
+              <summary><i data-lucide="layers" size="22" aria-hidden="true"></i>Channels</summary>
+              <div class="viewer-tool">
+                <h3 id="library-preview-channel-name">Full colour</h3>
+                <p>Choose a channel to see where it appears in the image.</p>
+                <div class="lp-group" role="group" aria-label="Texture channels">
+                  <button type="button" class="lp-btn" data-channel="rgb" aria-pressed="true"><i aria-hidden="true"></i><span>Full colour</span></button>
+                  <button type="button" class="lp-btn" data-channel="r" aria-pressed="false"><i aria-hidden="true">R</i><span>Red</span></button>
+                  <button type="button" class="lp-btn" data-channel="g" aria-pressed="false"><i aria-hidden="true">G</i><span>Green</span></button>
+                  <button type="button" class="lp-btn" data-channel="b" aria-pressed="false"><i aria-hidden="true">B</i><span>Blue</span></button>
+                  <button type="button" class="lp-btn" data-channel="a" aria-pressed="false"><i aria-hidden="true">A</i><span>Alpha</span></button>
+                </div>
+                <div class="lp-sample"><i aria-hidden="true" hidden></i><div>Pixel colour<code id="library-preview-sample">Move over the image</code></div></div>
+              </div>
+            </details>
+            <details id="library-preview-compare-group" hidden>
+              <summary><i data-lucide="columns-2" size="22" aria-hidden="true"></i>Compare</summary>
+              <div class="viewer-tool">
+                <h3>Compare changes</h3>
+                <p>Choose Compare and drag the line across the image. The original stays on the left.</p>
+                <div class="lp-group" role="group" aria-label="Compare original and edited">
+                  <button type="button" class="lp-btn" data-compare="edited" aria-pressed="true">Edited</button>
+                  <button type="button" class="lp-btn" data-compare="original" aria-pressed="false">Original</button>
+                  <button type="button" class="lp-btn" data-compare="wipe" aria-pressed="false">Compare</button>
+                </div>
+              </div>
+            </details>
+            <details id="library-preview-view">
+              <summary><i data-lucide="scan-box" size="22" aria-hidden="true"></i>View</summary>
+              <div class="viewer-tool">
+                <h3>Zoom and background</h3>
+                <p>Fit the whole image or zoom in and scroll to inspect the details.</p>
+                <div class="lp-group" role="group" aria-label="Zoom">
+                  <button type="button" class="lp-btn" data-zoom="fit" aria-pressed="true">Fit</button>
+                  <button type="button" class="lp-btn" data-zoom="100" aria-pressed="false">1:1</button>
+                  <button type="button" class="lp-btn" data-zoom="200" aria-pressed="false">200%</button>
+                </div>
+                <button type="button" class="lp-btn" id="library-preview-checker" aria-pressed="false">Transparency grid</button>
+                <button type="button" class="lp-btn" id="library-preview-hud" aria-pressed="false" title="Preview inside an in-game HUD frame" hidden>HUD frame</button>
+                <select class="lp-select" id="library-preview-hud-preset" aria-label="HUD frame preset" hidden></select>
+              </div>
+            </details>
+            <details id="library-preview-file">
+              <summary><i data-lucide="folder" size="22" aria-hidden="true"></i>File</summary>
+              <div class="viewer-tool">
+                <h3>Texture file</h3>
+                <p id="library-preview-path"></p>
+                <div id="library-preview-actions" role="group" aria-label="Texture actions"></div>
+              </div>
+            </details>
+          </nav>
+          <div class="library-preview-stage" id="library-preview-stage">
+            <div class="lp-frame" id="library-preview-frame" hidden>
+              <div class="lp-layer" id="library-preview-edited"><img alt="" hidden><canvas id="library-preview-canvas" hidden></canvas></div>
+              <div class="lp-layer" id="library-preview-original" hidden><canvas id="library-preview-original-canvas"></canvas></div>
+              <div class="lp-hud-overlay" id="library-preview-hud-overlay" hidden></div>
+              <div class="lp-wipe-wrap" id="library-preview-wipe-wrap" hidden>
+                <span class="lp-wipe-label lp-wipe-left">Original</span>
+                <span class="lp-wipe-label lp-wipe-right">Edited</span>
+                <div class="lp-wipe-line"></div>
+                <input type="range" id="library-preview-wipe" min="0" max="100" value="50" aria-label="Original and edited split">
+              </div>
+            </div>
+            <p class="library-preview-message" id="library-preview-message" role="status"></p>
+          </div>
+        </div>
+        <div class="library-preview-footer">
+          <span id="library-preview-caption" role="status"></span><span class="lp-pixel" id="library-preview-pixel"></span>
+          <div id="library-preview-art-actions"></div>
+          <button type="button" class="btn" id="library-preview-retry">Retry preview</button>
+        </div>`;
       document.body.append(previewDialog);
+      window.AtelierIcons?.createIcons({nodes:[previewDialog]});
+      previewRail = window.AtelierViewerRail.bind(previewElement('toolbar'));
       previewElement('close').addEventListener('click', closePreview);
       previewDialog.addEventListener('click', e => { if (e.target === previewDialog) closePreview(e); });
       previewDialog.addEventListener('cancel', event => {
         event.preventDefault();
-        closePreview(event);
+        if (!previewRail.dismiss(true)) closePreview(event);
       });
       previewDialog.addEventListener('mouseup', event => {
         if (event.button !== 3) return;
@@ -741,7 +794,7 @@
         closePreview(event);
       });
       previewElement('toolbar').addEventListener('click', event => {
-        const btn = event.target.closest('button');
+        const btn = event.target.closest('button.lp-btn');
         const state = previewState;
         if (!btn || !state) return;
         previewReveal?.destroy(); previewReveal = null;
@@ -752,7 +805,10 @@
           queuePreviewPeel(state, btn.dataset.channel);
           state.channel = btn.dataset.channel;
         }
-        else if (btn.dataset.zoom) state.zoom = btn.dataset.zoom;
+        else if (btn.dataset.zoom) {
+          state.zoom = btn.dataset.zoom;
+          if (state.zoom === 'fit') state.pan = null;
+        }
         else if (btn.dataset.compare) {
           if (!state.original) return;
           state.pinPending = btn.dataset.compare === 'wipe' && state.compare !== 'wipe';
@@ -768,8 +824,10 @@
         renderHudMockup(previewState);
       });
       const sourceButton = key => previewElement('compare-group').querySelector('[data-compare="' + key + '"]');
+      const compareMenu = previewElement('compare-group');
       window.AtelierCompare?.bind({edited:sourceButton('edited'), original:sourceButton('original'),
-        compare:sourceButton('wipe'), range:previewElement('wipe')});
+        compare:sourceButton('wipe'), range:previewElement('wipe'), menu:compareMenu,
+        surfaces:[compareMenu.querySelector('summary')]});
       previewElement('wipe').addEventListener('pointerdown', clearPreviewPin);
       previewElement('wipe').addEventListener('input', event => {
         clearPreviewPin();
@@ -793,7 +851,10 @@
         if (previewState) previewState.pointer = null;
         updatePixelReadout();
       });
-      stage.addEventListener('scroll', updatePixelReadout, { passive: true });
+      stage.addEventListener('scroll', () => {
+        if (previewState && !previewElement('frame').hidden && previewState.zoom !== 'fit') previewState.pan = previewPan();
+        updatePixelReadout();
+      }, { passive: true });
       new ResizeObserver(resizePreviewFrame).observe(stage);
       previewElement('retry').addEventListener('click', () => {
         const state = previewState;
@@ -812,7 +873,11 @@
         restorePreviewFocus();
       });
       previewDialog.addEventListener('keydown', e => {
-        if (e.key === 'Escape') e.stopPropagation();
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          if (previewRail.dismiss(true) || e.repeat) e.preventDefault();
+          return;
+        }
         if ((e.altKey && e.key === 'ArrowLeft') || e.key === 'BrowserBack') {
           e.preventDefault(); e.stopPropagation(); closePreview(e); return;
         }
@@ -824,6 +889,8 @@
       });
     }
     clearPreview();
+    previewRail.dismiss();
+    previewDialog.classList.toggle('is-texture', isTexture);
     previewReturn?.button.removeAttribute('data-preview-active');
     previewOpener = opener;
     const button = opener?.closest?.('button.card[data-library-path]')
@@ -859,8 +926,9 @@
     };
     previewElement('wipe').value = String(previewState.wipe);
     previewElement('frame').style.setProperty('--preview-split', previewState.wipe + '%');
-    const actionHost = previewElement('actions');
-    actionHost.replaceChildren();
+    previewElement('actions').replaceChildren();
+    previewElement('art-actions').replaceChildren();
+    const actionHost = previewElement(isTexture ? 'actions' : 'art-actions');
     for (const act of actions) {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -874,6 +942,8 @@
     }
     previewElement('title').textContent = label;
     previewElement('path').textContent = path;
+    previewElement('art-path').textContent = isTexture ? '' : path;
+    previewElement('file').hidden = !path && !actions.length;
     previewCaption(previewState);
     syncPreviewToolbar();
     if (!previewDialog.open) previewDialog.showModal();
