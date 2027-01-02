@@ -5,6 +5,8 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+- Atelier uses the game's own compatibility checker on Windows after building a mod or repair. The receipt lists incompatible packages and potential risks. Incompatible exports stay in your export folder instead of being installed, and flagged repairs leave the original mod untouched.
+
 ## 1.3.1 — 2027-01-02
 
 ### Editing and previews

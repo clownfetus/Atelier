@@ -521,7 +521,8 @@
         }
         note.textContent = [category,
           row.link_count ? (row.link_count === 1 ? "1 texture link" : `${row.link_count} texture links`) : "",
-          row.skipped, row.issue, ...(row.issues || []), !row.files?.length && row.copy_only].filter(Boolean).join(" · ");
+          row.skipped, row.issue, ...(row.issues || []), !row.files?.length && row.copy_only,
+          row.compatibility?.state !== 'unavailable' && row.compatibility?.message].filter(Boolean).join(" · ");
         info.append(note);
         if (row.fixed && row.backup) info.append(revealLink("Show backup for " + row.name, {select: row.backup}, project));
         item.append(info);
@@ -730,6 +731,7 @@
           document.getElementById("repatch-lockrow").style.display = "block";
           if (!selected.hidden) document.getElementById("repatch-unlock").focus();
         }
+        showChanges(result, "Game compatibility check", window.AtelierJobs?.compatibilityLines(r) || []);
         showChanges(result, "Review skipped changes", r.skipped || []);
         offerMissingLinks(result, r.manifest?.unlinked_textures);
         showPreviousCheck(result, previous, project);
@@ -771,6 +773,8 @@
         folderRows(details, r, project);
         result.append(details);
         if (window.AtelierJobs?.repairDiagnostics) result.append(window.AtelierJobs.repairDiagnostics(r));
+        showChanges(result, "Game compatibility check", window.AtelierJobs?.compatibilityLines(r) || []);
+        if (window.AtelierJobs?.compatibilityWarning(r)) result.dataset.state = "warning";
         if (!r.batch && r.fixed === undefined && !selected.hidden && project === window.atelierProject?.()) {
           revealReceipt(details);
         }
@@ -784,7 +788,7 @@
       const jobId = selected.jobId;
       const m = r.manifest || {};
       const links = m.texture_links || [];
-      result.dataset.state = m.skipped ? "warning" : "success";
+      result.dataset.state = m.skipped || window.AtelierJobs?.compatibilityWarning(r) ? "warning" : "success";
       result.setAttribute("role", "status");
       const title = document.createElement("strong");
       title.textContent = (r.replacement ? "Replaced " : "Repatched ") + r.mod;
@@ -824,6 +828,13 @@
       }
       showChanges(result, "Review restored texture links", links.map(link =>
         `${link.material} · ${link.slot}\n${link.before} → ${link.after}`));
+      if (r.compatibility) {
+        const compatibility = document.createElement("span");
+        compatibility.className = "muted";
+        compatibility.textContent = r.compatibility.message;
+        result.append(compatibility);
+        showChanges(result, "Game compatibility check", window.AtelierJobs?.compatibilityLines(r) || []);
+      }
       showChanges(result, "Review skipped changes", r.skipped || []);
       offerMissingLinks(result, m.unlinked_textures);
     } catch (error) {

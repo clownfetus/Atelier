@@ -1223,6 +1223,28 @@ def run_export_review_glyph_checks(context, url, report, checks):
             tab.locator('.export-review-modal').screenshot(path=str(report / f'export-review-glyph-{want}-{title.split()[1].strip(";")}.png'))
         checks.append('Export review: a reopened result is still; warnings, a failed copy, failure and cancelling each draw their own state, and a new build moves again')
         tab.evaluate("""() => {
+          AtelierExportReview.start(reviewSnapshot);
+          AtelierExportReview.finish(reviewSnapshot, {ok:true, kept_export:true, pak_path:'D:/F.pak',
+            compatibility:{state:'incompatible', message:'Game checker found incompatible packages.',
+              block_install:true, findings:[{code:'CORRUPT_CONTAINER',package_name:'/Game/Test',message:'Missing UCAS'}]}});
+        }""")
+        expect(tab.get_by_role('heading', name='Mod exported with warnings')).to_be_visible()
+        assert tab.evaluate(f"{stage}.dataset.glyphState") == 'warning'
+        expect(tab.get_by_text('Installation was withheld', exact=False)).to_be_visible()
+        expect(tab.locator('p.export-review-notice', has_text='Game checker found incompatible packages.')).to_be_visible()
+        tab.locator('summary', has_text='Build report').click()
+        expect(tab.get_by_text('CORRUPT_CONTAINER', exact=False)).to_be_visible()
+        expect(tab.get_by_role('button', name='Show exported files', exact=True)).to_be_visible()
+        tab.locator('.export-review-modal').screenshot(path=str(report / 'export-review-game-checker.png'))
+        tab.evaluate("""() => {
+          AtelierExportReview.start(reviewSnapshot);
+          AtelierExportReview.finish(reviewSnapshot, {ok:true, pak_path:'D:/F.pak',
+            compatibility:{state:'unavailable', message:'Game checker unavailable.',findings:[]}});
+        }""")
+        expect(tab.get_by_role('heading', name='Mod exported', exact=True)).to_be_visible()
+        expect(tab.locator('p.muted', has_text='Game checker unavailable.')).to_be_visible()
+        checks.append('Game compatibility receipt: incompatible files remain export-only, warning glyph and findings; unavailable checker does not imply a pass')
+        tab.evaluate("""() => {
           _activeProjectName = 'Smoke A';
           const item = {...reviewSnapshot.included[1], token:'verified'};
           sidebarData = {verified:item};

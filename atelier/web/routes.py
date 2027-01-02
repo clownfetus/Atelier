@@ -12,7 +12,7 @@ from atelier.web.app import app
 from atelier import hostos
 from atelier import operations
 from atelier import jobs
-from atelier import install_conflicts
+from atelier import install_conflicts, mod_checker
 from atelier import preview
 from atelier import import_server
 from atelier import changelog
@@ -2105,6 +2105,11 @@ def _replacement_check(destination, stamps):
     return sha256(identity.encode()).hexdigest() if stamps else None
 
 
+def _check_built_compatibility(artifacts):
+    jobs.progress("Checking game compatibility.")
+    return mod_checker.check_outputs(_c.PAKS, artifacts)
+
+
 def _record_built_paths(root, response):
     """Keep the export receipt intact even if a local baseline cannot be saved."""
     if response.get('ok') and response.get('applied_paths'):
@@ -2440,6 +2445,7 @@ def _install_mod_payload(body):
                     "applied": result.get("applied") or [], "skipped": result.get("skipped") or [],
                     "artifacts": result.get("artifacts") or []}
             _record_built_paths(get_import_root(), resp)
+            resp["compatibility"] = _check_built_compatibility(resp["artifacts"])
             if body.get("release_kit") and resp["ok"]:
                 project_name = os.path.basename(get_import_root().rstrip("/\\")) or "Project"
                 try:
@@ -2461,6 +2467,8 @@ def _install_mod_payload(body):
                 except Exception as error:
                     return {**resp, "ok": False, "built": True, "kit_failed": True, "error": str(error)}
             if mods and pak:
+                if resp["compatibility"]["block_install"]:
+                    return {**resp, "kept_export": True}
                 jobs.export_phase("install-check")
                 return _review_built_install(resp, mod_name, out_dir, mods, body.get('replacement_check'))
             return resp
@@ -2536,7 +2544,10 @@ def _skin_swapper_payload(body):
             resp = {"ok": True, "pak_path": pak.replace("\\", "/"), "applied": result.get("applied") or [],
                     "skipped": [], "artifacts": result.get("artifacts") or [], "galacta_folder": result.get("folder"),
                     "galacta_meshes": result.get("meshes") or []}
+            resp["compatibility"] = _check_built_compatibility(resp["artifacts"])
             if mods:
+                if resp["compatibility"]["block_install"]:
+                    return {**resp, "kept_export": True}
                 return _review_built_install(resp, mod_name, out_dir, mods, body.get('replacement_check'))
             return resp
     except Exception as e:
@@ -2613,6 +2624,7 @@ def _run_repatch(body):
     if not _build_lock.acquire(blocking=False):
         return {"ok": False, "error": "Another mod build is in progress; wait before repatching."}
     work = None
+    compatibility = None
     try:
         if folder:
             from atelier.handlers.folder_repair import repair_folder
@@ -2663,7 +2675,10 @@ def _run_repatch(body):
         replacement = None
 
         def replace_verified_files(staged):
-            nonlocal replacement
+            nonlocal replacement, compatibility
+            compatibility = _check_built_compatibility(staged)
+            if compatibility["block_install"]:
+                raise ValueError("Game checker flagged this repair. The original mod was not replaced. Export a copy to review it.")
             replacement = repatch_replace.publish(package, original, staged, work,
                                                    os.path.join(ASSETS, "repatch-backups"))
 
@@ -2678,7 +2693,8 @@ def _run_repatch(body):
             return {"ok": False, "locked": True, "error": r.get("error")}
         if not r.get("ok"):
             return {"ok": False, "error": r.get("error", "Repatch failed."),
-                    "manifest": r.get("manifest"), "skipped": r.get("skipped") or []}
+                    "manifest": r.get("manifest"), "skipped": r.get("skipped") or [],
+                    "compatibility": compatibility}
         staged = [r["pak"]] if r.get("pak_only") else mod_inputs.iostore_outputs(out_base)
         result = {"ok": True, "manifest": r.get("manifest"), "skipped": r.get("skipped")}
         if original is not None:
@@ -2690,17 +2706,18 @@ def _run_repatch(body):
             # A loose UCAS partition selected in the picker may have been consolidated.
             next_source = str(primary) if selected_path in original and selected_path not in paths else src
             _push_sse({"mods_changed": True})
-            return {**result, "artifacts": [path.as_posix() for path in paths],
+            return {**result, "compatibility": compatibility, "artifacts": [path.as_posix() for path in paths],
                     "mod": os.path.splitext(stem)[0],
                     "replacement": {"path": primary.as_posix(), "backup": backup.as_posix(),
                                     "source": next_source,
                                     "selection": repatch_replace.describe(package, published_files=paths)}}
+        compatibility = _check_built_compatibility(staged)
         jobs.begin_publication("Publishing repatched files…")
         artifacts = mod_inputs.publish_outputs(staged, ASSETS_MODS)
         pak = next(p for p in artifacts if p.endswith(".pak"))
-        return {**result, "pak": pak.replace("\\", "/"), "artifacts": artifacts, "mod": output_name}
+        return {**result, "compatibility": compatibility, "pak": pak.replace("\\", "/"), "artifacts": artifacts, "mod": output_name}
     except Exception as e:
-        return {"ok": False, "error": str(e)}
+        return {"ok": False, "error": str(e), "compatibility": compatibility}
     finally:
         if work:
             shutil.rmtree(work, ignore_errors=True)
@@ -2976,6 +2993,7 @@ def _build_profile_batch(body, root, base_name, items, plan, out_dir, verified):
                 "ok": ok,
                 "pak_path": pak.replace("\\", "/") if pak else None,
                 "artifacts": res.get("artifacts") or [],
+                "compatibility": _check_built_compatibility(res.get("artifacts") or []) if ok else None,
                 "applied": v_applied,
                 "applied_paths": release_kit.applied_paths(res, spec["items"]) if ok else [],
                 "skipped": v_skipped,

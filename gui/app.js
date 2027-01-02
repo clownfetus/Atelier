@@ -4548,9 +4548,10 @@ async function _runInstall(modName, exportable, skipped, copyToMods, project = _
       settle(`Exported: ${modName}. Review install warnings.`, 'warning', 6500);
       if (project === _activeProjectName) setStatus(`Exported → ${res.pak_path || ""}`);
     } else if (res.ok) {
-      const outcome = skipped > 0 || (res.skipped || []).length ? "warning" : "success";
+      const outcome = skipped > 0 || (res.skipped || []).length || window.AtelierJobs?.compatibilityWarning(res) ? "warning" : "success";
       finishFeedback(outcome);
-      settle(`${res.installed_dir ? "Installed" : "Exported"}: ${modName}` + (skipped ? ` (${skipped} skipped)` : ""), outcome, 5000);
+      settle(`${res.installed_dir ? "Installed" : "Exported"}: ${modName}` + (skipped ? ` (${skipped} skipped)` : "") +
+        (res.compatibility?.block_install ? " — installation withheld" : ""), outcome, 5000);
       if (project === _activeProjectName) setStatus(res.installed_dir ? `Installed → ${res.installed_dir}` : `Exported → ${res.pak_path || ""}`);
       // A mod can build fine and still be missing a piece — one asset that would not stage. Saying
       // "Installed" and nothing else makes that look identical to the game ignoring the edit.

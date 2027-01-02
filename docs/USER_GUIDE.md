@@ -412,6 +412,28 @@ illustrated walkthrough from choosing a costume to exporting a mod.
    the side pane. Under **Destination**, choose **Export only** or
    **Export and install**, then confirm. Opening the review does not build a mod.
 
+### Game compatibility check
+
+When the Windows game installation includes NetEase's package checker and one
+matching schema snapshot, Atelier checks the newly built containers before
+installation. **Build report → Game compatibility check** shows the recorded
+result, package names, diagnostic codes and messages. A passing check does not
+prove a mod works in game or that mods are permitted.
+
+- Potential risks are reported as warnings alongside the existing dependency and
+  conflict checks.
+- A proved incompatibility or policy finding leaves the export available but
+  prevents automatic installation. Fix the files and export again.
+- A missing checker, unsupported platform, incomplete game reference or timeout
+  is explicitly reported as unavailable or unverified; no clean check is claimed.
+
+Repatch checks rebuilt outputs too. An incompatible repair can be saved as a
+separate copy, but is not used to replace the original. Folder repair checks
+only newly rebuilt candidates, not every unchanged mod; selected replacements
+are checked again. Profile variants are checked individually. The game checker
+does not move or remove mods through Atelier. If the game launcher moves a mod,
+look in its dated recovery folder and preserve every companion file.
+
 **Shared textures** lists selected textures in shared folders such as
 `Characters/Common` and in `Environment`. Other costumes or scenes may use
 the same textures. Two mods that replace the same path can conflict. Check

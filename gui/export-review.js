@@ -1706,6 +1706,7 @@
       ['Skin Swapper checks that failed', result.problems || []],
       ['Applied operations', applied],
       ['Game Patch Radar', result.radar_warning ? [result.radar_warning] : []],
+      ['Game compatibility check', window.AtelierJobs?.compatibilityLines(result) || []],
       ['Skipped or warnings', skipped],
       ['Excluded before export', snapshot.excluded.map(excludedText)],
       ...installSections,
@@ -1790,7 +1791,8 @@
     const installWarning = result.install_warning;
     const skipped = result.skipped || [];
     const buildWarnings = snapshot.skipped || skipped.length;
-    const warning = built && (!result.ok || result.kit_failed || result.radar_warning || buildWarnings || pending || current.awaitedDecision ||
+    const compatibilityWarning = window.AtelierJobs?.compatibilityWarning(result);
+    const warning = built && (!result.ok || result.kit_failed || result.radar_warning || buildWarnings || pending || current.awaitedDecision || compatibilityWarning ||
       Object.values(installWarning || {}).some(items => items.length));
     const suffix = warning && result.ok ? ' with warnings' : '';
     const builtHeading = result.batch
@@ -1804,6 +1806,11 @@
       count.hidden = false;
     }
     if (result.radar_warning) body.append(el('p', result.radar_warning, 'export-review-notice'));
+    if (result.compatibility) {
+      body.append(el('p', result.compatibility.message, compatibilityWarning ? 'export-review-notice' : 'muted'));
+    } else if (compatibilityWarning) {
+      body.append(el('p', 'Some variants have game compatibility findings. Review the build report.', 'export-review-notice'));
+    }
     if (current.awaitedDecision) {
       body.append(resultMessage('This build paused for an install decision. The build record does not confirm a later installation.'));
     } else if (pending) {
@@ -1823,7 +1830,9 @@
         body.append(el('p', 'Your project edits are preserved. Fix the problem, then retry. Atelier checks for existing files first.'));
       }
     } else if (result.kept_export) {
-      body.append(resultMessage('The files are saved in the export folder. Nothing was installed.'));
+      body.append(resultMessage(result.compatibility?.block_install
+        ? 'The files are saved in the export folder. Installation was withheld because of the game checker finding.'
+        : 'The files are saved in the export folder. Nothing was installed.'));
     } else if (!result.batch && !result.galacta_folder) {
       body.append(resultMessage(result.installed_dir ? 'The mod was exported and installed.' : 'The mod is saved in the export folder.'));
     }
@@ -1859,7 +1868,7 @@
       const swapper = callbacks.skinSwapper;
       paths.push(['Galacta folder', result.galacta_folder]);
       body.append(el('p', 'Galacta folder: ' + result.galacta_folder, 'export-review-path'));
-      if (!pending) {
+      if (!pending && !result.compatibility?.block_install) {
         const install = result.installed_dir ? '' : 'Copy the exported .pak, .utoc and .ucas files into your mods folder. ';
         const costume = swapper?.skinLabel || (swapper?.skin ? 'costume ' + swapper.skin : 'the target costume');
         body.append(el('p', install + 'Scan mods in the Galacta Companion App, then choose Write to game in Manifest. ' +
