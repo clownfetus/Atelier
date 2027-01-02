@@ -16,8 +16,10 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 data = tempfile.TemporaryDirectory(prefix='atelier-report-routes-')
 os.environ['ATELIER_DATA_DIR'] = data.name
-from atelier import reports
+from atelier import report_client, reports
 from atelier.web import routes as R
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_report_client import FakeService, PNG  # noqa: E402
 
 
 def cleanup():
@@ -107,6 +109,38 @@ class ReportRoutes(unittest.TestCase):
         status, _, raw = http('/api/report/bundle/not-a-real-bundle-id/file', query='path=report.json')
         self.assertEqual(status, 404)
         self.assertIn('expired', json.loads(raw)['error'])
+
+
+    def test_send_then_my_reports_then_reply(self):
+        import base64
+        service = FakeService()
+        with patch.object(report_client.urllib.request, 'urlopen', service), \
+                patch.dict(os.environ, {'ATELIER_REPORTS_URL': 'https://reports.test'}):
+            status, manifest = self.preview(log_days=2, screenshots=[
+                {'data': 'data:image/png;base64,' + base64.b64encode(PNG).decode()}])
+            shot = next(f for f in manifest['files'] if f['type'] == 'image')
+            status, headers, raw = http(f"/api/report/bundle/{manifest['id']}/file", query='path=' + quote(shot['path']))
+            self.assertEqual((status, headers['Content-Type'], raw), (200, 'image/png', PNG))
+            status, _, raw = http('/api/report/send', {'bundle_id': manifest['id'], 'name': 'Sam'})
+            sent = json.loads(raw)
+            self.assertTrue(sent['ok'], sent)
+            self.assertNotIn('secret', json.dumps(sent))
+            listing = json.loads(http('/api/reports')[2])
+            self.assertEqual((len(listing['reports']), listing['name']), (1, 'Sam'))
+            report_id = sent['report']['id']
+            service.replies[report_id] = {'status': 'need_info', 'messages': [{'id': 1, 'at': 'x', 'text': 'Which hero?'}]}
+            fresh = json.loads(http('/api/reports/refresh', {})[2])
+            self.assertEqual((fresh['unread'], fresh['reports'][0]['status_label']), (1, 'Need more from you'))
+            self.assertEqual(json.loads(http(f'/api/reports/{report_id}/seen', {})[2])['unread'], 0)
+            reply = json.loads(http(f'/api/reports/{report_id}/reply', {'text': 'Black Queen'})[2])
+            self.assertEqual(reply['report']['followups'][0]['text'], 'Black Queen')
+            self.assertNotIn('secret', http('/api/reports')[2].decode())
+            self.assertIn('secret', http('/api/reports/identity/export')[2].decode())
+            service.down = True
+            status, manifest = self.preview()
+            offline = json.loads(http('/api/report/send', {'bundle_id': manifest['id']})[2])
+            self.assertEqual((offline['ok'], offline['offline']), (False, True))
+            self.assertTrue(offline['issue_url'].startswith(report_client.PUBLIC_NEW_ISSUE))
 
 
 if __name__ == '__main__':

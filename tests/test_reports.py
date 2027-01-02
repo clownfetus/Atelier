@@ -132,7 +132,7 @@ class BundleTest(unittest.TestCase):
         self.assertEqual(log, 'opened <home>\\mods\n')
         self.assertEqual(report['what_happened'], 'Export failed in <home>\\x')
         self.assertEqual(report['attachments'], {'log_days': 3, 'logs': ['2026-12-30_10-00-00.txt'],
-                                                 'projects': ['My Mod']})
+                                                 'projects': ['My Mod'], 'screenshots': []})
         self.assertEqual(report['context'], {'screen': 'library', 'error': 'boom', 'job': 'export'})
         self.assertNotIn('Alex', json.dumps(report))
 

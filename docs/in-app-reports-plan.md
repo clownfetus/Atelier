@@ -7,10 +7,10 @@ Status: draft. The build order marks what is done. The decisions below are inclu
 - The service runs on a personal Cloudflare account, free plan.
 - Go directly to the online service. Don't stop at a ZIP-only version first. The logs work and ZIP export are still needed, because the form and the offline fallback use them.
 
-## Still open
-- Where **Report a problem** sits in the toolbar. Check it against `DESIGN.md` and the design skill.
-- Whether deleting attachments 30 days after an issue closes, and unanswered ones after 90 days, is right.
-- Whether attachments start unticked (recommended: yes).
+## Chosen while building (easy to change)
+- **Report a problem** sits in the top bar just before **Menu**, with its words, and **Share an idea** is an icon button beside it. On narrow windows Report a problem shrinks to its icon. **My reports** is in Menu, which shows a dot when there's news. The other two placements (one Feedback button with a list, or beside the page tabs) were mocked up and not built.
+- Attachments are deleted 30 days after an issue closes and 90 days after filing if nobody answered (`RETENTION` in `service/reports/src/limits.js`).
+- Every attachment starts unticked, as recommended.
 
 ## Build order
 1. **Atelier groundwork:** log interface (JavaScript) errors, add a version and system header to logs, keep 30 days of logs, remove usernames and home paths, and build the report bundle and its preview. Extend what exists rather than adding a second system:
@@ -18,9 +18,9 @@ Status: draft. The build order marks what is done. The decisions below are inclu
    - Projects: reuse `_build_project_zip()` behind `/api/project/export` in `atelier/web/routes.py`. It already applies the copy exclusions, writes to `_cache/project_export` and prunes after 10 minutes.
    - **Reset data** deletes `_logs` (`routes.py`, reset handler). That's fine for logs, but the report ID and secrets must live elsewhere.
 2. **The service:** Cloudflare Worker plus one R2 bucket, creating issues in the private repo through the GitHub App. Include size limits, limits per install, a daily total and a total storage cap well under 10 GB, so it can't run up a bill. Test it locally first.
-3. **In the app:** the **Report a problem** and **Share an idea** forms, plus bold, underlined **Report this** links on errors.
-4. **My reports:** history, `/reply` messages and one toast for new answers.
-5. **Automation:** error fingerprints, labels, the `agent-ready` workflow and a short bug-report skill (check for duplicates, reproduce, write a failing test, fix, reply to the reporter).
+3. **In the app:** the **Report a problem** and **Share an idea** forms, plus bold, underlined **Report this** links on errors. *Done:* `gui/reports.js`, `atelier/report_client.py` and `atelier/web/routes_reports.py`. Screenshots are pasted, dropped or chosen, scaled to 2,560 px and checked by their first bytes. The previewed ZIP is sent as one file. When the service can't be reached the form offers **Save as ZIP** and a pre-filled public GitHub issue with only the person's own words. Warning toasts carry **Report this**.
+4. **My reports:** history, `/reply` messages and one toast for new answers. *Done:* Menu → **My reports…** lists what this PC sent, with status, replies and answers (text, and logs for problems), the experimental build link when a maintainer posts one, and **Export…/Import…** for the install ID and secrets. They live in `<data>/_preferences/reports/`, which Reset data leaves alone. Atelier checks once, eight seconds after launch, and shows one toast if anything is new.
+5. **Automation:** error fingerprints, labels, the `agent-ready` workflow and a short bug-report skill (check for duplicates, reproduce, write a failing test, fix, reply to the reporter). *Done* in the service: fingerprints and `possible-duplicate`, `area:` labels, retention, the `/public` copy (off until `PUBLIC_REPO` is set). See [maintainers](reports/maintainers.md) and the [bug-report skill](reports/bug-report-skill.md).
 6. **Project backups**, then feature switches and experimental builds. *Done:* `atelier/backups.py` (content-addressed store outside the data folder, settle/before-update/before-experiment/manual backups, size limit keeping each project's latest, low-disk stop, restore as a copy) with Settings → Export & tools → Project backups; `atelier/features.py` with Settings → Behaviour & motion → Try new features and `window.atelierFeature()`; `atelier/channel.py` and `.github/workflows/experiment.yml` for experimental builds (own data folder, port 8768, feed, 30-day expiry with copy-back). See [Experimental builds](EXPERIMENTAL_BUILDS.md).
 
 ## Goal

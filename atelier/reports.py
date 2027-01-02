@@ -8,6 +8,8 @@ not rewritten; the form says so beside the project list.
 
 Never included: the AES key, ``mr_config.json``, other applications' files or a folder listing.
 """
+import base64
+import binascii
 import datetime
 import getpass
 import json
@@ -31,6 +33,9 @@ _LOG_HEAD_BYTES = 64 * 1024
 _TEXT_LIMITS = {"what_happened": 5000, "trying_to_do": 5000, "name": 80}
 _CONTEXT_LIMITS = {"screen": 80, "error": 2000, "job": 200}
 KINDS = ("problem", "idea")
+MAX_SCREENSHOTS = 5
+MAX_SCREENSHOT_BYTES = 4 * 1024**2      # Five fit in the 32 MB JSON body the local server accepts.
+_IMAGE_TYPES = {b"\x89PNG\r\n\x1a\n": "png", b"\xff\xd8\xff": "jpg", b"RIFF": "webp"}
 _BUNDLE_ID = re.compile(r"[A-Za-z0-9_-]{16,64}")
 _BUNDLE_MAX_AGE = 3600
 # Files that must never leave the PC, whichever archive they turn up in.
@@ -266,7 +271,43 @@ def clean_request(body):
     projects = list(dict.fromkeys(p.strip() for p in projects))
     if kind == "idea" and (log_days or projects):
         raise ValueError("Ideas don't include logs or projects.")
-    return {"kind": kind, **fields, "context": context, "log_days": log_days, "projects": projects}
+    screenshots = clean_screenshots(body.get("screenshots", []))
+    return {"kind": kind, **fields, "context": context, "log_days": log_days, "projects": projects,
+            "screenshots": screenshots}
+
+
+def _image_type(data):
+    for magic, kind in _IMAGE_TYPES.items():
+        if data.startswith(magic) and (kind != "webp" or data[8:12] == b"WEBP"):
+            return kind
+    return None
+
+
+def clean_screenshots(items):
+    """Pasted, dropped or chosen screenshots, sent by the form as data URLs. Only PNG, JPEG and
+    WebP pictures are kept, checked by their first bytes rather than by what the page says."""
+    if items in (None, []):
+        return []
+    if not isinstance(items, list):
+        raise ValueError("Screenshots must be a list.")
+    if len(items) > MAX_SCREENSHOTS:
+        raise ValueError(f"Add at most {MAX_SCREENSHOTS} screenshots.")
+    shots = []
+    for item in items:
+        text = item.get("data") if isinstance(item, dict) else item
+        if not isinstance(text, str) or "," not in text or len(text) > MAX_SCREENSHOT_BYTES * 4 // 3 + 200:
+            raise ValueError("A screenshot is too large or couldn't be read. Keep each under 4 MB.")
+        try:
+            data = base64.b64decode(text.split(",", 1)[1], validate=True)
+        except (binascii.Error, ValueError):
+            raise ValueError("A screenshot couldn't be read.") from None
+        kind = _image_type(data)
+        if not kind:
+            raise ValueError("Screenshots must be PNG, JPEG or WebP pictures.")
+        if len(data) > MAX_SCREENSHOT_BYTES:
+            raise ValueError("A screenshot is over 4 MB.")
+        shots.append((kind, data))
+    return shots
 
 
 def _prune_bundles(root):
@@ -328,6 +369,16 @@ def build_bundle(root, request, *, system, redactor, logs_dir, project_archive, 
         _copy_project_archive(project_archive(name), target)
         written.append(rel)
 
+    shot_names = []
+    for number, (kind, data) in enumerate(request.get("screenshots") or [], 1):
+        rel = f"screenshots/screenshot-{number}.{kind}"
+        target = os.path.join(files_dir, "screenshots", f"screenshot-{number}.{kind}")
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, "wb") as out:
+            out.write(data)
+        written.append(rel)
+        shot_names.append(rel.split("/", 1)[1])
+
     created = (datetime.datetime.fromtimestamp(now, datetime.timezone.utc) if now is not None
                else datetime.datetime.now(datetime.timezone.utc))
     report = {
@@ -341,7 +392,7 @@ def build_bundle(root, request, *, system, redactor, logs_dir, project_archive, 
         "system": system,
         "facts": facts or {},
         "attachments": {"log_days": request["log_days"], "logs": [n for n, _ in logs],
-                        "projects": request["projects"]},
+                        "projects": request["projects"], "screenshots": shot_names},
     }
     write_text("report.json", json.dumps(report, indent=2, ensure_ascii=False) + "\n")
 
@@ -349,13 +400,14 @@ def build_bundle(root, request, *, system, redactor, logs_dir, project_archive, 
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
         for rel in sorted(written):
             # Project exports are already compressed.
-            method = zipfile.ZIP_STORED if rel.endswith(".zip") else zipfile.ZIP_DEFLATED
+            method = zipfile.ZIP_STORED if rel.endswith((".zip", ".png", ".jpg", ".webp")) else zipfile.ZIP_DEFLATED
             archive.write(os.path.join(files_dir, *rel.split("/")), rel, compress_type=method)
     total = os.path.getsize(zip_path)
     files = [{"path": rel, "bytes": os.path.getsize(os.path.join(files_dir, *rel.split("/"))),
-              "type": "json" if rel.endswith(".json") else "zip" if rel.endswith(".zip") else "text"}
+              "type": "json" if rel.endswith(".json") else "zip" if rel.endswith(".zip")
+              else "image" if rel.startswith("screenshots/") else "text"}
              for rel in sorted(written)]
-    manifest = {"id": bundle_id, "files": files, "total_bytes": total,
+    manifest = {"id": bundle_id, "kind": request["kind"], "files": files, "total_bytes": total,
                 "limit_bytes": MAX_BUNDLE_BYTES, "over_limit": total > MAX_BUNDLE_BYTES}
     with open(os.path.join(base, "manifest.json"), "w", encoding="utf-8") as target:
         json.dump(manifest, target)

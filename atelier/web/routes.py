@@ -86,7 +86,7 @@ import atelier.web.browse as _browse_mod
 _GLOBAL_API_ROUTES = frozenset({
     "/api/projects", "/api/project/export", "/api/project/thumb",
     "/api/changelog", "/api/changelog/acknowledge",
-    "/api/app_info", "/api/client_error", "/api/report/preview", "/api/setup_status", "/api/agent_setup_info", "/api/prereqs", "/api/startup_progress",
+    "/api/app_info", "/api/client_error", "/api/report/preview", "/api/report/send", "/api/reports", "/api/setup_status", "/api/agent_setup_info", "/api/prereqs", "/api/startup_progress",
     "/api/update_ready", "/api/update_check", "/api/update_download", "/api/update_apply",
     "/api/tools_status", "/api/tools_update", "/api/tools_rollback", "/api/tools_repair",
     "/api/usmap_check", "/api/usmap_download", "/api/blender_status", "/api/skin_swapper/status",
@@ -94,7 +94,7 @@ _GLOBAL_API_ROUTES = frozenset({
     "/api/open_discord_key", "/api/open_projects_folder", "/api/open_export_folder",
 })
 _GLOBAL_API_PREFIXES = (
-    "/api/validate_", "/api/catalogue/", "/api/mod_repair/", "/api/report/bundle/",
+    "/api/validate_", "/api/catalogue/", "/api/mod_repair/", "/api/report/bundle/", "/api/reports/",
 )
 _READONLY_POST_ROUTES = frozenset({
     "/api/thumb_status", "/api/prefetch_thumbs", "/api/skin_materials", "/api/material_pair",
@@ -1737,6 +1737,10 @@ def api_report_bundle_file(bundle_id):
         response.set_header("Cache-Control", "no-store")
         if entry["type"] == "zip":
             return {"ok": True, "path": entry["path"], "entries": reports.archive_listing(path)}
+        if entry["type"] == "image":
+            kind = entry["path"].rsplit(".", 1)[-1]
+            return static_file(os.path.basename(path), root=os.path.dirname(path),
+                               mimetype={"jpg": "image/jpeg"}.get(kind, f"image/{kind}"))
         response.content_type = "text/plain; charset=utf-8"
         with open(path, encoding="utf-8") as source:
             return source.read()
@@ -3110,6 +3114,9 @@ from atelier.web import routes_audio as _routes_audio
 globals().update(_routes_audio.register(app, get_import_root))
 
 # Project backups (Settings > Backups): starts the settle scheduler, stopped in shutdown().
+from atelier.web import routes_reports as _routes_reports
+globals().update(_routes_reports.register(app, lambda: _c.DATA_ROOT, lambda: _REPORT_BUNDLES, VERSION_FILE))
+
 from atelier.web import routes_backups as _routes_backups
 globals().update(_routes_backups.register(app))
 
