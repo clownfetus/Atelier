@@ -498,13 +498,20 @@ class CustomTextureTests(unittest.TestCase):
         from atelier import shader_evaluation as engine
         payload = dict(game_rel=MI, edit_revision='current', shader='ignored', quality='ignored')
         row = dict(inputs=[dict(path=BASE_TEX), dict(path='Private/T_Slot', version='custom.png')])
+        roots = []
+
         def resolve(path, revision):
-            self.assertEqual(Path(C.get_import_root()), self.project)
+            roots.append(Path(C.get_import_root()))
             return dict(schema=1, game_rel=path, edit_revision=revision, outputs=[row])
+
         with patch.object(engine, 'preview', side_effect=resolve) as read:
             status, data, headers = self.call('POST', '/api/shader_oracle', body=payload)
         read.assert_called_once_with(MI, 'current')
-        self.assertEqual((status, headers['Cache-Control']), (200, 'no-store'))
+        # Project contexts expand Windows short paths. Assert outside the route so
+        # a wrong project is reported directly instead of becoming an HTTP 500.
+        self.assertEqual(roots, [self.project.resolve()])
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get('Cache-Control'), 'no-store')
         inputs = json.loads(data)['outputs'][0]['inputs']
         self.assertIn('version', inputs[0])
         self.assertEqual(inputs[1]['version'], 'custom.png')
