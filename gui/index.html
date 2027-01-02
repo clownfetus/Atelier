@@ -54,6 +54,7 @@
 <link rel="stylesheet" href="/static/workspace.css">
 <link rel="stylesheet" href="/static/trash-dialog.css">
 <link rel="stylesheet" href="/static/settings-tabs.css">
+<link rel="stylesheet" href="/static/backups.css">
 <link rel="stylesheet" href="/static/project-palette.css">
 <link rel="stylesheet" href="/static/tray-filters.css">
 <link rel="stylesheet" href="/static/command-palette.css">
@@ -1017,6 +1018,32 @@
           <button type="button" class="btn" id="tools-repair">Repair</button>
         </div>
       </div>
+      <div class="setup-section" data-settings-group="export"><span>Project backups</span><span class="setup-section-badge">Applies immediately</span></div>
+      <div class="setup-field" data-settings-group="export">
+        <label class="toggle-row"><span class="switch"><input type="checkbox" id="backups-enabled" checked aria-describedby="backups-enabled-help"><span class="switch-track"></span></span>Back up projects automatically</label>
+        <p class="setup-note" id="backups-enabled-help">After a project changes and then stays unchanged for 2 minutes, and before every Atelier update. Identical files are stored once. Restoring always creates a copy.</p>
+      </div>
+      <div class="setup-field" data-settings-group="export">
+        <label class="setup-label" for="backups-folder">Backups folder</label>
+        <div class="setup-row">
+          <input id="backups-folder" type="text" class="setup-input" spellcheck="false" autocomplete="off" aria-describedby="backups-folder-help">
+          <button class="btn" id="backups-folder-browse" type="button"><i data-lucide="folder" size="14"></i> Choose…</button>
+        </div>
+        <p class="setup-note" id="backups-folder-help">Outside Atelier’s data folder, because Reset data deletes that folder. Backups already in the old folder stay there.</p>
+      </div>
+      <div class="setup-field" data-settings-group="export">
+        <label class="setup-label" for="backups-max">Maximum size (GB)</label>
+        <input id="backups-max" type="number" class="setup-input backups-max" min="1" max="100000" step="1" value="20" inputmode="numeric" aria-describedby="backups-max-help">
+        <p class="setup-note" id="backups-max-help">At the limit, the oldest backups are removed first. The latest backup of each project is always kept. Backups stop when the drive is nearly full.</p>
+      </div>
+      <div class="setup-field" data-settings-group="export">
+        <p class="setup-note" id="backups-status" role="status">Reading backups…</p>
+        <div class="setup-row backups-actions">
+          <button class="btn" id="backups-run" type="button">Back up now</button>
+          <button class="btn" id="backups-open" type="button">Open backups folder</button>
+        </div>
+        <ul class="backups-projects" id="backups-projects" aria-label="Backups by project"></ul>
+      </div>
       <div class="setup-section" data-settings-group="behaviour"><span>Behaviour</span><span class="setup-section-badge">Applies immediately</span></div>
       <div class="setup-field" data-settings-group="behaviour"><label class="toggle-row"><span class="switch"><input type="checkbox" id="settings-home-heroes" checked><span class="switch-track"></span></span>Open Heroes on Home by default</label><p class="setup-note">You can open or close the character roster on Home at any time.</p></div>
       <div class="setup-field" data-settings-group="behaviour"><label class="setup-label" for="settings-density">Density</label><select id="settings-density" class="setup-input"><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select></div>
@@ -1430,6 +1457,7 @@
 <script src="/static/modal-trap.js"></script>
 <script src="/static/trash-dialog.js"></script>
 <script src="/static/settings-tabs.js"></script>
+<script src="/static/backups.js"></script>
 <script src="/static/agent-setup.js"></script>
 <script src="/static/interface-scale.js" defer></script>
 <script src="/static/project-palette.js"></script>

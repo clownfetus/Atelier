@@ -102,6 +102,31 @@ copy. A link can point into another project's recovery data. Project ZIPs
 exclude saved looks, the project’s trash and custom images kept only for Undo.
 They include the current custom images and editable bases for active artwork.
 
+## Project backups
+
+Atelier backs up your projects on its own. A project is backed up once it has
+changed and then stayed unchanged for 2 minutes, and every project is backed up
+before an Atelier update is applied. Files that are the same in several backups
+or projects are stored once. Backups leave out what a project ZIP leaves out:
+the project’s trash, saved looks and images kept only for Undo.
+
+Open **Settings → Export & tools → Project backups** to:
+
+- turn automatic backups on or off (**Back up now** works either way);
+- choose the backups folder. The default is `Documents\Atelier Backups` on
+  Windows and `~/Atelier Backups` on Linux. Atelier refuses a folder inside its
+  data folder, because **Reset data** deletes that folder;
+- set the maximum size in GB (20 by default). At the limit, the oldest backups
+  are removed first, but the latest backup of each project is always kept;
+- choose **Restore a copy…** under a project, pick a backup and confirm.
+  Atelier creates a new project named “*name* (restored *date*)”. The project
+  the backup came from is never changed.
+
+Backups stop, and the status line says so, when the drive with the backups
+folder has less than 2 GB or 5 % free, whichever is larger. Free up space or
+choose another folder and they carry on. **Reset data** keeps the backup
+settings and the backups themselves.
+
 ## Open a cooked mod
 
 Choose **Open a mod** and pick a loose `.pak`, `.utoc` or `.ucas`, or a ZIP, 7z or RAR archive. Keep

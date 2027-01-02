@@ -352,7 +352,10 @@ def register(app, R):
 
     # ── auto-update ───────────────────────────────────────────────────────────────
 
-    _updater = R.updates.UpdateClient(R.ROOT, R.VERSION_FILE, R._c.DATA_ROOT)
+    from atelier import backups as _backups
+    # Every project is backed up (reason before-update) before the update is applied.
+    _updater = R.updates.UpdateClient(R.ROOT, R.VERSION_FILE, R._c.DATA_ROOT,
+                                      before_apply=_backups.before_update)
 
 
     @app.get("/api/update_check")

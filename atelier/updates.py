@@ -104,13 +104,17 @@ def acknowledge_startup(version_file):
 
 
 class UpdateClient:
-    def __init__(self, installation, version_file, data_root, windows=None, image=None, keys=None):
+    def __init__(self, installation, version_file, data_root, windows=None, image=None, keys=None,
+                 before_apply=None):
         self.installation = Path(installation).absolute()
         self.version_file = Path(version_file)
         self.data_root = Path(data_root).absolute()
         self.windows = os.name == 'nt' if windows is None else windows
         self.image = Path(image or os.environ['APPIMAGE']).absolute() if image or os.environ.get('APPIMAGE') else None
         self.keys = keys
+        # Runs once the update is staged and verified, before the helper or installer starts:
+        # project backups (atelier.backups.before_update). It must not raise.
+        self.before_apply = before_apply
         self.lock = threading.Lock()
         self.state = 'idle'
         self.error = ''
@@ -322,6 +326,13 @@ class UpdateClient:
                 self.state, self.error = 'error', str(error)
 
     def apply(self):
+        with self.lock:
+            if self.state != 'ready' or not self.request:
+                raise ValueError('The update has not finished downloading.')
+        if self.before_apply:
+            # Outside the lock: backing up large projects can take a while, and the status
+            # routes must keep answering meanwhile.
+            self.before_apply()
         with self.lock:
             if self.state != 'ready' or not self.request:
                 raise ValueError('The update has not finished downloading.')

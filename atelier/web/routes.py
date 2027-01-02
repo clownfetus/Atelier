@@ -1632,7 +1632,7 @@ def _build_project_zip_reserved(names):
     whole. Nothing on disk is touched — export is a copy, not a move. Raises ValueError naming the
     offender when a name is not a project sitting in PROJECTS_ROOT."""
     import zipfile
-    from atelier import artwork, view_references
+    from atelier import project_files
     dirs = []
     for name in names:
         d = _safe_project_dir(name)
@@ -1662,37 +1662,13 @@ def _build_project_zip_reserved(names):
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
         for name, d in dirs:
             prefix = "" if len(dirs) == 1 else name + "/"
-            # Windows can return different casing for the same local folders.
-            # Compare the reserved directories, preserving the actual archive paths.
-            metadata = os.path.normcase(os.path.join(d, '.atelier'))
-            artwork_store = os.path.join(metadata, 'artwork')
-            image_store = os.path.normcase(_custom_tex.store_dir(d))
-            for root, _subdirs, files in os.walk(d):
-                directory = os.path.normcase(root)
-                excluded = project_copy_exclusions(d, root, _subdirs + files)
-                _subdirs[:] = [part for part in _subdirs if part not in excluded
-                               and os.path.normcase(part) != project_trash.DIRECTORY]
-                if directory == metadata:
-                    _subdirs[:] = [part for part in _subdirs if os.path.normcase(part) != view_references.FOLDER]
-                elif directory == artwork_store:
-                    files = []  # Only an active layer folder can own shareable artwork.
-                elif os.path.dirname(directory) == artwork_store:
-                    _subdirs.clear()
-                    files = artwork.archive_files(d, root)
-                    if not files:
-                        continue  # No active layer, including no folder identifying its target.
-                elif directory == image_store:
-                    # The private store also holds images kept solely for local Undo.
-                    _subdirs.clear()
-                    live = _custom_tex.stored_images(_project_meta.get_asset_opts(d).values())
-                    files = [name for name in files if name in live]
-                files = [part for part in files if part not in excluded]
-                rel_root = os.path.relpath(root, d)
+            # The same files a backup keeps: see atelier/project_files.py.
+            for rel_root, files in project_files.walk(d):
                 if not files and rel_root != ".":
                     z.writestr(prefix + rel_root.replace(os.sep, "/") + "/", b"")
                 for fname in files:
                     arc = os.path.join(rel_root, fname) if rel_root != "." else fname
-                    z.write(os.path.join(root, fname), prefix + arc.replace(os.sep, "/"))
+                    z.write(os.path.join(d, rel_root, fname), prefix + arc.replace(os.sep, "/"))
     return zip_path
 
 @app.post("/api/project/export")
@@ -3133,6 +3109,10 @@ globals().update(_routes_themes.register(app, get_import_root, _list_project_gam
 from atelier.web import routes_audio as _routes_audio
 globals().update(_routes_audio.register(app, get_import_root))
 
+# Project backups (Settings > Backups): starts the settle scheduler, stopped in shutdown().
+from atelier.web import routes_backups as _routes_backups
+globals().update(_routes_backups.register(app))
+
 @app.get("/api/asset_info")
 def api_asset_info():
     """Return pak source + game path for a game_rel (for sidebar tooltips)."""
@@ -3241,6 +3221,8 @@ def api_asset_opts_save():
 
 def shutdown(timeout=15):
     """Stop admission, drain managed jobs, then release native worker/watchers."""
+    # A backup in progress finishes its current project; none starts after this.
+    _backup_scheduler.stop()
     with _thumb_lock:
         _thumb_cancelled.set()
         pending = list(_thumb_queue.values())
