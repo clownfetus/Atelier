@@ -9,6 +9,7 @@
 <link rel="icon" type="image/png" href="/static/brand/atelier-mark.png">
 <script src="/static/error-log.js"></script>
 <script src="/static/preferences.js"></script>
+<script src="/static/features.js"></script>
 <script src="/static/motion/inks.js"></script>
 <script src="/static/colour-fit.js"></script>
 <script src="/static/theme.js"></script>
@@ -55,6 +56,7 @@
 <link rel="stylesheet" href="/static/trash-dialog.css">
 <link rel="stylesheet" href="/static/settings-tabs.css">
 <link rel="stylesheet" href="/static/backups.css">
+<link rel="stylesheet" href="/static/features.css">
 <link rel="stylesheet" href="/static/project-palette.css">
 <link rel="stylesheet" href="/static/tray-filters.css">
 <link rel="stylesheet" href="/static/command-palette.css">
@@ -1083,6 +1085,12 @@
       <div class="setup-field" data-settings-group="behaviour">
         <label class="toggle-row"><span class="switch"><input type="checkbox" id="settings-blender-project-textures" checked><span class="switch-track"></span></span>Add model textures to the project when opening in Blender</label>
         <p class="setup-note">New texture copies start unticked in the Mod tray. Turn this off to pack the textures in the Blender file and add only the model to your project.</p>
+      </div>
+      <div class="setup-section" data-settings-group="behaviour"><span>Try new features</span><span class="setup-section-badge">Applies when Atelier restarts</span></div>
+      <div class="setup-field" data-settings-group="behaviour">
+        <p class="setup-note">Features still being tried out. They stay off until you turn them on, and you can turn them off again here.</p>
+        <ul class="features-list" id="features-list" aria-label="New features to try"></ul>
+        <p class="setup-note" id="features-status" role="status" hidden></p>
       </div>
       <div class="setup-section" data-settings-group="about">About Atelier</div>
       <div class="setup-field" data-settings-group="about">

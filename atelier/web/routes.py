@@ -3113,6 +3113,10 @@ globals().update(_routes_audio.register(app, get_import_root))
 from atelier.web import routes_backups as _routes_backups
 globals().update(_routes_backups.register(app))
 
+# Feature switches (Settings > Try new features), kept through Reset data.
+from atelier.web import routes_features as _routes_features
+globals().update(_routes_features.register(app, lambda: _c.DATA_ROOT))
+
 @app.get("/api/asset_info")
 def api_asset_info():
     """Return pak source + game path for a game_rel (for sidebar tooltips)."""
