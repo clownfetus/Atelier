@@ -61,7 +61,7 @@ class ReportRoutes(unittest.TestCase):
         logs = Path(data.name) / '_logs'
         logs.mkdir(exist_ok=True)
         log = logs / '2026-12-31_09-00-00.txt'
-        log.write_text(f'[atelier] Atelier 1.3.0\nloaded {data.name}{os.sep}assets\n', encoding='utf-8')
+        log.write_text(f'[atelier] Atelier 1.3.0\nloaded {R._c.DATA_ROOT}{os.sep}assets\n', encoding='utf-8')
         os.utime(log, (time.time(), time.time()))
 
     def setUp(self):
@@ -83,7 +83,7 @@ class ReportRoutes(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn('text/plain', headers['Content-Type'])
         self.assertIn('loaded <data>', raw.decode())
-        self.assertNotIn(data.name, raw.decode())
+        self.assertNotIn(R._c.DATA_ROOT, raw.decode())
 
         status, _, raw = http(f"/api/report/bundle/{manifest['id']}/file", query='path=' + quote(paths[1]))
         entries = [e['path'] for e in json.loads(raw)['entries']]

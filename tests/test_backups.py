@@ -251,7 +251,7 @@ class BackupStore(unittest.TestCase):
         expected = home / ("Documents/Atelier Backups" if os.name == "nt" else "Atelier Backups")
         self.assertEqual(Path(folder), expected)
         isolated = backups.default_folder({"ATELIER_DATA_DIR": str(self.data)}, self.data)
-        self.assertEqual(Path(isolated), self.data.parent / "data Backups")
+        self.assertEqual(Path(isolated), Path(os.path.realpath(self.data.parent)) / "data Backups")
         self.assertFalse(backups.inside(isolated, self.data))
         self.assertEqual(backups.default_folder({"ATELIER_BACKUP_DIR": str(home / "x")}, self.data),
                          os.path.realpath(home / "x"))

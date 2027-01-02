@@ -95,7 +95,7 @@ class BundleTest(unittest.TestCase):
                                 ('2026-12-01_10-00-00.txt', 29, 'old session\n'),
                                 ('notes.txt', 0, 'not a session log\n')]:
             path = self.logs / name
-            path.write_text(text, encoding='utf-8')
+            path.write_text(text, encoding='utf-8', newline='\n')
             os.utime(path, (now - age * 86400, now - age * 86400))
         self.project_zip = self.root / 'export.zip'
         with zipfile.ZipFile(self.project_zip, 'w') as z:

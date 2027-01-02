@@ -189,7 +189,8 @@ class Channel(unittest.TestCase):
                 experiment_channel.build(branch, 1)
 
     def test_experiment_workflow_is_push_only_and_reads_no_secrets(self):
-        text = (ROOT / ".github/workflows/experiment.yml").read_text(encoding="utf-8")
+        source = Path(os.environ.get("ATELIER_CHECK_SOURCE_ROOT", ROOT))  # run_checks.py copies no workflows.
+        text = (source / ".github/workflows/experiment.yml").read_text(encoding="utf-8")
         head = text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]  # the triggers only
         self.assertEqual(head.split(), ["push:", "branches:", "['experiment/**']"])
         self.assertNotIn("pull_request", head)
