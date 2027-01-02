@@ -7,7 +7,9 @@ from atelier import hostos as _hostos
 ROOT        = (os.path.dirname(sys.executable) if getattr(sys, "frozen", False)
                else os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # Opt-in development/test isolation. Existing installs keep exactly the same layout.
-DATA_ROOT = os.path.realpath(os.environ["ATELIER_DATA_DIR"]) if os.environ.get("ATELIER_DATA_DIR") else ROOT
+# An experimental build gets its own data folder (atelier/channel.py, docs/EXPERIMENTAL_BUILDS.md).
+from atelier import channel as _channel
+DATA_ROOT = _channel.data_root(ROOT)
 CONFIG_FILE = os.path.join(DATA_ROOT, "mr_config.json")
 
 # Official Galacta archives can sit beside stock packages in legacy installs.

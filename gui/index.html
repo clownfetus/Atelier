@@ -57,6 +57,7 @@
 <link rel="stylesheet" href="/static/settings-tabs.css">
 <link rel="stylesheet" href="/static/backups.css">
 <link rel="stylesheet" href="/static/features.css">
+<link rel="stylesheet" href="/static/experiment.css">
 <link rel="stylesheet" href="/static/project-palette.css">
 <link rel="stylesheet" href="/static/tray-filters.css">
 <link rel="stylesheet" href="/static/command-palette.css">
@@ -86,6 +87,7 @@
 <div id="topbar">
   <div class="topbar-navigation">
     <div class="studio-brand" role="img" aria-label="Atelier"><img src="/static/brand/atelier-mark.svg" alt="" width="49" height="32"><svg class="studio-wordmark" aria-hidden="true" focusable="false"><use href="#atelier-wordmark"/></svg></div>
+    <span class="experimental-chip" id="experimental-chip" hidden>Experimental</span>
     <button class="project-chip" id="project-chip" type="button" title="Switch project" hidden><i data-lucide="folder-open" size="15"></i><span id="project-chip-name"></span><span id="project-chip-count" class="project-chip-count"></span></button>
     <nav id="app-pages" aria-label="Main navigation"><button id="page-library" type="button" aria-current="page">Library</button><button id="page-workspace" type="button" title="Guided costume and colour editing">Recolour costume</button></nav>
   </div>
@@ -112,6 +114,15 @@
   </div>
   <button class="btn" id="setup-issues-open" type="button">Settings</button>
   <button class="btn" id="setup-issues-dismiss" type="button">Dismiss</button>
+</div>
+<div class="notice-banner" id="experiment-banner" role="status" hidden>
+  <i data-lucide="info" size="18" aria-hidden="true"></i>
+  <div class="notice-copy">
+    <strong id="experiment-banner-title"></strong>
+    <span id="experiment-banner-detail"></span>
+  </div>
+  <button class="btn primary" id="experiment-banner-action" type="button" hidden></button>
+  <button class="btn" id="experiment-banner-dismiss" type="button">Not now</button>
 </div>
 <div class="notice-banner" id="patch-radar-banner" role="status" hidden>
   <i data-lucide="alert-triangle" size="18" aria-hidden="true"></i>
@@ -1508,6 +1519,7 @@
 <script src="/static/workspace-dock.js"></script>
 <script src="/static/first-recolour.js"></script>
 <script src="/static/viewport-identity.js"></script>
+<script src="/static/experiment.js"></script>
 <script type="module" src="/static/viewport.js"></script>
 </body>
 </html>

@@ -3115,7 +3115,12 @@ globals().update(_routes_backups.register(app))
 
 # Feature switches (Settings > Try new features), kept through Reset data.
 from atelier.web import routes_features as _routes_features
-globals().update(_routes_features.register(app, lambda: _c.DATA_ROOT))
+from atelier import channel as _channel
+globals().update(_routes_features.register(app, lambda: _c.DATA_ROOT, lambda: _channel.metadata().get("features", ())))
+
+# Experimental builds: channel metadata, expiry and copying projects in and back.
+from atelier.web import routes_channel as _routes_channel
+globals().update(_routes_channel.register(app, PROJECTS_ROOT))
 
 @app.get("/api/asset_info")
 def api_asset_info():

@@ -253,3 +253,6 @@ _release/
 /reports/backend/
 /reports/backend-suites/
 /mcp-sdk-report/
+
+# Experimental build metadata, written only by .github/workflows/experiment.yml
+/channel

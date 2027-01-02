@@ -1,6 +1,6 @@
 # Plan: in-app reports, ideas, backups and experimental builds
 
-Status: draft. Nothing here is built yet. The decisions below are included.
+Status: draft. The build order marks what is done. The decisions below are included.
 
 ## Decisions
 - Reports go into a private GitHub repo under `clownfetus`, the personal account (not an organisation) that holds the public Atelier repo.
@@ -21,7 +21,7 @@ Status: draft. Nothing here is built yet. The decisions below are included.
 3. **In the app:** the **Report a problem** and **Share an idea** forms, plus bold, underlined **Report this** links on errors.
 4. **My reports:** history, `/reply` messages and one toast for new answers.
 5. **Automation:** error fingerprints, labels, the `agent-ready` workflow and a short bug-report skill (check for duplicates, reproduce, write a failing test, fix, reply to the reporter).
-6. **Project backups**, then feature switches and experimental builds.
+6. **Project backups**, then feature switches and experimental builds. *Done:* `atelier/backups.py` (content-addressed store outside the data folder, settle/before-update/before-experiment/manual backups, size limit keeping each project's latest, low-disk stop, restore as a copy) with Settings → Export & tools → Project backups; `atelier/features.py` with Settings → Behaviour & motion → Try new features and `window.atelierFeature()`; `atelier/channel.py` and `.github/workflows/experiment.yml` for experimental builds (own data folder, port 8768, feed, 30-day expiry with copy-back). See [Experimental builds](EXPERIMENTAL_BUILDS.md).
 
 ## Goal
 People report problems and share ideas inside Atelier, without an account. Maintainers get them as GitHub issues with enough evidence to act on. The person gets an answer back in the app. AI agents can work through the queue without anyone copying things out of chat.

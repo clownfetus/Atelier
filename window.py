@@ -9,11 +9,12 @@ import datetime
 from concurrent.futures import Future, wait
 from pathlib import Path
 from atelier.updates import recover_interrupted
+from atelier import channel as _channel
 
 # Recovery runs before importing backend/native modules that may belong to an
 # interrupted transaction. The standalone helper waits for this process to exit.
 _early_root = Path(sys.executable).parent if getattr(sys, 'frozen', False) else Path(__file__).resolve().parent
-_early_data = Path(os.environ.get('ATELIER_DATA_DIR', str(_early_root)))
+_early_data = Path(_channel.data_root(str(_early_root)))
 if getattr(sys, 'frozen', False) and recover_interrupted(_early_root, _early_data):
     raise SystemExit(0)
 if sys.platform.startswith("linux") and os.environ.get("WAYLAND_DISPLAY"):
@@ -40,7 +41,8 @@ from atelier.web.app import PORT, _ThreadedServer, app, frontend_url
 
 _ROOT = (os.path.dirname(sys.executable) if getattr(sys, "frozen", False)
          else os.path.dirname(os.path.abspath(__file__)))
-_DATA_ROOT = os.path.realpath(os.environ["ATELIER_DATA_DIR"]) if os.environ.get("ATELIER_DATA_DIR") else _ROOT
+_DATA_ROOT = _channel.data_root(_ROOT)
+_TITLE = _channel.window_title()  # "Atelier Experimental" for an experimental build
 URL = frontend_url(os.path.join(getattr(sys, "_MEIPASS", _ROOT), "gui"))
 
 _STARTUP_NOTICE_AFTER = 15
@@ -54,7 +56,7 @@ def _show_launch_toast():
             version = f.read().strip()
     except Exception:
         version = ""
-    label = f"Atelier {version}" if version else "Atelier"
+    label = f"{_TITLE} {version}" if version else _TITLE
     hostos.notify(label, "Launching, please wait...")
 
 
@@ -167,7 +169,7 @@ def main():
         return 1
 
     appearance = WindowTheme(_DATA_ROOT)
-    window = webview.create_window("Atelier", URL, width=1400, height=900,
+    window = webview.create_window(_TITLE, URL, width=1400, height=900,
                                    background_color=appearance._background(), js_api=appearance)
     appearance._attach(window)
     game = GameControls()
@@ -194,7 +196,7 @@ def main():
 
     def _focus():
         time.sleep(0.3)
-        hostos.focus_window("Atelier")
+        hostos.focus_window(_TITLE)
 
     # Debug (devtools) is off in production, but a "DEBUG" marker file next to the exe turns it on
     # for diagnostic builds — keeps the shipped app clean while letting debug builds inspect the console.

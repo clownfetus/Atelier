@@ -53,7 +53,8 @@ class BackupError(ValueError):
 
 
 def default_folder(environ=None, data_root=None, home=None):
-    """Documents/Atelier Backups on Windows, ~/Atelier Backups elsewhere.
+    """Documents/Atelier Backups on Windows, ~/Atelier Backups elsewhere ("Atelier
+    Experimental Backups" for an experimental build).
 
     Reset data deletes the data folder's contents, so the default is never inside it. An
     isolated instance (ATELIER_DATA_DIR, as tests and review builds use) keeps its backups in a
@@ -65,9 +66,12 @@ def default_folder(environ=None, data_root=None, home=None):
         data_root = os.path.realpath(data_root)
         return os.path.join(os.path.dirname(data_root), os.path.basename(data_root) + " Backups")
     home = home or (env.get("USERPROFILE") if os.name == "nt" else None) or os.path.expanduser("~")
+    from atelier import channel
+    # An experimental build keeps its own backups: its projects are copies with the same names.
+    name = "Atelier Experimental Backups" if channel.is_experimental(env) else "Atelier Backups"
     if os.name == "nt":
-        return os.path.join(home, "Documents", "Atelier Backups")
-    return os.path.join(home, "Atelier Backups")
+        return os.path.join(home, "Documents", name)
+    return os.path.join(home, name)
 
 
 def _key(path):

@@ -22,6 +22,7 @@ Use the Guide at the tag for the version you have installed. Instructions on a b
 | Interface, brand or motion | [Design system](DESIGN_SYSTEM.md), the [original North Star and acceptance criteria](north-star/README.md) and the [motion specification](motion-v2/SPEC.md) |
 | Agent-run work | [Workflow and runner register](ATELIER_AGENT_WORKFLOW.md) and [repository skills](../.agents/skills/README.md). The [optional local bridge](ATELIER_MCP.md) is for its documented operations only. |
 | Packages, release or updater | [Packaging](PACKAGING.md), [release workflow](automatic-releases.md) and [release gates](../.agents/skills/atelier-release-verification/references/release-gates.md) |
+| Experimental builds and feature switches | [Experimental builds](EXPERIMENTAL_BUILDS.md) |
 | Licences | [Licensing and third-party notices](LICENSING.md) |
 
 ## Review, proposals and historical records
