@@ -266,6 +266,15 @@ def _task_panes(tab):
     tab.keyboard.press('Enter')
     check_title(tab, '#as-title')
     expect(tab.locator('#as-close-btn')).to_be_in_viewport(ratio=.9)
+    # Audio opens in the Browse search field. Escape closes the active tool
+    # and returns focus to its rail button before it closes the studio.
+    browse = tab.locator('#audio-studio-dialog .viewer-rail [data-tool="browse"]')
+    expect(tab.locator('#as-search-input')).to_be_focused()
+    expect(browse).to_have_attribute('aria-expanded', 'true')
+    tab.keyboard.press('Escape')
+    expect(tab.locator('#as-controls')).to_be_hidden()
+    expect(browse).to_have_attribute('aria-expanded', 'false')
+    expect(browse).to_be_focused()
     tab.keyboard.press('Escape')
     expect(tab.locator('#as-title')).not_to_be_visible()
 
