@@ -49,6 +49,7 @@ def run_s_maps_checks(page, context, url, report, checks):
                     card = tab.locator(f'#grid-area .card[data-library-path="{path}"]')
                     card.focus()
                     card.press('Shift+F10')
+                    tab.locator('#ctx-menu').get_by_role('button', name='More actions', exact=True).click()
                     tab.get_by_role('button', name='Process matching project S map…').click()
 
                 process_one(d)

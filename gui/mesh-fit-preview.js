@@ -7,7 +7,7 @@ import { hasShadowUV } from './viewport-materials.js';
 import { authoredMeshClip } from './viewport-animation.js';
 import { fitRigAnchors, mountFitEvidence } from './mesh-fit-evidence.js';
 
-export async function showMeshFit({ host, scrub, readout, motion, rest, project, path, token, signal, preserved, materials = [], focusHair = false, hairMaterials, rigProof }) {
+export async function showMeshFit({ host, evidenceHost, scrub, readout, motion, rest, project, path, token, signal, preserved, materials = [], focusHair = false, hairMaterials, rigProof }) {
   const loader = new GLTFLoader();
   loader.setRequestHeader({'X-Atelier-Project':encodeURIComponent(project)});
   const renderer = new THREE.WebGLRenderer({antialias:true});
@@ -32,7 +32,19 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
   const previews = [];
   const rimShell = new THREE.MeshBasicMaterial({visible:false});
   const suffix = '?original=1&game_rel='+encodeURIComponent(path);
-  let lastWidth=0,lastHeight=0;
+  let lastWidth=0,lastHeight=0, automaticFrame=true, frameBounds;
+  controls.addEventListener('start',()=>{automaticFrame=false;});
+  // Fit both projections into a half-width viewport. Keep a hand-adjusted
+  // camera unchanged if the tool panel later opens, closes or resizes.
+  function frameComparison() {
+    if (!frameBounds || !automaticFrame || focusHair) return;
+    const {x,y,z}=frameBounds.getSize(new THREE.Vector3());
+    const halfHeight=Math.max((x+.13*z)/camera.aspect,y+.055*z)*.5;
+    const distance=(halfHeight*1.12)/Math.tan(THREE.MathUtils.degToRad(camera.fov/2)) + (z+.13*x+.055*y)*.5;
+    frameBounds.getCenter(controls.target);
+    camera.position.copy(controls.target).addScaledVector(new THREE.Vector3(.13,.055,1),Math.max(.001,distance));
+    controls.update();
+  }
   const draw = () => {
     if (disposed || scenes.length !== 2) return;
     const width = host.clientWidth, height = host.clientHeight, half=Math.floor(width/2);
@@ -40,6 +52,7 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
     if(width!==lastWidth||height!==lastHeight){
       lastWidth=width;lastHeight=height;renderer.setSize(width,height,false);
       camera.aspect = half/height;camera.updateProjectionMatrix();
+      frameComparison();
     }
     for(let i=0;i<2;i++){
       renderer.setViewport(i*half,0,half,height);renderer.setScissor(i*half,0,half,height);
@@ -157,12 +170,13 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
       colours = await prepareHairFit({surfaces:donorSurfaces, materials:hairMaterials, path, project, signal, renderer});
       if (disposed) { colours.dispose(); return; }
     }
+    frameBounds=bounds;
     bounds.getCenter(controls.target);
     const size=bounds.getSize(new THREE.Vector3()).length();
     camera.near=Math.max(.0001,size/1000);camera.far=Math.max(10,size*100);
     camera.position.copy(controls.target).addScaledVector(new THREE.Vector3(.13,.055,1),size*1.4);
     controls.update();controls.addEventListener('change',draw);
-    evidence=mountFitEvidence({host,anchors:fitRigAnchors(previews,rigProof),camera,controls,
+    evidence=mountFitEvidence({host,evidenceHost,anchors:fitRigAnchors(previews,rigProof),camera,controls,
       getTime:()=>proofPose,setTime,setRest,draw});
     observer=new ResizeObserver(draw);observer.observe(host);draw();
     motion.textContent='Motion: looking for the lobby idle…';
@@ -188,8 +202,17 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
           rest.hidden=false;rest.disabled=focusHair;
           rest.onclick=()=>setRest(true);
           evidence.available(true);
-          if (!focusHair) setTime(Math.min(1.6,duration*.5));
-          else scrub.value='0';
+          if (!focusHair) {
+            setTime(Math.min(1.6,duration*.5));
+            if(automaticFrame){
+              // An idle can lean well outside the rest pose, so include both.
+              for (const root of roots) {
+                root.updateMatrixWorld(true);
+                frameBounds.union(new THREE.Box3().setFromObject(root,true));
+              }
+              frameComparison();draw();
+            }
+          } else scrub.value='0';
           motion.textContent='Motion: '+(entry.label || 'game idle')+' loaded. Scrub to check for stretching or detached parts.';
           return true;
         }

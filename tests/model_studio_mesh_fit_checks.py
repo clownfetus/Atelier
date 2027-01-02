@@ -51,8 +51,10 @@ def main():
             expect(base.get_by_role('checkbox', name='I checked the replacement in motion.')).to_be_enabled(timeout=120_000)
             assert count() == 0
             expect(base.get_by_role('button', name='Use replacement')).to_be_disabled()
+            base.locator('[data-tool="checks"]').click()
             expect(base.get_by_text('Materials: no new textures assigned.', exact=False)).to_be_visible()
             expect(base.get_by_text('Fit: 4 detail levels checked.', exact=False)).to_be_visible()
+            base.locator('[data-tool="pose"]').click()
             slider = base.get_by_role('slider', name='Scrub both previews')
             slider.focus()
             initial = slider.input_value()

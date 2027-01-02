@@ -33,11 +33,15 @@
           if (!next || next.disabled) return;
           // Comparison remains a local shortcut when its controls live in a
           // closed disclosure. Hidden or unavailable features still opt out.
-          const trigger = menu?.querySelector('summary');
-          const closed = menu && !menu.open && menu.contains(next);
-          if (next.closest('[inert],[hidden]') || !(closed ? trigger : next)?.getClientRects().length) return;
+          const pane = next.closest('[data-tool-pane]');
+          const tools = pane?.closest('.editor-workarea')?.querySelector(':scope > .viewer-rail');
+          const trigger = menu && !menu.open && menu.contains(next) ? menu.querySelector('summary')
+            : pane?.closest('[data-tool-hidden]') && tools
+              ? [...tools.querySelectorAll('[data-tool]')].find(button => pane.dataset.toolPane.split(' ').includes(button.dataset.tool))
+              : next;
+          if (next.closest('[inert],[hidden]') || !trigger?.getClientRects().length) return;
           event.preventDefault(); next.click();
-          if (isRange && !pressed(compare)) (closed ? trigger : next).focus({preventScroll:true});
+          if (isRange && !pressed(compare)) trigger.focus({preventScroll:true});
         }
       });
     }

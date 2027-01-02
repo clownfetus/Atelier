@@ -1,6 +1,7 @@
 # Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Identity artwork, HiDPI fallbacks, theme ownership and custom package location UI."""
 from io import BytesIO
+from viewer_navigation import open_editor_tool
 from urllib.parse import quote
 import time
 from PIL import Image
@@ -174,6 +175,7 @@ def run_catalogue_identity_checks(context, url, report, checks):
 
         tab.evaluate('gr=>openMaterialEditor({game_rel:gr,name:"Body"})', material)
         tab.wait_for_selector('#mattex-name-0', state='attached')
+        open_editor_tool(tab, 'textures')
         if not tab.locator('.mat-textures').evaluate('el=>el.open'):
             tab.locator('.mat-textures > summary').click()
         tab.locator('.mat-texture-location summary').click()

@@ -4,6 +4,7 @@ from io import BytesIO
 
 from PIL import Image
 from gltf_fixture import triangle_glb
+from viewer_navigation import open_editor_tool
 
 
 def check_hair_layers(tab, report, checks):
@@ -88,6 +89,7 @@ def check_hair_layers(tab, report, checks):
         assert dialog.get_by_role('button',name='Use hair swap').is_disabled()
         assert dialog.locator('.mesh-fit-confirm input').last.is_disabled()
         tab.evaluate('window.finishMask()')
+        open_editor_tool(tab, 'checks', 'mesh-edit')
         dialog.get_by_text('Colour shown on 2 of 2 layers.',exact=False).wait_for()
         confirm = dialog.get_by_role('checkbox', name='I checked the fit against the face and shoulders.')
         assert confirm.is_enabled() and not confirm.is_checked()
@@ -104,6 +106,8 @@ def check_hair_layers(tab, report, checks):
             assert sum(n for n,(r,g,b) in pixels if g>90 and g>1.25*r and g>b)>w*h*.001
         assert sorted(name for name,*_ in received)==['Fixture/Gloss','Fixture/Lace','Fixture/Paint','Fixture/Shadow','Fixture/Solid']
         assert all(header==expected and size_limit==['1024'] and original is None for _,header,size_limit,original in received)
+        tab.keyboard.press('Escape')
+        assert dialog.is_visible() and not discarded
         with tab.expect_response('**/api/mesh_fit_discard'):
             tab.keyboard.press('Escape')
         dialog.wait_for(state='hidden')
@@ -234,6 +238,8 @@ def check_hair_forms(tab, report, checks):
             strands.check()
             assert 'Gameplay saved to the mod tray' in dialog.locator('#mesh-edit-status').inner_text()
             tab.keyboard.press('Escape')
+            assert dialog.is_visible()
+            tab.keyboard.press('Escape')
             dialog.wait_for(state='hidden')
             assert accepted == ['trial-1']
             assert tab.evaluate('window.hairChanges') == [target]
@@ -252,6 +258,8 @@ def check_hair_forms(tab, report, checks):
     assert previews[-1] == (target,cut,['hair-1'])
     assert not dialog.get_by_role('checkbox', name='Preview Lobby after saving Gameplay').count()
     assert not dialog.get_by_role('checkbox',name='Fine strands').is_checked()
+    tab.keyboard.press('Escape')
+    assert dialog.is_visible()
     tab.keyboard.press('Escape')
     dialog.wait_for(state='hidden')
     tab.evaluate('path => AtelierMeshEdit.open({game_rel:path},{preserveViewport:true,hairSwap:true})', target)
@@ -366,7 +374,7 @@ def run_viewer_followup_checks(page,context,url,report,checks,*,reuse_page=False
         assert labels.count('View in 3D')==1 and 'Preview in 3D' not in labels and 'Add to edit list' in labels
         assert tab.locator('#bulk-edit-open').is_hidden()
         tab.evaluate("openCurveEditor({game_rel:'Fixture/C_Test',name:'Curve'})")
-        tab.wait_for_selector('#curve-overlay #bulk-edit-open:not([hidden])')
+        tab.wait_for_selector('#curve-overlay #bulk-edit-open:not([hidden])', state='attached')
         tab.evaluate('closeCurveEditor()');assert tab.locator('#bulk-edit-open').is_hidden()
         tab.evaluate("openVfxEditor({game_rel:'Fixture/NS_Empty',name:'Empty VFX'})")
         tab.wait_for_function("document.getElementById('vfx-body').textContent.includes('no') || !!vfxEditor")
@@ -389,28 +397,30 @@ def run_viewer_followup_checks(page,context,url,report,checks,*,reuse_page=False
         assert set(tab.locator('#mesh-edit-overlay input[type=file]').get_attribute('accept').split(','))>=set(('.blend','.fbx','.glb','.psk','.uasset','.uexp','.ubulk'))
         assert tab.locator('.mesh-import-options input[type=checkbox]:checked').count()==3
         tab.screenshot(path=str(report/'model-import-defaults.png'))
-        tab.get_by_text('Advanced fit and texture options',exact=True).click()
+        open_editor_tool(tab, 'rig', 'mesh-edit')
         tab.locator('#mesh-import-keep_morphs').uncheck()
         tab.locator('#mesh-edit-overlay input[type=file]').set_input_files({'name':'model.psk','mimeType':'application/octet-stream','buffer':b'PSK fixture - backend validation tested separately'})
         tab.wait_for_function("document.getElementById('mesh-edit-status').textContent.includes('Preview only')")
         assert len(replaced)==1 and b'model.psk' in replaced[0] and b'game_rel' in replaced[0]
         assert b'"keep_morphs":false' in replaced[0] and b'"keep_skeleton":true' in replaced[0] and b'"keep_weights":true' in replaced[0]
         assert tab.locator('#mesh-edit-status .mesh-edit-notes li').all_text_contents()==warnings
-        assert 'original parts' in tab.locator('.mesh-fit-proof').inner_text()
+        open_editor_tool(tab, 'fit', 'mesh-edit')
+        assert 'original parts' in tab.locator('#mesh-settings').inner_text()
         assert tab.locator('#mesh-edit-status').evaluate('el=>getComputedStyle(el).whiteSpace')=='pre-wrap'
         tab.screenshot(path=str(report/'model-replacement-dialog.png'))
+        open_editor_tool(tab, 'materials', 'mesh-edit')
         tab.get_by_role('combobox',name='Donor hair').select_option('Hair')
         tab.get_by_role('combobox',name='Find a donor').fill('donor hair')
         tab.get_by_role('button',name='Find materials').click()
         tab.get_by_role('listbox',name='Matching donor materials').get_by_role(
             'option',name='Donor hair Characters/Test/Materials/MI_Donor_Hair', exact=True).click()
         tab.get_by_role('button',name='Use donor').click()
-        tab.get_by_role('checkbox',name='I checked the replacement in motion.').check()
+        assert tab.get_by_role('checkbox',name='I checked the replacement in motion.').is_disabled()
         assert tab.get_by_role('button',name='Use replacement').is_disabled()
-        tab.get_by_role('button',name='Preview slot changes').click()
+        tab.get_by_role('button',name='Update preview').click()
         tab.get_by_text('Could not preview these materials.',exact=True).wait_for()
         assert tab.get_by_role('button',name='Use replacement').is_disabled()
-        tab.get_by_role('button',name='Preview slot changes').click()
+        tab.get_by_role('button',name='Update preview').click()
         tab.get_by_text('Donor links checked.',exact=False).wait_for()
         assert b'"material_slot_map":{"Donor hair":"Hair"}' in replaced[2]
         assert b'"material_donors":{"Hair":"Characters/Test/Materials/MI_Donor_Hair"}' in replaced[2]

@@ -546,7 +546,14 @@ def check_technical_editors(context, url, checks):
             if prefix == 'curve':
                 tab.locator('.curve-stop-handle').first.press('Enter')
                 expect(tab.locator('.curve-key.is-stop-selected input[data-curve-field="time"]')).to_have_value('0')
-            assert undo.bounding_box()['x'] < save.bounding_box()['x']
+            summary = shell.locator('.editor-history summary')
+            expect(undo).to_be_hidden()
+            assert summary.bounding_box()['x'] < save.bounding_box()['x']
+            summary.press('Enter')
+            expect(undo).to_be_visible()
+            summary.press('Escape')
+            expect(summary).to_be_focused()
+            expect(undo).to_be_hidden()
             assert not writes, writes
             tab.locator('#' + prefix + '-close').press('Enter')
             expect(shell).to_be_hidden()

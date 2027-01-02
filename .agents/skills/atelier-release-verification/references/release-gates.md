@@ -54,6 +54,11 @@ For viewer changes run Studio recovery, compact and continuity checks plus
 the viewport, workspace, Assembly and Library browser scenarios. Check the
 right rail and the open tool at narrow and wide sizes. Verify camera and
 draft continuity, capture cancellation and the texture comparison divider.
+For editor tools run [editor rail checks](../../../../tests/test_editor_rails.py),
+then the matching material, Motionboard, viewer follow-up and audio browser
+checks. Include a failed refit, a draft through a panel switch and the
+Library context menu keyboard path. Separate real model and playback
+evidence from simulated particles and file fixtures.
 
 For inspector or Review mod UI changes, run the [scoped browser accessibility audit](../../../../tests/a11y/README.md) as separate evidence. Check dark and light states after theme transitions settle. Resolve or record remaining manual contrast findings on gradients and mixed backgrounds.
 

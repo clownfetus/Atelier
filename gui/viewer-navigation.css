@@ -8,7 +8,7 @@
   display:flex; flex:1 1 auto; min-height:0; min-width:0; position:relative; isolation:isolate;
   container:viewer / size;
 }
-:is(#viewport-box,#library-preview) .viewer-rail {
+:is(#viewport-box,#library-preview,.editor-workarea) .viewer-rail {
   order:2; flex:0 0 var(--rail-size); position:static; display:flex; z-index:auto; align-self:stretch;
   align-items:stretch; flex-direction:column; gap:5px; overflow-y:auto; overscroll-behavior:contain;
   max-width:none; margin:0; padding:10px 0; border:0; background:var(--md-sys-color-surface-container-low);
@@ -16,46 +16,46 @@
 }
 .viewer-rail > details { position:static; flex:none; border:0; padding:0; margin:0; }
 .viewer-rail > details:last-child { margin-top:auto; }
-:is(#viewport-box,#library-preview) .viewer-rail > button,
-:is(#viewport-box,#library-preview) .viewer-rail > details > summary {
+:is(#viewport-box,#library-preview,.editor-workarea) .viewer-rail > button,
+:is(#viewport-box,#library-preview,.editor-workarea) .viewer-rail > details > summary {
   position:relative; display:flex; align-items:center; justify-content:center; flex-direction:column;
   gap:5px; width:100%; min-height:clamp(52px,8vh,74px); flex:none; color:var(--muted);
   font:var(--studio-type-detail); font-weight:500; line-height:1.3; letter-spacing:normal; padding:8px 2px;
   border:0; border-radius:0; background:transparent; box-shadow:none; cursor:pointer; list-style:none; user-select:none;
 }
 .viewer-rail > details > summary::-webkit-details-marker { display:none; }
-:is(#viewport-box,#library-preview) .viewer-rail > button svg,
-:is(#viewport-box,#library-preview) .viewer-rail > details > summary svg { width:22px; height:22px; display:block; color:inherit; }
-:is(#viewport-box,#library-preview) .viewer-rail > button:hover:not(:disabled),
-:is(#viewport-box,#library-preview) .viewer-rail > details > summary:hover {
+:is(#viewport-box,#library-preview,.editor-workarea) .viewer-rail > button svg,
+:is(#viewport-box,#library-preview,.editor-workarea) .viewer-rail > details > summary svg { width:22px; height:22px; display:block; color:inherit; }
+:is(#viewport-box,#library-preview,.editor-workarea) .viewer-rail > button:hover:not(:disabled),
+:is(#viewport-box,#library-preview,.editor-workarea) .viewer-rail > details > summary:hover {
   color:var(--text); background:var(--md-sys-color-surface-container-high); box-shadow:none;
 }
-:is(#viewport-box,#library-preview) .viewer-rail > button[aria-expanded=true],
-:is(#viewport-box,#library-preview) .viewer-rail > details[open] > summary { color:var(--text); font-weight:650; }
+:is(#viewport-box,#library-preview,.editor-workarea) .viewer-rail > button[aria-expanded=true],
+:is(#viewport-box,#library-preview,.editor-workarea) .viewer-rail > details[open] > summary { color:var(--text); font-weight:650; }
 .viewer-rail > button[aria-expanded=true]::before,
 .viewer-rail > details[open] > summary::before {
   content:""; position:absolute; inset:7px 0 7px auto; border-inline-end:3px solid currentColor;
 }
-:is(#viewport-box,#library-preview) .viewer-rail > button:focus-visible,
-:is(#viewport-box,#library-preview) .viewer-rail > details > summary:focus-visible {
+:is(#viewport-box,#library-preview,.editor-workarea) .viewer-rail > button:focus-visible,
+:is(#viewport-box,#library-preview,.editor-workarea) .viewer-rail > details > summary:focus-visible {
   outline:2px solid var(--acc); outline-offset:-4px;
 }
-:is(#viewport-box,#library-preview) .viewer-rail > details::details-content { transition:none; }
-:is(#viewport-box,#library-preview) .viewer-rail > details > .viewer-tool {
+:is(#viewport-box,#library-preview,.editor-workarea) .viewer-rail > details::details-content { transition:none; }
+:is(#viewport-box,#library-preview,.editor-workarea) .viewer-rail > details > .viewer-tool {
   position:absolute; inset:0 var(--rail-size) 0 auto; width:var(--tool-size);
   max-width:none; height:auto; max-height:none; z-index:9; background:var(--bg2);
   border:0; border-radius:0; box-shadow:none; padding:var(--tool-space);
   animation:none; white-space:normal; overflow:auto; overscroll-behavior:contain;
   text-align:left; color:var(--text); overflow-wrap:anywhere;
 }
-:is(#viewport-box,#library-preview) .viewer-rail > details:not([open]) > .viewer-tool { display:none; }
+:is(#viewport-box,#library-preview,.editor-workarea) .viewer-rail > details:not([open]) > .viewer-tool { display:none; }
 .viewer-rail .viewer-tool h3 { font:var(--studio-type-title); letter-spacing:-.025em; color:var(--text); margin:0 0 12px; }
 .viewer-rail .viewer-tool p { font:var(--studio-type-detail); color:var(--muted); line-height:1.55; }
 .viewer-rail:has(> details[open]) + :is(#viewport-body,#library-preview-stage) { margin-inline-end:var(--tool-size); }
 .viewer-rail[hidden], .viewer-rail [hidden] { display:none !important; }
 @container viewer (max-width:700px) {
-  :is(#viewport-box,#library-preview) .viewer-rail { flex-basis:70px; }
-  :is(#viewport-box,#library-preview) .viewer-rail > details > .viewer-tool {
+  :is(#viewport-box,#library-preview,.editor-workarea) .viewer-rail { flex-basis:70px; }
+  :is(#viewport-box,#library-preview,.editor-workarea) .viewer-rail > details > .viewer-tool {
     right:70px; width:calc(100% - 70px); padding:16px;
   }
   .viewer-rail:has(> details[open]) + :is(#viewport-body,#library-preview-stage) { margin-inline-end:0; }
@@ -74,10 +74,10 @@
   #library-preview .viewer-rail .viewer-tool .lp-sample { padding-top:8px; }
 }
 @container viewer (max-height:475px) {
-  :is(#viewport-box,#library-preview) .viewer-rail, #viewport-box #viewport-tools { gap:0; padding:2px 0; }
-  :is(#viewport-box,#library-preview) .viewer-rail > button,
-  :is(#viewport-box,#library-preview) .viewer-rail > details > summary { min-height:44px; padding-block:2px; gap:2px; }
-  :is(#viewport-box,#library-preview) .viewer-rail > button svg,
+  :is(#viewport-box,#library-preview,.editor-workarea) .viewer-rail, #viewport-box #viewport-tools { gap:0; padding:2px 0; }
+  :is(#viewport-box,#library-preview,.editor-workarea) .viewer-rail > button,
+  :is(#viewport-box,#library-preview,.editor-workarea) .viewer-rail > details > summary { min-height:44px; padding-block:2px; gap:2px; }
+  :is(#viewport-box,#library-preview,.editor-workarea) .viewer-rail > button svg,
   #viewport-box #viewport-tools > .vp-menu > summary svg,
   #library-preview .viewer-rail > details > summary svg { width:19px; height:19px; }
 }

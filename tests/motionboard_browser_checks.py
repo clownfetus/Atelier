@@ -8,6 +8,7 @@ from unittest.mock import patch
 from playwright.sync_api import expect
 
 from motionboard_fixtures import ASSET, details, bindings
+from viewer_navigation import open_editor_tool, open_edit_menu
 
 
 def check_plot_scrubbing(tab, report, checks):
@@ -77,8 +78,9 @@ def run_motionboard_checks(page, context, url, report, checks):
         tab.locator('#mb-scrub').evaluate('(node,value)=>{node.value=value;node.dispatchEvent(new Event("input",{bubbles:true}));}',str(value))
     def open_editor():
         tab.evaluate('(item)=>openVfxEditor(item)',item)
-        tab.wait_for_selector('#vfx-overlay.has-motionboard .mb-track')
+        open_editor_tool(tab,'tracks','vfx')
     def select_opacity(point=3):
+        open_editor_tool(tab,'tracks','vfx')
         tab.locator('.mb-track[data-track-key="3"] .mb-track-select').click()
         tab.locator('#mb-point').fill(str(point));tab.locator('#mb-point').press('Tab')
 
@@ -88,7 +90,7 @@ def run_motionboard_checks(page, context, url, report, checks):
                 patch.object(V,'uat',side_effect=lambda args:SimpleNamespace(returncode=0,stdout=json.dumps(native),stderr='')):
             tab.goto(url);tab.wait_for_function("window.atelierProject?.()==='Smoke A' && window.AtelierMotionboard")
             tab.evaluate('(item)=>handleAssetClick(item)',item)
-            tab.wait_for_selector('#vfx-overlay.has-motionboard .mb-track')
+            open_editor_tool(tab,'view','vfx')
             assert tab.locator('.mb-track').count()==6
             assert not Path(C.project_base(ASSET,str(project))+'.json').exists()
             with tab.expect_response('**/brand/particles/arcane-ring.png') as sprite:
@@ -108,6 +110,7 @@ def run_motionboard_checks(page, context, url, report, checks):
             checks.append('Clicking an unimported VFX opens its editor and reads six LUT tracks without creating a project edit')
 
             before=tab.evaluate('_vfxSnapshot(vfxEditor)')
+            open_editor_tool(tab,'tracks','vfx')
             for key in ('3','4'):
                 track = tab.locator(f'.mb-track[data-track-key="{key}"] .mb-track-select')
                 track.focus()
@@ -157,7 +160,7 @@ def run_motionboard_checks(page, context, url, report, checks):
               } finally { performance.now = now; }
             }""")
             assert [point[0] for point in sample] == [1,.5,0], sample
-            assert [point[1].split()[0] for point in sample] == ['0.000','0.500','1.000'], sample
+            assert [point[1].split()[0] for point in sample] == ['0.00s','1.00s','2.00s'], sample
             checks.append('The selected track value and clock follow successive scrub inputs before any frame or release')
             check_plot_scrubbing(tab, report, checks)
             from studio_drag_probe import drag_probe
@@ -182,8 +185,9 @@ def run_motionboard_checks(page, context, url, report, checks):
             checks.append('Hide, isolate, category filtering and track reordering change only local presentation; original LUT order, values and dirty state stay intact')
 
             scrub(.5)
-            assert '.500' in tab.locator('#mb-clock').inner_text()
+            assert '1.00s / 2.00s' in tab.locator('#mb-clock').inner_text()
             assert all(tab.locator('.mb-playhead').nth(i).evaluate("node=>getComputedStyle(node).left !== '0px'") for i in range(6))
+            open_editor_tool(tab,'timing','vfx')
             tab.locator('#mb-duration').fill('.2');tab.locator('#mb-duration').press('Tab')
             tab.locator('#mb-loop').uncheck();scrub(.9);tab.locator('#mb-play').click()
             tab.wait_for_function("document.getElementById('mb-play').getAttribute('aria-pressed')==='false' && Number(document.getElementById('mb-scrub').value)===1")
@@ -203,7 +207,7 @@ def run_motionboard_checks(page, context, url, report, checks):
             point_steps = drag_probe(tab, tab.locator('#mb-value'), 'motionboard-point', handle=svg, point=point)
             if point_steps:
                 for _ in range(point_steps):
-                    tab.locator('#vfx-undo').click()
+                    open_edit_menu(tab).locator('#vfx-undo').click()
                 assert tab.evaluate('vfxEditor.groups[1].stops[2][0]') == .5
                 point.scroll_into_view_if_needed()
             bounds=point.bounding_box()
@@ -220,13 +224,13 @@ def run_motionboard_checks(page, context, url, report, checks):
                 tab.evaluate('Date.now=window.__realNow; delete window.__realNow')
             adjusted = tab.evaluate('vfxEditor.groups[1].stops[2][0]')
             assert adjusted != .5
-            tab.locator('#vfx-undo').click()
+            open_edit_menu(tab).locator('#vfx-undo').click()
             assert tab.evaluate('vfxEditor.groups[1].stops[2][0]') == .5
-            tab.locator('#vfx-redo').click()
+            open_edit_menu(tab).locator('#vfx-redo').click()
             assert tab.evaluate('vfxEditor.groups[1].stops[2][0]') == adjusted
             checks.append('A point drag spanning the keyboard coalescing window remains one undoable gesture')
             tab.locator('#mb-value').fill('.375')
-            tab.locator('summary').filter(has_text='Gradient & numeric controls').click()
+            tab.locator('summary').filter(has_text='All stop values').click()
             legacy=tab.locator('[data-vfx-group="1"] input[data-vfx-stop="2"]')
             assert float(legacy.input_value())==.375
             legacy.fill('.25');assert float(tab.locator('#mb-value').input_value())==.25
@@ -236,6 +240,7 @@ def run_motionboard_checks(page, context, url, report, checks):
             checks.append('Dragging a real scalar point, precise value entry and existing gradient/numeric inputs edit the same LUT stops; restoring one point returns exactly to its saved value')
 
             scrub(.5)
+            open_editor_tool(tab,'view','vfx')
             tab.get_by_role('button',name='Original',exact=True).click()
             assert tab.locator('#mb-value').is_disabled()
             expect(tab.locator('#mb-view-source')).to_have_text('Original')
@@ -261,6 +266,7 @@ def run_motionboard_checks(page, context, url, report, checks):
                 assert contrast >= 4.5, f'The selected Compare label has {contrast:.2f}:1 contrast in {theme}.'
                 tab.screenshot(path=str(report/('motionboard-'+theme+'.png')))
             checks.append('The selected Motionboard Compare label has at least 4.5:1 contrast in both themes')
+            open_editor_tool(tab,'tracks','vfx')
             tab.set_viewport_size({'width':1024,'height':768})
             canvas=tab.locator('#mb-canvas').bounding_box();timeline=tab.locator('.mb-timeline-panel').bounding_box()
             assert canvas['width']>400 and canvas['height']>100 and timeline['height']>180
@@ -284,16 +290,15 @@ def run_motionboard_checks(page, context, url, report, checks):
             for width, height in ((536, 281), (715, 375), (429, 225), (400, 225), (375, 225)):
                 tab.set_viewport_size({'width': width, 'height': height})
                 expect(tab.locator('#vfx-save')).to_be_in_viewport(ratio=1)
-                expect(tab.locator('#mb-play'), f'Play fits in a {width}x{height} window').to_be_in_viewport(ratio=1)
+                open_editor_tool(tab,'tracks','vfx')
                 tab.locator('#mb-track-search').fill('opacity')
                 expect(tab.locator('#mb-track-search')).to_be_in_viewport()
                 tab.locator('#mb-track-search').fill('')
-                tab.get_by_role('button', name='Track properties', exact=True).click()
                 tab.locator('#mb-value').scroll_into_view_if_needed()
                 expect(tab.locator('#mb-value')).to_be_in_viewport()
-                tab.get_by_role('button', name='Preview', exact=True).click()
+                tab.locator('#vfx-overlay [data-tool="tracks"]').click()
+                expect(tab.locator('#mb-canvas')).to_be_visible()
                 expect(tab.locator('#mb-canvas')).to_be_in_viewport()
-                tab.get_by_role('button', name='Timeline', exact=True).click()
                 expect(tab.locator('#mb-play'), f'Play fits in a {width}x{height} window').to_be_in_viewport(ratio=1)
                 assert tab.evaluate('_vfxSnapshot(vfxEditor)') == draft
             checks.append('Short Motionboard windows keep Save and playback reachable and retain the draft when switching panes')
@@ -313,9 +318,9 @@ def run_motionboard_checks(page, context, url, report, checks):
             open_editor();select_opacity();assert float(tab.locator('#mb-value').input_value())==.125
             assert tab.evaluate('vfxEditor.groups[1].original_samples[2][0]')==.5
             tab.locator('#mb-original-track').click();assert tab.evaluate('_vfxDirty()')
-            tab.locator('#vfx-undo').click()
+            open_edit_menu(tab).locator('#vfx-undo').click()
             assert float(tab.locator('#mb-value').input_value())==.125 and not tab.evaluate('_vfxDirty()')
-            tab.locator('#vfx-redo').click()
+            open_edit_menu(tab).locator('#vfx-redo').click()
             assert float(tab.locator('#mb-value').input_value())==.5 and tab.evaluate('_vfxDirty()')
             tab.locator('#vfx-save').click();tab.wait_for_function('vfxEditor===null')
             assert json.loads(Path(C.project_base(ASSET,str(project))+'.json').read_text())['vfx_edits']==[]
@@ -342,11 +347,16 @@ def run_motionboard_checks(page, context, url, report, checks):
                 return status.scrollTop > 0 && status.scrollTop + status.clientHeight >= status.scrollHeight - 1;
             }""")
             expect(tab.locator('#vfx-save')).to_be_in_viewport(ratio=1)
+            timeline = tab.locator('#vfx-overlay [data-tool="tracks"]')
+            timeline.click()
             expect(tab.locator('#mb-play')).to_be_in_viewport(ratio=1)
-            compare = tab.locator('[data-mb-compare="compare"]')
-            timeline = tab.locator('[data-mb-pane="timeline"]')
             expect(timeline).to_be_in_viewport(ratio=1)
+            open_editor_tool(tab,'view','vfx')
+            compare = tab.locator('[data-mb-compare="compare"]')
+            compare.scroll_into_view_if_needed()
+            expect(compare).to_be_in_viewport()
             assert compare.bounding_box()['x'] + compare.bounding_box()['width'] <= timeline.bounding_box()['x']
+            open_editor_tool(tab,'tracks','vfx')
             tab.screenshot(path=str(report / 'motionboard-short-error.png'))
             tab.set_viewport_size({'width': 1400, 'height': 900})
             assert float(tab.locator('#mb-value').input_value())==.25 and tab.evaluate('_vfxDirty()')
@@ -375,7 +385,7 @@ def run_motionboard_checks(page, context, url, report, checks):
 
             tab.locator('#mb-play').click()
             tab.wait_for_function('__mbDraws>4')
-            tab.locator('#bulk-edit-open').click();tab.wait_for_selector('#bulk-overlay.active')
+            open_edit_menu(tab).locator('#bulk-edit-open').click();tab.wait_for_selector('#bulk-overlay.active')
             tab.wait_for_timeout(120);frozen=tab.evaluate('__mbDraws')
             tab.wait_for_timeout(180);assert tab.evaluate('__mbDraws')==frozen
             tab.locator('#bulk-close').click();tab.wait_for_function('count=>__mbDraws>count+2',arg=frozen)

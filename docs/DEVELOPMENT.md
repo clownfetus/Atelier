@@ -122,6 +122,16 @@ the active task to Assembly. Use `open_model_tool` from
 the first pick after resizing, a second pick, keyboard focus and the camera
 after a handoff. Exercise the split and zoom with both texture layers loaded.
 
+The other editors use `AtelierViewerRail.mount` with one controls column
+and the shared rules in `gui/editor-navigation.css`. Assign each section
+to one or more tools with `data-tool-pane`. The rail owns `data-tool-hidden`.
+Keep eligibility, search filters and pending reads independent of this flag.
+Use `open_editor_tool` and `open_edit_menu` in workflow tests. Run
+`python tests/run_checks.py --suite test_editor_rails.py` and the focused
+browser scenarios for the affected editors. Check a narrow window with the
+panel open and again after Escape. In asset context menus, test both pointer
+activation and Shift+F10 with arrow keys.
+
 ### Inspecting a cooked material with Shader Oracle
 
 Use a configured Windows scratch `ATELIER_DATA_DIR` with rebuilt `atelier-native`
@@ -496,7 +506,12 @@ The existing Niagara editor mounts `gui/vfx-motionboard.js` over
 controls call the same `vfxVal`, `vfxStop`, `vfxAlpha` and `vfxInten` operations.
 `vfx-motionboard-data.js` shares uniform LUT sampling and conservative binding
 interpretation between the tracks and the bounded Canvas 2D particle proxy.
-Standalone RichCurve assets and MPCs keep their existing editors and formats.
+The Colour panel samples the native table at editable stop times during
+original comparison. A zero intensity keeps an in-memory copy of the RGB
+ratios for a return drag or undo. Only the actual stops are exported.
+For standalone RichCurve assets, `gui/curve-graph.js` draws the current keys
+and a Hermite approximation for cubic segments. Display samples never
+replace saved keys. MPCs use their named colour and scalar fields.
 
 The playhead is normalized LUT input, synchronized across tracks. Preview duration,
 60 fps stepping, speed and looping do not establish Niagara seconds or actual

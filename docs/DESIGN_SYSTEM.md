@@ -497,11 +497,11 @@ Changing an image retains its chosen location; changing a location retains the
 image. Failed validation keeps the previous assignment and editor input. Replies
 are bound to their originating project and material editor.
 
-Model Studio has its own blue/slate surface tokens, labelled header, broad stage,
-contextual right inspector and bottom playback bar. Its main action is Save changes.
-Model/part visibility and material-set choices live in Model; camera, lighting,
-backdrop, wireframe, grid, dye regions and bloom live in View settings. Menus open
-one at a time, close on outside click and consume Escape before the workspace closes.
+Model Studio has its own blue/slate surface tokens, labelled header, broad stage
+and right-hand tools. Its main action is Save changes. Use Parts for geometry,
+Colours for the selected surface, Textures for images and Model for form and
+workspace choices. View holds camera, comparison, lighting and surface settings.
+Pose holds the playback controls. Escape closes the current tool first.
 Related materials share a readable group and expose a part picker only when needed.
 No material is selected on open. Colour and hex inputs, Saved/Current swatches and
 per-material restore appear after selection; exact shader parameters stay collapsed.
@@ -722,12 +722,19 @@ baseline; resetting to game defaults remains a separate persistence action.
 Partial saves and edits made during a save retain the remaining draft. The 3D
 editor provides saved-color comparison swatches and an explicit unsaved count.
 
-Use the right-hand rail for Model Studio and texture preview. Give each
-tool an icon and a short label. Open a single column on its left. A second
+Use the right-hand rail for Model Studio, texture preview, materials, curves,
+effects, model replacement and audio. Give each tool an icon and a short label. Open a single column on its left. A second
 activation or Escape returns space to the preview and focus to the trigger.
 Keep the canvas and draft mounted through panel changes. Collapse optional
 controls before shrinking hit targets. At high zoom let the rail scroll
 independently and keep the active column reachable.
+
+Use the open panel’s heading and first sentence to explain what to do next.
+A pick on the graph or model opens the corresponding field. Keep Save and
+required warnings in view. Put secondary commands in Edit. In Library and
+Mod tray context menus, keep common actions near the pointer. Copy path and
+More actions open in the same space. Back and Escape return to the parent
+item without losing the original asset.
 
 Shader Oracle is a disclosure in the verified surface inspector. Keep it closed
 until requested. Explain the next pick in plain language, pair the current

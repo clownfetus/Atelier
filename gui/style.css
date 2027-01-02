@@ -1562,6 +1562,8 @@ progress:not([value]) { display: none; }
   white-space: normal;
 }
 .ctx-item > span { min-width: 0; overflow-wrap: anywhere; }
+.ctx-item[data-branch] > :last-child { margin-inline-start:auto; }
+.ctx-item[data-back] { font-weight:600; }
 .ctx-item > .ctx-shortcut { flex: none; white-space: nowrap; }
 .ctx-item > svg { color: var(--muted); transition: color var(--studio-motion-fast) var(--studio-easing); }
 .ctx-item:hover { background: var(--bg3); }

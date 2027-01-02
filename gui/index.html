@@ -79,6 +79,7 @@
 <link rel="stylesheet" href="/static/lifecycle.css">
 <link rel="stylesheet" href="/static/visual-assets.css">
 <link rel="stylesheet" href="/static/viewer-navigation.css">
+<link rel="stylesheet" href="/static/editor-navigation.css">
 </head>
 <body data-page="library">
 
@@ -381,7 +382,7 @@
   <div class="modal mat-modal technical-editor" role="dialog" aria-modal="true" aria-labelledby="mat-title">
     <div class="mat-head">
       <div class="mat-head-titles">
-        <div class="mat-tool-label">Material editor</div>
+        <div class="mat-tool-label">Material editor<span id="mat-dirty" class="technical-state" role="status"></span></div>
         <h2><i data-lucide="circle-star" size="18"></i> <span id="mat-title">Material</span></h2>
         <div id="mat-sub" class="mat-subpath"></div>
         <div id="mat-pair-review" role="group" aria-label="Lobby material" hidden>
@@ -401,18 +402,24 @@
           </details>
         </div>
       </div>
-      <button class="sb-clear" id="mat-close" aria-label="Close material editor"><i data-lucide="x" size="16"></i></button>
+      <button class="sb-clear" id="mat-close" data-editor-close aria-label="Close material editor"><i data-lucide="x" size="16"></i></button>
     </div>
     <div id="mat-shared-banner" class="shared-banner" role="status" hidden></div>
     <div class="material-editor-workspace">
       <div id="mat-stage" class="material-editor-stage" hidden></div>
+      <div id="mat-dye-stage" hidden></div>
       <div id="mat-body" class="mat-body"></div>
     </div>
     <div class="mat-foot" role="group" aria-label="Edit actions">
       <span id="mat-status" class="mat-status" role="status"></span>
-      <button class="btn" id="mat-undo" type="button" aria-keyshortcuts="Control+Z Meta+Z" disabled title="Undo (Ctrl+Z)">Undo</button>
-      <button class="btn" id="mat-redo" type="button" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" disabled title="Redo (Ctrl+Shift+Z)">Redo</button>
-      <button class="btn" id="mat-reset"><i data-lucide="rotate-ccw" size="13"></i> Reset</button>
+      <details class="editor-history">
+        <summary>Edit</summary>
+        <div>
+          <button class="btn" id="mat-undo" type="button" aria-keyshortcuts="Control+Z Meta+Z" disabled title="Undo (Ctrl+Z)">Undo</button>
+          <button class="btn" id="mat-redo" type="button" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" disabled title="Redo (Ctrl+Shift+Z)">Redo</button>
+          <button class="btn" id="mat-reset"><i data-lucide="rotate-ccw" size="13"></i> Reset</button>
+        </div>
+      </details>
       <button class="btn primary" id="mat-save"><i data-lucide="save" size="13"></i> Save</button>
     </div>
   </div>
@@ -696,14 +703,19 @@
         <h2><i data-lucide="spline" size="18"></i> <span id="curve-title">Curve</span></h2>
         <div id="curve-sub" class="mat-subpath"></div>
       </div>
-      <button class="sb-clear" id="curve-close" aria-label="Close curve editor" title="Close curve editor"><i data-lucide="x" size="16"></i></button>
+      <button class="sb-clear" id="curve-close" data-editor-close aria-label="Close curve editor" title="Close curve editor"><i data-lucide="x" size="16"></i></button>
     </div>
     <div id="curve-body" class="mat-body"></div>
     <div class="mat-foot" role="group" aria-label="Edit actions">
       <span id="curve-status" class="mat-status" role="status"></span>
-      <button class="btn" id="curve-undo" type="button" aria-keyshortcuts="Control+Z Meta+Z" disabled title="Undo (Ctrl+Z)">Undo</button>
-      <button class="btn" id="curve-redo" type="button" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" disabled title="Redo (Ctrl+Shift+Z)">Redo</button>
-      <button class="btn" id="curve-reset"><i data-lucide="rotate-ccw" size="13"></i> Reset</button>
+      <details class="editor-history">
+        <summary>Edit</summary>
+        <div>
+          <button class="btn" id="curve-undo" type="button" aria-keyshortcuts="Control+Z Meta+Z" disabled title="Undo (Ctrl+Z)">Undo</button>
+          <button class="btn" id="curve-redo" type="button" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" disabled title="Redo (Ctrl+Shift+Z)">Redo</button>
+          <button class="btn" id="curve-reset"><i data-lucide="rotate-ccw" size="13"></i> Reset</button>
+        </div>
+      </details>
       <button class="btn primary" id="curve-save"><i data-lucide="save" size="13"></i> Save</button>
     </div>
   </div>
@@ -719,15 +731,20 @@
         <div id="vfx-sub" class="mat-subpath"></div>
       </div>
       <select id="vfx-vision-lens" class="vfx-vision-select" aria-label="VFX colourblind and contrast lens" title="Preview-only colourblind and readability check"></select>
-      <button class="sb-clear" id="vfx-close" aria-label="Close VFX editor" title="Close VFX editor"><i data-lucide="x" size="16"></i></button>
+      <button class="sb-clear" id="vfx-close" data-editor-close aria-label="Close VFX editor" title="Close VFX editor"><i data-lucide="x" size="16"></i></button>
     </div>
     <div id="vfx-body" class="mat-body"></div>
     <div class="mat-foot" role="group" aria-label="Edit actions">
       <span id="vfx-status" class="mat-status" role="status"></span>
       <div class="vfx-actions">
-        <button class="btn" id="vfx-undo" type="button" aria-keyshortcuts="Control+Z Meta+Z" disabled title="Undo (Ctrl+Z)">Undo</button>
-        <button class="btn" id="vfx-redo" type="button" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" disabled title="Redo (Ctrl+Shift+Z)">Redo</button>
-        <button class="btn" id="vfx-reset"><i data-lucide="rotate-ccw" size="13"></i> Reset</button>
+        <details class="editor-history">
+          <summary>Edit</summary>
+          <div>
+            <button class="btn" id="vfx-undo" type="button" aria-keyshortcuts="Control+Z Meta+Z" disabled title="Undo (Ctrl+Z)">Undo</button>
+            <button class="btn" id="vfx-redo" type="button" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" disabled title="Redo (Ctrl+Shift+Z)">Redo</button>
+            <button class="btn" id="vfx-reset"><i data-lucide="rotate-ccw" size="13"></i> Reset</button>
+          </div>
+        </details>
         <button class="btn primary" id="vfx-save"><i data-lucide="save" size="13"></i> Save</button>
       </div>
     </div>
@@ -1527,6 +1544,7 @@
 <script src="/static/thumbnails.js"></script>
 <script src="/static/creative-compare.js"></script>
 <script src="/static/viewer-rail.js"></script>
+<script src="/static/material-navigation.js"></script>
 <script src="/static/library-tools.js"></script>
 <script src="/static/vendor/tanstack-virtual/virtual-core.js"></script>
 <script src="/static/library-window.js"></script>
@@ -1585,6 +1603,7 @@
 <script src="/static/material-pair.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/reports.js"></script>
+<script src="/static/curve-graph.js"></script>
 <script src="/static/curve-vfx-editors.js"></script>
 <script src="/static/setup-settings.js"></script>
 <script src="/static/context-menu-texopts.js"></script>

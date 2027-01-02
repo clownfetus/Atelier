@@ -17,16 +17,16 @@ Finish [first-run setup](../USER_GUIDE.md#first-run-setup) before you start.
 
 ## Change the colour track
 
-1. Enter `ColorFromCurve002` in **Find a track or export**. Select
+1. Open **Tracks** and enter `ColorFromCurve002` in **Find a track or export**. Select
    **Ui_Sprite_Down · ColorFromCurve002 · ColorCurve**. This track has one
    colour point, so changing it sets the colour for the whole track.
-2. Leave **Point** at `1`. Under **Component**, select **R** and set
-   **Edited value** to `10`. Repeat for **G** with `3` and **B** with `1`.
+2. Leave **Stop** at `1`. Under **Component**, select **R** and set
+   **Value** to `10`. Repeat for **G** with `3` and **B** with `1`.
    Leave **A** at its original value of `1`.
 3. Click **Preview selected track** to use that track for the particle preview.
-   If that button is hidden, expand **Preview inputs** and choose the selected
+   If that button is hidden, open **View → Preview inputs** and choose the selected
    track under **Colour**.
-4. Click **Compare** and move the playhead to see the original blue and the
+4. Open **View → Compare** and move the playhead to see the original blue and the
    edited amber together. Try **Sprite → Energy spark**, then **Smoke wisp**.
    The shape only changes the preview.
 5. Click **Save** to add the colour edit to the **Mod tray**.

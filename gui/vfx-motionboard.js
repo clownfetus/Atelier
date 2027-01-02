@@ -63,8 +63,8 @@
     const owner = window.atelierProject() + ':' + editor.game_rel;
     const previous = views.get(owner) || {}, groups = editor.groups, keys = groups.map(D.key);
     const automatic = D.assignments(groups);
-    const state = {time: previous.time || 0, playing: false, speed: previous.speed || 1,
-      duration: previous.duration || 2, loop: previous.loop !== false, arrangement: previous.arrangement || 'burst', sprite: previous.sprite || 'auto', reticle: previous.reticle !== false, compare: 'edited',
+    const state = {time: previous.time ?? .32, playing: false, speed: previous.speed || 1,
+      duration: previous.duration || 2, loop: previous.loop !== false, arrangement: previous.arrangement || 'burst', sprite: previous.sprite || 'auto', reticle: previous.reticle ?? false, compare: 'edited',
       order: [...(previous.order || []).filter(key => keys.includes(key)), ...keys.filter(key => !(previous.order || []).includes(key))],
       hidden: new Set(previous.hidden || []), solo: previous.solo || '', selected: keys.includes(previous.selected) ? previous.selected : keys[0],
       point: previous.point || 0, channel: previous.channel || 0, maps: {...automatic.values, ...(previous.maps || {})}, query: '', filter: 'all'};
@@ -76,65 +76,85 @@
     const rows = new Map(), mapSelects = new Map(), colors = ['#df5759', '#459d68', '#5e8fe8', '#a890c8'];
     const on = (node, name, fn, options = {}) => node.addEventListener(name, fn, {signal: abort.signal, ...options});
     root.innerHTML = `
-      <div class="mb-controls">
-        <div class="mb-toolbar"><div class="mb-identity"><span class="mb-kicker">VFX Motionboard</span><span id="mb-dirty" role="status"></span></div>
-          <div class="mb-compare" role="group" aria-label="Particle preview source"><button type="button" data-mb-compare="edited" aria-pressed="true">Edited</button><button type="button" data-mb-compare="original" aria-pressed="false">Original</button><button type="button" data-mb-compare="compare" aria-pressed="false">Compare</button></div>
-        </div>
-        <div class="mb-compact-nav" role="group" aria-label="Motionboard panels">
-          <button type="button" data-mb-pane="timeline" aria-controls="mb-timeline-panel" aria-pressed="true">Timeline</button>
-          <button type="button" data-mb-pane="properties" aria-controls="mb-inspector" aria-pressed="false">Track properties</button>
-          <button type="button" data-mb-pane="preview" aria-controls="mb-stage-panel" aria-pressed="false">Preview</button>
-        </div>
-      </div>
-      <div class="mb-workspace" data-pane="timeline">
-        <section class="mb-stage-panel" id="mb-stage-panel" aria-label="Particle proxy preview">
-          <div class="mb-stage-heading"><div class="mb-stage-identity"><span>Particle proxies</span><span id="mb-view-source"></span></div><div class="mb-stage-controls"><button id="mb-reticle" type="button" aria-pressed="true" title="Toggle polar calibration reticle">Reticle</button><label>Arrangement <select id="mb-arrangement"><option value="burst">Burst</option><option value="trail">Trail</option><option value="smoke">Smoke</option><option value="continuous">Continuous</option><option value="ribbon">Ribbon (onion-skin)</option></select></label><label>Sprite <select id="mb-sprite"><option value="auto">Auto</option><option value="soft-orb">Soft orb</option><option value="energy-spark">Energy spark</option><option value="smoke-wisp">Smoke wisp</option><option value="arcane-ring">Arcane ring</option><option value="crystal-shard">Crystal shard</option><option value="dots">Dots</option></select></label></div></div>
-          <div class="mb-stage"><canvas id="mb-canvas" tabindex="0" aria-label="Artistic particle proxy preview; Space plays or pauses"></canvas><span class="mb-stage-badge">2D PROXY · NOT UNREAL RENDERING</span><div id="mb-stage-prompt" class="mb-stage-prompt" hidden><span id="mb-stage-prompt-text"></span><button id="mb-stage-bind" type="button">Preview selected track</button></div><span id="mb-preview-caption"></span></div>
-          <p class="mb-preview-note">Artistic proxy: curves are sampled over a simulated lifetime. Layouts and motion are preview choices; ambiguous tracks stay unassigned.</p>
-        </section>
-        <aside class="mb-inspector" id="mb-inspector" aria-label="Track properties">
-          <div class="mb-inspector-heading inspector-heading"><span class="mb-kicker">Selected track</span><h3 id="mb-track-name"></h3><span id="mb-binding-badge" class="mb-binding-badge"></span><p id="mb-track-source"></p>
-            <p id="mb-filtered-selection" role="status" hidden>This track is outside the current filter. Choose Show all to see it.</p>
+      <div class="mb-workspace">
+        <section class="mb-stage-panel editor-stage" id="mb-stage-panel" aria-label="Simulated particles">
+          <div class="mb-stage-heading">
+            <span>Simulated particles</span><span id="mb-view-source"></span>
           </div>
-          <div class="mb-point-navigation"><label>Point <input id="mb-point" type="number" min="1" step="1"></label><span id="mb-point-time"></span></div>
-          <div class="mb-field"><span>Component</span><div class="mb-channel-wrap"><select id="mb-channel" class="mb-channel-native" aria-label="Component" tabindex="-1"></select><div id="mb-channel-pills" class="mb-channel-pills" role="group" aria-label="Component"></div></div></div>
-          <label class="mb-field">Edited value <input id="mb-value" type="number" step="any"></label>
-          <div id="mb-reference-values" class="mb-reference-values"></div>
-          <div class="mb-reset-actions"><button id="mb-reset-point" type="button">Restore point</button><button id="mb-original-point" type="button">Game value</button><button id="mb-reset-track" type="button">Restore track</button><button id="mb-original-track" type="button">Game original</button></div>
-          <p id="mb-edit-note" role="status" class="mb-edit-note"></p>
-          <details class="mb-details inspector-section" open><summary>Preview inputs</summary><div id="mb-bindings"></div><p>One curve per input. Named bindings are selected only when unambiguous. Other assignments are manual preview choices.</p><p>Opacity uses a scalar or A; scale uses X/Y or a uniform scalar. Emission uses RGB peak or a scalar; rate controls relative proxy density.</p></details>
-          <details class="mb-details"><summary>Gradient & numeric controls</summary><label class="mb-all-controls"><input id="mb-all-controls" type="checkbox"> Show every track’s controls</label><div id="mb-legacy-controls"></div></details>
-          <details class="mb-details"><summary>Source & limits</summary><div id="mb-source"></div><p>Editing points are uniformly spaced LUT stops. Their times cannot move; export rebuilds the native sample count with linear interpolation. Authored Niagara keys, tangents and full simulation are unavailable.</p><p>Proxy size and density share a scale across original and edited data. Negative size/rates and opacity are clamped for display; HDR colour is normalized. Source values are retained.</p><p id="mb-unsupported"></p></details>
-        </aside>
-        <section class="mb-timeline-panel" id="mb-timeline-panel" aria-label="Synchronised LUT timeline">
-          <div class="mb-transport"><div class="mb-play-buttons"><button id="mb-back" type="button" title="Previous preview frame" aria-label="Previous preview frame">‹</button><button id="mb-play" type="button" aria-pressed="false">Play</button><button id="mb-forward" type="button" title="Next preview frame" aria-label="Next preview frame">›</button></div>
-            <label class="mb-loop"><input id="mb-loop" type="checkbox" checked> Loop</label>
-            <label>Speed <select id="mb-speed"><option value="0.25">¼×</option><option value="0.5">½×</option><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
-            <label>Preview <input id="mb-duration" type="number" min="0.1" max="60" step="0.1" value="2"> s</label>
+          <div class="mb-stage">
+            <canvas id="mb-canvas" tabindex="0" aria-label="Simulated particles. Space plays or pauses."></canvas>
+            <div id="mb-stage-prompt" class="mb-stage-prompt" hidden>
+              <span id="mb-stage-prompt-text"></span><button id="mb-stage-bind" type="button">Preview selected track</button>
+            </div>
+          </div>
+          <div class="mb-ruler">
+            <input id="mb-scrub" type="range" min="0" max="1" step="0.0001" value="0" aria-label="Preview position">
+          </div>
+          <div class="mb-transport">
+            <div class="mb-play-buttons"><button id="mb-back" type="button" title="Previous preview frame" aria-label="Previous preview frame">‹</button><button id="mb-play" type="button" aria-pressed="false">Play</button><button id="mb-forward" type="button" title="Next preview frame" aria-label="Next preview frame">›</button></div>
             <output id="mb-clock"></output>
           </div>
+        </section>
+        <section class="mb-timeline-panel" id="mb-timeline-panel" aria-label="Effect tracks">
           <div class="mb-track-toolbar">
             <input id="mb-track-search" type="search" placeholder="Find a track or export" aria-label="Find a Motionboard track">
             <select id="mb-track-filter" aria-label="Track category"><option value="all">All tracks</option><option value="color">Colour</option><option value="emission">Emission</option><option value="opacity">Opacity</option><option value="scalar">Scalar</option><option value="vector">Vectors</option></select>
             <select id="mb-zoom" aria-label="Track height" title="Zoom vertically for finer edits"><option value="1">Height 1×</option><option value="1.5">Height 1.5×</option><option value="2">Height 2×</option></select>
             <button id="mb-show-all" type="button">Show all</button>
           </div>
-          <div class="mb-ruler"><label for="mb-scrub">Normalized LUT input</label><div class="mb-ruler-scale"><input id="mb-scrub" type="range" min="0" max="1" step="0.0001" value="0" aria-label="Normalized LUT playhead"><div aria-hidden="true"><span>0</span><span>0.25</span><span>0.50</span><span>0.75</span><span>1</span></div></div></div>
           <div id="mb-tracks" class="mb-tracks" role="group" aria-label="Editable curve tracks"></div>
           <p class="mb-timeline-note" id="mb-empty" role="status" hidden>No matching tracks. Choose Show all to restore the timeline.</p>
-          <p class="mb-timeline-note" id="mb-timeline-help">Drag points vertically to edit. Use ← → to select points and ↑ ↓ to adjust values. Hold Shift for fine steps. Visibility, order and preview settings leave the export unchanged.</p>
         </section>
-      </div>`;
+      </div>
+      <aside class="mb-inspector" id="mb-inspector" aria-label="Effect settings">
+        <label data-tool-pane="colour intensity tracks" class="editor-input">Track
+          <select id="mb-track-picker"></select>
+        </label>
+        <div class="mb-inspector-heading inspector-heading" data-tool-pane="tracks">
+          <span id="mb-track-name"></span>
+          <p id="mb-filtered-selection" role="status" hidden>This track is outside the current filter. Choose Show all to see it.</p>
+        </div>
+        <div class="mb-point-navigation" data-tool-pane="colour tracks">
+          <label>Stop <input id="mb-point" type="number" min="1" step="1"></label><span id="mb-point-time"></span>
+        </div>
+        <div data-tool-pane="colour">
+          <label class="editor-input"><span>Colour</span><input type="color" id="mb-colour"><output id="mb-hex"></output></label>
+          <label class="editor-input">Opacity<input id="mb-alpha" type="number" min="0" max="1" step="0.01"></label>
+          <div id="mb-colour-stops" role="group" aria-label="Other stops"></div>
+        </div>
+        <div data-tool-pane="intensity">
+          <label class="editor-input">Brightness<input id="mb-brightness" type="number" min="0" step="0.1"></label>
+          <input type="range" id="mb-power" aria-label="Brightness" min="0" max="20" step="0.1">
+        </div>
+        <div data-tool-pane="tracks">
+          <div class="mb-field"><span>Component</span><div class="mb-channel-wrap"><select id="mb-channel" class="mb-channel-native" aria-label="Component" tabindex="-1"></select><div id="mb-channel-pills" class="mb-channel-pills" role="group" aria-label="Component"></div></div></div>
+          <label class="mb-field">Value <input id="mb-value" type="number" step="any"></label>
+          <div id="mb-reference-values" class="mb-reference-values"></div>
+          <div class="mb-reset-actions"><button id="mb-reset-point" type="button">Restore point</button><button id="mb-original-point" type="button">Game value</button><button id="mb-reset-track" type="button">Restore track</button><button id="mb-original-track" type="button">Game original</button></div>
+          <p class="mb-timeline-note" id="mb-timeline-help">On a graph, use ← → to select a point and ↑ ↓ to adjust its value. Hold Shift for smaller steps.</p>
+          <details class="mb-details"><summary>All stop values</summary><label class="mb-all-controls"><input id="mb-all-controls" type="checkbox"> Show every track’s controls</label><div id="mb-legacy-controls"></div></details>
+        </div>
+        <p id="mb-edit-note" role="status" class="mb-edit-note"></p>
+        <div data-tool-pane="timing">
+            <label class="mb-loop"><input id="mb-loop" type="checkbox" checked> Loop</label>
+            <label>Speed <select id="mb-speed"><option value="0.25">¼×</option><option value="0.5">½×</option><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
+            <label>Duration <input id="mb-duration" type="number" min="0.1" max="60" step="0.1" value="2"> s</label>
+        </div>
+        <div data-tool-pane="view">
+          <div class="mb-compare" role="group" aria-label="Particle preview source"><button type="button" data-mb-compare="edited" aria-pressed="true">Edited</button><button type="button" data-mb-compare="original" aria-pressed="false">Original</button><button type="button" data-mb-compare="compare" aria-pressed="false">Compare</button></div>
+          <div class="mb-stage-controls"><button id="mb-reticle" type="button" aria-pressed="true" title="Toggle polar calibration reticle">Reticle</button><label>Arrangement <select id="mb-arrangement"><option value="burst">Burst</option><option value="trail">Trail</option><option value="smoke">Smoke</option><option value="continuous">Continuous</option><option value="ribbon">Ribbon (onion-skin)</option></select></label><label>Sprite <select id="mb-sprite"><option value="auto">Auto</option><option value="soft-orb">Soft orb</option><option value="energy-spark">Energy spark</option><option value="smoke-wisp">Smoke wisp</option><option value="arcane-ring">Arcane ring</option><option value="crystal-shard">Crystal shard</option><option value="dots">Dots</option></select></label></div>
+          <label id="mb-lens" class="editor-input">Colour vision</label>
+          <details class="mb-details inspector-section"><summary>Preview inputs</summary><p id="mb-preview-caption"></p><div id="mb-bindings"></div><p>One curve per input. Named bindings are selected only when unambiguous. Other assignments are manual preview choices.</p><p>Opacity uses a scalar or A; scale uses X/Y or a uniform scalar. Emission uses RGB peak or a scalar; rate controls relative proxy density.</p></details>
+        </div>
+        <div data-tool-pane="file">
+          <div id="mb-path" class="editor-file"></div>
+          <div id="mb-dirty" role="status"></div>
+          <p id="mb-track-source"></p>
+          <span id="mb-binding-badge" class="mb-binding-badge"></span>
+          <details class="mb-details"><summary>Source details</summary><div id="mb-source"></div><p>Editing points are uniformly spaced LUT stops. Their times cannot move; export rebuilds the native sample count with linear interpolation. Authored Niagara keys, tangents and full simulation are unavailable.</p><p>Proxy size and density share a scale across original and edited data. Negative size/rates and opacity are clamped for display; HDR colour is normalized. Source values are retained.</p><p id="mb-unsupported"></p></details>
+        </div>
+      </aside>`;
     host.append(root);
-    const workspace = root.querySelector('.mb-workspace');
-    const compactNav = root.querySelector('.mb-compact-nav');
-    on(compactNav, 'click', event => {
-      const button = event.target.closest('[data-mb-pane]');
-      if (!button || button.dataset.mbPane === workspace.dataset.pane) return;
-      workspace.dataset.pane = button.dataset.mbPane;
-      for (const option of compactNav.querySelectorAll('button')) option.setAttribute('aria-pressed', String(option === button));
-      workspace.scrollTop = 0;
-    });
     let channelDetent;
     const compareDetent = window.AtelierMotion?.detent?.attach?.(root.querySelector('.mb-compare'), 'button');
     // Do not replay disclosures when the editor hydrates or a slider updates.
@@ -152,6 +172,88 @@
     const overlay = host.closest('.overlay');
     get('mb-legacy-controls').append(legacy);
     const activeGroup = () => byKey.get(state.selected);
+    const lens = document.getElementById('vfx-vision-lens');
+    get('mb-lens').append(lens);
+    get('mb-path').textContent = editor.game_rel;
+    const picker = get('mb-track-picker');
+    const eligible = (g, tool) => tool === 'colour' ? g.channels === 4
+      : tool === 'intensity' ? g.channels === 4 && g.is_hdr : true;
+    const canShow = tool => groups.some(g => eligible(g, tool));
+    const options = [
+      canShow('colour') && {key:'colour', label:'Colour', icon:'palette', title:'Effect colour',
+        hint:'Pick a stop, then change its colour or opacity. The preview shows how it blends with the next stop.'},
+      canShow('intensity') && {key:'intensity', label:'Intensity', icon:'sun', title:'Glow intensity',
+        hint:'Change the brightness of every stop on this track. Opacity stays the same.'},
+      {key:'tracks', label:'Tracks', icon:'spline', title:'Edit a track',
+        hint:'Pick a point on a graph. Drag it up or down or type a value here. The times are fixed.'},
+      {key:'timing', label:'Timing', icon:'folder-animation', title:'Preview timing',
+        hint:'Set the length and speed of the preview. These settings leave the in-game timing unchanged.'},
+      {key:'view', label:'View', icon:'eye', title:'Particle preview',
+        hint:'These particles illustrate the values in your effect. Layout, shapes and playback are preview settings.'},
+      {key:'file', label:'File', icon:'folder', title:'Effect file'},
+    ].filter(Boolean);
+    function switchTool(tool) {
+      const tracks = get('mb-timeline-panel');
+      tracks.hidden = tool !== 'tracks';
+      const entries = [...byKey].filter(([, {g}]) => eligible(g, tool));
+      picker.replaceChildren(...entries.map(([key, {g, i}]) => new Option(label(g, i), key)));
+      if (!eligible(activeGroup().g, tool)) choose(entries[0][0]);
+      picker.value = state.selected;
+      if (tool === 'tracks') rows.get(state.selected)?.element.scrollIntoView({block:'nearest', behavior:'instant'});
+      schedule();
+    }
+    function updateSwatches(group, index, readOnly, force) {
+      const colour = group.channels === 4;
+      // The native lookup table can be much denser than the editable stops.
+      // Match the selected time in both views without creating extra buttons.
+      const reference = readOnly && D.original(group);
+      const samples = reference ? group.stops.map((_, i) =>
+        D.sample(reference, i / Math.max(1, group.stops.length - 1))) : group.stops;
+      const point = samples[state.point];
+      const stop = get('mb-colour'), alpha = get('mb-alpha');
+      const brightness = get('mb-brightness');
+      const swatches = get('mb-colour-stops');
+      const intensity = reference ? _vfxInten({...group, stops:reference}) : group.inten;
+      const strip = get('mb-scrub');
+      strip.style.setProperty('--mb-ramp', colour && samples.length > 1
+        ? _vfxGradCss({...group, stops:samples, inten:intensity}) : 'var(--acc)');
+      for (const field of [stop, alpha, brightness, get('mb-power')]) field.disabled = readOnly || !colour;
+      if (!colour || !point) return;
+      const hex = _vStopHex(point, intensity);
+      stop.value = hex;
+      get('mb-hex').textContent = hex.toUpperCase();
+      if (force || document.activeElement !== alpha) alpha.value = point[3] ?? 1;
+      if (force || document.activeElement !== brightness) brightness.value = intensity;
+      get('mb-power').value = intensity;
+      if (swatches.dataset.group !== String(index) || swatches.children.length !== samples.length) {
+        swatches.dataset.group = index;
+        swatches.replaceChildren(...samples.map((s, i) => {
+          const button = make('button', String(i+1));
+          button.type = 'button';
+          button.setAttribute('aria-label', 'Stop ' + (i + 1));
+          button.addEventListener('click', () => {
+            choose(state.selected, i);
+            seek(samples.length === 1 ? 0 : i / (samples.length-1), true);
+          });
+          return button;
+        }));
+      }
+      for (const [i, button] of [...swatches.children].entries()) {
+        button.setAttribute('aria-pressed', String(i === state.point));
+        button.style.setProperty('--mb-stop', _vStopHex(samples[i], intensity));
+      }
+    }
+    on(picker, 'change', () => choose(picker.value));
+    on(get('mb-colour'), 'input', event => vfxStop(activeGroup().i, state.point, event.target.value));
+    on(get('mb-alpha'), 'input', event => vfxAlpha(activeGroup().i, state.point, event.target.value));
+    on(get('mb-alpha'), 'change', () => refreshInspector(false, true));
+    for (const id of ['mb-power','mb-brightness']) {
+      on(get(id), 'input', event => {
+        const input = event.target;
+        if (input.value !== '' && input.validity.rangeUnderflow === false) vfxInten(activeGroup().i, input.value, id === 'mb-power');
+      });
+      on(get(id), 'change', () => refreshInspector(false, true));
+    }
     const sourceStops = (group, mode) => mode === 'original' ? D.original(group) || [] : D.edited(group);
     const visible = () => {
       if (disposed || document.hidden || !root.isConnected || !overlay?.classList.contains('active')) return false;
@@ -224,7 +326,10 @@
     function updateTime(force = false) {
       root.style.setProperty('--mb-playhead', (state.time * 100) + '%');
       get('mb-scrub').value = String(state.time);
-      get('mb-clock').textContent = state.time.toFixed(3) + ' · ' + Math.round(state.time * state.duration * 60) + 'f / ' + Math.round(state.duration * 60) + 'f';
+      const elapsed = (state.time * state.duration).toFixed(2);
+      get('mb-clock').textContent = elapsed + 's / ' + state.duration.toFixed(2) + 's';
+      get('mb-clock').title = Math.round(state.time * state.duration * 60) + ' of ' + Math.round(state.duration * 60) + ' preview frames';
+      get('mb-scrub').setAttribute('aria-valuetext', Math.round(state.time * 100) + '%');
       updateTrackValue(state.selected);
       const now = performance.now();
       if (!force && now - lastReadout < 70) return;
@@ -235,7 +340,8 @@
       const entry = activeGroup(); if (!entry) return;
       const {g, i} = entry;
       state.point = D.clamp(state.point, 0, g.stops.length - 1); state.channel = D.clamp(state.channel, 0, g.channels - 1);
-      get('mb-track-name').textContent = label(g, i);
+      const kind = D.binding(g).role;
+      get('mb-track-name').textContent = (roleNames[kind] || g.kind || 'Curve') + ' · ' + g.stops.length + (g.stops.length === 1 ? ' stop' : ' stops');
       showSelectionStatus();
       const info = D.binding(g), badge = get('mb-binding-badge');
       badge.textContent = info.role ? 'Named binding · ' + roleNames[info.role] : info.source === 'ambiguous' ? 'Ambiguous binding' : 'Unbound · no automatic preview';
@@ -244,9 +350,9 @@
       const indices = g.export_indices || [];
       trackSource.textContent = indices.length ? 'Export' + (indices.length === 1 ? ' ' : 's ') + indices.join(', ') : 'Export source unavailable';
       const point = get('mb-point'); point.max = g.stops.length;
-      if (document.activeElement !== point) point.value = state.point + 1;
+      if (forceValue || document.activeElement !== point) point.value = state.point + 1;
       const time = g.stops.length === 1 ? 0 : state.point / (g.stops.length - 1);
-      get('mb-point-time').textContent = time.toFixed(4) + ' input';
+      get('mb-point-time').textContent = 'of ' + g.stops.length + ' · ' + Math.round(time * 100) + '%';
       const channel = get('mb-channel'), pills = get('mb-channel-pills');
       if (rebuild || channel.options.length !== g.channels) {
         const names = Array.from({length: g.channels}, (_, c) => g.channels === 4 ? components[c] : g.channels === 1 ? 'Value' : axes[c]);
@@ -269,6 +375,8 @@
       const saved = callbacks.savedGroup(i), original = D.original(g);
       const gameValue = original ? D.sample(original, time)[state.channel] : null;
       const readOnly = state.compare === 'original';
+      picker.value = state.selected;
+      updateSwatches(g, i, readOnly, forceValue);
       if (forceValue || document.activeElement !== get('mb-value')) {
         get('mb-value').value = readOnly && gameValue != null ? gameValue : g.stops[state.point][state.channel];
       }
@@ -545,7 +653,7 @@
       const rangeSamples=g=>[...g.stops,...(D.original(g)||[])];
       const maxRate = rate ? Math.max(1e-12, ...rangeSamples(rate.group).map(stop => Math.max(0, stop[0]))) : 1;
       const scaleMax = global.scale ? Math.max(1e-12, ...rangeSamples(global.scale.group).flatMap(stop => stop.map(v => Math.max(0, v)))) : 1;
-      const scale = Math.min(width / 650, height / 330, 1.3);
+      const scale = Math.min(width / 360, height / 286);
       const activeSpriteKey = state.sprite === 'auto' ? SPRITE_AUTO[state.arrangement] : state.sprite;
       const spriteImg = getParticleSprite(activeSpriteKey, schedule);
       if (state.arrangement === 'ribbon') {
@@ -593,7 +701,7 @@
           }
         }
         context.fillStyle = muted; context.font = '11px ' + (style.getPropertyValue('--studio-font').trim() || 'sans-serif');
-        context.fillText(mode === 'original' ? 'GAME ORIGINAL · RIBBON' : 'EDITED LUT · RIBBON', x + 16, 24);
+        if (state.compare === 'compare') context.fillText(mode === 'original' ? 'Original' : 'Edited', x + 16, 24);
         context.restore();
         return;
       }
@@ -639,7 +747,7 @@
         context.beginPath(); context.arc(0, 0, radius, 0, Math.PI * 2); context.fill(); context.restore();
       }
       context.fillStyle = muted; context.font = '11px ' + (style.getPropertyValue('--studio-font').trim() || 'sans-serif');
-      context.fillText(mode === 'original' ? 'GAME ORIGINAL' : 'EDITED LUT', x + 16, 24);
+      if (state.compare === 'compare') context.fillText(mode === 'original' ? 'Original' : 'Edited', x + 16, 24);
       context.restore();
     }
     function paint() {
@@ -666,8 +774,8 @@
         if (prompt.hidden !== shouldHide) prompt.hidden = shouldHide;
         if (!shouldHide) {
           const nextPromptText = automatic.candidates.color.length > 1
-            ? 'Multiple colour tracks found — kept unassigned so the proxy stays honest.'
-            : 'No colour track assigned to the preview proxy.';
+            ? 'Choose which colour track to preview.'
+            : 'Choose a colour track to preview.';
           const promptTextEl = get('mb-stage-prompt-text');
           if (promptTextEl.textContent !== nextPromptText) promptTextEl.textContent = nextPromptText;
           const nextBindText = canBindSelected ? 'Preview selected track' : 'Preview first colour track';
@@ -717,6 +825,10 @@
       rows.get(state.selected)?.element.scrollIntoView({block:'nearest', behavior:'instant'});
     });
     on(get('mb-point'), 'input', event => { const value = Number(event.target.value); if (Number.isInteger(value) && value >= 1) choose(state.selected, value - 1); });
+    on(get('mb-point'), 'change', () => {
+      refreshInspector(false, true);
+      if (root.dataset.activeTool === 'colour') seek(state.point / Math.max(1, activeGroup().g.stops.length - 1));
+    });
     on(get('mb-channel'), 'change', event => choose(state.selected, state.point, Number(event.target.value)));
     on(get('mb-value'), 'input', event => { if (event.target.value.trim()) setValue(Number(event.target.value)); });
     on(get('mb-value'), 'change', () => { if (!get('mb-value').value.trim()) refreshInspector(); });
@@ -753,6 +865,22 @@
     const originalsAvailable = groups.every(g => D.original(g));
     if (!originalsAvailable) root.querySelectorAll('[data-mb-compare]:not([data-mb-compare="edited"])').forEach(button => { button.disabled = true; button.title = 'Original LUT samples are unavailable'; });
     get('mb-unsupported').textContent = (editor.unsupportedExports?.length || 0) + ' exports have no supported LUT. ' + (editor.unmatchedEdits || 0) + ' saved edit groups are unavailable and are preserved; restore the entire effect to clear them.';
+    const rail = window.AtelierViewerRail.mount(root, {
+      controls:get('mb-inspector'), label:'Effect tools', tools:options, onChange:switchTool,
+      initial:previous.tool ?? (activeGroup().g.channels === 4 ? 'colour' : 'tracks'),
+    });
+    // At high zoom the controls fill the available width. Keep graphs reachable
+    // alongside the selected value, using the same elements and event handlers.
+    const timeline = get('mb-timeline-panel'), workspace = root.querySelector('.mb-workspace');
+    function placeTimeline() {
+      const narrow = root.clientWidth <= 675;
+      const parent = narrow ? get('mb-inspector') : workspace;
+      if (timeline.parentNode === parent) return;
+      if (narrow) get('mb-inspector').querySelector('.editor-heading').after(timeline);
+      else workspace.append(timeline);
+    }
+    const layout = new ResizeObserver(placeTimeline);
+    layout.observe(root); placeTimeline();
     renderMappings(); renderRows(); updateTime(true); schedule();
     current = {
       sync(index, { forceValue = false } = {}) {
@@ -763,8 +891,11 @@
       destroy() {
         if (drag && !drag.scrub) callbacks.endPoint?.();
         for (const entry of spriteCache.values()) entry.listeners?.delete(schedule);
-        disposed = true; remember(); cancelAnimationFrame(raf); compareDetent?.destroy?.(); channelDetent?.destroy();
-        abort.abort(); rowAbort.abort(); resize.disconnect(); visibility.disconnect(); theme.disconnect(); rows.clear(); root.remove();
+        disposed = true; remember();
+        views.get(owner).tool = rail.active;
+        document.getElementById('vfx-close').before(lens);
+        rail.destroy(); cancelAnimationFrame(raf); compareDetent?.destroy?.(); channelDetent?.destroy();
+        abort.abort(); rowAbort.abort(); resize.disconnect(); layout.disconnect(); visibility.disconnect(); theme.disconnect(); rows.clear(); root.remove();
       },
     };
     return current;

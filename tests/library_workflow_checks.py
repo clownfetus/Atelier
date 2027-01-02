@@ -467,6 +467,7 @@ def run_library_workflow_checks(page, context, url, report, checks):
         target.set_viewport_size({'width': 1400, 'height': 900})
         cards = target.locator('#grid-area button.card')
         context.grant_permissions(['clipboard-read', 'clipboard-write'], origin=url)
+        copy_menu = target.locator('#ctx-menu').get_by_role('button', name='Copy path', exact=True)
         copy_path = target.get_by_role('button', name='Copy asset path', exact=True)
         copy_object = target.get_by_role('button', name='Copy object path', exact=True)
         plugin_path = 'Marvel/Plugins/MarvelGAS/Content/UI/Textures/T_Icon.uasset'
@@ -474,16 +475,19 @@ def run_library_workflow_checks(page, context, url, report, checks):
         seed([fixtures[0], {**fixtures[1], 'asset_path': plugin_path},
               {**fixtures[2], 'asset_path': game_path}])
         cards.filter(has_text='Texture 10').click(button='right')
+        copy_menu.click()
         assert copy_path.count() == 1
         copy_path.click()
         target.get_by_text('Asset path copied.', exact=True).wait_for()
         assert target.evaluate('navigator.clipboard.readText()') == plugin_path
         cards.filter(has_text='Texture 10').click(button='right')
+        copy_menu.click()
         copy_object.click(timeout=3000)
         assert target.evaluate('navigator.clipboard.readText()') == '/MarvelGAS/UI/Textures/T_Icon.T_Icon'
 
         target.evaluate("Object.defineProperty(navigator, 'clipboard', {configurable:true, value:undefined})")
         cards.filter(has=target.get_by_text('Texture 2', exact=True)).click(button='right')
+        copy_menu.click()
         copy_path.click()
         target.evaluate('delete navigator.clipboard')
         assert target.evaluate('navigator.clipboard.readText()') == game_path
@@ -497,6 +501,7 @@ def run_library_workflow_checks(page, context, url, report, checks):
         vfx_card = cards.filter(has_text='Body stars')
         vfx_card.focus()
         target.keyboard.press('Shift+F10')
+        copy_menu.press('ArrowRight')
         target.evaluate("Object.defineProperty(navigator, 'clipboard', {configurable:true, value:undefined})")
         copy_object.click()
         target.evaluate('delete navigator.clipboard')
@@ -507,14 +512,15 @@ def run_library_workflow_checks(page, context, url, report, checks):
         for name, expected in (('Texture 10', '/Game/Marvel_LQ/UI/Textures/T_Icon.T_Icon'),
                                ('Texture 2', '/Engine/EngineSky/T_Stars.T_Stars')):
             cards.filter(has=target.get_by_text(name, exact=True)).click(button='right')
+            copy_menu.click()
             copy_object.click()
             assert target.evaluate('navigator.clipboard.readText()') == expected
 
         cards.filter(has_text='Materials').click(button='right')
-        assert copy_path.count() == copy_object.count() == 0
+        assert copy_menu.count() == copy_path.count() == copy_object.count() == 0
         target.keyboard.press('Escape')
         cards.filter(has=target.get_by_text('Body', exact=True)).click(button='right')
-        assert copy_object.count() == 0
+        assert copy_menu.count() == copy_object.count() == 0
         target.keyboard.press('Escape')
         checks.append('Library copies mounted filenames and Unreal object paths with either clipboard method, including Niagara, Marvel_LQ, Engine and plugin assets')
 

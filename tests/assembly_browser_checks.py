@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from playwright.sync_api import expect
 from interface_roles_checks import check_focus_ring
-from viewer_navigation import open_model_tool
+from viewer_navigation import open_model_tool, open_edit_menu
 import json
 from PIL import Image
 
@@ -624,7 +624,7 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False, isola
         expect(inspect_saved).to_be_disabled()
         expect(material_editor.locator('.material-ball-caption')).to_contain_text('Unsaved colour edits')
         expect(colour).to_have_value('#996655')
-        material_editor.get_by_role('button', name='Undo', exact=True).click()
+        open_edit_menu(tab).get_by_role('button', name='Undo', exact=True).click()
         expect(inspect_saved).to_be_enabled()
         inspect_saved.press('Enter')
         tab.wait_for_selector('#viewport-overlay.active')
@@ -643,6 +643,8 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False, isola
         expect(tab.locator('#assembly-texture-actions').get_by_role('button', name='Edit material slot', exact=True)).to_have_count(0)
         tab.get_by_role('button', name='Edit texture slot',exact=True).click()
         tab.wait_for_selector('#material-overlay.active'); tab.wait_for_selector('#mattex0')
+        expect(tab.locator('#material-overlay [data-tool="textures"]')).to_have_attribute('aria-expanded', 'true')
+        expect(tab.locator('#mattex0 button:enabled').first).to_be_focused()
         maps[2]['game_rel'] = 'MyMod/T_UpdatedNormal'
         tab.locator('#mat-close').click(); tab.wait_for_selector('#viewport-overlay.active')
         tab.wait_for_function("document.getElementById('viewport-canvas').getAttribute('aria-busy')==='false'")

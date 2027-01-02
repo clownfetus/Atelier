@@ -4,6 +4,7 @@ import unittest
 from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect
+from viewer_navigation import open_edit_menu, open_editor_tool
 
 from studio_continuity_checks import COSTUMES
 from recovery_browser import BrowserRecovery
@@ -86,10 +87,12 @@ class WorkflowRecovery(BrowserRecovery):
         page.locator('#mathx1').press_sequentially('#428c80')
         expect(page.locator('#matsw1')).to_have_value('#428c80', timeout=1000)
         expect(page.locator('#mat-undo')).to_have_attribute('data-steps', '1')
+        open_editor_tool(page, 'file')
         page.locator('#mat-revert').press('Enter')
-        expect(page.locator('#mat-undo')).to_be_focused()
+        expect(page.locator('#material-overlay .editor-history summary')).to_be_focused()
         expect(page.locator('#mathx1')).to_have_value('#ffffff')
-        page.locator('#mat-undo').press('Enter')
+        open_edit_menu(page).locator('#mat-undo').press('Enter')
+        open_editor_tool(page, 'colours')
         expect(page.locator('#mathx1')).to_have_value('#428c80')
 
     def test_invalid_colour_preserves_input_and_prevents_a_stale_save(self):
@@ -187,6 +190,7 @@ class WorkflowRecovery(BrowserRecovery):
         held = []
         page.route('**/api/material_original?*',lambda route:held.append(route))
         self.open_material()
+        open_editor_tool(page, 'file')
         panel = page.locator('#mat-body')
         saved = panel.get_by_role('button',name='Saved values',exact=True)
         original = panel.get_by_role('button',name='Game original',exact=True)

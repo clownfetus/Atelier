@@ -21,11 +21,13 @@ function _evalCh(keys, t) {
   if (!keys || !keys.length) return 0;
   if (t <= keys[0].time) return keys[0].value;
   if (t >= keys[keys.length - 1].time) return keys[keys.length - 1].value;
-  for (let i = 1; i < keys.length; i++) {
-    const a = keys[i - 1], b = keys[i];
-    if (t <= b.time) { const sp = b.time - a.time; return a.value + (b.value - a.value) * (sp ? (t - a.time) / sp : 0); }
+  let low = 0, high = keys.length - 1;
+  while (high - low > 1) {
+    const mid = Math.floor((low + high) / 2);
+    if (t <= keys[mid].time) high = mid;
+    else low = mid;
   }
-  return keys[keys.length - 1].value;
+  return _curveSample(keys[low], keys[high], t);
 }
 function _resampleStops(channels) {
   const ts = new Set();
@@ -47,6 +49,8 @@ async function openCurveEditor(item) {
   window.AtelierMaterialSaveFeedback?.stopRetiring(ov);
   document.getElementById("curve-title").textContent = item.name;
   document.getElementById("curve-sub").textContent = item.game_rel || "";
+  window.AtelierViewerRail.clear(document.getElementById('curve-body'));
+  curveRail = null;
   _beginEditorRead("curve");
   _decorateMaterialHead(item.game_rel, 'curve-overlay');
   document.getElementById("curve-body").inert = false;
@@ -80,32 +84,24 @@ let _curveSelectedTime = null;
 
 function _curveStopDomain(stops) {
   if (!stops || !stops.length) return { t0: 0, t1: 1, span: 1 };
-  const t0 = stops[0].time, t1 = stops[stops.length - 1].time;
-  return { t0, t1, span: (t1 - t0) || 1 };
+  let t0 = stops[0].time, t1 = stops[stops.length - 1].time;
+  if (t0 === t1) { t0 = Math.min(0, t0); t1 = Math.max(1, t1); }
+  return { t0, t1, span: t1 - t0 };
 }
 
 function _curveStopPercent(time, domain) {
-  if (domain.t1 > domain.t0) return Math.max(0, Math.min(100, ((time - domain.t0) / domain.span) * 100));
-  return Math.max(0, Math.min(100, time * 100));
+  return _c01((time - domain.t0) / domain.span) * 100;
 }
 
 function _selectCurveStop(time) {
-  _curveSelectedTime = time;
-  const body = document.getElementById("curve-body");
-  if (!body) return;
-  let firstMatch = null;
-  body.querySelectorAll(".curve-key").forEach(row => {
-    const tInput = row.querySelector('input[data-curve-field="time"]');
-    const rowTime = parseFloat(tInput?.value);
-    const match = Number.isFinite(rowTime) && Math.abs(rowTime - time) < 1e-4;
-    row.classList.toggle("is-stop-selected", match);
-    if (match && !firstMatch) firstMatch = row;
-  });
-  body.querySelectorAll(".curve-stop-handle").forEach(btn => {
-    const bt = parseFloat(btn.dataset.time);
-    btn.classList.toggle("is-active", Number.isFinite(bt) && Math.abs(bt - time) < 1e-4);
-  });
-  firstMatch?.scrollIntoView({ block: "nearest" });
+  const c = curveEditor;
+  if (!c) return;
+  for (const ch of new Set([c.channel, ...CURVE_CH])) {
+    const i = (c.channels[ch] || []).findIndex(k => Math.abs(k.time - time) < 1e-4);
+    if (i < 0) continue;
+    _showCurveKey(c, ch, i);
+    return;
+  }
 }
 
 function _renderCurveStops() {
@@ -148,9 +144,7 @@ function _renderCurveStops() {
           if (Math.abs((k.time || 0) - originTime) < 1e-4) members.push({ ch, i: idx });
         });
       }
-      const dragMin = Math.min(0, domain.t0);
-      const dragMax = Math.max(1, domain.t1);
-      const dragSpan = (dragMax - dragMin) || 1;
+      // Keep the time axis fixed for this gesture, even at an endpoint.
       const startX = event.clientX;
       let moved = false;
       let currentTime = originTime;
@@ -161,8 +155,8 @@ function _renderCurveStops() {
         if (!handle.hasPointerCapture(ev.pointerId)) return;
         if (!moved && Math.abs(ev.clientX - startX) < 3) return;
         moved = true;
-        const ratio = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
-        const nextTime = Math.round((dragMin + ratio * dragSpan) * 1000) / 1000;
+        const target = originTime + (ev.clientX - startX) / rect.width * domain.span;
+        const nextTime = Math.max(domain.t0, Math.min(domain.t1, Math.round(target * 1000) / 1000));
         if (nextTime === currentTime) return;
         currentTime = nextTime;
         const body = document.getElementById("curve-body");
@@ -172,10 +166,8 @@ function _renderCurveStops() {
           if (row) row.value = String(nextTime);
         }
         c.stops = _resampleStops(c.channels);
-        const grad = document.getElementById("curve-grad");
-        if (grad) grad.style.background = _curveGradCss(c.stops);
-        const liveDomain = _curveStopDomain(c.stops);
-        handle.style.left = _curveStopPercent(nextTime, liveDomain).toFixed(2) + "%";
+        _drawCurveGraph(c, domain);
+        handle.style.left = _curveStopPercent(nextTime, domain).toFixed(2) + "%";
         handle.dataset.time = String(nextTime);
         tip.textContent = String(Number(nextTime.toFixed(3)));
       };
@@ -215,41 +207,86 @@ function _renderCurveStops() {
 
 function renderCurveEditor() {
   const c = curveEditor; if (!c) return;
-  let h = `<div class="curve-grad-shell">
-    <div class="curve-preview" id="curve-grad"></div>
-    <div class="curve-stop-track" id="curve-stop-track"></div>
-    <div class="curve-grad-hint">Drag stops to retime · Click a stop to highlight its keys</div>
-  </div>`;
+  const body = document.getElementById('curve-body');
+  c.stops = _resampleStops(c.channels);
+  const expanded = body.querySelector('.curve-key:not([hidden]) details[open]');
+  let h = `<section id="curve-stage" class="editor-stage" aria-label="Colour over time">
+    <div class="curve-grad-shell">
+      <h3>Colour over time</h3>
+      <div class="curve-preview" id="curve-grad"></div>
+      <div class="curve-stop-track" id="curve-stop-track"></div>
+      <div id="curve-plot">
+        <svg id="curve-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <span id="curve-cursor"></span>
+        <div id="curve-markers"></div>
+        <span id="curve-high"></span><span id="curve-low"></span>
+        <div id="curve-axis"><span></span><span></span><span></span><span></span><span></span></div>
+      </div>
+      <div class="curve-grad-hint">Drag a stop on the colour strip to move all keys at that time.</div>
+    </div>
+    <span id="curve-position"></span>
+  </section>
+  <div id="curve-controls">
+    <label class="editor-input" data-tool-pane="keys"><span id="curve-key-channel"></span>
+      <select id="curve-key-select" aria-label="Selected key"></select>
+    </label>
+    <div data-tool-pane="channels">${CURVE_CH.map(ch => `
+      <button class="editor-action curve-channel-pick" data-ch="${ch}" type="button">
+        <span aria-hidden="true"></span>${CURVE_NAMES[ch]}
+        <small>${(c.channels[ch] || []).length} ${c.channels[ch]?.length === 1 ? 'key' : 'keys'}</small>
+      </button>`).join('')}
+    </div>
+    <div data-tool-pane="view">
+      <label class="editor-input">Only the selected channel<input type="checkbox" data-curve-option="solo"></label>
+      <label class="editor-input">Hide grid<input type="checkbox" data-curve-option="no-grid"></label>
+      <p class="editor-explanation">The strip previews RGB between keys. The graph shows opacity as a separate channel. Curves with automatic or weighted tangents are approximate.</p>
+    </div>
+    <div data-tool-pane="file" class="editor-file">${_matEscape(c.game_rel)}
+      <p class="editor-explanation">Save updates only the channels you edited in this project.</p>
+    </div>`;
   for (const ch of CURVE_CH) {
     const keys = c.channels[ch] || [];
-    h += `<div class="mat-section curve-ch-head" data-ch="${ch}">
-      <span class="curve-ch-label"><i class="curve-ch-dot" aria-hidden="true"></i>${ch} channel — ${keys.length} key${keys.length !== 1 ? "s" : ""}</span>
-      <button class="btn btn-small" id="curve-add-${ch}" aria-description="Add a key to the ${ch} channel" onclick="curveAddKey('${ch}')">+ key</button></div>`;
     keys.forEach((k, i) => {
-      const cubic = (k.interp || "RCIM_Linear") === "RCIM_Cubic";
-      h += `<div class="curve-key" data-ch="${ch}" data-index="${i}">
-        <input class="editor-field" type="number" step="any" title="time" data-curve-field="time" aria-label="${ch} key ${i+1} time" style="width:72px" value="${k.time}" oninput="curveKeyField('${ch}',${i},'time',this.value)">
-        <input class="editor-field" type="number" step="any" title="value" data-curve-field="value" aria-label="${ch} key ${i+1} value" style="width:88px" value="${k.value}" oninput="curveKeyField('${ch}',${i},'value',this.value)">
-        <select title="interpolation" data-curve-field="interpolation" aria-label="${ch} key ${i+1} interpolation" onchange="curveKeyField('${ch}',${i},'interp',this.value)">
-          ${CURVE_INTERP.map(m => `<option value="${m}" ${m === (k.interp || "RCIM_Linear") ? "selected" : ""}>${m.slice(5)}</option>`).join("")}
-        </select>
-        ${cubic ? `<input class="editor-field" type="number" step="any" title="arrive tangent" data-curve-field="arrive tangent" aria-label="${ch} key ${i+1} arrive tangent" style="width:72px" value="${k.arriveTangent || 0}" oninput="curveKeyField('${ch}',${i},'arriveTangent',this.value)">
-        <input class="editor-field" type="number" step="any" title="arrive tangent weight" data-curve-field="arrive tangent weight" aria-label="${ch} key ${i+1} arrive tangent weight" style="width:64px" value="${k.arriveTangentWeight || 0}" oninput="curveKeyField('${ch}',${i},'arriveTangentWeight',this.value)">
-        <input class="editor-field" type="number" step="any" title="leave tangent" data-curve-field="leave tangent" aria-label="${ch} key ${i+1} leave tangent" style="width:72px" value="${k.leaveTangent || 0}" oninput="curveKeyField('${ch}',${i},'leaveTangent',this.value)">
-        <input class="editor-field" type="number" step="any" title="leave tangent weight" data-curve-field="leave tangent weight" aria-label="${ch} key ${i+1} leave tangent weight" style="width:64px" value="${k.leaveTangentWeight || 0}" oninput="curveKeyField('${ch}',${i},'leaveTangentWeight',this.value)">` : ""}
-        <button class="sb-clear" title="Remove key" aria-label="Remove ${ch} key ${i+1}" onclick="curveRemoveKey('${ch}',${i})"><i data-lucide="x" size="13"></i></button>
+      const cubic = (k.interp || 'RCIM_Linear') === 'RCIM_Cubic';
+      const number = (key, caption) => {
+        const name = key.replace(/[A-Z]/g, letter => ' ' + letter.toLowerCase());
+        return `<label class="editor-input">${caption}
+          <input class="editor-field" type="number" step="any" data-curve-field="${name}"
+            aria-label="${ch} key ${i+1} ${name}" value="${Number(k[key]) || 0}"
+            oninput="curveKeyField('${ch}',${i},'${key}',this.value)"></label>`;
+      };
+      h += `<div class="curve-key" data-tool-pane="keys" data-ch="${ch}" data-index="${i}">
+        ${number('time', 'Time')}${number('value', 'Value')}
+        <label class="editor-input">Blend
+          <select data-curve-field="interpolation" aria-label="${ch} key ${i+1} interpolation" onchange="curveKeyField('${ch}',${i},'interp',this.value)">
+            ${CURVE_INTERP.map(m => `<option value="${m}" ${m === (k.interp || 'RCIM_Linear') ? 'selected' : ''}>${m.slice(5)}</option>`).join('')}
+          </select>
+        </label>
+        ${cubic ? `<details class="editor-disclosure" ${expanded && expanded.closest('.curve-key').dataset.ch === ch && +expanded.closest('.curve-key').dataset.index === i ? 'open' : ''}>
+          <summary>Tangents</summary>
+          <p class="editor-explanation">Adjust the slope into and out of this key. Weight applies when the source uses weighted tangents.</p>
+          ${number('arriveTangent', 'Incoming slope')}${number('arriveTangentWeight', 'Incoming weight')}
+          ${number('leaveTangent', 'Outgoing slope')}${number('leaveTangentWeight', 'Outgoing weight')}
+        </details>` : ''}
+        <button class="editor-action" aria-label="Remove key ${i+1} from ${CURVE_NAMES[ch]}" onclick="curveRemoveKey('${ch}',${i})">
+          <i data-lucide="trash-2" size="16"></i>Remove key</button>
       </div>`;
     });
+    h += `<div class="curve-ch-head" data-tool-pane="keys" data-ch="${ch}">
+      ${!keys.length ? `<p class="editor-explanation">${CURVE_NAMES[ch]} has no keys yet. Add one to set a starting value.</p>` : ''}
+      <button class="editor-action" id="curve-add-${ch}" onclick="curveAddKey('${ch}')">
+        <i data-lucide="plus" size="16"></i>Add key</button></div>`;
   }
-  document.getElementById("curve-body").innerHTML = h;
-  lucide.createIcons({ nodes: [document.getElementById("curve-body")] });
-  const g = document.getElementById("curve-grad"); if (g) g.style.background = _curveGradCss(c.stops);
+  body.innerHTML = h + '</div>';
+  lucide.createIcons({nodes:[body]});
+  _mountCurveGraph(c, body);
   _renderCurveStops();
 }
 
 function _curveTouch() {
   curveEditor.stops = _resampleStops(curveEditor.channels);
-  const g = document.getElementById("curve-grad"); if (g) g.style.background = _curveGradCss(curveEditor.stops);
+  _curveSelectedTime = curveEditor.channels[curveEditor.channel]?.[curveEditor.keyIndex]?.time ?? null;
+  _drawCurveGraph(curveEditor);
   if (!_curveDraggingStop) _renderCurveStops();
 }
 
@@ -272,13 +309,14 @@ function curveAddKey(ch) {
   const c = curveEditor; const keys = c.channels[ch] || (c.channels[ch] = []);
   const t = keys.length ? Math.min(1, (+keys[keys.length - 1].time || 0) + 0.1) : 0;
   keys.push({ time: t, value: 0, interp: "RCIM_Linear", arriveTangent: 0, arriveTangentWeight: 0, leaveTangent: 0, leaveTangentWeight: 0 });
-  _curveTouch(); _curveHistoryRecord(); renderCurveEditor();
+  c.channel = ch; c.keyIndex = keys.length - 1;
+  _curveHistoryRecord(); renderCurveEditor();
   document.getElementById('curve-add-' + ch)?.focus({preventScroll: true});
 }
 
 function curveRemoveKey(ch, i) {
   const c = curveEditor; if (!c.channels[ch]) return;
-  c.channels[ch].splice(i, 1); _curveTouch(); _curveHistoryRecord(); renderCurveEditor();
+  c.channels[ch].splice(i, 1); _curveHistoryRecord(); renderCurveEditor();
   const index = Math.min(i, c.channels[ch].length - 1);
   const next = document.querySelector(`#curve-body .curve-key[data-ch="${ch}"][data-index="${index}"] button`);
   (next || document.getElementById('curve-add-' + ch))?.focus();
@@ -436,6 +474,7 @@ async function openVfxEditor(item) {
   document.getElementById("vfx-title").textContent = item.name;
   document.getElementById("vfx-sub").textContent = item.game_rel || "";
   _beginEditorRead("vfx");
+  window.AtelierViewerRail.clear(document.getElementById('vfx-body'));
   document.getElementById("vfx-body").inert = false;
   document.getElementById("vfx-tool").textContent = "VFX editor";
   document.getElementById("vfx-body").innerHTML = '<div class="spinner" style="margin:48px auto"></div>';
@@ -473,45 +512,77 @@ async function openVfxEditor(item) {
 // material that references the collection — that is what diiea was changing in UE on 1031306 and
 // could not find here. Same editor, different payload: named values instead of curve groups.
 function renderMpcEditor() {
-  const v = vfxEditor;
-  let h = `<div class="mat-row" style="align-items:flex-start">
-      <div style="font-size:12px;line-height:1.5" class="muted">
-        <b>Global parameters.</b> Changes affect every material that uses this collection, across costumes.
-      </div></div>`;
-  if (!v.vectors.length && !v.scalars.length)
-    return `<div class="mat-empty">This collection exposes no parameters.</div>`;
+  const v = vfxEditor, host = document.getElementById('vfx-body');
+  if (!v.vectors.length && !v.scalars.length) {
+    window.AtelierViewerRail.clear(host);
+    host.innerHTML = '<div class="mat-empty">This collection exposes no parameters.</div>';
+    return;
+  }
+  const tools = [], controls = [], rows = [];
   if (v.vectors.length) {
-    h += `<div class="mat-section with-ctl">Vector parameters ${colorModeSeg()}</div>`;
+    tools.push({key:'colours', label:'Colours', icon:'palette', title:'Shared colours',
+      hint:'Choose a swatch or type its colour. Intensity sets the brightness. Alpha is stored separately.'});
+    controls.push(`<div data-tool-pane="colours"><div class="mpc-format">${colorModeSeg()}</div>`);
     v.vectors.forEach((p, i) => {
-      const n = Math.max(p.inten, 1e-6);
-      const safeName = _esc(p.name);
-      h += `<div class="mat-row">
-        <label title="${safeName}">${safeName}</label>
-        <input type="color" id="mpcsw${i}" value="${_rgbHex(p.rgba[0], p.rgba[1], p.rgba[2], p.inten)}" oninput="mpcColor(${i},this.value)">
-        <input class="mat-hex" id="mpchx${i}" type="text" spellcheck="false"
-               title="Type or paste a colour — ${COLOR_LABELS[_colorMode]}"
-               value="${fmtColor01(p.rgba[0] / n, p.rgba[1] / n, p.rgba[2] / n)}" onchange="mpcColorText(${i},this)">
-        <span class="mat-tag">intensity</span>
-        <input type="range" id="mpcir${i}" min="0" max="10" step="0.05" value="${Math.min(p.inten, 10)}" oninput="mpcInten(${i},this.value,1)">
-        <input class="mat-num" id="mpcin${i}" type="number" step="0.05" value="${+p.inten.toFixed(3)}" oninput="mpcInten(${i},this.value,0)">
-        <span class="mat-tag">A</span>
-        <input class="mat-num" type="number" step="0.01" value="${+p.rgba[3].toFixed(3)}" oninput="mpcAlpha(${i},this.value)">
-      </div>`;
+      const name = _esc(p.name), n = Math.max(p.inten, 1e-6);
+      const hex = _rgbHex(...p.rgba.slice(0,3), p.inten);
+      rows.push(`<button type="button" id="mpc-vector-${i}" data-open="colours" data-field="mpchx${i}">
+        <span class="mpc-sample" style="background-color:${hex}"></span>
+        <span>${name}</span><span class="mpc-readout">${hex.toUpperCase()}</span></button>`);
+      controls.push(`<section class="mpc-row">
+        <label for="mpchx${i}" title="${name}">${name}</label>
+        <div class="mpc-swatch">
+          <input type="color" id="mpcsw${i}" aria-label="${name} colour picker" value="${hex}" oninput="mpcColor(${i},this.value)">
+          <input class="mat-hex" id="mpchx${i}" type="text" spellcheck="false" title="Type or paste a colour in ${COLOR_LABELS[_colorMode]}"
+            value="${fmtColor01(p.rgba[0] / n, p.rgba[1] / n, p.rgba[2] / n)}" onchange="mpcColorText(${i},this)">
+        </div>
+        <div class="mpc-value">
+          <label for="mpcin${i}">Intensity</label>
+          <input type="range" id="mpcir${i}" aria-label="${name} intensity" min="0" max="10" step="0.05" value="${Math.min(p.inten, 10)}" oninput="mpcInten(${i},this.value,1)">
+          <input class="mat-num" id="mpcin${i}" type="number" step="0.05" value="${+p.inten.toFixed(3)}" oninput="mpcInten(${i},this.value,0)">
+        </div>
+        <label class="mpc-value">Alpha
+          <input class="mat-num" id="mpca${i}" type="number" step="0.01" value="${+p.rgba[3].toFixed(3)}" oninput="mpcAlpha(${i},this.value)">
+        </label>
+      </section>`);
     });
+    controls.push('</div>');
   }
   if (v.scalars.length) {
-    h += `<div class="mat-section">Scalar parameters</div>`;
+    tools.push({key:'values', label:'Values', icon:'sliders-horizontal', title:'Shared values',
+      hint:'Move a slider or type a number. Each material decides how it uses that value.'});
     v.scalars.forEach((p, i) => {
-      const max = Math.max(Math.abs(p.value) * 3, 1);
-      const safeName = _esc(p.name);
-      h += `<div class="mat-row">
-        <label title="${safeName}">${safeName}</label>
-        <input type="range" id="mpcsr${i}" min="${Math.min(0, p.value)}" max="${max}" step="${max / 1000}" value="${p.value}" oninput="mpcScalar(${i},this.value,1)">
-        <input class="mat-num wide" id="mpcsn${i}" type="number" step="any" value="${p.value}" oninput="mpcScalar(${i},this.value,0)">
-      </div>`;
+      const max = Math.max(Math.abs(p.value) * 3, 1), name = _esc(p.name);
+      rows.push(`<button type="button" id="mpc-scalar-${i}" data-open="values" data-field="mpcsn${i}">
+        <span>${name}</span><span class="mpc-readout">${Number(p.value)}</span></button>`);
+      controls.push(`<section data-tool-pane="values" class="mpc-row">
+        <label title="${name}" for="mpcsn${i}">${name}</label>
+        <div class="mpc-value">
+          <input type="range" id="mpcsr${i}" aria-label="${name} slider" min="${Math.min(0, p.value)}" max="${max}" step="${max / 1000}" value="${p.value}" oninput="mpcScalar(${i},this.value,1)">
+          <input class="mat-num" id="mpcsn${i}" type="number" step="any" value="${p.value}" oninput="mpcScalar(${i},this.value,0)">
+        </div>
+      </section>`);
     });
   }
-  return h;
+  tools.push({key:'file', label:'File', icon:'folder', title:'Collection file'});
+  host.innerHTML = `<section id="mpc-stage" class="editor-stage">
+    <h3>Shared parameters</h3>
+    <p>Changes affect every material that uses this collection, including other costumes.</p>
+    ${rows.join('')}
+  </section>
+  <aside id="mpc-controls">${controls.join('')}
+    <div class="editor-file" data-tool-pane="file">${_esc(v.game_rel || '')}</div>
+  </aside>`;
+  const rail = window.AtelierViewerRail.mount(host, {label:'Shared parameter tools', tools,
+    controls:document.getElementById('mpc-controls')});
+  document.getElementById('mpc-stage').addEventListener('click', event => {
+    const button = event.target.closest('[data-open]');
+    if (!button) return;
+    rail.show(button.dataset.open);
+    const input = document.getElementById(button.dataset.field);
+    input.focus({preventScroll:true});
+    input.closest('.mpc-row').scrollIntoView({block:'nearest'});
+  });
 }
 
 function _mpcSyncRow(i, except) {
@@ -521,6 +592,12 @@ function _mpcSyncRow(i, except) {
   set("mpcsw" + i, _rgbHex(p.rgba[0], p.rgba[1], p.rgba[2], p.inten));
   set("mpcir" + i, Math.min(p.inten, 10));
   set("mpcin" + i, +p.inten.toFixed(3));
+  const sample = document.getElementById('mpc-vector-' + i);
+  if (sample) {
+    const hex = _rgbHex(...p.rgba.slice(0,3), p.inten);
+    sample.querySelector('.mpc-sample').style.backgroundColor = hex;
+    sample.querySelector('.mpc-readout').textContent = hex.toUpperCase();
+  }
   const t = document.getElementById("mpchx" + i); if (t) t.classList.remove("bad");
 }
 
@@ -554,6 +631,8 @@ function mpcAlpha(i, v) {
 function mpcScalar(i, v, fromRange) {
   vfxEditor.scalars[i].value = parseFloat(v) || 0;
   const other = document.getElementById((fromRange ? "mpcsn" : "mpcsr") + i); if (other) other.value = v;
+  const readout = document.querySelector('#mpc-scalar-' + i + ' .mpc-readout');
+  if (readout) readout.textContent = vfxEditor.scalars[i].value;
   _vfxHistoryRecord("mpcscalar:" + i);
 }
 
@@ -579,7 +658,8 @@ function renderVfxEditor() {
   const v = vfxEditor; if (!v) return;
   window.AtelierMotionboard?.destroy();
   document.getElementById('vfx-overlay').classList.toggle('has-motionboard', v.kind !== 'mpc' && !!v.groups.length && !!window.AtelierMotionboard);
-  if (v.kind === "mpc") { document.getElementById("vfx-body").innerHTML = renderMpcEditor(); return; }
+  if (v.kind === 'mpc') { renderMpcEditor(); return; }
+  window.AtelierViewerRail.clear(document.getElementById('vfx-body'));
   if (!v.groups.length) { document.getElementById("vfx-body").innerHTML = `<div class="mat-empty">This VFX exposes no editable curves.</div>`; return; }
   let h = "";
   v.groups.forEach((g, gi) => {
@@ -656,6 +736,7 @@ function restoreVfxTrack(gi, mode, point, channel) {
     _vfxHistory?.endStep();
   } else {
     g.stops=reference.map(stop=>stop.slice());
+    delete g.beforeZero;
     g.inten=mode==='original' ? _vfxInten(g) : saved.inten;
     if (mode==='original' && g.has_saved_edit || mode==='saved' && saved.restore_original) g.restore_original=true;
     else delete g.restore_original;
@@ -669,13 +750,16 @@ function vfxVal(gi, si, ci, val) {
   const g = vfxEditor.groups[gi], x = parseFloat(val);
   if (!Number.isFinite(x) || Math.abs(x)>3.4028234663852886e38) return;
   delete g.restore_original;
+  if (ci < 3 && g.beforeZero && x !== 0) { delete g.beforeZero; g.inten = 1; }
   g.stops[si][ci] = x;
   _refreshVfxGroup(gi);
   _vfxHistoryRecord("vfx:" + gi + ":" + si + ":" + ci);
 }
 
 function vfxStop(gi, si, hex) {
-  const g = vfxEditor.groups[gi], n = Math.max(g.inten, 1e-6), s = g.stops[si];
+  const g = vfxEditor.groups[gi], s = g.stops[si];
+  if (g.beforeZero) { delete g.beforeZero; g.inten = 1; }
+  const n = Math.max(g.inten, 1e-6);
   delete g.restore_original;
   s[0] = parseInt(hex.substr(1, 2), 16) / 255 * n;
   s[1] = parseInt(hex.substr(3, 2), 16) / 255 * n;
@@ -693,10 +777,19 @@ function vfxAlpha(gi, si, v) {
   _vfxHistoryRecord("vfxalpha:" + gi + ":" + si);
 }
 function vfxInten(gi, val, fromRange) {
-  const g = vfxEditor.groups[gi], o = Math.max(g.inten, 1e-6), nv = parseFloat(val) || 0, k = nv / o;
-  if (!Number.isFinite(nv) || g.stops.some(s=>s.slice(0,3).some(x=>!Number.isFinite(x*k) || Math.abs(x*k)>3.4028234663852886e38))) return;
+  const g = vfxEditor.groups[gi], nv = parseFloat(val);
+  if (!Number.isFinite(nv) || nv < 0 || nv === g.inten) return;
+  // Retain RGB while the brightness slider is at zero. This lives in undo
+  // history only. Actual stops, including any later alpha edits, are saved.
+  const source = g.beforeZero || g;
+  const k = nv / Math.max(source.inten, 1e-6);
+  if (source.stops.some(s => s.slice(0,3).some(x => !Number.isFinite(x*k) || Math.abs(x*k) > 3.4028234663852886e38))) return;
   delete g.restore_original;
-  g.stops.forEach(s => { s[0] *= k; s[1] *= k; s[2] *= k; });
+  if (nv === 0) g.beforeZero = {inten:g.inten, stops:g.stops.map(s => s.slice(0,3))};
+  else delete g.beforeZero;
+  g.stops.forEach((s, i) => {
+    for (let c = 0; c < 3; c++) s[c] = source.stops[i][c] * k;
+  });
   g.inten = nv;
   const other = document.getElementById((fromRange ? "vinn" : "vint") + gi); if (other) other.value = val;
   _refreshVfxGroup(gi);
@@ -816,6 +909,7 @@ async function closeVfxEditor(force = false) {
   if (force !== true && vfxEditor && _vfxSaving.has(vfxEditor)) { document.getElementById('vfx-status').textContent = 'Wait for this save or reset to finish before closing.'; return false; }
   if (force !== true && _vfxDirty() && !(await _discardUnsaved(true, "VFX edits"))) return false;
   ++_vfxOpenRevision; window.AtelierMotionboard?.destroy();
+  window.AtelierViewerRail.clear(document.getElementById('vfx-body'));
   const overlay = document.getElementById('vfx-overlay');
   if (window.AtelierContinuity) window.AtelierContinuity.closeEditor(overlay);
   else overlay.classList.remove('active');

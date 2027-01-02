@@ -224,7 +224,7 @@
       clear.disabled = !donors.has(donorSlot.value);
       const dirty = JSON.stringify([Array.from(mappings), Array.from(donors)]) !== before;
       refresh.disabled = !dirty;
-      onDirty(dirty);
+      onDirty(dirty,{material_slot_map:Object.fromEntries(mappings),material_donors:Object.fromEntries(donors)});
     };
     for (const row of groups) {
       const select = make('select');
@@ -266,7 +266,9 @@
     const actions = make('div'); actions.className = 'mesh-slot-actions';
     actions.append(assign,clear);
     picker.append(labelFor('Donor goes on',donorSlot),chooser.container,actions,applied);
-    details.append(rows,picker,refresh); host.append(details);
+    details.append(rows,picker);
+    if(preview)details.append(refresh);
+    host.append(details);
     showChoices();
   }
   window.AtelierMeshSlotReview = Object.freeze({mount});

@@ -29,9 +29,11 @@ For the three repository skill icons, use the approved SVG pair in each skill. O
 
 ## Verify the changed interaction
 
-Model Studio and texture preview use a right-hand rail. Keep one tool
-column beside the preview. Check active, closed, keyboard and high-zoom
-states, including long filenames and a visible save failure.
+Model Studio, texture preview and the material, curve, effect, model fit
+and audio editors use a right-hand rail. Keep one tool column beside the
+preview. Check active, closed, keyboard and high-zoom states, including long
+filenames and a visible save failure. Keep asset menus at the pointer and
+verify that a nested list can return focus to its parent.
 
 Check the [Library](../../../../docs/USER_GUIDE.md) header with opaque art, transparent corners and a missing artwork response. The scene in `gui/continuity.js` reads each edge independently. Preserve the artwork's aspect ratio, legible controls, the sharp subject and the theme fallback. Allow for a wrapped costume name and keep narrow-window actions reachable.
 

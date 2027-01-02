@@ -73,10 +73,12 @@ are included. If nothing matches, **Show included edits** lets you check the
 selection without changing either search. **Return to filtered tray** brings
 both filters back.
 
-In short windows, Audio & Voice Studio switches between **Browse sounds** and
-**Clip editor** with playback and **Save edit** at the bottom. VFX Motionboard
-lets you switch between **Timeline**, **Track properties** and **Preview** while
-keeping **Save** visible.
+Choose a tool on the right to open its controls beside the preview. Click it
+again or press **Escape** to see the whole preview. In a narrow window the
+controls can cover the preview. Closing the panel keeps your work. Use **↑**
+and **↓** to move between tools and **Enter** to open one. In an editor,
+**Edit** beside Save contains undo, redo and any available reset actions.
+
 Choose **Full**, **Calm** or **Off** under **Settings → Behaviour & motion**.
 With Full motion, open **Preview motion → Inspect logo assembly** to replay the
 Atelier mark. Choose **Contact close-up** to follow the disc. Drag the slider
@@ -509,6 +511,12 @@ repeat the build or install. If that job is no longer available, Atelier
 does not substitute the latest export. Choose **Review current export** to
 check the edits you have selected now.
 
+Right-click a file in the Library or Mod tray for its common actions.
+**Copy path** offers the asset filename and Unreal object path when both
+are available. **More actions** includes **Revert to original** and **Delete
+edits** for edited files. For texture export settings, open **More actions →
+Export options…** in the Mod tray. Press **←** to go back one menu level.
+
 Deleted edits and their export options go to the project’s trash. Choose
 **Undo** within 10 seconds to restore the batch. Hover over the toast to pause
 the timer. Shift-click Delete skips the prompt and still offers Undo. Trash
@@ -720,22 +728,23 @@ companion files. Atelier fits the replacement to the game rig and checks the
 rebuilt detail levels without adding anything to the mod tray.
 
 - **Preview the fit** compares the original and replacement at the same camera
-  angle and frame. Scrub the game idle if available, or check the rest pose.
+  angle and frame. Open **Pose** to scrub the game idle when available,
+  or check the rest pose. Open **Checks** to review the result.
   The previews show geometry. A linked donor is highlighted and shows its base
   colour when available; game shader effects are not reproduced here.
-- In **Material slots**, select a target slot for each imported part that needs
+- In **Materials → Material slots**, select a target slot for each imported part that needs
   remapping. For a hair swap, match the imported hair to the target hair slot.
   Under **Find a donor**, search by costume or material name and choose **Use
-  donor** to link an installed material on that mesh slot only. **Preview slot
-  changes** reruns the checks before you can save. Room lighting, dye, and
+  donor** to link an installed material on that mesh slot only. Choose
+  **Update preview** and check the new fit before saving. Room lighting, dye, and
   costume-specific material overrides still need an in-game check.
 - **Use replacement** adds the exact fitted mesh to your mod tray after you
   confirm the review. It does not install the mod. **Discard fit** leaves any
   existing project edits intact.
-- If the fit needs work, choose **Open fitted copy in Blender**, then use
-  **File → Save As** and fit the edited copy again. Use **Advanced fit and
-  texture options** for placement and import settings. Atelier keeps the game
-  rig and physics assets; a different shape may need manual weight adjustments.
+- Open **Fit** for size and placement or **Rig** for skeleton settings.
+  For more work, choose **File → Open fitted copy in Blender**, use **File →
+  Save As** in Blender and fit the edited copy again. Atelier keeps the game
+  rig and physics assets. A different shape may need manual weight adjustments.
 
 For a loose GLB, **Replace model** checks the file structure locally before
 upload when the validator is available. If it cannot check the file, Atelier
@@ -826,7 +835,13 @@ the background without adding anything to the Mod tray. A Colour ID mask
 appears above the colours. These are the material’s own values, so lighting
 and textures can change how they look on the model.
 
-In **Textures**, select a **Colour ID** card to open its linked material.
+Open a material and choose **Regions** to change a dye. Pick a region to
+see the colours that affect it. Use **Colours** for surface tints, **Values**
+for numbers and **Find** to look up a setting by name. **Textures** lists
+the images the material uses. Changing a texture slot saves immediately.
+The tools available depend on the material.
+
+In the Library’s **Textures** folder, select a **Colour ID** card to open its linked material.
 If several materials share the mask, choose the one you want. Hover over the
 little chain to see whether a texture is shared, opens a linked material or
 is needed by a material in the Mod tray.
@@ -876,8 +891,8 @@ Editing a Lobby file directly, restoring game defaults, replacing a material,
 assigning a texture or changing the dye switch acts on the open file.
 All surfaces that use that file may change.
 
-To paint the whole texture, switch on **Paint the texture directly**.
-**Texture slots** opens below the switch. Choose **Use my own image…** next
+To paint the whole texture, open **Textures** and switch on **Paint the
+texture directly**. Choose **Use my own image…** next
 to **BaseColor**. Both the switch and the image assignment save immediately.
 The switch hides the dye regions and preserves their colours. Switch it off
 to bring them back. While it is on, export includes a neutral mask at the
@@ -1020,16 +1035,17 @@ Atelier does not author new Spine animations or choose among multiple atlas page
 ## Game audio
 
 Open **Audio & Voice Studio** from the app menu or search for it with **Ctrl+K**.
-Choose a hero, bank type and language, or search by costume, Wwise event, media
+In **Browse**, use **Filters** to narrow the list by type and language.
+Search by hero, costume, Wwise event, media
 ID, project note or subtitle. Search includes unopened banks. The first search
 builds a local index and shows results as it goes. Use **Streams** for loose
 recordings and **Edited** to revisit saved changes.
 
 Use **↑** and **↓** to move through the list and **Space** to play or pause.
-Turn on **Autoplay** to hear each recording as you select it. **Extract
-original** downloads the selected source as a WAV or WEM.
+Turn on **Autoplay** to hear each recording as you select it. Under **File**,
+**Extract original** downloads the selected source as a WAV or WEM.
 
-While playback is paused, choose **Skim** and move over the waveform, or use
+While playback is paused, choose **Listen → Skim** and move over the waveform, or use
 the separate **Skim position** slider with the keyboard. It plays a short
 preview without moving the playback position or changing the loop.
 Press **Escape** or toggle **Skim** off to leave it.
@@ -1037,20 +1053,22 @@ Press **Escape** or toggle **Skim** off to leave it.
 **Verified game subtitle** means a named playback event leads to that recording
 alone, and the game’s voice table and translation agree on a single line for
 that costume and language. Clips without a verified match stay playable.
-**Edit note** and **Import subtitles** add searchable project notes. **Find hero
+Use **Notes → Edit note** or **File → Import subtitles** to add searchable
+project notes. **Find hero
 subtitle** lets you look up text for a note. These notes do not change the game
 text. **Sheet labels** lists descriptions from the [community audio spreadsheet](https://docs.google.com/spreadsheets/d/14gbnE0TD2O4e8zrn2jSJm9HsNl5vWxFYWm4ZsndQJlA/edit?gid=880348355#gid=880348355).
 Atelier saves the sheet for offline use. Use the refresh button to update it.
 
-Choose **Edit original**, **Mute**, or drop a replacement recording onto the
-editor. Adjust loudness, gain, trim and fades, then switch between **Original**
-and **Edited** to hear the mix. When you move to another clip, **Drafts** takes
+Choose **Mix** to edit the original, mute it or adjust loudness, gain, trim
+and fades. Choose **Replace** to drop in another recording. Under **Listen**,
+switch between **Original** and **Edited** to compare them at the same point.
+When you move to another clip, **Browse → Drafts** takes
 you back to unsaved work in this session. Save each edit before switching
 projects or quitting Atelier.
 
 Choose **Save edit** or press **Ctrl+S** to add the recording to the Mod tray.
 Use **Review mod** to check the selected files and choose **Export only** to
-build a package without installing it. **Reset to original** removes a saved
+build a package without installing it. **Edit → Reset to original** removes a saved
 audio edit from the project.
 
 Open **In-game test** on a bank clip to number the bank or the chosen clip,
@@ -1059,7 +1077,7 @@ the test `.pak` and a legend that maps the spoken numbers to clips. Use the
 included instructions to install and remove the test. You can also copy the
 clip’s media ID and event name from this panel.
 
-Open **Audio mod tools** in Audio & Voice Studio to inspect, preview or extract
+Open **File → Audio mod tools** in Audio & Voice Studio to inspect, preview or extract
 modded sounds and their matching originals. Choose **Merge audio mods** to
 combine two inputs and review overlaps. **Update an audio mod** uses the saved
 version evidence to match clips after a game patch. Record a game snapshot or
@@ -1089,8 +1107,18 @@ supported assets in the selection or current folder. RGB edits preserve alpha.
 Global material parameter collections are labelled because changes can affect
 every material that uses them. Save the reviewed batch, then export it.
 
-**VFX Motionboard** shows the colour tracks for supported Niagara effects on a
-timeline with playback and comparison. Under **Sprite**, try **Energy spark**
+In **VFX Motionboard**, choose **Colour** to change the colour or opacity of
+one stop. **Intensity** changes the brightness of a whole HDR colour track.
+Open **Tracks** for the graphs and exact component values. **Timing** controls
+preview playback. Under **View**, compare the original and edited effect.
+The particles illustrate the values. Check the actual effect in game.
+
+For a colour curve, click a point on the graph or open **Channels** to pick
+red, green, blue or alpha. Under **Keys**, choose a key and edit its time,
+value and blend. Dragging a stop on the strip moves every key at that time.
+The graph approximates automatic and weighted tangents.
+
+In Motionboard under **View → Sprite**, try **Energy spark**
 or **Smoke wisp** to see how the colour reads on different shapes. **Auto**
 picks a shape for each arrangement. The sprite only changes the preview.
 
@@ -1186,7 +1214,7 @@ separate artwork.
 
 Open a rigged costume in **Model Studio → Colours → Skin VFX**.
 Search for a Niagara system or paste its object path, then choose a target bone.
-From the Library, right-click a Niagara system and choose **Copy object path**
+From the Library, right-click a Niagara system and choose **Copy path → Copy object path**
 to paste its reference into the **Niagara system** field or Project Galacta’s VFX Lab.
 Expand **Placement and playback** to set the bone-local offset, rotation, scale,
 loop and form. For in-game previews with Galacta 1.8, install the

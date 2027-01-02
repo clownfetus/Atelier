@@ -1,6 +1,7 @@
 # Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Editor controls and texture inspection with controlled save and image responses."""
 from pathlib import Path
+from viewer_navigation import open_edit_menu, open_editor_tool
 from urllib.parse import parse_qs, urlsplit
 
 from PIL import Image
@@ -25,23 +26,23 @@ def _curve_history(tab):
     finally:
         saves.pop().fulfill(json={'ok': True})
     tab.wait_for_function("document.getElementById('curve-status').textContent.includes('Submitted edits saved')")
-    tab.locator('#curve-undo').click()
+    open_edit_menu(tab).locator('#curve-undo').click()
     assert value.input_value() == '2', 'Undo did not return to the acknowledged save'
     assert not tab.evaluate('_curveDirty()'), 'Undo to the saved curve is still marked dirty'
-    tab.locator('#curve-redo').click()
+    open_edit_menu(tab).locator('#curve-redo').click()
     assert value.input_value() == '3' and tab.evaluate('_curveDirty()'), 'Redo did not restore the newer change'
     tab.locator('#curve-close').click()
     tab.locator('#atelier-confirm-cancel').click()
     assert value.input_value() == '3', 'Cancel changed the curve draft'
-    tab.locator('#curve-reset').click()
+    open_edit_menu(tab).locator('#curve-reset').click()
     tab.locator('#atelier-confirm-ok').click()
     tab.wait_for_function("document.getElementById('curve-status').textContent === 'Reset to vanilla.'")
     assert value.input_value() == '1', 'Reset did not restore the original curve'
     assert tab.locator('#curve-undo').is_disabled() and tab.locator('#curve-redo').is_disabled(), 'Reset retained old undo history'
-    add_key = tab.locator('#curve-body').get_by_role('button', name='+ key', exact=True).first
+    add_key = tab.locator('#curve-body').get_by_role('button', name='Add key', exact=True).first
     add_key.click()
     add_key.click()
-    tab.locator('#curve-undo').click()
+    open_edit_menu(tab).locator('#curve-undo').click()
     assert tab.locator('#curve-body input[data-curve-field="value"]').count() == 2, 'Separate add-key clicks coalesced'
 
 
@@ -53,13 +54,14 @@ def _material_history(tab):
     tab.route('**/api/material_original?*', lambda route: route.fulfill(json=params([1, 1, 1, 1])))
     tab.route('**/api/dye_info?*', lambda route: route.fulfill(json={'dyeable': False}))
     tab.evaluate("openMaterialEditor({name:'Material fixture',game_rel:'Fixture/Material'})")
+    open_editor_tool(tab, 'find')
     tab.get_by_role('button', name='Game original', exact=True).click()
     tab.locator('#matrow0 .mat-restore').click()
     assert tab.locator('#mat-undo').is_enabled(), 'Material Use value bypassed Undo'
-    tab.locator('#mat-undo').click()
+    open_edit_menu(tab).locator('#mat-undo').click()
     assert not tab.evaluate('materialDirtyCount()')
     assert tab.locator('#matwell0').evaluate("node => node.classList.contains('is-split')")
-    tab.locator('#mat-redo').click()
+    open_edit_menu(tab).locator('#mat-redo').click()
     assert tab.evaluate('materialDirtyCount()') == 1
 
 
@@ -69,12 +71,13 @@ def _mpc_history(tab):
         'vectors': [{'name': 'Tint', 'rgba': [.25, .5, .75, 1]}],
     }))
     tab.evaluate("openVfxEditor({name:'MPC fixture',game_rel:'Fixture/MPC'})")
+    open_editor_tool(tab, 'values', 'vfx')
     value = tab.locator('#mpcsn0')
     value.fill('.75')
     assert tab.locator('#vfx-undo').is_enabled(), 'MPC scalar edits bypassed Undo'
     value.press('Control+z')
     assert value.input_value() == '0.35' and not tab.evaluate('_vfxDirty()')
-    tab.locator('#vfx-redo').click()
+    open_edit_menu(tab).locator('#vfx-redo').click()
     assert value.input_value() == '0.75' and tab.evaluate('_vfxDirty()')
 
 
@@ -250,6 +253,7 @@ def _project_palette(tab):
     }))
     tab.route('**/api/dye_info?*', lambda route: route.fulfill(json={'dyeable': False}))
     tab.evaluate("openMaterialEditor({name:'Material fixture',game_rel:'Fixture/Palette'})")
+    tab.locator('[data-mat-group=Palette] > summary').click()
     palette = tab.locator('#mat-project-palette')
     palette.get_by_role('button', name='Apply colour #00AABB').wait_for()
     with tab.expect_response(lambda response: response.request.method == 'POST' and '/api/project/palette' in response.url):

@@ -15,6 +15,8 @@ import subprocess
 import sys
 import time
 
+from viewer_navigation import open_model_tool
+
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
@@ -178,7 +180,10 @@ def main():
                        for clip in result.get('idle_clips', [])), 'Playback must use a successfully decoded native clip'
             if args.design_checks:
                 page.set_viewport_size({'width':1582,'height':995})
-                if page.locator('#viewport-expand').get_attribute('aria-pressed')!='true':page.locator('#viewport-expand').click()
+                if page.locator('#viewport-expand').get_attribute('aria-pressed') != 'true':
+                    open_model_tool(page, 'settings')
+                    page.locator('#viewport-expand').click()
+                    page.keyboard.press('Escape')
                 assert checked_bodies()==1
                 assert page.locator('#viewport-material-editor').is_hidden()
                 assert not page.locator('#viewport-box .vp-menu[open]').count()
@@ -188,7 +193,10 @@ def main():
                 page.wait_for_timeout(250)
                 page.screenshot(path=str(report/f'native-viewer-{theme}.png'))
             if args.design_checks:
-                page.locator('#assembly-material-browse').click()
+                open_model_tool(page, 'material')
+                browse = page.locator('#assembly-material-browse')
+                if browse.get_attribute('aria-expanded') != 'true':
+                    browse.click()
                 body=page.locator('.vp-material-select').filter(has_text='Body')
                 (body.first if body.count() else page.locator('.vp-material-select').first).click()
                 context = page.locator('#assembly-material-context')
@@ -215,7 +223,7 @@ def main():
                 assert page.locator('.vp-material-edit').is_visible()
                 page.screenshot(path=str(report/'studio-light-advanced.png'))
                 page.locator('.vp-advanced > summary').click()
-                page.locator('#viewport-model-menu > summary').click()
+                open_model_tool(page, 'model')
                 page.screenshot(path=str(report/'studio-model-menu.png'))
                 if page.locator('.vp-obj').count()>1:
                     lazy_started=time.monotonic()
@@ -224,15 +232,16 @@ def main():
                     result['second_model_seconds']=round(time.monotonic()-lazy_started,2)
                     assert checked_bodies()==1
                     assert page.locator('#viewport-material-editor').is_hidden()
-                    page.locator('#viewport-model-menu > summary').click()
+                    open_model_tool(page, 'model')
                     page.locator('#viewport-model-choice').select_option('0')
                     page.wait_for_function('document.getElementById("viewport-model-choice").value==="0" && !document.getElementById("viewport-model-choice").disabled',timeout=240000)
                 else:page.keyboard.press('Escape')
-                page.locator('#viewport-settings-menu > summary').click()
+                open_model_tool(page, 'settings')
                 page.screenshot(path=str(report/'studio-view-settings.png'))
                 page.keyboard.press('Escape')
                 assert page.locator('#viewport-overlay').is_visible()
                 result['checks'].append('Native Model Studio shows one mesh, reveals only selected material controls, opens advanced and settings on demand, and switches meshes without stale selection')
+                open_model_tool(page, 'settings')
                 page.locator('#viewport-original').click()
                 page.wait_for_function('document.getElementById("viewport-original").getAttribute("aria-pressed")==="true"',timeout=240000)
                 page.locator('#viewport-wipe').click()
@@ -246,8 +255,7 @@ def main():
                 alternate=next(option['value'] for option in choices if name in option['label'])
                 original=page.locator('#viewport-model-choice').input_value()
                 def choose_form(value):
-                    if not page.locator('#viewport-model-menu').evaluate('el=>el.open'):
-                        page.locator('#viewport-model-menu > summary').click()
+                    open_model_tool(page, 'model')
                     page.locator('#viewport-model-choice').select_option(value)
                     page.wait_for_function('value=>document.getElementById("viewport-model-choice").value===value && !document.getElementById("viewport-model-choice").disabled && !document.getElementById("viewport-poster").disabled',arg=value,timeout=240000)
                     assert checked_bodies()==1,'Switching a form left overlapping bodies visible'
@@ -268,11 +276,12 @@ def main():
             assert options,'No real standing idle was discovered'
             wait_for_idle()
             page.wait_for_timeout(500);page.screenshot(path=str(report/'native-viewer-idle.png'))
+            open_model_tool(page, 'pose')
             page.locator('#viewport-play').click()
             assert page.locator('#viewport-play').get_attribute('aria-pressed')=='false'
             page.locator('#viewport-animation').select_option('')
             result['checks'].append('Native standing-idle decoder discovers, decodes and plays a real game animation; Pause and Rest pose work')
-            page.locator('#viewport-settings-menu > summary').click()
+            open_model_tool(page, 'settings')
             page.locator('#viewport-bloom').click();page.wait_for_timeout(150)
             page.locator('#viewport-bloom').click()
             if args.import_server_checks:
