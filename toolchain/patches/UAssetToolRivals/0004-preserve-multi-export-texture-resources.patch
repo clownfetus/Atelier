@@ -1,0 +1,337 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Atelier <atelier@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 12:23:50 +0000
+Subject: [PATCH] Preserve sibling mip chains when editing multi-export
+ textures
+
+Resolve the texture by its exact package name. Rebuild external streams with all sibling payloads, validate export-relative inline offsets and select the corresponding resources on extraction.
+---
+ src/UAssetTool/Texture/TextureExtractor.cs |  23 ++--
+ src/UAssetTool/Texture/TextureInjector.cs  |  66 +++++----
+ src/UAssetTool/Texture/TexturePackage.cs   | 150 +++++++++++++++++++++
+ 3 files changed, 199 insertions(+), 40 deletions(-)
+ create mode 100644 src/UAssetTool/Texture/TexturePackage.cs
+
+diff --git a/src/UAssetTool/Texture/TextureExtractor.cs b/src/UAssetTool/Texture/TextureExtractor.cs
+index 019fb91..e91ac8a 100644
+--- a/src/UAssetTool/Texture/TextureExtractor.cs
++++ b/src/UAssetTool/Texture/TextureExtractor.cs
+@@ -103,17 +103,7 @@ public class TextureExtractor
+             // Load the asset
+             var asset = new UAsset(uassetPath, EngineVersion.VER_UE5_3, mappings);
+             
+-            // Find the TextureExport
+-            TextureExport? texExport = null;
+-            foreach (var export in asset.Exports)
+-            {
+-                if (export is TextureExport tex)
+-                {
+-                    texExport = tex;
+-                    break;
+-                }
+-            }
+-            
++            var texExport = TexturePackage.Select(asset, uassetPath);
+             if (texExport == null)
+             {
+                 result.ErrorMessage = "No Texture2D export found in asset. Make sure a usmap is provided for unversioned assets.";
+@@ -357,6 +347,12 @@ public class TextureExtractor
+         // (only mip0 parses correctly; mips 1+ read dimension bytes as the index). The caller passes
+         // the mip's positional index, which maps 1:1 to asset.DataResources. Prefer it when given.
+         int drIndex = dataResourceIndexOverride >= 0 ? dataResourceIndexOverride : (header?.DataResourceIndex ?? -1);
++        if (asset.Exports.Count > 1)
++        {
++            drIndex = header?.DataResourceIndex ?? -1;
++            if (drIndex < 0 || asset.DataResources == null || drIndex >= asset.DataResources.Count)
++                throw new InvalidDataException($"Unresolved mip resource {drIndex} in {uassetPath}.");
++        }
+         if (header == null && drIndex < 0) return Array.Empty<byte>();
+ 
+         // Try DataResources approach (UE5.3+)
+@@ -392,7 +388,9 @@ public class TextureExtractor
+             else
+             {
+                 // Try .ubulk, .uptnl (optional/high-res mips), and .m.ubulk
+-                string[] bulkExtensions = { ".ubulk", ".uptnl", ".m.ubulk" };
++                string[] bulkExtensions = asset.Exports.Count > 1
++                    ? new[] { (dr.LegacyBulkDataFlags & 0x800) != 0 ? ".uptnl" : ".ubulk" }
++                    : new[] { ".ubulk", ".uptnl", ".m.ubulk" };
+                 foreach (string ext in bulkExtensions)
+                 {
+                     string bulkPath = ext == ".m.ubulk" 
+@@ -417,6 +415,7 @@ public class TextureExtractor
+                     }
+                 }
+                 
++                if (asset.Exports.Count > 1) return Array.Empty<byte>();
+                 // No external bulk file found — fall back to .uexp
+                 // (zen-extracted assets may not set Inline flag even though data is in .uexp)
+                 string uexpFallback = Path.ChangeExtension(uassetPath, ".uexp");
+diff --git a/src/UAssetTool/Texture/TextureInjector.cs b/src/UAssetTool/Texture/TextureInjector.cs
+index ce4524c..d70e78d 100644
+--- a/src/UAssetTool/Texture/TextureInjector.cs
++++ b/src/UAssetTool/Texture/TextureInjector.cs
+@@ -77,8 +77,7 @@ public class TextureInjector
+             var asset = new UAsset(baseUassetPath, EngineVersion.VER_UE5_3, mappings);
+             asset.UseSeparateBulkDataFiles = true;
+ 
+-            TextureExport? tex = null;
+-            foreach (var e in asset.Exports) if (e is TextureExport t) { tex = t; break; }
++            var tex = TexturePackage.Select(asset, baseUassetPath, writing: true);
+             if (tex?.PlatformData == null) { result.ErrorMessage = "Base asset has no parseable texture platform data (usmap required for unversioned assets)."; return result; }
+             var pd = tex.PlatformData;
+ 
+@@ -108,8 +107,7 @@ public class TextureInjector
+                 }
+             }
+ 
+-            var origDR = asset.DataResources ?? new List<FObjectDataResource>();
+-            var outer = origDR.Count > 0 ? origDR[0].OuterIndex : FPackageIndex.FromRawIndex(0);
++            var outer = TexturePackage.Owner(asset, tex);
+ 
+             var newMips = new List<FTexture2DMipMap>();
+             var newDR = new List<FObjectDataResource>();
+@@ -158,6 +156,9 @@ public class TextureInjector
+                     ubulk.Write(c.Data, 0, c.Data.Length);
+                 }
+             }
++            bool multiple = asset.Exports.Count > 1;
++            if (multiple)
++                newDR = TexturePackage.Merge(asset, tex, baseUassetPath, newMips, newDR, ref ubulk, ref uptnl);
+             pd.Mips = newMips;
+             pd.SizeX = image.Width; pd.SizeY = image.Height;
+             pd.FirstMipToSerialize = 0;
+@@ -166,6 +167,8 @@ public class TextureInjector
+ 
+             string outDir = Path.GetDirectoryName(outputPath) ?? ".";
+             if (!Directory.Exists(outDir)) Directory.CreateDirectory(outDir);
++            if (multiple)
++                TexturePackage.CheckLayout(asset);
+             asset.Write(outputPath);
+ 
+             // Write/clear .ubulk (streaming) and .uptnl (optional). Mode A leaves neither.
+@@ -176,30 +179,8 @@ public class TextureInjector
+             if (uptnl.Length > 0) { File.WriteAllBytes(uptnlPath, uptnl.ToArray()); Console.WriteLine($"  .uptnl: {uptnl.Length:N0} bytes"); }
+             else if (File.Exists(uptnlPath)) File.Delete(uptnlPath);
+ 
+-            // Pass 2: set inline DataResource SerialOffsets to their real .uexp positions (streaming
+-            // offsets already point into .ubulk). Find where the first inline mip's data landed.
+-            string outUexp = Path.ChangeExtension(outputPath, ".uexp");
+-            byte[] outBytes = File.ReadAllBytes(outUexp);
+-            int firstInline = newMips.FindIndex(m => m.BulkData.Data.Length > 0);
+-            int inlineStart = firstInline >= 0 ? IndexOfBytes(outBytes, newMips[firstInline].BulkData.Data) : -1;
+-            if (inlineStart >= 0)
+-            {
+-                long off = inlineStart;
+-                for (int i = 0; i < newDR.Count; i++)
+-                {
+-                    if (newMips[i].BulkData.Data.Length > 0) // inline mip → patch .uexp offset
+-                    {
+-                        var d = newDR[i];
+-                        newDR[i] = new FObjectDataResource(d.Flags, off, -1, d.SerialSize, d.RawSize, d.OuterIndex, d.LegacyBulkDataFlags, d.CookedIndex);
+-                        // Interleaved layout: next inline mip's data sits after this mip's dims (12) + the next mip's index (4).
+-                        off += d.RawSize + 16;
+-                    }
+-                    // streaming mips keep their .ubulk offset
+-                }
+-                asset.DataResources = newDR;
+-                asset.Write(outputPath);
+-                Console.WriteLine($"  Inline data at .uexp offset {inlineStart}; SerialOffsets fixed");
+-            }
++            if (!multiple)
++                FixSingleExportOffsets(asset, outputPath, newMips, newDR);
+ 
+             result.Success = true;
+             result.Width = image.Width; result.Height = image.Height;
+@@ -215,6 +196,35 @@ public class TextureInjector
+         }
+     }
+ 
++    private static void FixSingleExportOffsets(UAsset asset, string outputPath,
++        List<FTexture2DMipMap> newMips, List<FObjectDataResource> newDR)
++    {
++        // Pass 2: set inline DataResource SerialOffsets to their real .uexp positions (streaming
++        // offsets already point into .ubulk). Find where the first inline mip's data landed.
++        string outUexp = Path.ChangeExtension(outputPath, ".uexp");
++        byte[] outBytes = File.ReadAllBytes(outUexp);
++        int firstInline = newMips.FindIndex(m => m.BulkData.Data.Length > 0);
++        int inlineStart = firstInline >= 0 ? IndexOfBytes(outBytes, newMips[firstInline].BulkData.Data) : -1;
++        if (inlineStart >= 0)
++        {
++            long off = inlineStart;
++            for (int i = 0; i < newDR.Count; i++)
++            {
++                if (newMips[i].BulkData.Data.Length > 0) // inline mip → patch .uexp offset
++                {
++                    var d = newDR[i];
++                    newDR[i] = new FObjectDataResource(d.Flags, off, -1, d.SerialSize, d.RawSize, d.OuterIndex, d.LegacyBulkDataFlags, d.CookedIndex);
++                    // Interleaved layout: next inline mip's data sits after this mip's dims (12) + the next mip's index (4).
++                    off += d.RawSize + 16;
++                }
++                // streaming mips keep their .ubulk offset
++            }
++            asset.DataResources = newDR;
++            asset.Write(outputPath);
++            Console.WriteLine($"  Inline data at .uexp offset {inlineStart}; SerialOffsets fixed");
++        }
++    }
++
+     /// <summary>Find the first offset of needle within haystack (needle is large/unique here).</summary>
+     private static int IndexOfBytes(byte[] haystack, byte[] needle)
+     {
+diff --git a/src/UAssetTool/Texture/TexturePackage.cs b/src/UAssetTool/Texture/TexturePackage.cs
+new file mode 100644
+index 0000000..0354a3c
+--- /dev/null
++++ b/src/UAssetTool/Texture/TexturePackage.cs
+@@ -0,0 +1,150 @@
++// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
++using UAssetAPI;
++using UAssetAPI.ExportTypes.Texture;
++using UAssetAPI.UnrealTypes;
++
++namespace UAssetTool.Texture;
++
++// Each texture has its own mip indices into a package-wide table. Inline
++// offsets are export-relative while both external streams are shared.
++internal static class TexturePackage
++{
++    internal static TextureExport? Select(UAsset asset, string path, bool writing = false)
++    {
++        if (asset.Exports.Count <= 1) return asset.Exports.FirstOrDefault() as TextureExport;
++        string name = Path.GetFileNameWithoutExtension(path);
++        var textures = asset.Exports.OfType<TextureExport>().ToList();
++        var matches = textures.Where(t => t.ObjectName.ToString() == name).ToList();
++        if (matches.Count != 1)
++            throw new InvalidDataException($"Cannot isolate a unique cooked Texture2D named {name}.");
++        if (writing && (textures.Count != asset.Exports.Count ||
++            textures.Any(t => t.PlatformData == null || t.PlatformData.bIsVirtual ||
++                              t.PlatformData.Mips.Count == 0)))
++            throw new InvalidDataException($"Cannot safely rewrite all exports beside {name}.");
++        return matches[0];
++    }
++
++    internal static FPackageIndex Owner(UAsset asset, TextureExport target)
++    {
++        var resources = asset.DataResources;
++        if (asset.Exports.Count == 1)
++            return resources?.Count > 0 ? resources[0].OuterIndex : FPackageIndex.FromRawIndex(0);
++
++        int? owner = null;
++        foreach (var mip in target.PlatformData.Mips)
++        {
++            int index = mip.BulkData.Header.DataResourceIndex;
++            if (resources == null || index < 0 || index >= resources.Count)
++                throw new InvalidDataException($"Unresolved target mip resource {index}.");
++            int value = resources[index].OuterIndex?.Index ?? 0;
++            if (owner.HasValue && value != owner.Value)
++                throw new InvalidDataException("Target mip owners disagree.");
++            owner = value;
++        }
++        return FPackageIndex.FromRawIndex(owner ?? 0);
++    }
++
++    private static FObjectDataResource At(FObjectDataResource d, long offset) =>
++        new(d.Flags, offset, d.DuplicateSerialOffset, d.SerialSize, d.RawSize, d.OuterIndex,
++            d.LegacyBulkDataFlags, d.CookedIndex);
++
++    internal static List<FObjectDataResource> Merge(UAsset asset, TextureExport target, string path,
++        List<FTexture2DMipMap> replacement, List<FObjectDataResource> generated,
++        ref MemoryStream bulk, ref MemoryStream optional)
++    {
++        var records = new List<FObjectDataResource>();
++        var used = new HashSet<int>();
++        var streams = new[] { new MemoryStream(), new MemoryStream() };
++        var inputs = new[] { bulk, optional };
++        var original = asset.DataResources ?? throw new InvalidDataException("Missing resource map.");
++        foreach (TextureExport texture in asset.Exports)
++        {
++            bool edit = texture == target;
++            var oldMips = texture.PlatformData.Mips;
++            foreach (var mip in oldMips)
++            {
++                int index = mip.BulkData.Header.DataResourceIndex;
++                if (index < 0 || index >= original.Count || !used.Add(index))
++                    throw new InvalidDataException($"Invalid or shared mip resource {index}.");
++            }
++            foreach (var mip in edit ? replacement : oldMips)
++            {
++                var header = mip.BulkData.Header;
++                var d = (edit ? generated : original)[header.DataResourceIndex];
++                if (d.SerialSize <= 0 || d.RawSize != d.SerialSize ||
++                    d.DuplicateSerialOffset != -1 || d.CookedIndex != 0)
++                    throw new InvalidDataException("Unsupported texture resource layout.");
++                if (d.LegacyBulkDataFlags is 0x10501 or 0x10d01)
++                {
++                    int part = d.LegacyBulkDataFlags == 0x10501 ? 0 : 1;
++                    var dest = streams[part];
++                    long offset = dest.Position;
++                    int length = checked((int)d.SerialSize);
++                    if (edit)
++                    {
++                        var data = inputs[part].GetBuffer().AsSpan(0, checked((int)inputs[part].Length));
++                        dest.Write(data.Slice(checked((int)d.SerialOffset), length));
++                    }
++                    else
++                    {
++                        using var source = File.OpenRead(Path.ChangeExtension(path, part == 0 ? ".ubulk" : ".uptnl"));
++                        if (d.SerialOffset < 0 || d.SerialOffset > source.Length - length)
++                            throw new InvalidDataException("Texture sidecar is truncated.");
++                        source.Position = d.SerialOffset;
++                        dest.SetLength(checked(offset + length));
++                        source.ReadExactly(dest.GetBuffer().AsSpan(checked((int)offset), length));
++                        dest.Position = dest.Length;
++                    }
++                    d = At(d, offset);
++                }
++                else if (d.LegacyBulkDataFlags != 72 || mip.GetData().Length != d.SerialSize)
++                    throw new InvalidDataException("Missing or unsupported inline texture data.");
++                header.DataResourceIndex = records.Count;
++                records.Add(d);
++            }
++        }
++        if (used.Count != original.Count) throw new InvalidDataException("Unclaimed data resources.");
++        bulk = streams[0];
++        optional = streams[1];
++        return records;
++    }
++
++    // Locate and check the interleaved mip table in each serialized export.
++    // A byte search can hit identical pixels in a different texture.
++    internal static void CheckLayout(UAsset asset)
++    {
++        // Validate in memory before producing a file that a caller could stage.
++        using var preview = asset.WriteData();
++        var bytes = preview.GetBuffer().AsSpan(0, checked((int)preview.Length));
++        var records = asset.DataResources;
++        foreach (TextureExport texture in asset.Exports)
++        {
++            int start = checked((int)texture.SerialOffset);
++            var data = bytes.Slice(start, checked((int)texture.SerialSize));
++            var mips = texture.PlatformData.Mips;
++            // Each entry contains an index, any inline data and three dimensions.
++            // The virtual flag and terminating None FName occupy the last 12 bytes.
++            int cursor = checked(data.Length - 12 - mips.Sum(m => 16 + m.GetData().Length));
++            if (cursor < 8 || BitConverter.ToInt32(data[(cursor - 4)..]) != mips.Count)
++                throw new InvalidDataException("Unsupported cooked texture trailer.");
++            foreach (var mip in mips)
++            {
++                int index = BitConverter.ToInt32(data[cursor..]);
++                if (index != mip.BulkData.Header.DataResourceIndex || (uint)index >= records.Count)
++                    throw new InvalidDataException("Serialized texture resource index changed.");
++                cursor += 4;
++                var d = records[index];
++                if (d.LegacyBulkDataFlags == 72)
++                {
++                    records[index] = At(d, cursor);
++                    cursor += checked((int)d.SerialSize);
++                }
++                if (BitConverter.ToInt32(data[cursor..]) != mip.SizeX ||
++                    BitConverter.ToInt32(data[(cursor + 4)..]) != mip.SizeY ||
++                    BitConverter.ToInt32(data[(cursor + 8)..]) != mip.SizeZ)
++                    throw new InvalidDataException("Invalid serialized mip dimensions.");
++                cursor += 12;
++            }
++        }
++    }
++}

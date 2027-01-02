@@ -89,7 +89,8 @@ class DialogRecovery(BrowserRecovery):
 
     def open_add(self):
         self.open_library()
-        self.page.locator('#add-asset-open').click()
+        self.page.locator('#tray-menu-btn').click()
+        self.page.locator('#ctx-menu').get_by_text('Add custom asset…', exact=True).click()
         self.page.locator('#add-asset-name').fill('SpareCloth')
         self.page.locator('#add-asset-mode').select_option('game')
         self.page.locator('#add-asset-source').fill('Fixtures/T_Fabric')
@@ -113,7 +114,7 @@ class DialogRecovery(BrowserRecovery):
         page.keyboard.press('Enter')
         expect(page.locator('#add-asset-source')).to_be_focused()
         page.keyboard.press('Escape')
-        expect(page.locator('#add-asset-open')).to_be_focused()
+        expect(page.locator('#tray-menu-btn')).to_be_focused()
 
     def test_close_folder_picker_returns_focus_to_the_correct_browse_button(self):
         self.page.route('**/api/assets/browse?*', lambda route: route.fulfill(json={

@@ -230,7 +230,8 @@ def check_intakes(context, url, report, checks):
         tab.goto(url)
         tab.wait_for_function("window.AtelierViewport && window.AtelierAssetEditors?.projectAssets().length === 1")
         current_project = tab.evaluate('encodeURIComponent(atelierProject())')
-        tab.locator('#add-asset-open').click()
+        tab.locator('#tray-menu-btn').click()
+        tab.locator('#ctx-menu').get_by_text('Add custom asset…', exact=True).click()
         custom = tab.locator('#add-asset-files')
         custom.set_input_files({'name': 'Missing.uexp', 'mimeType': '', 'buffer': b'x'})
         expect(tab.locator('#add-asset-intake')).to_have_attribute('data-phase', 'unsupported')
@@ -241,7 +242,7 @@ def check_intakes(context, url, report, checks):
         tab.locator('#add-asset-source').fill(target)
         expect(tab.locator('#add-asset-intake')).to_have_attribute('data-phase', 'ready')
         tab.keyboard.press('Escape')
-        expect(tab.locator('#add-asset-open')).to_be_focused()
+        expect(tab.locator('#tray-menu-btn')).to_be_focused()
         tab.evaluate("AtelierMeshEdit.open({game_rel:'Fixture/Body', name:'Body'})")
         model = tab.locator('#mesh-edit-overlay input[type=file]')
         model.set_input_files({'name': 'wrong.txt', 'mimeType': 'text/plain', 'buffer': b'x'})
@@ -546,7 +547,14 @@ def check_technical_editors(context, url, checks):
             if prefix == 'curve':
                 tab.locator('.curve-stop-handle').first.press('Enter')
                 expect(tab.locator('.curve-key.is-stop-selected input[data-curve-field="time"]')).to_have_value('0')
-            assert undo.bounding_box()['x'] < save.bounding_box()['x']
+            summary = shell.locator('.editor-history summary')
+            expect(undo).to_be_hidden()
+            assert summary.bounding_box()['x'] < save.bounding_box()['x']
+            summary.press('Enter')
+            expect(undo).to_be_visible()
+            summary.press('Escape')
+            expect(summary).to_be_focused()
+            expect(undo).to_be_hidden()
             assert not writes, writes
             tab.locator('#' + prefix + '-close').press('Enter')
             expect(shell).to_be_hidden()
@@ -563,8 +571,9 @@ def check_technical_editors(context, url, checks):
           opener.focus(); showLibrarySpecimen(card); previewLibraryCard(card, opener);
         }""")
         preview = tab.locator('#library-preview')
-        caption = preview.locator('.library-preview-footer > span')
+        caption = preview.locator('#library-preview-caption')
         expect(caption).to_contain_text('Static fallback')
+        preview.locator('#library-preview-view > summary').press('Enter')
         hud = preview.get_by_role('button', name='HUD frame', exact=True)
         hud.press('Enter')
         preset = preview.get_by_label('HUD frame preset')
@@ -578,6 +587,7 @@ def check_technical_editors(context, url, checks):
         hud.press('Enter')
         expect(caption).to_contain_text('Static fallback')
         expect(caption).not_to_contain_text('Preview only')
+        preview.locator('#library-preview-file > summary').press('Enter')
         with tab.expect_response('**/api/nameplates/animated_textures?*'):
             preview.get_by_role('button', name='Find animated texture').press('Enter')
         expect(preview).to_be_hidden()

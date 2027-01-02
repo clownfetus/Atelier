@@ -30,6 +30,8 @@ RETOC = os.path.join(TOOLS, "retoc", "retoc-rivals-cli.exe")
 # Atelier's hardened build of the same upstream retoc (native/AtelierShader, Windows): keeps
 # extracted paths inside the output folder, supports --full-iostore-check, and fails on write errors.
 SHADER_RETOC = os.path.join(TOOLS, "shaders", "retoc-rivals-cli.exe")
+# Keep the read-only SM6 disassembler with its own DLLs in the managed native tree.
+ORACLE_DXC = os.path.join(TOOLS, "AtelierNative", "oracle", "dxc.exe")
 # texconv compresses BC7 ~24x faster than UAssetTool's built-in encoder (Windows only). Atelier's
 # UAssetTool build reads this variable; every UAssetTool process inherits it from here.
 TEXCONV = os.path.join(TOOLS, "texconv.exe")

@@ -8,11 +8,92 @@
   let content, proofPanel, proofHost, scrub, scrubTime, motionStatus, materialStatus, fitStatus;
   let confirmFit, acceptFit, blenderFit, discardFit, rest, slotReview, fit = null, proofRequest;
   let hair, hairStatus, donorList, previewHair, hairRequest, donorProject, hairSummary, retryParts, previewOther, retryHair;
+  let workspace, settings, rail, sourceFiles, poseControls, updateFit, fitNote, textureOptions, fileHelp;
   const hairParts=new WeakMap();
   let moreHairStyles=false;
   const postJSON=(url, body, project)=>atelierFetch(url,{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
   }, project).then(response=>response.json());
+  // A fit is publishable only while its files, placement and slot choices
+  // still describe the token returned by the last successful preview.
+  function importSettings(){
+    return Object.fromEntries(Object.entries(importControls).map(([key, control]) => [
+      key, control.tagName === 'SELECT' ? control.value :
+        control.type === 'number' ? control.valueAsNumber : control.checked,
+    ]));
+  }
+  function checkSettings(){
+    if(!fit || fit.hair)return;
+    const moved=Object.entries(importSettings()).some(([key,value])=>value!==fit.options[key]);
+    fit.dirty=moved || !!fit.changedSlots;
+    confirmFit.disabled=!fit.ready || fit.dirty;
+    if(fit.dirty)confirmFit.checked=false;
+    acceptFit.disabled=fit.dirty || !confirmFit.checked || confirmFit.disabled;
+    updateFit.disabled=!fit.dirty;
+    fitNote.hidden=!fit.dirty;
+    if(fit.ready)stage(fit.dirty?'select':'ready');
+  }
+  function refit(){
+    if(!fit || !fit.dirty || fit.hair || busy)return;
+    replace(fit.files,{...fit.options,...fit.slotOptions,...importSettings()},fit);
+  }
+  function meshTools(initial){
+    const hairOnly=returnContext.hairSwap && !fit;
+    const normal=!fit?.hair;
+    content.hidden=!!fit || !!hairOnly;
+    proofPanel.hidden=!fit;
+    workspace.classList.toggle('mesh-pick-hair',!!hairOnly);
+    if(hairOnly){
+      window.AtelierViewerRail.clear(workspace);
+      rail=null;
+      hair.open=true;
+      return;
+    }
+    const tools=[
+      normal && {key:'fit', label:'Fit', icon:'scan-box', title:'Size and placement', hint:fit
+        ? 'Adjust the model, then update the preview to check the new fit.'
+        : 'Adjust the scale, rotation or position before choosing your file. You can also do this after the first preview.'},
+      normal && {key:'materials', label:'Materials', icon:'layers', title:fit?'Material slots':'Texture bundle',
+        hint:fit?'Choose which game material each part uses. Update the preview to check your changes.'
+          :'For a model with textures, choose how its packed channels should be read.'},
+      normal && {key:'rig', label:'Rig', icon:'spline', title:'Skeleton and weights',
+        hint:'These settings control how the replacement moves with the character.'},
+      !fit && !hair.hidden && {key:'hair', label:'Hair', icon:'square-user-round', title:'Swap hair',
+        hint:'Choose a style from another costume to see it on this model.'},
+      fit?.hair && slotReview.childElementCount && {key:'parts', label:'Parts', icon:'layers', title:'Hair and accessories',
+        hint:'Choose the pieces you want to keep, then update the preview.'},
+      fit && {key:'pose', label:'Pose', icon:'folder-animation', title:'Compare movement',
+        hint:'When a motion is available, drag the slider to move both models together.'},
+      fit && {key:'checks', label:'Checks', icon:'check-circle', title:'Review the fit', hint:fit.hair
+        ? 'Turn both views and zoom in around the face and shoulders. Check for gaps and clipping.'
+        : 'Turn the models to compare their shape. Use Pose to check movement before confirming.'},
+      {key:'file', label:'File', icon:'folder', title:fit?'Replacement source':'Choose a model'},
+    ].filter(Boolean);
+    slotReview.dataset.toolPane=fit?.hair?'parts':'materials';
+    textureOptions.open=!fit;
+    const psk=fit?.files.some(file=>/\.pskx?$/i.test(file.name));
+    importControls.source_units.closest('details').hidden=!!fit && !psk;
+    sourceFiles.textContent=fit?.hair ? donorList.selectedOptions[0]?.textContent || '' :
+      (fit?.files || []).map(file=>file.name).join('\n');
+    fitNote.hidden=true;
+    updateFit.disabled=true;
+    updateFit.hidden=!fit;
+    fileHelp.hidden=!!fit;
+    if(!fit){
+      materialStatus.textContent=fitStatus.textContent=motionStatus.textContent='';
+    }
+    rail=window.AtelierViewerRail.mount(workspace,{
+      label:'Model replacement tools', controls:settings, tools, initial,
+      onChange(key){
+        if(key==='hair')hair.open=true;
+        if(key==='materials'){
+          if(!fit)textureOptions.open=true;
+          const slots=slotReview.querySelector('details');
+          if(slots)slots.open=true;
+        }
+      },
+    });
+  }
   function resetProof(discard=true){
     const old=fit;fit=null;proofRequest?.abort();proofRequest=null;
     proofPanel.hidden=acceptFit.hidden=blenderFit.hidden=discardFit.hidden=true;
@@ -20,10 +101,11 @@
     previewOther.parentElement.hidden=true;previewOther.checked=false;
     slotReview.replaceChildren();
     slotReview.classList.remove('mesh-hair-parts');
-    proofPanel.append(slotReview);
+    slotReview.hidden=true;
     clearRetryParts();
     content.hidden=false;choose.hidden=preview.hidden=!!returnContext.hairSwap;confirmFit.checked=false;confirmFit.disabled=true;
     acceptFit.disabled=true;scrub.disabled=true;rest.hidden=true;scrubTime.textContent='Rest pose';
+    if(old)meshTools('');
     if(old && discard)void postJSON('/api/mesh_fit_discard',{fit_token:old.token},old.project).catch(()=>{});
   }
   function clearRetryParts(){
@@ -81,7 +163,7 @@
     if(!active)previewHair.hidden=true;
     changed();
   }
-  async function displayProof(result,project,target,files,options,keepOther){
+  async function displayProof(result,project,target,files,options,keepOther,tool){
     clearRetryParts();
     fit={token:result.fit_token,project,target,files,options,dirty:false};const active=fit;
     const request=proofRequest=new AbortController();
@@ -109,7 +191,8 @@
     fitStatus.textContent=active.hair
       ? (info.parts?.filter(part=>part.selected).map(part=>part.label).join(' + ') || 'Hair')+
         ' · '+info.lods+' detail '+(info.lods===1?'level.':'levels.')+' Drag to turn both views or scroll to zoom.'
-      : 'Fit: '+info.lods+' detail levels checked. '+(info.retained_weight_vertices ?? 0)+' vertices kept their weights; '+(info.transferred_weight_vertices ?? 0)+' used transferred weights.';
+      : 'Fit: '+info.lods+' detail levels checked.' + (info.retained_weight_vertices!=null || info.transferred_weight_vertices!=null
+        ? ' '+(info.retained_weight_vertices ?? 0)+' vertices kept their weights. '+(info.transferred_weight_vertices ?? 0)+' used transferred weights.' : '');
     motionStatus.textContent='Motion: loading the comparison…';
     const donors=info.material_donors || {};
     materialStatus.textContent=Object.keys(donors).length
@@ -117,31 +200,28 @@
       : bundle?'Materials: '+bundle.textures+' textures prepared for saving. This preview shows geometry only.'
       :'Materials: no new textures assigned. This preview shows geometry only.';
     if(active.hair){
-      fitStatus.before(slotReview);
+      slotReview.hidden=false;
       mountHairParts(active,info,result.donor);
     }
     else AtelierMeshSlotReview.mount(slotReview,info,options,{
       search:query=>atelierFetch('/api/material_sources?q='+encodeURIComponent(query),{},project).then(r=>r.json()),
-      preview:choices=>replace(active.files,choices,active),
-      onDirty:dirty=>{
+      onDirty:(dirty,changes)=>{
         if(fit!==active)return;
-        active.dirty=dirty;
-        // The user can inspect the current geometry while choosing a donor.
-        // Only matching slots can be published, even after ticking this box.
-        confirmFit.disabled=!active.ready;
-        if(active.ready)stage(dirty?'select':'ready');
-        if(dirty)confirmFit.checked=false;
-        acceptFit.disabled=dirty || !confirmFit.checked || confirmFit.disabled;
+        active.changedSlots=dirty;
+        active.slotOptions=changes;
+        checkSettings();
       }
     });
     if(info.preserved_parts?.length&&!active.hair)fitStatus.textContent+=' Kept '+info.preserved_parts.length+' original parts (shown in teal).';
     if(active.hair)materialStatus.textContent='Loading hair colours and masks…';
-    proofPanel.querySelector('h3').focus();
+    meshTools(tool ?? (active.hair ? (slotReview.childElementCount?'parts':'checks') : 'fit'));
+    if(workspace.clientWidth<=675)rail.show('');
+    proofPanel.querySelector('h3').focus({preventScroll:true});
     try{
       const {showMeshFit}=await import('/static/mesh-fit-preview.js');
       if(fit!==active || request.signal.aborted)return;
       const comparison=await showMeshFit({
-        host:proofHost,scrub,readout:scrubTime,motion:motionStatus,rest,project,path:target.game_rel,
+        host:proofHost, evidenceHost:poseControls, scrub,readout:scrubTime,motion:motionStatus,rest,project,path:target.game_rel,
         token:active.token,signal:request.signal,focusHair:active.hair,preserved:info.preserved_parts || [],materials:info.material_previews || [],
         hairMaterials:result.hair_materials,
         rigProof:{skeleton_preserved:info.skeleton_preserved,rig_bones:info.rig_bones}
@@ -156,7 +236,9 @@
         materialStatus.textContent = coverage + missing + detail + ' Teal marks unchanged parts. Check shading and physics in game.';
       }
       active.ready=true;active.snapshot=comparison.snapshot;
-      stage(active.dirty?'select':'ready');confirmFit.disabled=active.hair && active.dirty;
+      stage(active.dirty?'select':'ready');
+      if(active.hair)confirmFit.disabled=active.dirty;
+      else checkSettings();
       confirmFit.nextElementSibling.textContent=active.hair
         ? 'I checked the fit against the face and shoulders.'
         : comparison.motionAvailable
@@ -176,7 +258,9 @@
     // A second form needs this dialog for its own review and confirmation.
     const retires=context.preserveViewport && !other, motion=window.AtelierAssetHandoff;
     let receipt;
-    busy=true;slotReview.inert=true;acceptFit.disabled=discardFit.disabled=blenderFit.disabled=true;cancel.hidden=false;
+    busy=true;slotReview.inert=true;
+    for(const control of Object.values(importControls))control.disabled=true;
+    acceptFit.disabled=discardFit.disabled=blenderFit.disabled=true;cancel.hidden=false;
     choose.disabled=preview.disabled=true;confirmFit.disabled=true;busyProject=project;
     stage('working');showStatus('Adding the reviewed replacement to the mod tray.');showMotion();
     try{
@@ -227,7 +311,7 @@
       if(retires){
         busy=false;hide(held);
         toast(active.hair?'Hair swap added to the mod tray.':'Replacement added to the mod tray.','success');
-      } else if(!other && current)preview.focus();
+      } else if(!other && current)choose.focus();
       if (fly) Promise.resolve(trayUpdate).then(ok => {
         if (ok) receipt();
         else receipt.dispose();
@@ -245,6 +329,7 @@
     }finally{
       previewOther.disabled=false;
       stopMotion();busy=false;slotReview.inert=false;cancel.hidden=true;choose.disabled=preview.disabled=false;
+      for(const control of Object.values(importControls))control.disabled=false;
     }
     if(project===atelierProject() && returnContext===context && overlay.classList.contains('active')){
       // A separate proof binds the other form to its own original mesh and project state.
@@ -415,6 +500,7 @@
     stage('select');showStatus('Choose a replacement for '+(target.name||'this model')+'.');
     if(hair.open)showStatus('Preview a style before saving it to the Mod tray.');
     for(const button of targets.querySelectorAll('button[data-mesh]'))button.setAttribute('aria-pressed',String(button.dataset.mesh===target.game_rel));
+    meshTools('');
   }
   function replacementTarget(target){
     if(target.kind==='body'||target.kind==='weapon')return target;
@@ -489,7 +575,7 @@
     const unitsRow=el('label',undefined,'mesh-import-option'),units=el('select');units.id='mesh-import-source_units';units.setAttribute('aria-label','PSK source units');
     for(const [value,label] of [['auto','Automatic'],['centimetres','Centimetres'],['metres','Metres']])units.append(new Option(label,value));importControls.source_units=units;
     const unitsCopy=el('span');unitsCopy.append(el('strong','PSK source units'),el('small','Automatic checks matching bones to detect metres or centimetres. Choose a unit if the imported size is wrong.'));unitsRow.append(units,unitsCopy);
-    const placement=el('details',undefined,'mesh-import-details');placement.append(el('summary','Size and placement'));
+    const placement=el('div',undefined,'mesh-placement');
     fitRow=el('label',undefined,'mesh-import-option');const weaponFit=el('input');weaponFit.type='checkbox';weaponFit.id='mesh-import-fit_weapon';importControls.fit_weapon=weaponFit;
     const fitCopy=el('span');fitCopy.append(el('strong','Fit to original weapon'),el('small','Matches the original weapon’s size, centre and main axis. Review the grip and barrel direction in 3D; use rotation and offsets to adjust them.'));fitRow.append(weaponFit,fitCopy);placement.append(fitRow);
     const transformGrid=el('div',undefined,'mesh-import-transform');
@@ -498,7 +584,15 @@
       ['offset_x','Move X (cm)',0,-10000,10000,.1],['offset_y','Move Y (cm)',0,-10000,10000,.1],['offset_z','Move Z (cm)',0,-10000,10000,.1]]){
       const row=el('label',label),control=el('input');control.type='number';control.value=value;control.defaultValue=value;control.min=min;control.max=max;control.step=step;control.id='mesh-import-'+key;control.setAttribute('aria-label',label);importControls[key]=control;row.append(control);transformGrid.append(row);
     }
-    placement.append(transformGrid);
+    const transformTools=el('div',undefined,'mesh-adjustments');
+    const transforms=[...transformGrid.children];
+    transformTools.append(transforms[0]);
+    for(const [name,fields] of [['Rotation',transforms.slice(1,4)],['Position',transforms.slice(4)]]){
+      const detail=el('details',undefined,'editor-disclosure');
+      const group=el('div',undefined,'mesh-import-transform');
+      group.append(...fields); detail.append(el('summary',name),group);transformTools.append(detail);
+    }
+    placement.append(transformTools);
     const textures=el('details',undefined,'mesh-import-details');textures.append(el('summary','Texture bundle options'));
     textures.append(el('p','For one-material models, the JSON names the textures to connect. Packed masks use the channel choices below. Original maps are kept for inspection. Texture changes also affect any other mesh using that exact material asset. Restore the model and its materials separately with their Restore controls.'));
     for(const [key,label,choices] of [
@@ -522,6 +616,7 @@
       const wasHair=fit?.hair;
       resetProof();stage('select');showStatus('Fit discarded. Your original and saved edits are unchanged.');
       if(wasHair){
+        rail?.show('hair');
         hair.open=true;
         if(moreHairStyles){panel.focus();loadHair();}
         else donorList.focus();
@@ -538,7 +633,7 @@
       }catch(error){if(fit===active)showStatus(error.message);}
       finally{if(fit===active)blenderFit.disabled=false;}
     });
-    const actions=el('div',undefined,'mesh-edit-actions');actions.append(close,cancel,preview,choose,discardFit,blenderFit,acceptFit);
+    const actions=el('div',undefined,'mesh-edit-actions');actions.append(close,cancel,choose,discardFit,acceptFit);
     proofPanel=el('section',undefined,'mesh-fit-proof');
     const proofTitle=el('h3','Preview the fit');proofTitle.tabIndex=-1;
     const labels=el('div',undefined,'mesh-fit-labels');labels.append(el('span','Game original'),el('span','Fitted replacement'));
@@ -554,10 +649,10 @@
     previewOther=el('input');previewOther.type='checkbox';
     otherForm.append(previewOther,el('span'));
     slotReview=el('div',undefined,'mesh-slot-review');
-    proofPanel.append(proofTitle,labels,proofHost,timeline,fitStatus,motionStatus,materialStatus,slotReview);
-    content=el('div',undefined,'mesh-edit-content');
-    const advanced=el('details',undefined,'mesh-import-details');advanced.append(el('summary','Advanced fit and texture options'),rigHelp,coverage,repairRow,unitsRow,options,placement,textures,companions);
-    const steps=el('p','Drop a model here or choose a file. Atelier fits it to the game rig so you can preview it before adding it to your mod.','mesh-fit-drop');
+    proofPanel.append(proofTitle,labels,proofHost);
+    content=el('div',undefined,'mesh-edit-content editor-stage');
+    const steps=el('p','Drop a model here or choose a file to preview it on the game rig.','mesh-fit-drop');
+    const heading=el('h3','What are you replacing?','mesh-edit-question');
     hair=el('details',undefined,'mesh-import-details');hair.id='mesh-hair-swap';
     hairSummary=el('summary','Swap hair from another costume');
     hairStatus=el('p');hairStatus.id='mesh-hair-status';hairStatus.setAttribute('role','status');
@@ -577,14 +672,53 @@
       if(!hair.open)hairRequest?.abort();
       else if(!returnContext.hairSwap && !donorList.options.length && (!hairRequest || hairRequest.signal.aborted))loadHair();
     });
-    content.append(targets,hair,steps,help,advanced);
+    content.append(heading,steps,targets);
+    workspace=el('div',undefined,'mesh-workspace');
+    settings=el('aside');settings.id='mesh-settings';
+    const group=(tools,...nodes)=>{
+      const section=el('div');
+      section.dataset.toolPane=tools;
+      section.append(...nodes);
+      settings.append(section);
+      return section;
+    };
+    const scaleHelp=el('details',undefined,'editor-disclosure');
+    scaleHelp.append(el('summary','PSK units'),unitsRow);
+    placement.append(coverage,scaleHelp);
+    group('fit',placement);
+    textureOptions=textures;
+    materialStatus.dataset.toolPane='materials checks';
+    settings.append(materialStatus,slotReview);
+    group('materials',textures);
+    group('rig',options,repairRow,rigHelp);
+    hair.dataset.toolPane='hair';
+    settings.append(hair);
+    poseControls=group('pose',timeline);
+    motionStatus.dataset.toolPane='pose checks';
+    settings.append(motionStatus);
+    group('fit checks',fitStatus);
+    fitNote=el('p','Your changes need a new preview.','mesh-fit-note');
+    fitNote.setAttribute('role','status');
+    updateFit=el('button','Update preview','btn');
+    updateFit.type='button';
+    updateFit.addEventListener('click',refit);
+    group('fit materials rig',fitNote,updateFit);
+    sourceFiles=el('p',undefined,'mesh-file-list');
+    fileHelp=el('div');
+    fileHelp.append(help,companions,preview);
+    group('file',description,sourceFiles,fileHelp,blenderFit);
+    for(const control of Object.values(importControls)){
+      control.addEventListener('input',checkSettings);
+      control.addEventListener('change',checkSettings);
+    }
+    workspace.append(content,proofPanel,settings);
     panel.addEventListener('dragover',event=>{if(!busy&&!fit&&event.dataTransfer?.types.includes('Files'))event.preventDefault();});
     panel.addEventListener('drop',event=>{event.preventDefault();if(!returnContext.hairSwap&&!busy&&!fit&&event.dataTransfer?.files.length)replace([...event.dataTransfer.files]);});
 
     intake=el('strong');intake.id='mesh-intake';
     const feedback=el('div',undefined,'mesh-edit-feedback');feedback.append(intake,status);
     const footer=el('div',undefined,'mesh-edit-footer');footer.append(feedback,otherForm,confirmation,actions);
-    panel.append(title,description,content,proofPanel,input,footer);resetProof(false);overlay.append(panel);document.body.append(overlay);
+    panel.append(title,workspace,input,footer);resetProof(false);overlay.append(panel);document.body.append(overlay);
     AtelierJobDialogs.trap(overlay,panel,hide);
     window.addEventListener('atelier-job',event=>{const job=event.detail;if(busy&&job.kind==='mesh-replace')showStatus(job.stage);});
     window.addEventListener('atelier:project-assets',()=>{if(busyProject!==atelierProject())stopMotion();if(!busy&&fit&&fit.project!==atelierProject()){resetProof();showStatus('Project changed. Fit a replacement in the current project.');}});
@@ -630,8 +764,9 @@
     if(donor && (donorProject!==atelierProject()||donor!==donorList.value))return;
     const issue=!donor && window.AtelierIntake?.modelIssue(files);
     if(issue){stage('unsupported');showStatus(issue);input.value='';choose.focus();return;}
-    if(!donor&&!previous)for(const control of Object.values(importControls)){
+    if(!donor)for(const control of Object.values(importControls)){
       if(control.checkValidity())continue;
+      rail?.show(control.closest('[data-tool-pane]')?.dataset.toolPane);
       for(let parent=control.parentElement;parent;parent=parent.parentElement){
         if(parent.localName==='details')parent.open=true;
       }
@@ -642,10 +777,13 @@
     }
     stage('checking');
     const project=atelierProject(),target={...item},form=new FormData();form.append('game_rel',target.game_rel);form.append('review','1');for(const file of files)form.append('files',file,file.name);
-    const options=choices || Object.fromEntries(Object.entries(importControls).map(([key,control])=>[key,control.tagName==='SELECT'?control.value:control.type==='number'?control.valueAsNumber:control.checked]));
+    const options=choices || importSettings();
     form.append('options',JSON.stringify(options));
     slotReview.inert=retryParts.inert=true;
-    if(previous?.hair)discardFit.disabled=true;
+    if(previous){
+      discardFit.disabled=updateFit.disabled=true;
+      confirmFit.disabled=true;
+    }
     busy=true;refreshHairButton();choose.disabled=preview.disabled=true;for(const control of [...Object.values(importControls),...targets.querySelectorAll('button')])control.disabled=true;cancel.hidden=false;busyProject=project;
     try{
       const glbs=files.filter(file=>/\.glb$/i.test(file.name));
@@ -684,14 +822,22 @@
         ? returnContext.savedForm+' saved to the mod tray. Review this form separately.'
         : 'Preview only. No changes have been added to the mod tray.', notes);
       const keepOther=!!previous?.hair && previewOther.checked;
+      const tool=previous ? rail?.active : undefined;
       if(previous)resetProof();
-      void displayProof(result,project,target,files,options,keepOther);
+      void displayProof(result,project,target,files,options,keepOther,tool);
     }catch(error){
       stage(/not supported|unsupported/i.test(error.message)?'unsupported':'failed');
       showStatus(donor && returnContext.savedForm
         ? returnContext.savedForm+' saved to the mod tray. '+error.message : error.message);
     }
-    finally{glbCheck=null;stopMotion();busy=false;refreshHairButton();slotReview.inert=retryParts.inert=false;discardFit.disabled=false;choose.disabled=preview.disabled=false;for(const control of [...Object.values(importControls),...targets.querySelectorAll('button')])control.disabled=false;cancel.hidden=true;input.value='';}
+    finally{
+      glbCheck=null;stopMotion();busy=false;refreshHairButton();
+      slotReview.inert=retryParts.inert=false;discardFit.disabled=false;
+      choose.disabled=preview.disabled=false;
+      for(const control of [...Object.values(importControls),...targets.querySelectorAll('button')])control.disabled=false;
+      cancel.hidden=true;input.value='';
+      if(previous && fit===previous)checkSettings();
+    }
   }
   window.AtelierMeshEdit=Object.freeze({add,open,replace});
 })();

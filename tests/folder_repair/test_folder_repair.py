@@ -100,6 +100,21 @@ class FolderRepairTests(unittest.TestCase):
         return {"folder_token": review["folder_token"],
                 "package_ids": [row["id"] for row in review["packages"] if row.get("id")]}
 
+    def test_game_checker_flags_repair_as_copy_only(self):
+        from atelier import mod_checker
+        self.add("outfit")
+        report = {"state": "incompatible", "message": "Flagged", "block_install": True,
+                  "findings": [{"code": "CORRUPT_CONTAINER"}]}
+        with patch.object(mod_checker, "check_outputs", return_value=report):
+            result = self.run_folder(folder_action="check")
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["copyable"], 1)
+        self.assertEqual(result["fixable"], 0)
+        row = result["packages"][0]
+        self.assertEqual(row["compatibility"], report)
+        self.assertIn("Game checker", row["copy_only"])
+        self.assertEqual((self.mods / "outfit.utoc").read_bytes(), b"original")
+
     def test_lost_folder_or_unknown_selection_requires_a_new_review_without_writing(self):
         self.add("outfit")
         checked = self.selection(self.run_folder(folder_action="check"))

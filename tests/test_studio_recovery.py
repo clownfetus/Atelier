@@ -57,8 +57,96 @@ class StudioRecovery(BrowserRecovery):
                                " && !document.getElementById('viewport-original').disabled", timeout=18000)
         return page
 
+    def test_viewer_starts_with_the_model_and_reveals_one_task_at_a_time(self):
+        page = self.open_studio(texture='Characters/Fixture/T_Authored')
+        box = page.locator('#viewport-box')
+        rail = box.locator('#viewport-tools.viewer-rail')
+        expect(rail.locator(':scope > button, :scope > details > summary')).to_have_text(
+            ['Parts', 'Colours', 'Textures', 'View', 'Pose', 'Capture', 'Model'])
+        canvas = page.locator('#viewport-canvas')
+        width = canvas.bounding_box()['width']
+        self.assertGreaterEqual(rail.bounding_box()['x'], canvas.bounding_box()['x'] + width - 1)
+        for control in ('#assembly-geometry', '#viewport-materials', '#assembly-textures',
+                        '#viewport-inspect-tools', '#viewport-playback', '#viewport-mat-save', '#viewport-fit'):
+            expect(page.locator(control)).to_be_hidden()
+        parts = rail.locator('[data-studio-open="parts"]')
+        parts.click()
+        expect(page.locator('#assembly-geometry')).to_be_visible()
+        panel = page.locator('#assembly-geometry').bounding_box()
+        self.assertAlmostEqual(rail.bounding_box()['x'], panel['x'] + panel['width'], delta=1)
+        self.assertGreaterEqual(panel['x'], canvas.bounding_box()['x'] + canvas.bounding_box()['width'] - 1)
+        expect(page.locator('#viewport-materials')).to_be_hidden()
+        page.get_by_role('button', name='Body 01', exact=True).click()
+        expect(page.locator('#viewport-material-editor')).to_be_visible()
+        expect(page.locator('#assembly-geometry')).to_be_hidden()
+        textures = rail.locator('[data-studio-open="textures"]')
+        textures.click()
+        expect(page.locator('#assembly-textures')).to_be_visible()
+        expect(page.locator('#viewport-materials')).to_be_hidden()
+        page.keyboard.press('Escape')
+        expect(page.locator('#assembly-textures')).to_be_hidden()
+        expect(textures).to_be_focused()
+        self.assertAlmostEqual(canvas.bounding_box()['width'], width, delta=1)
+        page.locator('#viewport-settings-menu > summary').click()
+        expect(page.locator('#viewport-inspect-tools')).to_be_visible()
+        self.assertLess(canvas.bounding_box()['width'], width)
+        self.assertGreaterEqual(page.locator('#viewport-fit').bounding_box()['x'],
+                                canvas.bounding_box()['x'] + canvas.bounding_box()['width'] - 1)
+        page.locator('#viewport-pose-menu > summary').click()
+        expect(page.locator('#viewport-inspect-tools')).to_be_hidden()
+        expect(page.locator('#viewport-playback')).to_be_visible()
+        page.keyboard.press('Escape')
+        expect(page.locator('#viewport-pose-menu > summary')).to_be_focused()
+        expect(page.locator('#viewport-canvas')).to_be_visible()
+        parts.click()
+        parts.click()
+        expect(page.locator('#assembly-geometry')).to_be_hidden()
+        self.assertAlmostEqual(canvas.bounding_box()['width'], width, delta=1)
+
+    def test_texture_tools_keep_the_image_and_comparison_in_place(self):
+        self.open_library()
+        page = self.page
+        pixels = BytesIO()
+        Image.new('RGB', (48, 48), 'teal').save(pixels, 'PNG')
+        page.route('**/rail-*.png', lambda r: r.fulfill(body=pixels.getvalue(), content_type='image/png'))
+        page.route('**/rail-*.png?rgba=1', lambda r: r.fulfill(
+            body=bytes((0, 128, 128, 255))*48*48, content_type='application/octet-stream'))
+        open_preview = """original=>AtelierLibraryTools.previewImage({label:'Body texture', path:'Fixture/Body',
+            src:'/rail-edit.png', originalSrc:original, isTexture:true}, document.querySelector('#search-input'))"""
+        page.evaluate(open_preview, '/rail-original.png')
+        rail = page.locator('#library-preview-toolbar.viewer-rail')
+        expect(rail.locator(':scope > details > summary')).to_have_text(['Channels', 'Compare', 'View', 'File'])
+        frame = page.locator('#library-preview-frame')
+        expect(frame).to_be_visible()
+        expect(rail.locator('[data-channel="r"]')).to_be_hidden()
+        compare = page.locator('#library-preview-compare-group > summary')
+        compare.click()
+        rail.locator('[data-compare="wipe"]').click()
+        wipe = page.locator('#library-preview-wipe')
+        expect(wipe).to_be_visible()
+        column = rail.locator('details[open] > .viewer-tool').bounding_box()
+        self.assertAlmostEqual(rail.bounding_box()['x'], column['x'] + column['width'], delta=1)
+        self.assertGreaterEqual(column['x'], frame.bounding_box()['x'] + frame.bounding_box()['width'] - 1)
+        wipe.press('ArrowRight')
+        rail.get_by_text('Channels', exact=True).first.click()
+        expect(rail.locator('[data-compare="wipe"]')).to_be_hidden()
+        expect(rail.locator('[data-channel="r"]')).to_be_visible()
+        expect(wipe).to_have_value('51')
+        page.keyboard.press('Escape')
+        expect(frame).to_be_visible()
+        expect(rail.locator('[data-channel="r"]')).to_be_hidden()
+        wipe.press('c')
+        expect(wipe).to_be_hidden()
+        expect(compare).to_be_focused()
+        page.keyboard.press('Escape')
+        expect(page.locator('#library-preview')).to_be_hidden()
+        page.evaluate(open_preview, '')
+        expect(compare).to_be_hidden()
+        expect(rail.locator('[open]')).to_have_count(0)
+
     def test_material_preview_does_not_reuse_a_hit_after_reopening(self):
         page = self.open_studio(texture='Characters/Fixture/T_Authored')
+        page.locator('[data-studio-open=parts]').click()
         torso = page.get_by_role('button', name='Body 01', exact=True)
         torso.click()
         before = page.evaluate('__assembly.state().instance')
@@ -71,17 +159,20 @@ class StudioRecovery(BrowserRecovery):
         page.evaluate("AtelierViewport.open('1029001','Mannequin')")
         page.wait_for_function("document.querySelector('#viewport-canvas').getAttribute('aria-busy') === 'false'"
                                " && !document.getElementById('viewport-original').disabled")
+        page.locator('[data-studio-open=material]').click()
         browse = page.locator('#assembly-material-browse')
         browse.click()
         page.locator('#viewport-mat-list .vp-mat').filter(has_text='Body').locator('.vp-material-select').first.click()
         expect(preview).to_have_count(0)
         expect(page.get_by_role('button', name='Restore view', exact=True)).to_be_hidden()
+        page.locator('[data-studio-open=parts]').click()
         torso.click()
         expect(preview).to_be_visible()
         self.assertNotEqual(page.evaluate('__assembly.state().instance'), before)
 
     def test_edit_status_cannot_describe_an_old_or_pending_original(self):
         page = self.open_studio()
+        page.locator('#viewport-settings-menu > summary').click()
         status = page.locator('#viewport-status')
         original = page.locator('#viewport-original')
         edited = page.locator('#viewport-edited')
@@ -103,6 +194,7 @@ class StudioRecovery(BrowserRecovery):
 
     def test_surface_query_matches_readable_words_and_escape_clears_first(self):
         page = self.open_studio()
+        page.locator('[data-studio-open=parts]').click()
         query = page.locator('#assembly-search')
         query.fill('Equip 01')
         rows = page.locator('.assembly-section')
@@ -114,15 +206,20 @@ class StudioRecovery(BrowserRecovery):
         expect(rows).to_have_count(7)
         expect(page.locator('#viewport-overlay')).to_be_visible()
         query.press('Escape')
+        expect(page.locator('#assembly-geometry')).to_be_hidden()
+        expect(page.locator('[data-studio-open=parts]')).to_be_focused()
+        page.keyboard.press('Escape')
         expect(page.locator('#viewport-overlay')).to_be_hidden()
 
     def test_mounted_studio_shortcuts_reach_the_current_inspector(self):
         page = self.open_studio(workspace=True)
-        switch = page.locator('#viewport-inspector-mode')
-        if not page.locator('#assembly-search').is_visible():
-            switch.click()
+        page.keyboard.press('Control+f')
+        expect(page.locator('#viewport-material-search')).to_be_focused()
+        page.locator('[data-studio-open=parts]').click()
         query = page.locator('#assembly-search')
         expect(query).to_be_visible()
+        page.locator('#viewport-pose-menu > summary').click()
+        expect(query).to_be_hidden()
         page.keyboard.press('Control+f')
         expect(query).to_be_focused(timeout=1000)
         page.keyboard.press('Control+k')
@@ -151,6 +248,7 @@ class StudioRecovery(BrowserRecovery):
 
     def test_closing_studio_keeps_unsaved_texture_on_cancel(self):
         page = self.open_studio(texture='Characters/1029/1029001/Textures/T_Shared')
+        page.locator('[data-studio-open=parts]').click()
         page.locator('.assembly-section').first.click()
         page.get_by_role('tab', name='Whole texture').click()
         strength = page.get_by_role('slider', name='Strength', exact=True)
@@ -169,8 +267,11 @@ class StudioRecovery(BrowserRecovery):
         expect(page.locator('.vp-recolour-restore')).to_be_hidden(timeout=1200)
         inspector = page.locator('#viewport-material-editor')
         selected = inspector.get_attribute('data-material')
+        page.locator('[data-studio-open=parts]').click()
         page.locator('.assembly-section').nth(1).click()
         expect(inspector).to_have_attribute('data-material', selected, timeout=1200)
+        if not inspector.is_visible():
+            page.locator('[data-studio-open=material]').click()
         page.get_by_role('button', name='Deselect material').click()
         expect(inspector).to_have_attribute('data-material', selected, timeout=1200)
         page.get_by_role('tab', name='Whole texture').click()
@@ -185,8 +286,7 @@ class StudioRecovery(BrowserRecovery):
         page.route('**/api/material_save', lambda route: route.fulfill(json={
             'ok': True, 'partial': True, 'inten_saved': False, 'edit_revision': None,
             'warning': 'Reopen the material before editing again.'}))
-        if not page.locator('#assembly-search').is_visible():
-            page.locator('#viewport-inspector-mode').click()
+        page.locator('[data-studio-open=parts]').click()
         page.locator('.assembly-section').first.click()
         tint = page.get_by_label('Hex colour for BaseTint')
         tint.fill('#0088CC')
@@ -225,6 +325,7 @@ class StudioRecovery(BrowserRecovery):
                 c.width = 1 + Number(spec.revision);
                 return c.toDataURL();
             }"""))
+        page.locator('[data-studio-open=parts]').click()
         page.locator('.assembly-section').first.click()
         page.locator('.material-ball-panel > summary').click()
         still = page.locator('.material-ball-panel img')
@@ -246,6 +347,7 @@ class StudioRecovery(BrowserRecovery):
         page = self.open_studio()
         held = []
         page.route('**/brand/backdrops/blueprint.webp*',lambda route:held.append(route), times=1)
+        page.locator('#viewport-settings-menu > summary').click()
         page.locator('#viewport-showcase').click()
         with page.expect_request('**/brand/backdrops/blueprint.webp*'):
             page.evaluate("""() => {

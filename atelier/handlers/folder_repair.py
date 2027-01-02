@@ -11,7 +11,7 @@ import tempfile
 import uuid
 import zipfile
 
-from atelier import config, index, jobs, mod_archive, mod_inputs
+from atelier import config, index, jobs, mod_archive, mod_inputs, mod_checker
 from atelier.handlers import repair_history, repair_import_scan, repatch
 from atelier.storage import PUBLICATION_PREFIX
 from atelier.texture_history import MOUNT
@@ -117,7 +117,9 @@ def _repair(package, row, lookup, materials, scratch, output):
         materials[owner.lower()].add(package.name)
     if result.get("unchanged"):
         return
-    row["files"] = [Path(path).name for path in mod_inputs.iostore_outputs(base)]
+    outputs = mod_inputs.iostore_outputs(base)
+    row["files"] = [Path(path).name for path in outputs]
+    row["compatibility"] = mod_checker.check_outputs(config.PAKS, outputs)
     row["links"] = manifest["texture_links"]
     if manifest.get("rebuilt_materials"):
         row["rebuilt_materials"] = manifest["rebuilt_materials"]

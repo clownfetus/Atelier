@@ -3,6 +3,8 @@
 // group decompression and loose-library format remain the source of truth.
 
 const ATELIER_MAX_GROUP: usize = 64 * 1024 * 1024;
+// Limit per-query JSON allocations independently of the full library size.
+const ATELIER_MAX_MAP_MEMBERS: usize = 65_536;
 
 struct AtelierHeader {
     header: FIoStoreShaderCodeArchiveHeader,
@@ -75,6 +77,33 @@ impl AtelierHeader {
         Ok(Self { header, ranges })
     }
 
+    fn map_json(&self, name: &str, hash: [u8; 20]) -> anyhow::Result<Vec<u8>> {
+        let header = &self.header;
+        let mut matches = header.shader_map_hashes.iter().enumerate().filter(|(_, h)| h.0 == hash);
+        let (map_index, _) = matches.next().context("Shader map not found in this library")?;
+        if matches.next().is_some() { bail!("Ambiguous shader map hash in library"); }
+        let map = &header.shader_map_entries[map_index];
+        let members = atelier_indices(&header.shader_indices, map.shader_indices_offset, map.num_shaders)?;
+        if members.is_empty() || members.len() > ATELIER_MAX_MAP_MEMBERS { bail!("Invalid shader map size"); }
+
+        // The resource ordinal is local to the map. Never sort by group, stage or library index.
+        let mut shaders = Vec::with_capacity(members.len());
+        let mut seen = HashSet::new();
+        for (resource_index, &index) in members.iter().enumerate() {
+            let index = index as usize; // Checked against all three parallel arrays by from_bytes.
+            let shader_hash = header.shader_hashes[index].0;
+            if shader_hash == [0; 20] || !seen.insert(shader_hash) { bail!("Invalid or duplicate shader in map"); }
+            shaders.push(serde_json::json!({
+                "resource_index": resource_index, "index": index, "hash": hex::encode(shader_hash),
+                "frequency": header.shader_entries[index].shader_frequency(), "size": self.ranges[index].2
+            }));
+        }
+        Ok(serde_json::to_vec(&serde_json::json!({
+            "schema": 1, "library": name, "map_hash": hex::encode(hash),
+            "map_index": map_index, "count": shaders.len(), "shaders": shaders
+        }))?)
+    }
+
     fn group(&self, store: &dyn IoStoreTrait, index: usize) -> anyhow::Result<Vec<u8>> {
         let entry = self.header.shader_group_entries.get(index).ok_or_else(|| anyhow!("Shader group out of range"))?;
         let bytes = store.read_raw(self.header.shader_group_chunk_ids[index])?;
@@ -139,6 +168,54 @@ pub fn atelier_index<W: Write>(store: &dyn IoStoreTrait, id: FIoChunkId, name: &
     }
     writeln!(output, "  ]\n}}")?;
     Ok(library.ranges.len())
+}
+
+pub fn atelier_map_hash(value: &str) -> anyhow::Result<[u8; 20]> {
+    let mut hash = [0; 20];
+    if hex::decode_to_slice(value, &mut hash).is_err() || hash == [0; 20] {
+        bail!("Expected a nonzero 40-digit hexadecimal shader map hash");
+    }
+    Ok(hash)
+}
+
+pub fn atelier_shader_map(store: &dyn IoStoreTrait, name: &str, hash: [u8; 20]) -> anyhow::Result<Vec<u8>> {
+    let id = atelier_find(store, name)?;
+    AtelierHeader::read(store, id)?.map_json(name, hash)
+}
+
+// The caller identifies the winning stock archive. A package can reference several
+// maps, so these are candidates only. The active material and pass require separate evidence.
+pub fn atelier_package_shader_maps(store: &dyn IoStoreTrait, package: &str) -> anyhow::Result<Vec<u8>> {
+    if store.child_containers().count() != 1 { bail!("Expected one package container"); }
+    let id = crate::FPackageId::from_name(&format!("/Game/Marvel/{package}"));
+    if store.lookup_package_redirect(id).is_some() { bail!("Redirected shader package"); }
+    let mut matches = store.chunks_all().filter(|chunk| chunk.id().get_chunk_type() == EIoChunkType::ExportBundleData
+        && chunk.id().get_package_id() == id);
+    let chunk = matches.next().context("Shader package not found")?;
+    if matches.next().is_some() { bail!("Ambiguous shader package"); }
+    let path = chunk.path().context("Shader package has no directory entry")?;
+    let entry = store.package_store_entry(id).context("Shader package has no store entry")?;
+    atelier_package_json(package, id, &path, &entry.shader_map_hashes)
+}
+
+fn atelier_package_json(package: &str, id: crate::FPackageId, path: &str, hashes: &[FSHAHash]) -> anyhow::Result<Vec<u8>> {
+    let path = path.replace('\\', "/");
+    let mounted = path.strip_prefix("../../../").unwrap_or(&path);
+    if package.contains(['.', '\\', ':']) || package.split('/').any(str::is_empty)
+        || mounted != format!("Marvel/Content/Marvel/{package}.uasset")
+        || id != crate::FPackageId::from_name(&format!("/Game/Marvel/{package}")) {
+        bail!("Shader package path and ID do not agree");
+    }
+    if hashes.len() > ATELIER_MAX_MAP_MEMBERS { bail!("Too many shader maps for one package"); }
+    let mut seen = HashSet::new();
+    let mut map_hashes = Vec::with_capacity(hashes.len());
+    for hash in hashes {
+        if hash.0 == [0; 20] || !seen.insert(hash.0) { bail!("Invalid or duplicate package map hash"); }
+        map_hashes.push(hex::encode(hash.0));
+    }
+    Ok(serde_json::to_vec(&serde_json::json!({
+        "schema": 1, "package": package, "package_id": format!("{:016x}", id.0), "map_hashes": map_hashes
+    }))?)
 }
 
 pub fn atelier_extract(store: &dyn IoStoreTrait, name: &str, index: usize) -> anyhow::Result<Vec<u8>> {
@@ -280,6 +357,84 @@ mod atelier_tests {
         assert!(AtelierHeader::from_bytes(&header_bytes(&header)).is_err());
         header.shader_indices = vec![0, 9];
         assert!(AtelierHeader::from_bytes(&header_bytes(&header)).is_err());
+    }
+
+    #[test]
+    fn map_lookup_preserves_local_order_independent_of_storage_order() {
+        let header = fixture_maps();
+        let library = AtelierHeader::from_bytes(&header_bytes(&header)).unwrap();
+        let bytes = library.map_json("ShaderArchive-Test", [0xab; 20]).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(value, serde_json::json!({
+            "schema": 1, "library": "ShaderArchive-Test", "map_hash": "ab".repeat(20), "map_index": 1, "count": 2,
+            "shaders": [
+                {"resource_index": 0, "index": 1, "frequency": 3, "hash": "22".repeat(20), "size": 18},
+                {"resource_index": 1, "index": 0, "frequency": 0, "hash": "11".repeat(20), "size": 12}
+            ]
+        }));
+        assert!(library.map_json("ShaderArchive-Test", [0xff; 20]).is_err());
+    }
+
+    fn fixture_maps() -> FIoStoreShaderCodeArchiveHeader {
+        let mut header = FIoStoreShaderCodeArchiveHeader::default();
+        header.shader_hashes = vec![FSHAHash([0x11; 20]), FSHAHash([0x22; 20])];
+        header.shader_entries = vec![FIoStoreShaderCodeEntry::new(0, 0, 0), FIoStoreShaderCodeEntry::new(0, 12, 3)];
+        header.shader_indices = vec![0, 1, 1, 0];
+        header.shader_group_entries = vec![FIoStoreShaderGroupEntry { shader_indices_offset: 0, num_shaders: 2, uncompressed_size: 30, compressed_size: 20 }];
+        header.shader_group_chunk_ids = vec![FIoChunkIdRaw { id: [0; 12] }];
+        header.shader_map_hashes = vec![FSHAHash([0x01; 20]), FSHAHash([0xab; 20])];
+        header.shader_map_entries = vec![
+            FIoStoreShaderMapEntry { shader_indices_offset: 0, num_shaders: 1 },
+            FIoStoreShaderMapEntry { shader_indices_offset: 2, num_shaders: 2 },
+        ];
+        header
+    }
+
+    #[test]
+    fn rejects_ambiguous_empty_or_invalid_map_membership() {
+        let lookup = |header: FIoStoreShaderCodeArchiveHeader| {
+            AtelierHeader::from_bytes(&header_bytes(&header))?.map_json("ShaderArchive-Test", [0xab; 20])
+        };
+        let mut header = fixture_maps();
+        header.shader_map_hashes[0] = FSHAHash([0xab; 20]);
+        assert!(lookup(header).is_err());
+        let mut header = fixture_maps();
+        header.shader_map_entries[1].num_shaders = 0;
+        assert!(lookup(header).is_err());
+        let mut header = fixture_maps();
+        header.shader_map_entries[1].shader_indices_offset = u32::MAX;
+        assert!(lookup(header).is_err());
+        let mut header = fixture_maps();
+        header.shader_indices[2] = 7;
+        assert!(lookup(header).is_err());
+        let mut header = fixture_maps();
+        header.shader_indices[2] = 0;
+        assert!(lookup(header).is_err());
+        let mut header = fixture_maps();
+        header.shader_hashes[0] = FSHAHash::default();
+        assert!(lookup(header).is_err());
+        let mut header = fixture_maps();
+        header.shader_hashes[0] = FSHAHash([0x22; 20]);
+        assert!(lookup(header).is_err());
+    }
+
+    #[test]
+    fn package_map_candidates_require_an_exact_asset_path_and_unique_hashes() {
+        let package = "Characters/Example/MI_Test";
+        let mounted = "../../../Marvel/Content/Marvel/Characters/Example/MI_Test.uasset";
+        let id = crate::FPackageId::from_name("/Game/Marvel/Characters/Example/MI_Test");
+        let maps = [FSHAHash([0xab; 20]), FSHAHash([0x12; 20])];
+        let bytes = atelier_package_json(package, id, mounted, &maps).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(value, serde_json::json!({
+            "schema": 1, "package": package, "package_id": format!("{:016x}", id.0),
+            "map_hashes": ["ab".repeat(20), "12".repeat(20)]
+        }));
+        assert!(atelier_package_json(package, id, mounted, &[]).is_ok());
+        assert!(atelier_package_json(package, id, &mounted.to_lowercase(), &maps).is_err());
+        assert!(atelier_package_json(package, crate::FPackageId::default(), mounted, &maps).is_err());
+        assert!(atelier_package_json(package, id, mounted, &[FSHAHash::default()]).is_err());
+        assert!(atelier_package_json(package, id, mounted, &[maps[0], maps[0]]).is_err());
     }
 
     #[test]

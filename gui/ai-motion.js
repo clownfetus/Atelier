@@ -190,7 +190,7 @@
   }
   function trayRow(path, kind, colour) {
     const list = document.getElementById('sidebar-list');
-    if (!path || isLandingClaimed(path) || !list || document.getElementById('tray-controls')?.hidden) return;
+    if (!path || isLandingClaimed(path) || !list) return;
     const matches = [...list.querySelectorAll('.sb-item')].filter(row => row.dataset.gameRel === path);
     if (matches.length !== 1) return;
     const row = matches[0];
@@ -461,11 +461,10 @@
         }
       });
     });
-    // S-Map pairing confirmation sweep on #sidebar-footer & #process-s-maps
+    // Confirm the processed S maps at the persistent export controls.
     window.addEventListener('atelier-s-maps-processed', event => {
       if (!isFull() || !event.detail?.processed?.length) return;
       pulseClass(document.getElementById('sidebar-footer'), 'is-smap-confirmed', 740);
-      pulseClass(document.getElementById('process-s-maps'), 'is-smap-confirmed', 640);
     });
   }
 

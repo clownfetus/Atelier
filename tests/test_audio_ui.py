@@ -239,6 +239,7 @@ class AudioStudioBrowserTests(unittest.TestCase):
             };
         }''')
         self.page.add_script_tag(path=ROOT / 'gui/audio-studio-entry.js')
+        self.page.add_script_tag(path=ROOT / 'gui/viewer-rail.js')
         self.page.add_script_tag(path=ROOT / 'gui/audio-studio.js')
         self.page.evaluate("AtelierAudioStudio.openClip('Audio/Fixture')")
         self.page.wait_for_function('waveformPixel()?.join() === "17,34,51,255"')
@@ -275,8 +276,10 @@ class AudioStudioBrowserTests(unittest.TestCase):
             };
         }''', delay_initial_sheet)
         self.page.add_script_tag(path=ROOT / 'gui/audio-studio-entry.js')
+        self.page.add_script_tag(path=ROOT / 'gui/viewer-rail.js')
         self.page.add_script_tag(path=ROOT / 'gui/audio-studio.js')
         self.page.evaluate('() => AtelierAudioStudio.open()')
+        self.page.locator('#as-browse-filters summary').click()
         self.page.get_by_role('button', name='Sheet labels', exact=True).click()
 
     def reopen_sheet_studio(self, catalogue):

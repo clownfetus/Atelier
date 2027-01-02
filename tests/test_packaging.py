@@ -483,7 +483,7 @@ class InstallerShipsTools(unittest.TestCase):
                     "AtelierNative/CUE4Parse-Natives.dll", "AtelierNative/oo2core_9_win64.dll",
                     "retoc/retoc-rivals-cli.exe", "texconv.exe"):
             self.assertIn(rel, win)
-        for constant in (TL.NATIVE, TL.RETOC, TL.UAT, TL.TEXCONV):
+        for constant in (TL.NATIVE, TL.RETOC, TL.UAT, TL.TEXCONV, TL.ORACLE_DXC):
             rel = os.path.relpath(constant, TL.TOOLS).replace(os.sep, "/")
             self.assertIn(rel, win, f"{rel} is loaded by atelier.tools but not shipped")
         lin = {rel for rel, _ in ST.MANIFEST["linux"]}

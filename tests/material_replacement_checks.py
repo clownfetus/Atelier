@@ -2,6 +2,8 @@
 """Replacement picker, immediate saves, failure drafts and stale replies in real Chromium."""
 from time import monotonic
 
+from viewer_navigation import open_edit_menu, open_editor_tool
+
 TARGET = "Characters/1001/1001001/Materials/MI_Body"
 SOURCE = "Characters/1002/1002001/Materials/MI_Galaxy"
 
@@ -39,6 +41,7 @@ def run_material_replacement_checks(page, context, url, report, checks):
 
     def open_editor(gr=TARGET):
         tab.evaluate("gr=>openMaterialEditor({name:gr.split('/').pop(),game_rel:gr})", gr)
+        open_editor_tool(tab, 'file')
         tab.wait_for_selector("#mat-replacement summary")
         if tab.locator("#mat-replacement").get_attribute("open") is None:
             tab.locator("#mat-replacement summary").click()
@@ -89,7 +92,7 @@ def run_material_replacement_checks(page, context, url, report, checks):
             tab.screenshot(path=str(report / ("material-replacement-" + theme + ".png")))
         checks.append("Material search/select, cancellation and immediate replacement retain donor controls and project identity")
 
-        tab.locator("#mat-reset").click()
+        open_edit_menu(tab).locator("#mat-reset").click()
         tab.locator("#atelier-confirm-ok").click()
         tab.wait_for_function("!matEditor?.materialSource && matEditor?.colors?.[0]?.name === 'Tint'")
         assert tab.evaluate("materialDirtyCount()") == 0
@@ -111,10 +114,10 @@ def run_material_replacement_checks(page, context, url, report, checks):
         checks.append("A confirmation for a closed material cannot replace or reset a subsequently opened editor")
 
         state["replace"] = "fail"
-        if tab.locator("#msn0").is_hidden():
-            tab.locator('summary').filter(has_text='Scalar parameters').click()
+        open_editor_tool(tab, 'values')
         tab.locator("#msn0").fill(".8")
         tab.locator("#msn0").dispatch_event("input")
+        open_editor_tool(tab, 'file')
         tab.locator("#mat-source-path").fill(SOURCE)
         tab.locator("#mat-use-source").click()
         tab.locator("#atelier-confirm-ok").click()

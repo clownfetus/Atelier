@@ -22,6 +22,105 @@ class TrayRecovery(BrowserRecovery):
         self.rows = self.page.locator('#sidebar-list .sb-item')
         expect(self.rows).to_have_count(3)
 
+    def test_compact_tray_keeps_five_edits_and_the_export_controls(self):
+        page = self.page
+        self.assets[:] = [dict(self.assets[i % 3], token=str(i), name='Edit ' + str(i),
+                               game_rel='Fixtures/T_' + str(i), selected=i % 4 != 0) for i in range(16)]
+        page.evaluate('loadSidebar()')
+        expect(self.rows).to_have_count(16)
+        page.locator('#mod-name-input').fill('Gold_and_amber')
+        for width, height, required in [(1024, 600, 5), (820, 420, 1), (1280, 720, 7)]:
+            page.set_viewport_size({'width':width, 'height':height})
+            for selector in ['#tray-search', '#mod-name-input', '#sel-count', '#install-btn']:
+                expect(page.locator(selector)).to_be_in_viewport(ratio=1)
+            expect(page.locator('#sel-count')).to_have_text('12 of 16 included')
+            count = page.locator('#sidebar-list').evaluate("""list => {
+                const {top, bottom} = list.getBoundingClientRect();
+                return Array.from(list.children).filter(row => {
+                    const r = row.getBoundingClientRect();
+                    return r.top >= top && r.bottom <= bottom;
+                }).length;
+            }""")
+            self.assertGreaterEqual(count, required, (width, height))
+        toggle = page.locator('#sidebar').get_by_role('button', name='Filter', exact=True)
+        expect(toggle).to_have_attribute('aria-expanded','false')
+        toggle.press('Enter')
+        expect(page.locator('.tray-type-pills')).to_be_visible()
+        page.keyboard.press('Escape')
+        expect(toggle).to_be_focused()
+        expect(page.locator('#mod-name-input')).to_have_value('Gold_and_amber')
+
+    def test_filter_combines_hero_and_type_and_clears_empty_matches(self):
+        page = self.page
+        self.assets[0].update(char_name='Magik',skin_id='1029001')
+        for item in self.assets[1:]:
+            item.update(char_name='Thor', skin_id='1039001',
+                        game_rel=item['game_rel'].replace('1029','1039'))
+        page.evaluate('loadSidebar()')
+        button = page.locator('#tray-controls-toggle')
+        expect(button).to_have_accessible_name('Filter')
+        button.click()
+        page.locator('.tray-type-pill[data-type=texture]').click()
+        page.locator('#mod-tray-heroes').get_by_role('button', name='Magik').click()
+        expect(self.rows).to_have_count(0)
+        page.keyboard.press('Escape')
+        expect(button).to_be_focused()
+        expect(page.locator('#tray-hidden-included')).to_contain_text('2 included')
+        button.click()
+        page.get_by_role('button', name='Clear tray filters').click()
+        expect(self.rows).to_have_count(3)
+        expect(page.locator('#tray-search')).to_be_focused()
+        expect(page.locator('#sel-count')).to_have_text('2 of 3 included')
+        button.click()
+        page.locator('.tray-type-pill[data-type=texture]').click()
+        page.locator('#mod-name-input').click()
+        expect(button).to_have_attribute('aria-expanded','false')
+        expect(self.rows).to_have_count(2)
+        page.locator('#tray-menu-btn').click()
+        page.locator('#ctx-menu').get_by_role('button', name='Include shown').click()
+        expect(self.rows).to_have_count(2)
+        expect(page.locator('#tray-hidden-included')).to_contain_text('3 included · 1 hidden')
+
+    def test_tray_menu_opens_only_applicable_tools_and_returns_focus(self):
+        page = self.page
+        menu = page.locator('#ctx-menu')
+        opener = page.locator('#tray-menu-btn')
+        opener.click()
+        expect(menu.get_by_text('Process S maps', exact=True)).to_have_count(0)
+        menu.get_by_text('Add custom asset…', exact=True).click(timeout=1500)
+        expect(page.locator('#add-asset-overlay')).to_be_visible()
+        page.keyboard.press('Escape')
+        expect(opener).to_be_focused()
+        self.assets[1].update(name='Hat_D', game_rel='Fixtures/Hat_D')
+        self.assets[2].update(token='mat', name='MI_Belt', file_type='material', selected=True)
+        page.evaluate('loadSidebar()')
+        opener.click()
+        expect(menu.get_by_text('Process S maps', exact=True)).to_be_visible()
+        menu.get_by_text('Bulk edit', exact=True).click()
+        menu.get_by_text('Materials…', exact=True).click()
+        expect(page.locator('#bulk-overlay')).to_be_visible()
+        expect(page.locator('#bulk-overlay')).to_contain_text('MI_Belt')
+        page.keyboard.press('Escape')
+        expect(opener).to_be_focused()
+
+    def test_tray_commands_remain_available_by_keyboard(self):
+        page = self.page
+        commands = page.locator('#cmd-input')
+        page.keyboard.press('Control+k')
+        commands.fill('Add custom asset')
+        commands.press('Enter')
+        expect(page.locator('#add-asset-overlay')).to_be_visible()
+        page.keyboard.press('Escape')
+        self.assets[1].update(name='T_Hat_D', game_rel='Fixtures/T_Hat_D')
+        page.evaluate('loadSidebar()')
+        page.route('**/api/s_maps/plan', lambda route:route.fulfill(json={'ok':False, 'error':'No pairs in sample'}))
+        page.keyboard.press('Control+k')
+        commands.fill('Process S maps')
+        with page.expect_request('**/api/s_maps/plan'):
+            commands.press('Enter')
+        expect(page.locator('#toast-area')).to_contain_text('No pairs in sample')
+        expect(page.locator('#sel-count')).to_have_text('2 of 3 included')
+
     def mark(self, token):
         self.page.locator(f'.sb-item[data-token="{token}"] .sb-name').click(modifiers=['Control'])
 

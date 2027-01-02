@@ -2,6 +2,8 @@
 
 Use these references at the task's Git revision. The [brand bible](../../../../docs/brand/Atelier_Brand_Bible_v1.3.pdf) defines the identity. The [design system](../../../../docs/DESIGN_SYSTEM.md) describes current UI behaviour and ownership. Use the [motion specification](../../../../docs/motion-v2/SPEC.md), [decisions](../../../../docs/motion-v2/DECISIONS.md) and [handoff](../../../../docs/motion-v2/HANDOFF.md) for motion. Verify what a release shipped at its own source commit.
 
+For [Shader Oracle](../../../../docs/USER_GUIDE.md#inspect-a-pixel-with-shader-oracle), check the selected part and the paused, unavailable and sampled states. Pair the picked colour with text and keep numeric tests under Technical details. Verify keyboard navigation to the existing control, Escape and the ordinary preview after closing.
+
 | Area | Apply in Atelier |
 | --- | --- |
 | Mark and wordmark | Use the exact [master](../../../../gui/brand/atelier-mark.svg) at 32 px and above and the [small mark](../../../../gui/brand/atelier-mark-small.svg) below. Preserve the separate texture tile, mesh block and disc, their circular seat and the open gaps. Use the [generator](../../../../scripts/brand_mark.py) for the application exports and the checked-in outlines for the wordmark. |
@@ -27,6 +29,12 @@ For the three repository skill icons, use the approved SVG pair in each skill. O
 
 ## Verify the changed interaction
 
+Model Studio, texture preview and the material, curve, effect, model fit
+and audio editors use a right-hand rail. Keep one tool column beside the
+preview. Check active, closed, keyboard and high-zoom states, including long
+filenames and a visible save failure. Keep asset menus at the pointer and
+verify that a nested list can return focus to its parent.
+
 Check the [Library](../../../../docs/USER_GUIDE.md) header with opaque art, transparent corners and a missing artwork response. The scene in `gui/continuity.js` reads each edge independently. Preserve the artwork's aspect ratio, legible controls, the sharp subject and the theme fallback. Allow for a wrapped costume name and keep narrow-window actions reachable.
 
 For Model Studio, confirm the proposed change is visible before the save action becomes available. Changing a hair layer or artwork placement invalidates the previous review. Keep the keyboard path to cancel and return to the same selection. Use the status text and the resulting project files to verify success.
@@ -41,10 +49,13 @@ Check that an image backdrop reaches the Showcase canvas before capture. Switchi
 
 Use the [whole-task check](../../../../docs/DESIGN_SYSTEM.md#whole-task-check) and its [offline real-art story](../../../../tests/applied_design_story.py) for changes spanning screens. Preserve the exact subject, chosen data, visible focus and next safe action through interruption, failure, retry and return. At 536×281 and 429×225, check target, status, safe exit and next action **before** opening secondary tools. Include a busy pose, two lookalike costumes and a missing image. In Full, Calm and Off, compare one ordered journey, not just its best frames. Keep cached images and evidence local.
 
+- Keep the Mod tray a flat list with search, the included count, the filename and **Review mod** in view. Open **Filter** for type, hero and composition. Keep bulk tools in the **…** menu.
 - In the Mods drawer, keep **Repair mods folder** and its separate-copy hint together. Group the installed-file check and replacement under **Check or replace installed mods**. Repair controls keep their height even with a long installed list; in a short window the drawer itself can scroll. Check keyboard focus when opening Repatch. Folder repair uses the working glyph until it knows the package count, then the shared progress bar. [Shell transitions](../../../../tests/test_shell_transitions.py)
 - Keep **Save copies** disabled until **Check folder** finds a verified repair and at least one eligible mod is selected. **Select all shown** affects the filtered list. Include hidden selections in the count. **Replace original mods after fixing** starts unticked. Ticking it excludes copy-only packages and names the eligible count: **Back up and replace 1 mod** or **Back up and replace 2 mods**. Disable a stale choice until rechecked. Across Check, review and result, keep the heading, picker and action strip stationary. Only the changed list may fold. Keep completed results, diagnostics and individual backup links accessible in Activity.
 - **Find** in a conflict focuses the matching installed mod without toggling it. **Keep both** returns to the review with the suggested filename selected and preserves the destination.
+- In **Review mod**, keep the file list readable and the destination and action visible. Surface blockers before the list. Group coverage, help and the release kit under **Export options** and show when the kit is on.
 - A filtered Mod tray needs one summary, not competing totals and an empty state. **Show included edits** must not change inclusion or either query. **Return to filtered tray** restores the view. In **Review mod**, identify materials bundled with models and name missing linked textures before export. **Include linked textures** explicitly ticks only the required saved textures.
+- A game compatibility warning or incomplete check on an export receipt uses the existing warning glyph and text, rather than the clean completion mark. A missing checker is explicitly unavailable, not a verified pass. Keep the exported path and recovery action available; report exact findings in the existing build report.
 - Export stage stops come only from the worker trace. Keep the same rail, job identity and North Star stage through live work and the receipt. Optional release kit and install checks belong under **After build** in Activity only when reached; never imply installation from a check. Unmeasured or last-known stages are not percentages or estimated completion times.
 - Reopening Repatch or selecting its active **Activity** row must show the same job ID, phase, package and measured progress. Announce the phase, not every count. Check **Open Repatch** and return by keyboard to the same row. Check hidden completion and review details in the [repair browser checks](../../../../tests/startup_update_checks.py).
 - **Skip this mod** targets only the displayed candidate. Never enable it with a missing token, during a pending request or during verification or publication. **Cancel** in Activity affects the whole job.

@@ -1,6 +1,7 @@
 # Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Material-folder selection and real HTTP review/save jobs with synthetic cooked documents."""
 import copy
+from viewer_navigation import open_edit_menu, open_editor_tool
 import json
 from pathlib import Path
 from unittest.mock import patch
@@ -156,12 +157,11 @@ def run_material_bulk_checks(page, context, url, report, checks):
             assert tab.locator("#bulk-material-open").evaluate("node => node === document.activeElement")
             tab.set_viewport_size({"width": 1400, "height": 900})
             tab.evaluate("item => openMaterialEditor(item)", items[0])
-            tab.wait_for_selector("#material-overlay #bulk-edit-open:not([hidden])")
+            tab.wait_for_selector("#material-overlay #bulk-edit-open:not([hidden])", state="attached")
             original_value = tab.locator("#msn0").input_value()
-            if tab.locator("#msn0").is_hidden():
-                tab.locator('summary').filter(has_text='Scalar parameters').click()
+            open_editor_tool(tab, 'values')
             tab.locator("#msn0").fill("9")
-            tab.locator("#bulk-edit-open").click()
+            open_edit_menu(tab).locator("#bulk-edit-open").click()
             assert not tab.locator("#bulk-overlay").evaluate("node => node.classList.contains('active')")
             assert tab.evaluate("materialDirtyCount()") > 0
             # Hovering the warning pauses its timer and can cover the button on retry.
@@ -169,7 +169,7 @@ def run_material_bulk_checks(page, context, url, report, checks):
             warning.click()
             warning.wait_for(state="detached")
             tab.locator("#msn0").fill(original_value)
-            tab.locator("#bulk-edit-open").click()
+            open_edit_menu(tab).locator("#bulk-edit-open").click()
             tab.locator(".bulk-modal").focus()
             tab.keyboard.press("Control+s")
             assert not single_saves

@@ -4,6 +4,7 @@
 export function createStudioTaskRail() {
   const byId = id => document.getElementById(id);
   const slot = byId('viewport-task-rail'), overlay = byId('viewport-overlay');
+  const box = byId('viewport-box'), inspector = byId('viewport-materials');
   const save = byId('viewport-mat-save'), review = byId('workspace-review');
   const dock = review.parentElement;
   let apply, actions;
@@ -11,7 +12,9 @@ export function createStudioTaskRail() {
   function sync() {
     // Match the existing save shortcut: material changes first if both are pending.
     const preview = apply && save.disabled && !save.hasAttribute('data-saving');
-    const ready = overlay.matches('.mounted.active') && !review.disabled &&
+    const editing = ['material', 'all'].includes(box.dataset.studioPane) &&
+      !inspector.querySelector('.vp-uv-toggle [aria-expanded=true]');
+    const ready = editing && overlay.matches('.mounted.active') && !review.disabled &&
       !apply && save.disabled && !save.hasAttribute('data-saving');
     const target = ready ? slot : dock;
     if (review.parentElement !== target) target.append(review);
@@ -26,6 +29,8 @@ export function createStudioTaskRail() {
   const observer = new MutationObserver(sync);
   observer.observe(review, {attributes:true, attributeFilter:['disabled']});
   observer.observe(overlay, {attributes:true, attributeFilter:['class']});
+  observer.observe(box, {attributes:true, attributeFilter:['data-studio-pane']});
+  observer.observe(inspector.querySelector('.vp-uv-toggle'), {subtree:true, attributes:true, attributeFilter:['aria-expanded']});
   return {
     sync,
     setApply(button, home) {

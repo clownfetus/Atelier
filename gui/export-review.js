@@ -967,10 +967,11 @@
     probe.onerror = next;
     if (!bannerSource) next();
   }
-  function updateContext() {
+  function updateContext(state = panel.dataset.state) {
     const {project, modName, included} = current.snapshot;
     const costume = [...new Set(included.map(item => item.skin_name).filter(Boolean))];
-    const name = [project || 'Default project', costume.length === 1 && costume[0], modName].filter(Boolean).join(' / ');
+    const name = [project || 'Default project', costume.length === 1 && costume[0],
+      state !== 'review' && modName].filter(Boolean).join(' / ');
     context.textContent = current.jobId ? name + ' / Job ' + current.jobId.slice(0,8) : name;
     context.title = current.jobId ? name + ' / Job ' + current.jobId : name;
   }
@@ -1005,7 +1006,7 @@
     const decision = !!(result && !current.history && current.result?.install_token);
     panel.setAttribute('aria-modal',String(decision));
     overlay.toggleAttribute('data-decision',decision);
-    updateContext();
+    updateContext(state);
     panel.removeAttribute('aria-describedby');
     panel.querySelector('.export-review-scroll').scrollTop = 0;
     // The job phase is a live status inside this pane: an aria-busy ancestor
@@ -1090,16 +1091,18 @@
     const install = el('option', 'Export and install'); install.value = 'install';
     install.disabled = !snapshot.modsPath;
     select.append(exportOnly, install); select.value = snapshot.copyToMods ? 'install' : 'export';
+    // The standard review already pins the full install path above the action.
+    const pathInFooter = current.format === 'standard' && snapshot.included.length && !snapshot.missingLinks?.length;
     const path = el('small', snapshot.modsPath, 'export-review-path');
-    path.hidden = !snapshot.copyToMods;
+    path.hidden = !snapshot.copyToMods || pathInFooter;
     select.addEventListener('change', () => {
       const copyToMods = select.value === 'install';
       current.snapshot = Object.freeze({...current.snapshot, copyToMods});
       current.callbacks.rememberDestination?.(copyToMods);
-      path.hidden = !copyToMods;
+      path.hidden = !copyToMods || pathInFooter;
       actions.querySelector('#export-review-confirm').textContent = exportLabel(copyToMods);
       const scope = actions.querySelector('.export-review-action-scope:not(#export-review-link-scope)');
-      if (scope) scope.textContent = destinationSummary(current.snapshot);
+      if (scope && snapshot.included.length) scope.textContent = destinationSummary(current.snapshot);
     });
     field.append(select, path);
     if (!snapshot.modsPath) {
@@ -1143,7 +1146,10 @@
   }
   function metadata(snapshot, editable = false, parent = body) {
     const dl = el('dl', undefined, 'export-review-meta');
-    for (const [label, value] of reviewFields(snapshot, editable ? destinationChoice(snapshot) : undefined)) {
+    const fields = reviewFields(snapshot, editable ? destinationChoice(snapshot) : undefined);
+    if (editable) dl.classList.add('export-review-fields');
+    for (const [label, value] of fields) {
+      if (editable && label === 'Project') continue; // Pinned in the review header.
       const term = el('dt', label), detail = el('dd');
       if (editable && label === 'Mod filename' && current.callbacks.editFilename) {
         const field = filenameChoice(snapshot);
@@ -1231,6 +1237,7 @@
     const state = item.reason ? (item.selected ? 'Cannot export' : 'Not selected')
       : item.includedWithModel ? 'Included with model' : 'Included';
     const label = el('span', linked ? 'Texture included' : state, 'export-review-asset-state');
+    if (!linked && !item.reason && !item.includedWithModel) label.classList.add('sr-only');
     if (linked) {
       const mark = el('span', undefined, 'export-review-stitch');
       mark.setAttribute('aria-hidden', 'true');
@@ -1288,7 +1295,7 @@
     if (links.some(link => !link.available)) {
       warning.append(el('p', 'Open the same mod and add the missing textures to the Mod tray. You can also untick the affected material and any model that includes it.'));
     }
-    body.append(warning);
+    body.prepend(warning);
   }
   function packingSlip(snapshot, linked) {
     const slip = el('section', undefined, 'export-review-packing-slip');
@@ -1303,7 +1310,8 @@
     }
     const solo = snapshot.included.length === 1 && !snapshot.excluded.length;
     list(solo ? '' : 'Included changes', snapshot.included, item => assetRow(item, linked?.has(item)), true, slip);
-    list('Excluded changes', snapshot.excluded, item => assetRow(item), true, slip);
+    const skipped = snapshot.excluded.some(item => item.selected);
+    list('Excluded changes', snapshot.excluded, item => assetRow(item), skipped || !!current.history, slip);
     current.slip = slip;
     body.append(slip);
   }
@@ -1316,7 +1324,7 @@
   // rule again before and after building, so the checks here only explain and gate the button.
   function formatChoice(offer) {
     const field = el('fieldset', undefined, 'export-format');
-    field.append(el('legend', 'Mod format'));
+    field.append(el('legend', 'Format'));
     const option = (value, label, hint, disabled) => {
       const row = el('label', undefined, 'export-format-option');
       const input = document.createElement('input');
@@ -1327,13 +1335,16 @@
         current.format = preferredFormat = value; renderReview();
         body.querySelector('input[name="export-format"]:checked')?.focus();
       });
-      const text = el('span'); text.append(el('b', label), el('small', hint));
-      row.append(input, text); field.append(row);
+      row.title = hint;
+      input.setAttribute('aria-description', hint);
+      row.append(input, label); field.append(row);
     };
     option('standard', 'Standard mod', 'Replaces the edited game assets.');
-    option('skin-swapper', 'Skin Swapper mod (Project Galacta)', offer.status.available
-      ? 'Choose your edited mesh in the in-game Skin Swapper.'
-      : 'Unavailable: ' + offer.status.reasons.join(' '), !offer.status.available);
+    const swapperHint = offer.status.available
+      ? 'Choose your edited mesh in the in-game Skin Swapper with Project Galacta.'
+      : 'Unavailable: ' + offer.status.reasons.join(' ');
+    option('skin-swapper', 'Skin Swapper mod (Project Galacta)', swapperHint, !offer.status.available);
+    if (!offer.status.available) field.append(el('small', swapperHint));
     body.append(field);
   }
   function renderSkinSwapper(offer, note) {
@@ -1512,6 +1523,7 @@
         !Array.isArray(result.issues) || result.issues.length || !Array.isArray(result.dependencies) ||
         !/^[0-9a-f]{64}$/.test(result.dependency_check)) {
       status.className = 'export-review-notice';
+      body.prepend(status);
       status.dataset.outcome = 'blocked';
       status.textContent = valid ? 'Check the selected files, then choose Refresh review.'
         : 'The project or selection changed. Choose Refresh review.';
@@ -1527,7 +1539,10 @@
     review.snapshot = Object.freeze({...review.snapshot, dependency_check: result.dependency_check});
     status.dataset.outcome = 'complete';
     status.replaceChildren();
-    if (hair.length) status.append(donorReview(hair));
+    if (hair.length) {
+      status.append(donorReview(hair));
+      body.querySelector('#export-review-options').before(status);
+    }
     if (result.dependencies.length) {
       const details = el('details', undefined, 'review-table');
       details.append(el('summary', 'Linked assets checked · ' + result.dependencies.length));
@@ -1551,6 +1566,31 @@
       item.file_type === 'texture' && heroIcon.test(item.game_rel));
   }
 
+  function exportOptions(snapshot, callbacks) {
+    const options = el('details');
+    options.id = 'export-review-options';
+    const summary = el('summary', 'Export options');
+    const hint = el('span');
+    const coverage = callbacks.coverage && [...snapshot.included, ...snapshot.excluded].some(
+      row => ['texture','material'].includes(row.file_type));
+    const kitRow = el('label', undefined, 'export-kit-option');
+    const kitCheck = document.createElement('input');
+    kitCheck.type = 'checkbox'; kitCheck.id = 'export-review-kit'; kitCheck.checked = includeReleaseKit;
+    const updateHint = () => {
+      const kit = includeReleaseKit ? 'Release kit on' : 'Release kit';
+      hint.textContent = kit + (coverage ? ', coverage and help' : ' and help');
+    };
+    updateHint();
+    kitCheck.addEventListener('change', () => { includeReleaseKit = kitCheck.checked; updateHint(); });
+    kitRow.append(kitCheck, el('span', 'Write release kit (ZIP archive + README.md in the export folder)'));
+    summary.append(hint);
+    options.append(summary, kitRow);
+    if (coverage) options.append(window.AtelierReviewTables.coverage(current, hide));
+    const flowDiagram = window.AtelierVisualAssets?.createDiagramDisclosure?.('export-flow', 'How Atelier builds and installs a mod');
+    if (flowDiagram) options.append(flowDiagram);
+    body.append(options);
+  }
+
   function renderReview(note, linked) {
     const { snapshot, callbacks } = current; busy = false;
     const offer = callbacks.skinSwapper, swapper = !!offer && current.format === 'skin-swapper';
@@ -1564,6 +1604,16 @@
     if (snapshot.missingLinks?.length) linkedTextureWarning(snapshot.missingLinks);
     const shared = window.AtelierReviewTables.textureNotice(snapshot.included);
     if (shared) body.append(shared);
+    if (note) {
+      const alert = el('p', note, 'export-review-notice'); alert.setAttribute('role', 'alert'); body.prepend(alert);
+    }
+    const skipped = snapshot.excluded.filter(item => item.selected);
+    if (skipped.length) {
+      const message = skipped.length === 1 ? 'Cannot export ' + assetName(skipped[0]) + ' · ' + skipped[0].reason
+        : skipped.length + ' selected edits cannot be exported. See Excluded changes for details.';
+      body.append(el('p', message, 'export-review-notice'));
+    }
+    exportOptions(snapshot, callbacks);
     const types = new Set(snapshot.included.map(item => item.file_type));
     const n = snapshot.included.length;
     const singular = {mesh:'mesh', texture:'texture', material:'material', curve:'curve',
@@ -1579,21 +1629,6 @@
       body.append(comp);
     }
     packingSlip(snapshot, linked);
-    if (callbacks.coverage && [...snapshot.included, ...snapshot.excluded].some(
-        row => ['texture','material'].includes(row.file_type))) {
-      body.append(window.AtelierReviewTables.coverage(current, hide));
-    }
-    const kitRow = el('label', undefined, 'export-kit-option');
-    const kitCheck = document.createElement('input');
-    kitCheck.type = 'checkbox'; kitCheck.id = 'export-review-kit'; kitCheck.checked = includeReleaseKit;
-    kitCheck.addEventListener('change', () => { includeReleaseKit = kitCheck.checked; });
-    kitRow.append(kitCheck, el('span', 'Write release kit (ZIP archive + README.md in the export folder)'));
-    body.append(kitRow);
-    const flowDiagram = window.AtelierVisualAssets?.createDiagramDisclosure?.('export-flow', 'How Atelier builds and installs a mod');
-    if (flowDiagram) body.append(flowDiagram);
-    if (note) {
-      const alert = el('p', note, 'export-review-notice'); alert.setAttribute('role', 'alert'); body.append(alert);
-    }
     const links = snapshot.missingLinks || [];
     const available = new Set(links.filter(link => link.available).map(link => link.target)).size;
     if (!links.length || available) button('Cancel', hide);
@@ -1706,6 +1741,7 @@
       ['Skin Swapper checks that failed', result.problems || []],
       ['Applied operations', applied],
       ['Game Patch Radar', result.radar_warning ? [result.radar_warning] : []],
+      ['Game compatibility check', window.AtelierJobs?.compatibilityLines(result) || []],
       ['Skipped or warnings', skipped],
       ['Excluded before export', snapshot.excluded.map(excludedText)],
       ...installSections,
@@ -1790,7 +1826,8 @@
     const installWarning = result.install_warning;
     const skipped = result.skipped || [];
     const buildWarnings = snapshot.skipped || skipped.length;
-    const warning = built && (!result.ok || result.kit_failed || result.radar_warning || buildWarnings || pending || current.awaitedDecision ||
+    const compatibilityWarning = window.AtelierJobs?.compatibilityWarning(result);
+    const warning = built && (!result.ok || result.kit_failed || result.radar_warning || buildWarnings || pending || current.awaitedDecision || compatibilityWarning ||
       Object.values(installWarning || {}).some(items => items.length));
     const suffix = warning && result.ok ? ' with warnings' : '';
     const builtHeading = result.batch
@@ -1804,6 +1841,11 @@
       count.hidden = false;
     }
     if (result.radar_warning) body.append(el('p', result.radar_warning, 'export-review-notice'));
+    if (result.compatibility) {
+      body.append(el('p', result.compatibility.message, compatibilityWarning ? 'export-review-notice' : 'muted'));
+    } else if (compatibilityWarning) {
+      body.append(el('p', 'Some variants have game compatibility findings. Review the build report.', 'export-review-notice'));
+    }
     if (current.awaitedDecision) {
       body.append(resultMessage('This build paused for an install decision. The build record does not confirm a later installation.'));
     } else if (pending) {
@@ -1823,7 +1865,9 @@
         body.append(el('p', 'Your project edits are preserved. Fix the problem, then retry. Atelier checks for existing files first.'));
       }
     } else if (result.kept_export) {
-      body.append(resultMessage('The files are saved in the export folder. Nothing was installed.'));
+      body.append(resultMessage(result.compatibility?.block_install
+        ? 'The files are saved in the export folder. Installation was withheld because of the game checker finding.'
+        : 'The files are saved in the export folder. Nothing was installed.'));
     } else if (!result.batch && !result.galacta_folder) {
       body.append(resultMessage(result.installed_dir ? 'The mod was exported and installed.' : 'The mod is saved in the export folder.'));
     }
@@ -1859,7 +1903,7 @@
       const swapper = callbacks.skinSwapper;
       paths.push(['Galacta folder', result.galacta_folder]);
       body.append(el('p', 'Galacta folder: ' + result.galacta_folder, 'export-review-path'));
-      if (!pending) {
+      if (!pending && !result.compatibility?.block_install) {
         const install = result.installed_dir ? '' : 'Copy the exported .pak, .utoc and .ucas files into your mods folder. ';
         const costume = swapper?.skinLabel || (swapper?.skin ? 'costume ' + swapper.skin : 'the target costume');
         body.append(el('p', install + 'Scan mods in the Galacta Companion App, then choose Write to game in Manifest. ' +

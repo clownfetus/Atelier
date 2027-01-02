@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from playwright.sync_api import expect
 
+from export_review_checks import synthetic_dependencies
 from studio_continuity_checks import png, studio
 
 
@@ -40,6 +41,79 @@ class ReviewWorkflows(unittest.TestCase):
             folder = Path(os.environ['ATELIER_REVIEW_REPORT'])
             folder.mkdir(exist_ok=True, parents=True)
             page.screenshot(path=str(folder / (name + '.png')))
+
+    def test_compact_review_keeps_files_and_destination_in_view(self):
+        page = self.open_page()
+        page.set_viewport_size({'width': 1024, 'height': 600})
+        synthetic_dependencies(page)
+        page.route('**/api/skin_swapper/status*', lambda r: r.fulfill(json={'available': True, 'reasons': []}))
+        assets = [dict(token=str(i), name=f'Edit {i}', game_rel=f'Fixture/Folder/Asset{i}',
+                       file_type='mesh' if i == 0 else 'texture', selected=i < 12) for i in range(16)]
+        page.route('**/api/imported*', lambda r: r.fulfill(json=assets))
+        page.evaluate("""async () => {
+          _modsFolderSet = true; _modsFolderPath = 'D:/Fixture/mods'; _copyToMods = false;
+          await loadSidebar();
+        }""")
+        page.locator('#mod-name-input').fill('Test_outfit')
+        page.locator('#install-btn').click()
+        review = page.locator('#export-review-overlay')
+        confirm = review.locator('#export-review-confirm')
+        expect(confirm).to_be_enabled()
+        rows = review.locator('.export-review-packing-slip li')
+        expect(rows.nth(2)).to_be_in_viewport(ratio=1, timeout=1500)
+        expect(review.locator('#export-review-filename')).to_have_value('Test_outfit')
+        destination = review.get_by_role('combobox', name='Destination')
+        expect(destination).to_be_in_viewport(ratio=1)
+        destination.select_option('install')
+        scope = review.locator('.export-review-action-scope')
+        expect(scope).to_contain_text('D:/Fixture/mods')
+        expect(scope).to_be_in_viewport(ratio=1)
+        self.assertEqual(review.inner_text().count('D:/Fixture/mods'), 1)
+        expect(confirm).to_have_text('Export and install')
+        expect(review.get_by_text('12 of 16 included', exact=True)).to_be_visible()
+        expect(review.get_by_text('Excluded changes · 4', exact=True)).to_be_visible()
+        expect(rows.last).to_be_hidden()
+        review.get_by_text('Excluded changes · 4', exact=True).click()
+        expect(rows.last).to_contain_text('Fixture/Folder/Asset15')
+        expect(rows.last).to_be_visible()
+        options = review.locator('#export-review-options > summary')
+        kit = review.locator('#export-review-kit')
+        expect(kit).to_be_hidden()
+        options.press('Enter')
+        kit.check()
+        options.press('Enter')
+        expect(options).to_contain_text('Release kit on')
+        expect(kit).to_be_hidden()
+        page.set_viewport_size({'width': 390, 'height': 655})
+        scroll = review.locator('.export-review-scroll')
+        self.assertTrue(scroll.evaluate('el => el.scrollWidth === el.clientWidth'))
+        expect(scope).to_be_in_viewport(ratio=1)
+        expect(confirm).to_be_in_viewport(ratio=1)
+        page.keyboard.press('Escape')
+        expect(page.locator('#install-btn')).to_be_focused()
+
+    def test_export_blocker_precedes_long_list_and_keeps_recovery_in_view(self):
+        page = self.open_page()
+        page.set_viewport_size({'width': 820, 'height': 420})
+
+        def blocked(route, data):
+            route.fulfill(json={**data, 'action': 'block', 'issues': [{
+                'owner': data['selected'][0], 'path': 'Fixture/T_Missing', 'reason': 'Missing texture',
+                'recovery': 'Restore the texture and review again.'}]})
+            return True
+
+        synthetic_dependencies(page, blocked)
+        assets = [dict(token=str(i), name=f'T_Test_{i}', game_rel=f'Fixture/Texture{i}',
+                       file_type='texture', selected=True) for i in range(36)]
+        page.route('**/api/imported*', lambda r: r.fulfill(json=assets))
+        page.evaluate('loadSidebar()')
+        page.locator('#install-btn').click()
+        review = page.locator('#export-review-overlay')
+        warning = review.locator('#export-review-dependencies')
+        expect(warning).to_have_attribute('data-outcome', 'blocked')
+        expect(warning.get_by_text('Missing texture', exact=False).first).to_be_in_viewport(timeout=1500)
+        expect(review.locator('#export-review-refresh')).to_be_in_viewport(ratio=1)
+        expect(review.locator('#export-review-confirm')).to_be_disabled()
 
     def test_model_studio_material_details_reveal_locally_and_close_on_keyboard(self):
         page = self.open_page("""
@@ -343,6 +417,7 @@ class ReviewWorkflows(unittest.TestCase):
                 return result;
               };
             }""")
+            page.locator('#export-review-options > summary').click()
             page.locator('#export-review-coverage summary').first.click()
             page.wait_for_function('window.formsReady')
             self.assertFalse(page.evaluate('_exportReviewCurrent(openedReview)'))
@@ -490,6 +565,7 @@ class ReviewWorkflows(unittest.TestCase):
         page.evaluate('loadSidebar()')
         page.wait_for_function('snapshot => _exportReviewCurrent(snapshot)', arg=snapshot)
         page.evaluate('doInstallMod()')
+        page.locator('#export-review-options > summary').click()
         page.locator('#export-review-kit').check()
         summary = page.locator('#export-review-profiles summary')
         summary.click()

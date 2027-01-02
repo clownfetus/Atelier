@@ -1,7 +1,8 @@
 // Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 use anyhow::{bail, Context, Result};
 use clap::{Args, Parser, Subcommand};
-use retoc::shader_library::{atelier_extract, atelier_index, atelier_libraries, atelier_patch};
+use retoc::shader_library::{atelier_extract, atelier_index, atelier_libraries, atelier_map_hash,
+    atelier_package_shader_maps, atelier_patch, atelier_shader_map};
 use retoc::{ActionToLegacyBatch, ActionToLegacyBatchItem, ActionToZen, Config, EngineVersion, FGuid};
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
@@ -9,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 #[derive(Parser)]
-#[command(name = "retoc-rivals-cli", version = "3.11.1-atelier.1",
+#[command(name = "retoc-rivals-cli", version = "3.11.1-atelier.2",
     about = "Atelier shader fork of Rivals retoc (source build)")]
 struct Cli {
     /// Container read key. Atelier supplies ATELIER_RETOC_AES_KEY privately.
@@ -23,6 +24,10 @@ struct Cli {
 enum Command {
     /// Read shader metadata without decompressing the shader groups.
     DumpShaders(Dump),
+    /// List ordered shader members of one map without reading shader payloads.
+    ShaderMap(ShaderMap),
+    /// List candidate map hashes for one package in its selected stock container.
+    PackageShaderMaps(PackageShaderMaps),
     /// Extract one shader, including its Unreal wrapper.
     ExtractShader(Extract),
     /// Rebuild a complete loose library with one replacement shader.
@@ -50,6 +55,28 @@ struct Dump {
     /// Indexing is metadata-only. Full bulk dumps are intentionally unsupported.
     #[arg(long, required = true)]
     index_only: bool,
+}
+
+#[derive(Args)]
+struct ShaderMap {
+    #[command(flatten)]
+    inputs: Inputs,
+    #[arg(short, long)]
+    library: String,
+    #[arg(long, value_parser = atelier_map_hash)]
+    map_hash: [u8; 20],
+    #[arg(short, long)]
+    output: PathBuf,
+}
+
+#[derive(Args)]
+struct PackageShaderMaps {
+    input: PathBuf,
+    /// Exact game-relative package path without .uasset, e.g. Characters/.../MI_Test.
+    #[arg(long)]
+    package: String,
+    #[arg(short, long)]
+    output: PathBuf,
 }
 
 #[derive(Args)]
@@ -189,6 +216,16 @@ fn run(cli: Cli) -> Result<()> {
                 Ok(())
             })
         }
+        Command::ShaderMap(args) => {
+            let store = open(&args.inputs, config)?;
+            let bytes = atelier_shader_map(&*store, &args.library, args.map_hash)?;
+            write_new(&args.output, &bytes)
+        }
+        Command::PackageShaderMaps(args) => {
+            let store = open(&Inputs { input: vec![args.input] }, config)?;
+            let bytes = atelier_package_shader_maps(&*store, &args.package)?;
+            write_new(&args.output, &bytes)
+        }
         Command::ExtractShader(args) => {
             let store = open(&args.inputs, config)?;
             let bytes = atelier_extract(&*store, &args.library, args.shader)?;
@@ -265,6 +302,26 @@ mod tests {
             vec!["tool", "pack", "stage", "--game-paks-dir", "paks", "-o", "mod"],
         ] { assert!(Cli::try_parse_from(args).is_ok()); }
         assert!(Cli::try_parse_from(["tool", "extract-shader", "a.utoc", "-l", "Global", "-s", "-1", "-o", "blob"]).is_err());
+    }
+
+    #[test]
+    fn map_lookup_requires_a_complete_hash_and_output() {
+        let args = ["tool", "shader-map", "one.utoc", "global.utoc", "--library", "ShaderArchive-Test",
+                    "--output", "map.json", "--map-hash"];
+        let parse = |hash: &str| Cli::try_parse_from(args.into_iter().chain([hash]));
+        assert!(parse("0AaB012345678901234567890123456789012345").is_ok());
+        for invalid in ["", "01", &"z".repeat(40), &"0".repeat(40), &"b".repeat(41)] {
+            assert!(parse(invalid).is_err());
+        }
+        assert!(Cli::try_parse_from(&args[..8]).is_err());
+    }
+
+    #[test]
+    fn package_maps_accept_only_one_selected_container() {
+        let options = ["--package", "Characters/Example/MI_Test", "-o", "candidates.json"];
+        let one = ["tool", "package-shader-maps", "winning.utoc"];
+        assert!(Cli::try_parse_from(one.into_iter().chain(options)).is_ok());
+        assert!(Cli::try_parse_from(one.into_iter().chain(["other.utoc"]).chain(options)).is_err());
     }
 
     #[test]

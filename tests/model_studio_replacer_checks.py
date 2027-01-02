@@ -70,7 +70,7 @@ async def main():
                 await route.fulfill(json={'ok':True,'state':'fit-preview','fit_token':'fixture-proof','validation':{'lods':4,'retained_weight_vertices':50,'transferred_weight_vertices':0}})
             await page.route('**/static/mesh-fit-preview.js',lambda route:route.fulfill(content_type='application/javascript',body='export async function showMeshFit(){return {motionAvailable:true}}'))
             await page.route('**/api/mesh_replace',replacement)
-            await page.get_by_text('Advanced fit and texture options',exact=True).click()
+            await page.locator('#mesh-edit-overlay [data-tool="rig"]').click()
             await page.locator('#mesh-import-keep_morphs').uncheck()
             await page.locator('#mesh-edit-overlay input[type=file]').set_input_files({'name':'replacement.glb','mimeType':'model/gltf-binary','buffer':triangle_glb()})
             await asyncio.wait_for(entered.wait(),20)

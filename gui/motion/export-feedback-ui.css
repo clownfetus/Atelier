@@ -37,6 +37,23 @@
 /* Micro needs a wider box than the icon's slot. It spills away from the label, so the label doesn't move or get crowded. */
 #install-btn .export-feedback-slot > .atelier-glyph { position: absolute; right: 0; top: 0; width: 44px; height: 28px; }
 
+@media (max-height: 350px) {
+  #sidebar-footer:has(#export-last-result:not([hidden])) #install-btn .export-feedback-slot > .atelier-glyph {
+    width: 28px;
+    height: 20px;
+    top: 4px;
+  }
+}
+@media (max-width: 560px) {
+  /* A narrow Library column leaves too little room beside the status glyph. */
+  .toast.export-feedback-toast {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 6px 8px;
+  }
+}
+
 .toast > .toast-glyph-slot {
   display: inline-flex;
   flex: 0 0 31px;

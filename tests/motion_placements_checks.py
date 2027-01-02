@@ -180,7 +180,7 @@ def run_motion_placements_checks(context, url, report, checks):
             tab.evaluate('__mode', mode)
             tab.evaluate("""() => {
               __effects=[];
-              AtelierLibraryTools.previewImage({label:'Motion preview',path:'Fixture/Preview',src:'/motion-image.png',caption:'Loaded image'},document.getElementById('add-asset-open'));
+              AtelierLibraryTools.previewImage({label:'Motion preview',path:'Fixture/Preview',src:'/motion-image.png',caption:'Loaded image'},document.getElementById('tray-menu-btn'));
             }""")
             tab.wait_for_function("document.querySelector('#library-preview img').complete && !document.querySelector('#library-preview img').hidden")
             effects = tab.evaluate('''__effects.filter(effect=>effect.el.matches('#library-preview img'))
@@ -646,6 +646,10 @@ def run_editor_motion_placements_checks(context, url, report, checks):
             assert not effects(), 'Opening Activity shows its rows as they are'
             jobs['jobs'] = [job(f'{mode}-b'), job(f'{mode}-a')]
             tab.evaluate('AtelierJobs.refresh()')
+            # The Activity poll can supersede the explicit refresh. Sample the
+            # animation only once the matching row has actually been rendered.
+            row = tab.locator(f'#job-overlay.active .job-row[data-job-id="{mode}-b"]')
+            row.wait_for(state='attached')
             seated = effects()
             assert bool(seated) == (mode != 'off'), (mode, seated)
             assert not any('opacity' in frame for effect in seated for frame in effect['frames'])
@@ -655,6 +659,7 @@ def run_editor_motion_placements_checks(context, url, report, checks):
             tab.evaluate('__settle()')
             jobs['jobs'] = [job(f'{mode}-b', 'Still working'), job(f'{mode}-a')]
             tab.evaluate('__effects=[];AtelierJobs.refresh()')
+            row.locator('.job-stage', has_text='Still working').wait_for(state='attached')
             assert not effects(), 'A progress repaint keeps rows still'
             tab.keyboard.press('Escape')
             jobs['jobs'] = [job(f'{mode}-c'), job(f'{mode}-b'), job(f'{mode}-a')]

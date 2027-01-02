@@ -1,19 +1,46 @@
 /* Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md. */
 .mesh-edit-overlay { z-index:calc(var(--studio-layer-workspace) + 100); }
 .mesh-edit-modal { width:min(620px,94vw);padding:24px;display:flex;flex-direction:column;gap:16px;border-top:3px solid var(--atelier-mesh); }
-/* Keep the action row anchored as targets arrive. Only the middle pane scrolls;
-   the review screen still sizes itself to its own comparison and warnings. */
-.mesh-edit-modal:has(> .mesh-edit-content:not([hidden])) { height:min(664px,calc(100dvh - 40px)); }
-.mesh-edit-modal > .mesh-edit-content {
-  flex:1;scrollbar-gutter:stable;
-  /* Keep targets aligned with the title and make room for the focus outline. */
-  margin-inline-start:-6px;padding-inline-start:6px;scroll-padding-block:6px;
+/* Keep target selection and comparison on one stage. Updating a preview
+   replaces the comparison while the placement fields keep their values. */
+#mesh-edit-overlay .mesh-edit-modal:has(.editor-workarea) {
+  width:calc(100vw - 32px); max-width:none; height:calc(100dvh - 32px); max-height:none;
+  padding:0; gap:0; background:var(--bg2);
 }
-.mesh-edit-content > .mesh-edit-targets { flex:1 0 auto; }
+/* The model chooser has no 3D stage yet. Keep the destination in the Mod
+   tray visible on desktop when a reviewed fit returns to this list. */
+#mesh-edit-overlay .mesh-edit-modal:has(.editor-workarea .mesh-edit-content:not([hidden])) {
+  width:min(810px,calc(100vw - 32px)); height:min(656px,calc(100dvh - 32px));
+}
+.mesh-edit-modal:has(.editor-workarea) > h2 {
+  font:var(--studio-type-title); letter-spacing:0; color:var(--text);
+  padding:12px 18px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+}
+.mesh-workspace > .mesh-edit-content {
+  flex:1; min-width:0; padding:clamp(16px,5vw,84px);
+  margin:0; gap:8px; overflow:auto; scrollbar-gutter:stable;
+}
+.mesh-edit-question { margin:0; font:var(--studio-type-title); color:var(--text); }
+.mesh-workspace .mesh-edit-targets { display:block; }
+.mesh-edit-targets > section { margin-top:24px; }
+.mesh-edit-targets .mesh-edit-target-list { display:block; }
+.mesh-workspace .mesh-edit-target {
+  display:flex; align-items:center; justify-content:space-between; width:100%; min-height:44px;
+  background:none; color:var(--text); padding:12px 8px;
+  font:var(--studio-type-label); text-align:left; border:0; border-bottom:1px solid var(--border);
+  border-radius:0; box-shadow:none;
+}
+.mesh-workspace .mesh-edit-target[aria-pressed=true] {
+  color:var(--md-sys-color-on-primary-container); background:var(--md-sys-color-primary-container);
+}
+.mesh-workspace .mesh-edit-target[aria-pressed=true]::after { content:"✓" / ""; margin-left:auto; }
+.mesh-workspace .mesh-edit-target:hover:enabled { color:var(--acc); background:var(--bg2); }
+.mesh-workspace .mesh-edit-target:focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
+.mesh-workspace .mesh-edit-targets h3 { font:var(--studio-type-label); color:var(--muted); margin:0 0 6px; }
 .vp-swap-hair { width:100%; margin-bottom:12px; }
-.mesh-edit-modal.mesh-hair-only:has(> .mesh-edit-content:not([hidden])) { height:auto; }
-.mesh-hair-only .mesh-edit-content > :not(#mesh-hair-swap), .mesh-hair-only #mesh-hair-swap > summary { display:none; }
-.mesh-hair-only #mesh-hair-swap { border:0; padding:0; }
+.mesh-pick-hair { overflow:auto; }
+.mesh-pick-hair #mesh-settings > :not(#mesh-hair-swap), #mesh-hair-swap > summary { display:none; }
+#mesh-hair-swap { border:0; padding:0; }
 #mesh-hair-swap > label { display:block; margin:12px 0 6px; font-size:var(--studio-text-label); font-weight:600; }
 .mesh-hair-retry:not(:empty) { margin-top:12px; }
 .mesh-hair-pick { display:flex; align-items:stretch; gap:8px; flex-wrap:wrap; }
@@ -22,19 +49,12 @@
 .mesh-hair-pick select { flex:1 1 180px; min-width:0; }
 .mesh-hair-pick button { margin-left:auto; }
 #mesh-hair-status { margin:0; color:var(--text); }
-.mesh-edit-overlay .mesh-edit-modal.mesh-hair-review { gap:10px; }
-.mesh-hair-review .mesh-fit-canvas { height:clamp(170px,calc(100dvh - 590px),330px); }
-.mesh-hair-review .mesh-fit-proof { gap:6px; }
-.mesh-hair-review .mesh-fit-proof p { font-size:var(--studio-text-detail); }
+.mesh-fit-proof h3 { font:var(--studio-type-label); padding:12px; text-align:center; }
 .mesh-hair-review .mesh-fit-labels span { min-width:0; overflow-wrap:anywhere; }
 .mesh-hair-review .mesh-edit-notes { margin-top:4px; }
 .mesh-hair-review .mesh-edit-footer { gap:8px; }
 .mesh-hair-review .mesh-slot-review:empty { display:none; }
-@media(max-height:600px){
-  .mesh-edit-overlay .mesh-edit-modal.mesh-hair-review { padding:14px; gap:6px; }
-  .mesh-hair-review .mesh-edit-footer #mesh-edit-status { max-height:9vh; }
-  .mesh-hair-review .mesh-edit-path { display:none; }
-}
+
 .mesh-edit-targets > section { min-width:0; }
 .mesh-edit-modal p { font-size:var(--studio-text-label);line-height:1.6;color:var(--muted);overflow-wrap:anywhere; }
 .mesh-edit-modal #mesh-edit-status { color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;scrollbar-gutter:stable; }
@@ -46,24 +66,26 @@
 .mesh-edit-feedback #mesh-edit-status { flex:1;min-width:0; }
 .mesh-edit-actions { display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap; }
 .mesh-edit-actions [hidden] { display:none; }
-.mesh-import-options { margin:0;padding:12px;display:flex;flex-direction:column;gap:8px;border:1px solid var(--border);border-radius:var(--studio-shape-medium);min-width:0; }
-.mesh-import-options legend { padding:0 4px;font-size:var(--studio-text-label);font-weight:600;color:var(--text); }
-.mesh-import-option { display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid var(--border);border-radius:var(--studio-shape-small);background:var(--bg);cursor:pointer;transition:border-color var(--studio-motion-fast) var(--studio-easing), background-color var(--studio-motion-fast) var(--studio-easing); }
-.mesh-import-option:hover { border-color:var(--border2);background:var(--bg2); }
-.mesh-import-option:has(input:checked) { border-color:var(--acc);background:var(--md-sys-color-secondary-container); }
+.mesh-import-options { margin:0; padding:0; border:none; min-width:0; }
+.mesh-import-options legend { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; }
+.mesh-import-option { display:flex; align-items:flex-start; gap:10px; padding:14px 0; border-bottom:1px solid var(--border); cursor:pointer; }
+.mesh-import-option:hover strong { color:var(--acc); }
 .mesh-import-option input { margin:4px 0 0;accent-color:var(--acc);flex-shrink:0; }
 .mesh-import-option span { display:flex;flex-direction:column;gap:4px;min-width:0; }
 .mesh-import-option strong { font-size:var(--studio-text-label);font-weight:600;color:var(--text); }
 .mesh-import-option small { font-size:var(--studio-text-detail);line-height:1.5;color:var(--muted); }
 
-.mesh-fit-drop { border:1px dashed var(--border);border-radius:8px;padding:12px;margin:0; }
-.mesh-fit-proof { display:grid;gap:8px;overflow:auto;min-height:0; }
+.mesh-fit-drop { margin:0; }
+.mesh-fit-proof { flex:1; display:flex; flex-direction:column; min-height:0; min-width:0; overflow:hidden; }
 .mesh-fit-proof :is(h3,p) { margin:0; }
-.mesh-fit-labels { display:grid;grid-template-columns:1fr 1fr;font-size:var(--studio-text-label);text-align:center;gap:2px; }
-.mesh-fit-canvas { position:relative;height:clamp(160px,34vh,330px);overflow:hidden;border-radius:8px;background:#141d29; }
+.mesh-fit-labels { display:grid; grid-template-columns:1fr 1fr; font:var(--studio-type-detail); text-align:center; padding-bottom:10px; }
+.mesh-fit-labels span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.mesh-fit-canvas { position:relative; flex:1; min-height:0; overflow:hidden; background:#141d29; }
 .mesh-fit-canvas canvas { display:block;width:100%;height:100%; }
 .mesh-fit-canvas::after { position:absolute;content:'';inset:0 auto 0 50%;border-left:1px solid var(--border);pointer-events:none; }
-.mesh-fit-timeline { display:flex;align-items:center;gap:8px;font-size:var(--studio-text-detail); }
+.mesh-fit-timeline { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font:var(--studio-type-detail); }
+.mesh-fit-timeline input[type=range] { flex-basis:100%; }
+.mesh-fit-timeline button { margin-left:auto; }
 .mesh-fit-timeline input { flex:1;min-width:0; }
 .mesh-fit-confirm { display:flex;align-items:center;gap:8px;font-size:var(--studio-text-label); }
 
@@ -130,3 +152,47 @@
   .mesh-fit-witness span { border-color:CanvasText; }
   .mesh-fit-witness span::before,.mesh-fit-witness span::after { background:CanvasText; }
 }
+
+#mesh-settings > p:empty, #mesh-settings .mesh-file-list:empty { display:none; }
+#mesh-settings p { margin:12px 0; font:var(--studio-type-detail); line-height:1.55; }
+#mesh-settings .mesh-file-list { white-space:pre-wrap; color:var(--text); }
+#mesh-settings .mesh-fit-note { color:var(--text); }
+#mesh-settings .mesh-import-transform { margin-top:16px; }
+#mesh-settings .mesh-import-transform label { font:var(--studio-type-detail); min-width:0; }
+#mesh-settings .mesh-import-transform input { width:100%; min-height:34px; }
+#mesh-settings :is(.mesh-import-details,.mesh-slot-review > details,.mesh-fit-evidence) {
+  margin:12px 0; padding:0; border:none; border-bottom:1px solid var(--border); border-radius:0; background:none;
+}
+#mesh-settings #mesh-hair-swap { border:none; }
+#mesh-settings details > summary { font:var(--studio-type-label); padding:12px 0; }
+#mesh-settings .mesh-edit-path { user-select:text; }
+.mesh-edit-modal:has(.editor-workarea) .mesh-edit-footer { border:none; padding:10px 16px; gap:8px; }
+.mesh-edit-modal:has(.editor-workarea) .mesh-fit-confirm { justify-content:flex-end; }
+.mesh-edit-modal:has(.editor-workarea) .mesh-edit-feedback { font:var(--studio-type-detail); }
+@media (max-width:760px), (max-height:540px) {
+  #mesh-edit-overlay .mesh-edit-modal:has(.editor-workarea) { width:calc(100vw - 8px); height:calc(100dvh - 8px); }
+  .mesh-edit-modal:has(.editor-workarea) > h2 { padding:6px 10px; font:var(--studio-type-label); }
+  .mesh-edit-modal:has(.editor-workarea) .mesh-edit-footer { padding:6px 8px; gap:4px; }
+  .mesh-edit-modal:has(.editor-workarea) .mesh-edit-actions { gap:4px; }
+  .mesh-edit-modal:has(.editor-workarea) .mesh-edit-actions .btn { padding:4px 8px; min-height:28px; }
+  .mesh-fit-proof h3 { padding:6px; }
+  .mesh-fit-labels { padding-bottom:4px; }
+}
+@media (max-height:380px) {
+  .mesh-edit-modal:has(.editor-workarea) .mesh-edit-footer { max-height:56dvh; overflow:auto; }
+  .mesh-edit-footer .mesh-edit-feedback { flex-wrap:nowrap; }
+  .mesh-edit-footer .mesh-edit-feedback .intake-state { flex-basis:auto; }
+  .mesh-edit-footer #mesh-edit-status { max-height:2.8em; line-height:1.4; }
+  .mesh-fit-proof h3 { position:absolute; clip-path:inset(50%); }
+}
+
+.mesh-adjustments > label { display:flex; align-items:center; justify-content:space-between; padding:12px 0; border-bottom:1px solid var(--border); }
+.mesh-adjustments input {
+  width:108px; color:var(--text); font:var(--studio-type-detail); padding:6px 8px;
+  border:1px solid var(--border); border-radius:var(--studio-shape-small); background:var(--bg);
+}
+#mesh-settings .mesh-adjustments .mesh-import-transform { grid-template-columns:repeat(3,minmax(0,1fr)); margin-top:4px; }
+#mesh-settings .mesh-import-option:has(select) { flex-direction:column-reverse; align-items:stretch; }
+#mesh-settings .mesh-import-option select { width:100%; }
+#mesh-settings .mesh-edit-rig-help { margin-top:14px; }
+#mesh-settings .mesh-import-option strong { font:var(--studio-type-label); }

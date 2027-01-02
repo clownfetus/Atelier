@@ -61,12 +61,29 @@
     shownJobs = open ? new Set(rows.map(row => row.dataset.jobId)) : null;
     shownProject = open ? project : null;
   }
+  function compatibilityReports(result) {
+    return [
+      ...(result?.compatibility ? [{report: result.compatibility, name: ''}] : []),
+      ...(Array.isArray(result?.variants) ? result.variants : []).filter(row => row.compatibility).map(row => ({report: row.compatibility, name: row.profile || row.mod_stem || ''})),
+      ...(Array.isArray(result?.packages) ? result.packages : []).filter(row => row.compatibility).map(row => ({report: row.compatibility, name: row.name || ''})),
+    ];
+  }
+  function compatibilityWarning(result) {
+    return compatibilityReports(result).some(({report}) => !['passed', 'unavailable'].includes(report.state));
+  }
+  function compatibilityLines(result) {
+    return compatibilityReports(result).flatMap(({report, name}) => [
+      (name ? name + ': ' : '') + report.message,
+      ...(report.findings || []).map(item => [item.container, item.verdict, item.code, item.package_name, item.message].filter(Boolean).join(' · ')),
+      ...(report.truncated ? [report.truncated + ' further findings omitted.'] : []),
+    ]);
+  }
   function jobGlyph(job) {
     if (active.has(job.state)) return 'busy';
     if (job.state === 'succeeded') {
       const {batch, packages, skipped, mods} = job.result || {};
       const {install_token, install_warning, kit_failed, ok, results, total} = job.result || {};
-      if (ok === false || job.error || job.result?.error || install_token || kit_failed ||
+      if (ok === false || job.error || job.result?.error || install_token || kit_failed || compatibilityWarning(job.result) ||
           Object.values(install_warning || {}).some(items => items?.length) ||
           (job.kind === 'import' && Array.isArray(results) && results.length < total)) return 'warning';
       const partial = job.kind === 'installed-texture-repair' ? mods?.some(item => item.status === 'review')
@@ -856,7 +873,7 @@
     const version = value => /^\d{1,10}(?:[._-]\d{1,6}){0,3}(?:\.usmap)?$/i.test(value) ? value : 'unknown';
     const lines = [`Atelier ${version(result.atelier_version)} · Mapping ${version(result.mapping_version)}`];
     if (result.ok === false) {
-      lines.push('Repair failed', diagnosticReason(result.error));
+      lines.push('Repair failed', diagnosticReason(result.error), ...compatibilityLines(result));
       return lines.join('\n');
     }
     const action = result.mods ? (result.replace ? 'Fix and replace' : result.replace === false
@@ -869,6 +886,7 @@
       if (backupPath(item)) notes.push('Backup saved');
       lines.push(['- ' + diagnosticName(item.name), packageOutcome(item), ...new Set(notes)].join(' · '));
     }
+    lines.push(...compatibilityLines(result));
     return lines.join('\n');
   }
   function repairDiagnostics(result) {
@@ -1184,6 +1202,7 @@
     },
   };
   window.AtelierJobs = {
+    compatibilityWarning, compatibilityLines,
     repairFilters, repairCategory, repairDiagnostics, appendRepairConflicts, repatchProgress, repatchHeader,
     current, beginLocal, bindHandoff, exportTrace,
     projectChanged() {

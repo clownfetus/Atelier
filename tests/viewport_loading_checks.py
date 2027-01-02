@@ -115,6 +115,7 @@ def run_viewport_loading_checks(page, context, url, report, checks):
             assert backlight.get_attribute('hidden') is not None
         mode[0]='ready'
         tab.evaluate("AtelierViewport.open('1029001','Replacement model')")
+        tab.locator('[data-studio-open=material]').click()
         tab.locator('#assembly-material-browse').click()
         tab.wait_for_selector('.vp-mat')
         tab.wait_for_function("!/Loading materials|Loading textures/.test(document.getElementById('viewport-status').textContent)")
@@ -249,6 +250,7 @@ window.continuityFixture = {
         with tab.expect_request('**/api/idle_animation'):
             tab.evaluate("AtelierViewport.open('1029002','Current fixture')")
         tab.wait_for_function("document.querySelector('#viewport-status').textContent === 'Materials ready'")
+        tab.locator('[data-studio-open=material]').click()
         tab.locator('#assembly-material-browse').click()
         tab.locator('.vp-material-select').click()
         tab.locator('.vp-advanced > summary').click()

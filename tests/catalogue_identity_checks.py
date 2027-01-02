@@ -1,6 +1,7 @@
 # Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Identity artwork, HiDPI fallbacks, theme ownership and custom package location UI."""
 from io import BytesIO
+from viewer_navigation import open_editor_tool
 from urllib.parse import quote
 import time
 from PIL import Image
@@ -70,6 +71,7 @@ def run_catalogue_identity_checks(context, url, report, checks):
         stored = tab.evaluate("(keys)=>Object.fromEntries([...keys, 'atelier.continue.' + atelierProject() + '.v1', "
                               "'atelier.editors.' + atelierProject() + '.v1'].map(key=>[key,localStorage.getItem(key)]))",
                               ['atelier.homePins.v1', 'atelier.motion'])
+        tab.locator('#tray-controls-toggle').click()
         tab.wait_for_selector('#mod-tray-heroes .hero-chip-art')
         assert tab.locator('#mod-tray-heroes').inner_text() == 'Magik'
         assert tab.locator('#mod-tray-heroes img').get_attribute('src') == '/api/catalogue/hero/1029/lord'
@@ -98,6 +100,7 @@ def run_catalogue_identity_checks(context, url, report, checks):
         assert chips.all_text_contents() == ['Magik']
         assert chips.first.evaluate(measure) == single
         assert rows.get_attribute('data-token') == 'paint'
+        tab.locator('#tray-filter-done').click()
         checks.append('Mod tray hero filters include excluded edits, preserve their inclusion state, and keep names compact with dividers when more than one hero is present')
         # Earlier suites share this browser context and deliberately leave a
         # resumable Studio section in the same project. Select this fixture's
@@ -174,6 +177,7 @@ def run_catalogue_identity_checks(context, url, report, checks):
 
         tab.evaluate('gr=>openMaterialEditor({game_rel:gr,name:"Body"})', material)
         tab.wait_for_selector('#mattex-name-0', state='attached')
+        open_editor_tool(tab, 'textures')
         if not tab.locator('.mat-textures').evaluate('el=>el.open'):
             tab.locator('.mat-textures > summary').click()
         tab.locator('.mat-texture-location summary').click()

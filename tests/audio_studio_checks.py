@@ -8,6 +8,28 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from playwright.sync_api import expect
 
 
+def _audio_tool(studio, key):
+    button = studio.locator(f'.viewer-rail [data-tool="{key}"]')
+    expect(button).to_be_visible()
+    if button.get_attribute('aria-expanded') != 'true':
+        button.click()
+    expect(button).to_have_attribute('aria-expanded', 'true')
+
+
+def _audio_filters(studio):
+    _audio_tool(studio, 'browse')
+    filters = studio.locator('#as-browse-filters')
+    if not filters.evaluate('el=>el.open'):
+        filters.locator('summary').click()
+
+
+def _audio_edit(studio):
+    menu = studio.locator('.editor-history')
+    if not menu.evaluate('el=>el.open'):
+        menu.locator('summary').click()
+    return menu
+
+
 def run_audio_studio_checks(context, url, checks):
     tab = context.new_page()
     tab.set_viewport_size({'width': 1024, 'height': 600})
@@ -117,7 +139,9 @@ def run_audio_studio_checks(context, url, checks):
         assert startup.value.method == 'POST' and startup.value.post_data_json == {'initial': True}
         assert len(scripts) == 2
         studio = tab.get_by_role('dialog', name='Audio & Voice Studio')
+        _audio_tool(studio, 'file')
         studio.get_by_text('Compressed previews ready', exact=True).wait_for(timeout=3000)
+        _audio_tool(studio, 'browse')
         english_bank = studio.locator('[data-audio-bank="bank-en"]')
         japanese_bank = studio.locator('[data-audio-bank="bank-ja"]')
         english_stream_row = studio.locator('[data-audio-clip="Audio/Streams/voice-en"]')
@@ -127,6 +151,7 @@ def run_audio_studio_checks(context, url, checks):
         expect(english_bank).to_be_visible()
         expect(english_stream_row).to_be_visible()
         expect(studio.locator('[data-audio-clip="Audio/Streams/moon-knight"]')).to_be_visible()
+        _audio_filters(studio)
         language = studio.get_by_role('combobox', name='Audio language')
         expect(language).to_have_value('english')
         language.select_option(label='All languages')
@@ -214,32 +239,44 @@ def run_audio_studio_checks(context, url, checks):
         last_bank_reachable = tail.count() == 1
 
         for path in (japanese_clip, legacy_clip):
+            _audio_tool(studio, 'browse')
             if japanese_bank.count() and japanese_bank.get_attribute('aria-expanded') == 'true':
                 japanese_bank.click()
             tab.evaluate('path => AtelierAudioStudio.openClip(path)', path)
             studio.get_by_role('heading', name='Japanese voices clip').wait_for()
+            _audio_filters(studio)
             expect(language).to_have_value('all')
             actual[path] = {
                 'expanded': japanese_bank.get_attribute('aria-expanded') == 'true',
                 'selected': studio.locator(f'[data-audio-clip="{japanese_clip}"][aria-current="true"]').count() == 1,
             }
+        _audio_tool(studio, 'listen')
         original = studio.get_by_role('button', name='Original', exact=True)
         original.click()
         play = studio.get_by_role('button', name='Play', exact=True)
         assert play.is_enabled()
+        studio.locator('[data-tool="listen"]').click()
         for width, height in ((536, 281), (715, 375), (429, 225)):
             tab.set_viewport_size({'width': width, 'height': height})
             expect(play).to_be_in_viewport(ratio=1)
-            for selector in ('#as-undo', '#as-redo', '#as-audio-mod-tools'):
-                expect(studio.locator(selector)).to_be_in_viewport(ratio=1)
+            menu = _audio_edit(studio)
+            for selector in ('#as-undo', '#as-redo'):
+                menu.locator(selector).scroll_into_view_if_needed()
+                expect(menu.locator(selector)).to_be_in_viewport(ratio=1)
+            menu.locator('summary').click()
+            _audio_tool(studio, 'file')
+            studio.locator('#as-audio-mod-tools').scroll_into_view_if_needed()
+            expect(studio.locator('#as-audio-mod-tools')).to_be_in_viewport(ratio=1)
             expect(studio.get_by_role('button', name='Save edit')).to_be_in_viewport(ratio=1)
             expect(studio.get_by_role('button', name='Close Audio Studio')).to_be_in_viewport(ratio=1)
-            studio.get_by_role('button', name='Browse sounds').click()
+            _audio_tool(studio, 'browse')
             expect(studio.get_by_role('searchbox')).to_be_in_viewport(ratio=1)
-            studio.get_by_role('button', name='Clip editor').click()
+            studio.locator('[data-tool="browse"]').click()
             expect(play).to_be_in_viewport(ratio=1)
+            _audio_tool(studio, 'replace')
             studio.locator('.as-dropzone').scroll_into_view_if_needed()
             expect(studio.locator('.as-dropzone')).to_be_in_viewport()
+            studio.locator('[data-tool="replace"]').click()
         tab.set_viewport_size({'width': 1024, 'height': 600})
         checks.append('Short Audio Studio windows keep playback and Save edit visible and switch between the bank browser and clip editor')
         play_contrast = play.evaluate("""button => {
@@ -250,6 +287,7 @@ def run_audio_studio_checks(context, url, checks):
                             AtelierColourFit.contrast(icon, backgroundColor));
         }""")
 
+        _audio_tool(studio, 'browse')
         for key in ('bank-en', 'bank-ja'):
             bank = studio.locator(f'[data-audio-bank="{key}"]')
             if bank.get_attribute('aria-expanded') == 'false':
@@ -318,15 +356,18 @@ def run_audio_studio_checks(context, url, checks):
         with wave.open(sample, 'wb') as wav:
             wav.setparams((1, 2, 48000, 480, 'NONE', 'not compressed'))
             wav.writeframes(bytes(960))
+        _audio_tool(studio, 'replace')
         studio.locator('#as-file-input').set_input_files(
             {'name': 'delayed.wav', 'mimeType': 'audio/wav', 'buffer': sample.getvalue()})
         tab.wait_for_function('!!window.resumeDecodedAudio')
+        _audio_tool(studio, 'browse')
         japanese_row.click()
         studio.get_by_role('heading', name='Japanese voices clip').wait_for()
         tab.evaluate("""async () => {
             window.resumeDecodedAudio();
             await new Promise(requestAnimationFrame);
         }""")
+        _audio_tool(studio, 'listen')
         replacement_stays_with_clip = studio.get_by_role('group', name='Audio preview source').get_by_role(
             'button', name='Edited', exact=True).is_disabled()
         expected_link = {'expanded': True, 'selected': True}
@@ -348,7 +389,9 @@ def run_audio_studio_checks(context, url, checks):
         }, (regressions, play_contrast)
         checks.append('Audio Studio reveals later SoundBanks, follows canonical and legacy language-specific clips, '
                       'keeps Play legible, and ignores a delayed clip or replacement from an earlier selection')
+        _audio_tool(studio, 'browse')
         english_row.click()
+        _audio_tool(studio, 'file')
         expect(studio.get_by_text('SoundBank: Voices', exact=False)).to_be_visible()
         edit_state = studio.locator('.as-edit-state')
         expect(edit_state).to_have_text('Applied to project')
@@ -362,6 +405,7 @@ def run_audio_studio_checks(context, url, checks):
             route.fulfill(status=503, body='Preview unavailable')
 
         tab.route(preview_url, unavailable)
+        _audio_tool(studio, 'listen')
         studio.locator('#as-ver-orig').click()
         tab.emulate_media(reduced_motion='reduce')
         wave_notice = studio.locator('.as-wave-notice')
@@ -486,7 +530,7 @@ def run_audio_studio_checks(context, url, checks):
             assert studio.locator('.as-ab-segment .at-detent-plate').count() <= 1
         tab.emulate_media(reduced_motion='no-preference')
         checks.append('Switching preview sources keeps focus, waveform and playback position with a single selection indicator')
-        studio.get_by_text('Fine-tune gain, trim & fades').click()
+        _audio_tool(studio, 'mix')
         gain = studio.locator('#as-gain')
         drag_probe(tab, gain, 'audio-gain')
         gain.fill('0')
@@ -501,11 +545,13 @@ def run_audio_studio_checks(context, url, checks):
         gain.press('Control+Shift+z')
         expect(gain).to_have_value('2')
         assert waveform.evaluate("el => el === document.getElementById('as-wave-canvas')")
-        expect(studio.locator('.as-advanced')).to_have_attribute('open', '')
+        expect(studio.locator('.as-advanced')).to_be_visible()
+        expect(studio.locator('[data-tool="mix"]')).to_have_attribute('aria-expanded', 'true')
         checks.append('Mix undo and redo preserve the open gain panel, keyboard focus and exact waveform element')
         studio.locator('#as-gain').fill('0')
         expect(edit_state).to_have_text('Applied to project')
         studio.locator('#as-gain').fill('3')
+        _audio_tool(studio, 'replace')
         studio.locator('#as-clear-file-btn').click()
         expect(edit_state).to_have_text('Applied to project')
         expect(studio.locator('#as-gain')).to_have_value('0')
@@ -534,6 +580,7 @@ def run_audio_studio_checks(context, url, checks):
         assert len(scripts) == 2
         checks.append('Audio Studio defers the editor and sheet request, retries from the keyboard palette, '
                       'and reopens from the menu without loading the editor again')
+        _audio_filters(studio)
         language.select_option(label='English')
         search = studio.get_by_role('searchbox')
         sheet_filter = studio.get_by_role('button', name='Sheet labels', exact=True)
@@ -573,6 +620,7 @@ def run_audio_studio_checks(context, url, checks):
 
 
 def _check_audio_mod_tools(tab, studio, checks):
+    _audio_tool(studio, 'file')
     studio.get_by_role('button', name='Audio mod tools').click()
     tools = tab.get_by_role('dialog', name='Audio mod tools')
     route_url = '**/api/audio/tools/run'
@@ -620,8 +668,10 @@ def _check_audio_mod_tools(tab, studio, checks):
 
 
 def _check_test_download(tab, studio, row, checks):
+    _audio_tool(studio, 'browse')
     row.click()
     studio.get_by_role('heading', name='Japanese voices clip').wait_for()
+    _audio_tool(studio, 'file')
     studio.get_by_text('In-game test', exact=True).click(timeout=2000)
     studio.get_by_label('Test scope').select_option('isolate')
     route_url = '**/api/audio/test-build'
@@ -643,8 +693,10 @@ def _check_sheet_labels(tab, studio, english_row, clip, wav_bytes, checks):
     saved = dict(clip)
     clip['event_names'] = ['vo_fixture_ult_play']
     clip.update(subtitle='Costume dialogue', subtitle_source='hero_voice', voice_category='Ultimate callout')
+    _audio_tool(studio, 'browse')
     english_row.click()
     studio.get_by_role('heading', name='English voices clip').wait_for()
+    _audio_tool(studio, 'replace')
     studio.locator('#as-file-input').set_input_files({'name': 'sheet-test.wav', 'mimeType': 'audio/wav', 'buffer': wav_bytes})
     studio.get_by_text('Replacement ready: sheet-test.wav', exact=False).wait_for()
 
@@ -652,6 +704,7 @@ def _check_sheet_labels(tab, studio, english_row, clip, wav_bytes, checks):
         clip.update(label='Community ultimate', label_source='sheet')
         route.fulfill(json={'ok': True, 'labels': 1, 'cached': False})
 
+    _audio_tool(studio, 'file')
     url = '**/api/audio/labels/sheet'
     tab.route(url, load)
     try:
@@ -674,6 +727,7 @@ def _check_sheet_labels(tab, studio, english_row, clip, wav_bytes, checks):
 
 
 def _check_subtitle_search(tab, studio, english_row, checks):
+    _audio_tool(studio, 'browse')
     english_row.click()
     studio.get_by_role('heading', name='English voices clip').wait_for()
     delayed = []
@@ -687,6 +741,7 @@ def _check_subtitle_search(tab, studio, english_row, checks):
 
     tab.route('**/api/audio/subtitles/search?*', search)
     try:
+        _audio_tool(studio, 'notes')
         studio.locator('#as-find-sub-btn').click()
         searchbox = studio.locator('#as-sub-search-input')
         with tab.expect_request(lambda request: 'q=old' in request.url):
@@ -752,15 +807,18 @@ def _check_save_cue(tab, studio, clip, checks):
 
 
 def _check_audio_draft(tab, studio, english_row, japanese_row, wav_bytes, checks):
+    _audio_tool(studio, 'browse')
     japanese_row.click()
     studio.get_by_role('heading', name='Japanese voices clip').wait_for()
     expect(studio.locator('#as-gain')).to_be_disabled()
     expect(studio.locator('.as-subtitle-quote')).to_be_hidden()
+    _audio_tool(studio, 'replace')
     with tab.expect_request('**/api/audio/mix') as mix:
         studio.locator('#as-file-input').set_input_files(
             {'name': 'new.wav', 'mimeType': 'audio/wav', 'buffer': wav_bytes})
     assert 'multipart/form-data' in mix.value.headers['content-type']
     expect(studio.locator('#as-play-btn')).to_be_enabled()
+    _audio_tool(studio, 'browse')
     english_row.click()
     studio.get_by_role('heading', name='English voices clip').wait_for()
     expect(studio.locator('.as-drop-title')).not_to_contain_text('new.wav')
@@ -799,22 +857,28 @@ def _check_clip_writes(tab, studio, english_row, japanese_row, english_clip, wav
         held = []
         url = f'**/api/audio/{endpoint}'
         tab.route(url, lambda route: held.append(route))
+        _audio_tool(studio, 'browse')
         english_row.click()
         studio.get_by_role('heading', name='English voices clip').wait_for()
         if endpoint == 'subtitle':
+            _audio_tool(studio, 'notes')
             studio.get_by_role('button', name='Edit note').click()
             studio.get_by_label('Subtitle line').fill('Only for English')
             studio.get_by_label('Friendly label').fill('English note')
 
+        if endpoint == 'reset':
+            _audio_edit(studio)
         with tab.expect_request(url) as request:
             studio.get_by_role('button', name=button, exact=True).click()
         payload = request.value.post_data_json
         assert payload['game_rel'] == english_clip['game_rel'], payload
         assert unquote(request.value.headers.get('x-atelier-project', '')) == project
 
+        _audio_tool(studio, 'browse')
         japanese_row.click()
         studio.get_by_role('heading', name='Japanese voices clip').wait_for()
         if endpoint in ('save', 'reset'):
+            _audio_tool(studio, 'replace')
             studio.locator('#as-file-input').set_input_files(
                 {'name': 'japanese.wav', 'mimeType': 'audio/wav', 'buffer': wav_bytes})
             studio.get_by_text('Replacement ready: japanese.wav', exact=False).wait_for()
@@ -837,6 +901,7 @@ def _check_clip_writes(tab, studio, english_row, japanese_row, english_clip, wav
 
 
 def _check_project_context(tab, studio, english_row, checks):
+    _audio_tool(studio, 'browse')
     english_row.click()
     studio.get_by_role('heading', name='English voices clip').wait_for()
     project = tab.evaluate('window.atelierProject()')
@@ -848,7 +913,7 @@ def _check_project_context(tab, studio, english_row, checks):
             await AtelierAudioStudio.open();
         }""", other)
         assert tab.evaluate('window.atelierProject()') == other
-        assert studio.get_by_role('heading', name='Choose a voice line or sound clip').count() == 1
+        assert studio.get_by_role('heading', name='Choose a sound to preview').count() == 1
     finally:
         tab.evaluate("""async project => {
             AtelierAudioStudio.close();

@@ -274,6 +274,8 @@ class VisualPolishTests(unittest.TestCase):
                             return {
                                 sbItemRadius: parseFloat(sbCs.borderTopLeftRadius),
                                 sbItemMarginTop: parseFloat(sbCs.marginTop),
+                                sbDivider: parseFloat(sbCs.borderBottomWidth),
+                                sbMinHeight: parseFloat(sbCs.minHeight),
                                 sbItemContentVis: sbCs.contentVisibility,
                                 compBarHeight: parseFloat(compCs.height),
                                 compBarOpacity: parseFloat(compCs.opacity),
@@ -309,8 +311,10 @@ class VisualPolishTests(unittest.TestCase):
 
                         results['cmdModalRadius'] = modal_radii['cmdModalRadius']
                         results['modsPanelRadius'] = modal_radii['modsPanelRadius']
-                        self.assertGreaterEqual(results['sbItemRadius'], 10.0)
-                        self.assertGreaterEqual(results['sbItemMarginTop'], 2.0)
+                        self.assertEqual(results['sbItemRadius'], 0.0)
+                        self.assertEqual(results['sbItemMarginTop'], 0.0)
+                        self.assertEqual(results['sbDivider'], 1.0)
+                        self.assertEqual(results['sbMinHeight'], 54.0)
                         self.assertEqual(results['sbItemContentVis'], 'auto')
                         self.assertEqual(results['compBarHeight'], 6.0)
                         self.assertEqual(results['compBarOpacity'], 1.0)

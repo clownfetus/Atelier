@@ -35,7 +35,6 @@ opening in Blender** for this exercise. The images stay in the `.blend` file. Th
 1. Return to Atelier and close the model preview. In the **Mod tray**, include
    `SK_WP_1029001_Weapon` and enter `Magik_Offset_Soulsword` in
    **Mod filename**.
-   If **Mod filename** is hidden, select **Expand tray controls**.
 2. Click **Review mod** and check that the mesh is included. Keep **Mod format**
    on **Standard mod**, set **Destination** to **Export only**, then click
    **Export mod**.

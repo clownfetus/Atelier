@@ -645,6 +645,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
   function syncAudition() {
     const clip = state.clip;
     const original = state.version === 'original';
+    dlg.querySelector('#as-source-name').textContent = original ? 'Original' : 'Edited';
     dlg.querySelector('#as-ver-orig').setAttribute('aria-pressed', String(original));
     dlg.querySelector('#as-ver-edit').setAttribute('aria-pressed', String(!original));
     syncWaveNotice();
@@ -1070,7 +1071,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     if (!gameRel) return;
     if (gameRel === state.clip?.game_rel && state.project === window.atelierProject?.() && dlg?.open &&
         (state.pendingWavBytes || dirtyMix())) {
-      setCompactPane('editor', true);
+      focusSelectedClip();
       if (autoplay && activeAudioUrl()) void togglePlay();
       return state.clip;
     }
@@ -1088,7 +1089,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     state.subEditorOpen = false;
     state.subSearchOpen = false;
     state.subSearchHits = [];
-    setCompactPane('editor', true);
+    focusSelectedClip();
     for (const button of dlg.querySelectorAll('#as-browser-list [data-audio-clip]')) {
       if (button.dataset.audioClip === gameRel) button.setAttribute('aria-current', 'true');
       else button.removeAttribute('aria-current');
@@ -1456,29 +1457,51 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
   }
 
   // ── DOM Rendering ──────────────────────────────────────────────────────────
-  let compactLayout;
+  let audioRail;
+  const compactAudio = () => dlg.querySelector('.as-workbench').clientWidth <= 675;
 
-  function setCompactPane(pane, focus = false) {
-    if (!dlg) return;
-    if (pane === 'browse' && compactLayout?.matches) closeSkim();
-    dlg.dataset.compactPane = pane;
-    for (const button of dlg.querySelectorAll('[data-as-pane]')) {
-      const selected = button.dataset.asPane === pane;
-      button.setAttribute('aria-pressed', String(selected));
-      if (selected && focus && compactLayout.matches) button.focus({preventScroll: true});
-    }
-    if (pane === 'browse' && compactLayout.matches) dlg.querySelector('#as-browser').scrollTop = 0;
-    if (pane === 'editor' && dlg.open) requestAnimationFrame(drawWaveform);
+  function mountAudioTools() {
+    const host = dlg.querySelector('.as-workbench');
+    const controls = dlg.querySelector('#as-controls');
+    const tools = [
+      {key:'browse', label:'Browse', icon:'search', title:'Find a sound'},
+      {key:'listen', label:'Listen', icon:'folder-audio', title:'Compare recordings',
+        hint:'Switch between the original and your edit at the same point. Click the waveform to seek.'},
+      {key:'mix', label:'Mix', icon:'sliders-horizontal', title:'Volume and timing',
+        hint:'Listen to the changes before saving. Choose Edit original to start with the game recording.'},
+      {key:'replace', label:'Replace', icon:'refresh-cw', title:'Replace recording',
+        hint:'Choose a sound from your computer. Listen to it here before saving it to the mod.'},
+      {key:'notes', label:'Notes', icon:'pencil', title:'Labels and subtitles',
+        hint:'Use the dialogue to identify the clip, or give it a name for this project.'},
+      {key:'file', label:'File', icon:'folder', title:'Audio files'},
+    ];
+    audioRail = window.AtelierViewerRail.mount(host, {
+      label:'Audio tools', controls, tools, initial:'browse',
+      onChange(key, previous) {
+        if (previous === 'listen' && key !== previous) closeSkim();
+        requestAnimationFrame(drawWaveform);
+      },
+    });
+    window.AtelierViewerRail.bindHistory(dlg.querySelector('.editor-history'));
+    new ResizeObserver(() => {
+      if (dlg.open) drawWaveform();
+    }).observe(dlg.querySelector('#as-stage'));
   }
 
-  function placeTransport() {
-    const transport = dlg.querySelector('.as-transport');
-    const target = dlg.querySelector(compactLayout.matches ? '.as-compact-transport' : '.as-wave-card');
-    if (!target || !transport || transport.parentElement === target) return;
-    const focused = transport.contains(document.activeElement) ? document.activeElement : null;
-    if (compactLayout.matches) target.append(transport);
-    else target.querySelector('.as-wave-notice').before(transport);
-    focused?.focus({preventScroll: true});
+  function showAudioControls(ready) {
+    for (const button of dlg.querySelectorAll('.viewer-rail [data-tool]')) {
+      button.hidden = !ready && !['browse','file'].includes(button.dataset.tool);
+    }
+    const active = audioRail.active;
+    if (!ready && active !== 'file') audioRail.show('browse');
+    else audioRail.show(active);
+  }
+
+  function focusSelectedClip() {
+    if (compactAudio()) {
+      audioRail.show('');
+      dlg.querySelector('#as-stage').focus({preventScroll:true});
+    }
   }
 
   function ensureDialog() {
@@ -1492,27 +1515,23 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
           <span class="as-head-icon" aria-hidden="true"><i data-lucide="folder-audio" size="18"></i></span>
           <div>
             <h2 id="as-title">Audio &amp; Voice Studio</h2>
-            <p class="as-head-sub">Browse banks, compare recordings and adjust the mix.</p>
+
           </div>
         </div>
         <div class="as-head-actions">
-          <button type="button" class="btn as-subtle-btn" id="as-audio-mod-tools" aria-label="Audio mod tools" title="Audio mod tools"><i data-lucide="wrench" size="14"></i><span>Audio mod tools</span></button>
-          <span class="as-tool-pill" id="as-tool-pill"><span class="as-tool-dot" aria-hidden="true"></span><span id="as-tool-label">Checking audio tools…</span></span>
-          <button type="button" class="sb-clear" id="as-refresh-btn" title="Refresh audio catalogue and sheet labels" aria-label="Refresh audio catalogue and sheet labels"><i data-lucide="refresh-cw" size="15"></i></button>
-          <button type="button" class="sb-clear" id="as-close-btn" title="Close" aria-label="Close Audio Studio"><i data-lucide="x" size="16"></i></button>
+          <button type="button" class="sb-clear" id="as-close-btn" data-editor-close aria-label="Close Audio Studio"><i data-lucide="x" size="16"></i></button>
         </div>
       </header>
-      <div class="as-compact-nav" role="group" aria-label="Audio Studio panels">
-        <button class="btn" type="button" data-as-pane="browse" aria-controls="as-browser" aria-pressed="true">Browse sounds</button>
-        <button class="btn" type="button" data-as-pane="editor" aria-controls="as-stage" aria-pressed="false">Clip editor</button>
-      </div>
       <div class="as-workbench">
-        <aside class="as-browser" id="as-browser" aria-label="SoundBank and voice line browser">
+        <aside id="as-controls">
+        <section class="as-browser" id="as-browser" data-tool-pane="browse" aria-label="SoundBank and voice line browser">
           <div class="as-browser-top">
             <div class="as-search-wrap">
               <i data-lucide="search" size="14"></i>
               <input id="as-search-input" type="search" placeholder="Search hero, bank, ID or subtitle…" aria-label="Search audio banks and subtitles" autocomplete="off" spellcheck="false" autofocus>
             </div>
+            <details id="as-browse-filters" class="editor-disclosure">
+            <summary>Filters <span id="as-filter-summary"></span></summary>
             <div class="as-cats" id="as-cats" role="group" aria-label="Audio categories">
               <button type="button" class="as-cat-pill" data-cat="all" aria-pressed="true">All</button>
               <button type="button" class="as-cat-pill" data-cat="hero" aria-pressed="false">Heroes</button>
@@ -1531,6 +1550,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
                 <option value="all">All languages</option>
               </select></label>
             </div>
+            </details>
           </div>
           <div class="as-browser-list" id="as-browser-list"></div>
           <div class="as-browser-foot">
@@ -1538,32 +1558,38 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
               <input type="checkbox" id="as-autoplay"> Autoplay
             </label>
             <button type="button" class="btn as-subtle-btn" id="as-drafts" hidden title="Return to the next unsaved clip in this project"></button>
+          </div>
+        </section>
+        <div id="as-clip-controls"></div>
+        <div data-tool-pane="listen" id="as-listen-options"></div>
+        <section data-tool-pane="file" id="as-file-tools">
+          <span class="as-tool-pill" id="as-tool-pill"><span class="as-tool-dot" aria-hidden="true"></span><span id="as-tool-label">Checking audio tools…</span></span>
+          <button type="button" class="btn as-subtle-btn" id="as-audio-mod-tools" aria-label="Audio mod tools" title="Audio mod tools"><i data-lucide="wrench" size="14"></i><span>Audio mod tools</span></button>
+          <button type="button" class="editor-action" id="as-refresh-btn"><i data-lucide="refresh-cw"></i>Refresh audio catalogue and sheet labels</button>
             <button type="button" class="btn as-subtle-btn" id="as-import-subs-btn" title="Import a JSON, CSV or TSV subtitle mapping sheet"><i data-lucide="folder-open" size="13"></i> Import subtitles</button>
             <input type="file" id="as-import-subs-input" accept=".json,.csv,.tsv,.txt" hidden>
-          </div>
+        </section>
         </aside>
-        <section class="as-stage" id="as-stage" aria-label="Clip waveform and mix editor"></section>
+        <section class="as-stage" id="as-stage" aria-label="Audio preview" tabindex="-1"></section>
       </div>
-      <div class="as-compact-transport"></div>
       <footer class="as-foot">
         <span class="as-status" id="as-status" role="status"></span>
         <div class="as-foot-actions" role="group" aria-label="Clip actions">
+          <details class="editor-history">
+            <summary>Edit</summary>
+            <div>
           <button type="button" class="btn" id="as-undo" disabled aria-label="Undo" title="Undo mix change (Ctrl+Z)" aria-keyshortcuts="Control+Z Meta+Z">Undo</button>
           <button type="button" class="btn" id="as-redo" disabled aria-label="Redo" title="Redo mix change (Ctrl+Shift+Z)" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z">Redo</button>
           <button type="button" class="btn" id="as-reset-btn" hidden><i data-lucide="rotate-ccw" size="13"></i> Reset to original</button>
+            </div>
+          </details>
           <button type="button" class="btn" id="as-review" hidden>Review mod</button>
           <button type="button" class="btn primary" id="as-save-btn" disabled><i data-lucide="save" size="13"></i> Save edit</button>
         </div>
       </footer>
     `;
     document.body.append(dlg);
-    compactLayout = matchMedia('(max-width: 780px) and (max-height: 540px), (max-height: 350px)');
-    compactLayout.addEventListener('change', placeTransport);
-    setCompactPane('browse');
-    dlg.querySelector('.as-compact-nav').addEventListener('click', event => {
-      const button = event.target.closest('[data-as-pane]');
-      if (button) setCompactPane(button.dataset.asPane);
-    });
+
     dlg.querySelector('#as-audio-mod-tools').addEventListener('click', () => {
       stopPlayback();
       window.AtelierAudioTools.open(state.clip);
@@ -1683,6 +1709,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     window.addEventListener('blur', () => closeSkim());
     window.addEventListener('pagehide', () => { closeSkim(); clearSkimBlobCache(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden) closeSkim(); });
+    mountAudioTools();
     if (window.lucide) window.lucide.createIcons({ nodes: [dlg] });
     return dlg;
   }
@@ -1775,6 +1802,11 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
   function renderBrowser() {
     if (!dlg) return;
     const list = dlg.querySelector('#as-browser-list');
+    const label = id => dlg.querySelector('#as-' + id)?.selectedOptions?.[0]?.textContent;
+    dlg.querySelector('#as-filter-summary').textContent = [
+      state.category !== 'all' && dlg.querySelector('.as-cat-pill[aria-pressed=true]')?.textContent,
+      state.hero && label('hero'), state.type && label('type'), label('language-select'),
+    ].filter(Boolean).join(' · ');
     const focused = list.contains(document.activeElement) ? document.activeElement : null;
     const clip = focused?.dataset.audioClip;
     const bank = focused?.dataset.audioBank;
@@ -2459,30 +2491,43 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       e.preventDefault();
       seekToFraction(target);
     });
+    dlg.querySelector('#as-listen-options').replaceChildren(
+      waveCard.querySelector('#as-loop-btn'), waveCard.querySelector('#as-skim-btn'));
     return waveCard;
   }
 
   function renderStage(pendingRow = null) {
     if (!dlg) return;
     const stage = dlg.querySelector('#as-stage');
+    const clipControls = dlg.querySelector('#as-clip-controls');
+    clipControls.replaceChildren();
+    function panel(key, ...parts) {
+      const section = document.createElement('div');
+      section.dataset.toolPane = key;
+      section.append(...parts);
+      clipControls.append(section);
+    }
     auditionDetent?.destroy();
     auditionDetent = null;
     renderFooterButtons();
 
     if (!state.loadingClip && !state.clip) {
-      dlg.querySelector('.as-compact-transport').replaceChildren();
+      dlg.querySelector('#as-listen-options').replaceChildren();
+      showAudioControls(false);
       stage.replaceChildren();
       const box = document.createElement('div');
       box.className = 'as-empty-stage';
       box.dataset.emptyArt = 'audio';
       box.innerHTML = `
         <i data-lucide="folder-audio" size="40"></i>
-        <h3>Choose a voice line or sound clip</h3>
-        <p>Open a SoundBank or search by hero, subtitle or media ID. Select a clip to listen, extract it or edit the recording.</p>
-        <div class="as-shortcuts" role="group" aria-label="Keyboard shortcuts">
-          <kbd>↑</kbd><kbd>↓</kbd> Browse <kbd>Space</kbd> Play or pause <kbd>C</kbd> Compare <kbd>Ctrl Z</kbd> Undo mix <kbd>Ctrl S</kbd> Save edit
-        </div>
+        <h3>Choose a sound to preview</h3>
+        <p>Open a bank or search for a character, line of dialogue or media ID.</p>
+        <button type="button" class="btn" id="as-find-clip">Browse sounds</button>
       `;
+      box.querySelector('button').addEventListener('click', () => {
+        audioRail.show('browse');
+        dlg.querySelector('#as-search-input').focus();
+      });
       stage.append(box);
       if (window.lucide) window.lucide.createIcons({ nodes: [box] });
       return;
@@ -2507,7 +2552,10 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       syncWaveNotice();
       dlg.querySelector('#as-lufs-readout').textContent = '';
       window.AtelierIcons?.createIcons({nodes:[waveCard]});
-      placeTransport();
+      if (audioRail.active && !['browse','file'].includes(audioRail.active)) {
+        panel(audioRail.active, 'Loading recording…');
+        audioRail.show(audioRail.active);
+      }
       updateTransportReadout();
       drawWaveform();
       return;
@@ -2521,6 +2569,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     head.className = 'as-clip-head';
     head.innerHTML = `
       <h3 class="as-clip-heading"></h3>
+      <span id="as-source-name"></span>
       <div class="as-ab-segment" role="group" aria-label="Audio preview source" title="Compare recordings (C)">
         <button type="button" id="as-ver-orig" aria-pressed="${state.version === 'original'}">Original</button>
         <button type="button" id="as-ver-edit" aria-pressed="${state.version === 'edited'}" ${hasEdited ? '' : 'disabled'}>Edited</button>
@@ -2562,15 +2611,17 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       const mode = state.pendingFileName || unsaved ? 'draft' : clip.edited ? 'saved' : 'original';
       const label = state.pendingFileName === 'Original recording' ? 'Unsaved mix changes' : state.pendingFileName ? 'Unsaved replacement'
         : unsaved ? 'Unsaved mix changes' : clip.edited ? 'Applied to project' : 'No replacement';
-      const clear = stage.querySelector('#as-clear-file-btn');
+      const clear = dlg.querySelector('#as-clear-file-btn');
       if (clear) clear.hidden = !state.pendingFileName && !unsaved;
       editState.dataset.state = mode;
       if (editState.textContent !== label) editState.textContent = label;
     };
     updateEditState();
+    head.append(editState);
+    const compare = head.querySelector('.as-ab-segment');
+    panel('listen', compare);
     stage.prepend(head);
-    stage.append(details);
-    auditionDetent = window.AtelierMotion?.detent?.attach?.(head.querySelector('.as-ab-segment'));
+    auditionDetent = window.AtelierMotion?.detent?.attach?.(compare);
 
     const sources = document.createElement('div');
     sources.className = 'as-source-actions';
@@ -2599,9 +2650,11 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       if (state.version !== 'edited') chooseAudition('edited', 'as-mute');
       queueMix(0);
     });
-    stage.append(sources);
+    const editActions = document.createElement('div');
+    editActions.className = 'as-mix-actions';
+    editActions.append(useOriginal, mute);
 
-    // 3. Universal Dropzone (WAV / WEM / MP3 / OGG / FLAC / M4A) — directly below playback
+    // Replacement files are staged until Save edit.
     const drop = document.createElement('div');
     drop.className = 'as-dropzone' + (state.pendingFileName ? ' is-staged' : '');
     drop.setAttribute('role', 'button');
@@ -2650,7 +2703,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       const f = e.dataTransfer?.files?.[0];
       if (f) handleDroppedFile(f);
     });
-    stage.append(drop);
+    panel('replace', drop);
 
     // 4. Loudness Match & Optional Fine-Tuning
     const mix = document.createElement('section');
@@ -2664,8 +2717,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
         </span>
         <input type="checkbox" class="switch" id="as-match-lufs">
       </label>
-      <details class="as-advanced">
-        <summary>Fine-tune gain, trim &amp; fades</summary>
+      <div class="as-advanced">
         <div class="as-advanced-grid">
           <label class="as-gain-row">
             <span class="as-gain-head"><span>Extra gain</span><output id="as-gain-out"></output></span>
@@ -2676,7 +2728,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
           <label class="as-field">Fade in (ms)<input type="number" id="as-fade-in" min="0" max="5000" step="10"></label>
           <label class="as-field">Fade out (ms)<input type="number" id="as-fade-out" min="0" max="5000" step="10"></label>
         </div>
-      </details>
+      </div>
     `;
     const lufsChk = mix.querySelector('#as-match-lufs');
     const gainInput = mix.querySelector('#as-gain');
@@ -2734,12 +2786,9 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     trimEnd.addEventListener('input', syncOverlay);
     fadeIn.addEventListener('input', syncOverlay);
     fadeOut.addEventListener('input', syncOverlay);
-    stage.append(mix);
+    panel('mix', editActions, mix);
 
-    // 5. Secondary Tools: Subtitle & Notes + In-Game Test
-    const secondary = document.createElement('div');
-    secondary.className = 'as-secondary-stack';
-
+    // Subtitle and note drafts live with the clip, even while the panel is closed.
     const subCard = document.createElement('section');
     subCard.className = 'as-subtitle-card' + (!clip.subtitle && !state.subEditorOpen && !state.subSearchOpen ? ' is-compact' : '');
     subCard.setAttribute('aria-label', 'Associated subtitle');
@@ -2823,13 +2872,11 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       input.addEventListener('input', () => searchHeroSubtitles(input.value, 180));
       subCard.append(drawer);
     }
-    secondary.append(subCard);
-    if (clip.subtitle) details.after(subCard);
-    if (clip.kind === 'bank' && bankKey(clip)) secondary.append(renderTestTools(clip));
-    stage.append(secondary);
-
-    if (window.lucide) window.lucide.createIcons({ nodes: [stage] });
-    placeTransport();
+    panel('notes', subCard);
+    panel('file', details, sources);
+    if (clip.kind === 'bank' && bankKey(clip)) panel('file', renderTestTools(clip));
+    showAudioControls(true);
+    window.lucide?.createIcons({nodes:[stage,clipControls,dlg.querySelector('#as-listen-options')]});
     if (state.subSearchOpen) renderSubtitleSearchResults();
     syncAudition();
     if (wasLoading && activeWave()?.peaks?.length && window.AtelierMotionPolicy?.allows(3)) {
@@ -2844,7 +2891,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     const dialog = ensureDialog();
     syncProject();
     if (!dialog.open) {
-      setCompactPane('browse');
+      audioRail.show('browse');
       dialog.showModal();
     }
     if (!state.clip && state.selectedGameRel) {
@@ -2860,6 +2907,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     if (!dialog.open) dialog.showModal();
     const [clip] = await Promise.all([selectClip(gameRel), loadCatalog()]);
     if (!clip || clip !== state.clip || !dialog.open) return;
+    if (!compactAudio()) audioRail.show('listen');
     const key = bankKey(clip);
     const bank = state.catalog?.banks?.find(bank => bankKey(bank) === key);
     if (!matchesLanguage(bank || clip)) setLanguage('all');
@@ -2889,6 +2937,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     auditionDetent?.destroy();
     auditionDetent = null;
     dlg?.querySelector('.as-save-pulse')?.remove();
+    if (dlg) dlg.querySelector('.editor-history').open = false;
     ++clipRevision;
     ++dropRevision;
     state.loadingClip = false;

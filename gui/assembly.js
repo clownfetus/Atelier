@@ -520,7 +520,8 @@ export function createAssemblyView(api) {
     host.replaceChildren(); host.hidden = !texture;
     if (!texture) return;
     const info = selectedInfo(), selected = api.state().selected;
-    host.append(make('span', `${texture.slot} · ${textureUsers(api.state().data, texture).length} material slot(s)`, 'assembly-texture-usage'));
+    const uses = textureUsers(api.state().data, texture).length;
+    host.append(make('span', `${texture.slot} · ${uses} material ${uses === 1 ? 'slot' : 'slots'}`, 'assembly-texture-usage'));
     const originalSrc = !texture.custom && projectRecord(texture.game_rel)
       ? api.url(`/api/texture_png?game_rel=${encodeURIComponent(texture.game_rel)}&original=1`) : '';
     const preview = textureAction('Preview', 'eye', () => window.AtelierLibraryTools?.previewImage({label:leaf(texture.game_rel), path:texture.game_rel,
@@ -612,7 +613,7 @@ export function createAssemblyView(api) {
     selectSidebarTab(geometryTab);
     if (compactSidebar.matches) compactSidebarOpen = true;
     else geometryCollapsed = false;
-    setPanelsVisible(true);
+    setPanelsVisible(true, 'parts');
     layout(); sync();
     $('assembly-sections').querySelector('.assembly-section')?.focus();
   }
@@ -645,6 +646,7 @@ export function createAssemblyView(api) {
     texture = source || null;
     materialFocus = false;
     api.restoreSurface(section);
+    if (box.dataset.studioPane !== 'all') setPanelsVisible(true, source ? 'textures' : 'material');
     cancelAnimationFrame(syncFrame);
     syncFrame = 0;
     sync();
@@ -983,7 +985,8 @@ export function createAssemblyView(api) {
   });
   function layout() {
     clearLink(); clearSurfaceLabel();
-    texturesCollapsed = shelfChoice ?? shortStudio.matches;
+    texturesCollapsed = box.dataset.studioPane === 'textures' ? false
+      : box.dataset.studioPane !== 'all' || (shelfChoice ?? shortStudio.matches);
     const sidebarExpanded = compactSidebar.matches ? compactSidebarOpen : !geometryCollapsed;
     box.classList.toggle('assembly-geometry-collapsed', geometryCollapsed);
     box.classList.toggle('assembly-sidebar-open', compactSidebarOpen);
@@ -1027,15 +1030,19 @@ export function createAssemblyView(api) {
   }
   mountResize(geometryResize, '--assembly-geometry-width', 160, 300, 1);
   mountResize(resourceResize, '--assembly-material-width', 260, 460, -1);
-  function setPanelsVisible(visible) {
-    if (panels.getAttribute('aria-expanded') === String(visible)) return;
+  function setPanelsVisible(visible, pane = visible ? 'all' : '') {
+    if (box.dataset.studioPane === pane) return;
     if (!visible) { restoreIsolation(); clearLink(); clearSurfaceLabel(); }
-    panels.setAttribute('aria-expanded', String(visible));
-    panels.textContent = visible ? 'Hide panels' : 'Show panels';
+    box.dataset.studioPane = pane;
+    for (const tab of $('viewport-tools').querySelectorAll('[data-studio-open]')) {
+      tab.setAttribute('aria-expanded', String(tab.dataset.studioOpen === pane));
+    }
+    panels.setAttribute('aria-expanded', String(pane === 'all'));
+    panels.textContent = pane === 'all' ? 'Hide panels' : 'Show all panels';
     box.classList.toggle('assembly-panels-hidden', !visible);
+    if (active) { layout(); renderTextures(true); schedule(); }
     api.resize();
   }
-  panels.addEventListener('click', () => setPanelsVisible(panels.getAttribute('aria-expanded') === 'false'));
   materialBrowse.addEventListener('click', () => {
     materialBrowse.setAttribute('aria-expanded', String(materialBrowse.getAttribute('aria-expanded') === 'false'));
   });
@@ -1054,7 +1061,7 @@ export function createAssemblyView(api) {
     candidateMaterial = null;
     compactSidebarOpen = false;
     selectSidebarTab(geometryTab);
-    setPanelsVisible(!box.classList.contains('compact-studio'));
+    setPanelsVisible(false);
     materialBrowse.setAttribute('aria-expanded', 'false');
     effectsRequest?.abort(); effectsRequest = null; query = ''; $('assembly-search').value = '';
     releaseThumbnails(); shelfSignature = ''; clearLink(); api.highlight(null); schedule();

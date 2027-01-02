@@ -2,11 +2,9 @@
 // One-click D/S processing; shared S targets ask for a D map instead of guessing.
 (() => {
   'use strict';
-  const button = document.getElementById('process-s-maps'), wrap = document.getElementById('process-s-maps-wrap');
-  const hint = document.getElementById('process-s-maps-hint');
+  const button = document.getElementById('tray-menu-btn');
   const eligible = item => item.file_type === 'texture' && /_d$/i.test(item.game_rel);
   const PAIRING = 'Recolours each S map from the D map in its folder (bicubic resize, Color blend at 100%; S size and alpha are kept). Keep both the D and S maps ticked in your Mod tray so the mod ships them together.';
-  wrap.title = hint.textContent = PAIRING;
   let busy = false, hasDiffuse = false, plan = null, project = '', overlay, panel, rows, status, applyButton;
   const el = (tag, text, cls) => window.AtelierJobDialogs.el(tag, text, cls);
   // While S maps are planned or processed, the Mod tray's progress area shows the texture loader (D16),
@@ -23,9 +21,7 @@
     }
   }
   function setBusy(value) {
-    busy = value; trayWork(); button.disabled = busy || !hasDiffuse;
-    wrap.hidden = !hasDiffuse;
-    button.textContent = busy ? 'Processing S maps…' : 'Process S maps';
+    busy = value; trayWork();
     if (applyButton) applyButton.disabled = busy || !plan ||
       [...rows.querySelectorAll('select')].some(select => !select.value);
   }
@@ -122,6 +118,8 @@
   }
   window.AtelierSMapsUI = {
     eligible,
+    hint: PAIRING,
+    canProcess: () => hasDiffuse && !busy,
     update(items) {
       hasDiffuse = items.some(eligible);
       setBusy(busy);

@@ -71,7 +71,7 @@ export function createNativeRegions(api) {
     } else if (!value.length) {
       summary.textContent = 'This Colour ID map has no matching editable dye regions.';
     } else {
-      summary.textContent = 'From the native Colour ID map. Saves material colours, not the mask texture.';
+      summary.textContent = 'Choose a swatch to recolour that region. The mask stays unchanged.';
       title.dataset.colourRegionsTarget = '';
     }
     node.append(summary);

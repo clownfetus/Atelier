@@ -5,6 +5,26 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+## 1.4.0 - 2027-01-02
+
+### Find what colours a surface
+
+- In Model Studio on Windows, click a spot on the edited model and open **Colours → Shader Oracle**. On supported materials, you can see the colour before lighting, find which dyes contribute to it and jump straight to an editable setting.
+- Switch views to inspect individual surface properties. Studio lighting uses Atelier’s lights, so the result can look different in a match.
+
+### More room to edit
+
+- Model Studio, texture preview and the material, curve, effects, model replacement and audio editors now keep tools on the right. Open one panel at a time and press Escape to get the space back without losing your edits.
+- In the **Mod tray**, use **Filter** to narrow the list by hero or file type. Open **…** for bulk edits and selection actions. Searching or filtering keeps your export choices intact.
+- **Review mod** shows missing files and other blockers above the list. Check the destination above the export button. Open **Export options** for release kits and Gameplay and Lobby coverage.
+
+### Export and Repatch
+
+- Small PNG edits on supported DXT1 character textures now preserve untouched compressed blocks at every mip level. This works automatically with images saved in external editors.
+- On Windows, Atelier uses the game’s compatibility checker when available. Check **Build report** for findings. If the checker confirms an incompatibility, Atelier keeps the export but stops automatic installation. Repatch leaves the original mod in place.
+- Repatch now preserves the other textures when a file contains several. If a previous repair damaged a mod, run Repatch again from the original backup.
+- When several backups are made in the same second, Atelier now keeps the newest ones when clearing space.
+
 ## 1.3.2 — 2027-01-02
 
 ### Reports and ideas

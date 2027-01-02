@@ -1,65 +1,53 @@
 // Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
-// A high-zoom dialog has room for the model or its inspector. Move the live
-// controls, never their data, and return each to its own slot on resize/mount.
-export function createCompactStudio(assembly) {
+// The three editing tools own live Assembly panels. The other tools are
+// disclosures on the same rail. Resizing never moves the editor or renderer.
+export function createStudioNavigation(assembly, leaveColours) {
   const byId = id => document.getElementById(id);
-  const media = matchMedia('(max-width: 660px), (max-width: 960px) and (max-height: 480px)');
-  const overlay = byId('viewport-overlay'), box = byId('viewport-box');
-  const panels = byId('viewport-panels'), settings = byId('viewport-settings-menu');
-  const trigger = settings.querySelector('summary'), label = trigger.querySelector('span');
-  const mode = byId('viewport-inspector-mode');
-  mode.setAttribute('aria-description', mode.title);
-  const bar = byId('viewport-compact-bar'), tools = byId('viewport-compact-tools');
-  const context = document.createElement('div');
-  context.id = 'viewport-compact-context';
-  context.hidden = true;
-  byId('viewport-materials').before(context);
-  const moves = [
-    ['viewport-inspect-tools', bar], ['viewport-tools', bar],
-    ['viewport-inspector-mode', tools], ['viewport-playback', tools],
-    ['viewport-capture-menu', byId('viewport-foot'), byId('viewport-capture-cancel')],
-    ['viewport-unsaved', tools],
-    ['assembly-geometry-reopen', context], ['assembly-stage-selection', context],
-    ['assembly-textures', byId('viewport-body'), byId('viewport-materials')],
-  ].map(([id, target, before]) => {
-    const node = byId(id), home = document.createComment(id);
-    node.before(home);
-    return {node, home, target, before};
-  });
-
-  let widePanels = true;
-  function sync() {
-    const compact = media.matches && !overlay.classList.contains('mounted');
-    if (compact === box.classList.contains('compact-studio')) return;
-    const focused = document.activeElement;
-    const inStudio = box.contains(focused);
-    const open = box.querySelector('.vp-menu[open]');
-    if (open) open.open = false;
-    if (compact) widePanels = panels.getAttribute('aria-expanded') === 'true';
-    box.classList.toggle('compact-studio', compact);
-    bar.hidden = tools.hidden = context.hidden = !compact;
-    for (const {node, home, target, before} of moves) {
-      if (compact) target.insertBefore(node, before || null);
-      else home.after(node);
-    }
-    label.textContent = compact ? 'View & tools' : 'View settings';
-    // In the menu a delayed tooltip would consume Escape before the menu sees it.
-    mode.title = compact ? '' : mode.getAttribute('aria-description');
-    assembly.setPanelsVisible(!compact && widePanels);
-    byId('viewport-body').scrollTop = 0;
-    if (!inStudio) return;
-    // A reparented or newly concealed control must not leave focus on <body>.
-    const next = open?.querySelector('summary') || (tools.contains(focused) ? trigger : focused);
-    (next.getClientRects().length && getComputedStyle(next).visibility !== 'hidden' ? next : panels)
-      .focus({preventScroll:true});
-  }
-  function dismissPanels() {
-    if (!box.classList.contains('compact-studio') || panels.getAttribute('aria-expanded') !== 'true') return false;
+  const box = byId('viewport-box'), rail = byId('viewport-tools');
+  const mode = byId('viewport-inspector-mode'), model = byId('viewport-model-menu');
+  const media = matchMedia('(max-width: 740px), (max-width: 960px) and (max-height: 480px)');
+  const active = () => box.dataset.studioPane || '';
+  const button = pane => rail.querySelector('[data-studio-open="' + pane + '"]') || model.querySelector('summary');
+  const menus = window.AtelierViewerRail.bind(rail, () => {
+    leaveColours();
     assembly.setPanelsVisible(false);
-    panels.focus({preventScroll:true});
-    return true;
+  });
+  function show(pane, focus = false) {
+    if (pane && pane !== 'material' && !assembly.active()) {
+      mode.click();
+      if (!assembly.active()) return;
+    }
+    const previous = active();
+    if (pane === 'all' && media.matches) pane = 'material';
+    menus.dismiss();
+    if (pane !== 'material' && pane !== 'all') leaveColours();
+    assembly.setPanelsVisible(!!pane, pane);
+    if (focus) button(pane || previous).focus({preventScroll:true});
   }
+  function sync() {
+    box.classList.toggle('compact-studio', media.matches);
+    if (media.matches && active() === 'all') show('material', true);
+    if (box.contains(document.activeElement) && !document.activeElement.getClientRects().length) {
+      button(active()).focus({preventScroll:true});
+    }
+  }
+  for (const tab of rail.querySelectorAll('[data-studio-open]')) {
+    tab.addEventListener('click', () => show(active() === tab.dataset.studioOpen ? '' : tab.dataset.studioOpen, true));
+  }
+  byId('viewport-panels').addEventListener('click', () => show('all', true));
   media.addEventListener('change', sync);
   sync();
-  return {sync, dismissPanels};
+  return {
+    show, sync,
+    select() {
+      if (active() === 'all' || active() === 'textures') return;
+      show('material', active() === 'parts');
+    },
+    dismissMenu:() => menus.dismiss(true),
+    dismissPanels() {
+      if (!active()) return false;
+      show('', true);
+      return true;
+    },
+  };
 }

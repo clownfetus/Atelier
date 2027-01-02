@@ -12,6 +12,7 @@ import { createPreviewGltfLoader } from './viewport-preview-gltf.js';
 import { isRimShell, presentationClock } from './viewport-preparation.js';
 import { confirmHairEdit, donorPaths, hairColourScope, loadStockHairCompanion, selectionAfterSwap } from './viewport-hair.js';
 import { createViewportInspection } from './viewport-inspection.js';
+import { createShaderOracle } from './viewport-oracle.js';
 import { createSurfaceDetail, optionalSurfaceMaps } from './viewport-detail.js';
 import { createViewportIsolation } from './viewport-isolation.js';
 import { createViewportAnimation } from './viewport-animation.js';
@@ -25,10 +26,9 @@ import { loadTorchFlames } from './viewport-torch.js';
 import { attachmentRig, bindWeapon, updateWeapon, pairedWeapon, embeddedWeaponMaterials, weaponSide, showDaredevilShortClub, fitLokiStandingSceptre, fitMagikStandingSword, fitMoonKnightStandingCrescents, fitThorStandingHammer } from './viewport-attachments.js';
 import { createAssemblyView } from './assembly.js';
 import { createStudioTaskRail } from './viewport-task-rail.js';
-import { createCompactStudio } from './viewport-compact.js';
+import { createStudioNavigation } from './viewport-compact.js';
 import { createStudioSelection } from './viewport-session.js';
 import { createViewportRecolour } from './viewport-recolour.js';
-import { bindModelMenu } from './viewport-model-menu.js';
 import { createAreaRecolourProof } from './viewport-area-recolour.js';
 import { createArtwork } from './viewport-artwork.js';
 import { createNativeRegions } from './viewport-native-regions.js';
@@ -191,7 +191,28 @@ const surfaceIsolation = createViewportIsolation({
   changed:() => { assembly?.syncIsolation(); assembly?.sync(); invalidateFrame(); },
 });
 const taskRail = createStudioTaskRail();
-let compactStudio;
+const shaderOracle = createShaderOracle({
+  label:materialLabel, colourHex:linToHex,
+  renderer:() => renderer, fetch:materialFetch, invalidate:invalidateFrame, verified:verifiedBinding,
+  stamp:() => generation + '/' + materialGeneration + '/' + viewportProject,
+  current:(name, info) => selectedMaterial === name && matData[name] === info &&
+    viewportProject === window.atelierProject?.() && $('viewport-overlay').classList.contains('active'),
+  owns:(name, material) => matsByName[name]?.includes(material),
+  hasUV1:name => matsByName[name]?.length && matsByName[name].every(m => m.userData.hasShadowUV !== false),
+  edits:name => edited[name],
+  jump(name, key, vector) {
+    if (!vector) return pickMaterial(name, true, null, null, false, key);
+    const row = [...$('viewport-mat-section').querySelectorAll('.vp-color-field')]
+      .find(field => field.dataset.material === name && field.dataset.parameter === key);
+    if (!row) return pickMaterial(name, true);
+    for (let parent = row.parentElement; parent; parent = parent.parentElement) {
+      if (parent.tagName === 'DETAILS') parent.open = true;
+    }
+    row.scrollIntoView({block:'nearest'});
+    row.querySelector('.vp-hex')?.focus({preventScroll:true});
+  },
+});
+let studioNavigation;
 const recolour = createViewportRecolour({
   taskRail, label:name => materialLabel(name),
   confirmImpact:texture => window.AtelierCostumeTextures.confirmImpact(texture, viewportProject, true,
@@ -341,6 +362,7 @@ function beginGalleryLoad() {
 }
 
 function cancelMaterialLoad() {
+  shaderOracle.clear();
   $('viewport-material-retry').hidden = true;
   $('viewport-material-retry').onclick = null;
   clearTextureBacklight();
@@ -534,6 +556,11 @@ function init(roomPixels) {
   controls = new OrbitControls(camera, canvas);
   // Only the focused canvas receives arrow keys; text fields and sliders keep theirs.
   controls.listenToKeyEvents(canvas);
+  // OrbitControls emits "start" for a drag but only "change" for arrow keys.
+  // A later panel resize must honour the camera chosen with either input.
+  canvas.addEventListener('keydown', event => {
+    if (event.defaultPrevented && Object.values(controls.keys).includes(event.code)) inspection?.preserveFraming();
+  });
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
   controls.addEventListener('change', invalidateFrame);
@@ -580,6 +607,8 @@ function init(roomPixels) {
     },
   });
   inspection = createViewportInspection({renderer, scene, camera, controls, grid, modelRoot,
+    oracleLayer:enabled => shaderOracle.render(enabled && !recolour.pending() && !artwork.active()),
+    checkOracle:() => shaderOracle.check(),
     lights:[hemisphere,key,fill,rim], objects:() => objects,
     primaryMeshRel:() => {
       const idx = objects.findIndex(o => o.loaded && o.root.visible && o.kind !== 'weapon');
@@ -648,8 +677,11 @@ function init(roomPixels) {
     canSelectMaterial,
     choose:(name,surface)=>{inspection.selectSurface(surface);pickMaterial(name,false,surface);},
     highlight:value=>inspection.setRelated(value),
-    resize:()=>{inspection.preserveFraming();requestAnimationFrame(onResize);},
-    uv:surface=>inspection.inspectSurface(surface),
+    resize:()=>requestAnimationFrame(onResize),
+    uv:surface=>{
+      if ($('viewport-box').dataset.studioPane !== 'all') studioNavigation.show('material');
+      inspection.inspectSurface(surface);
+    },
     editMaterial:(name,slot)=>pickMaterial(name,true,null,slot),
     editTexture:source=>editAssemblyTexture(source),
     textureMenu:(event,source)=>{
@@ -664,7 +696,12 @@ function init(roomPixels) {
     replaceMesh:editAssemblyMesh, canSwapHair,
     effect:effect=>openConnectedEditor('vfx-overlay',()=>window.openVfxEditor?.(effect), false),
   });
-  compactStudio = createCompactStudio(assembly);
+  studioNavigation = createStudioNavigation(assembly, () => shaderOracle.dismiss(false));
+  // Opening a rail changes the renderer width. Discard any residual orbit
+  // inertia before the first resize redraw can nudge a stationary camera.
+  $('viewport-tools').addEventListener('click', event => {
+    if (event.target.closest('#viewport-tools > button, #viewport-tools > details > summary')) preserveOrbit(false);
+  }, true);
   controls.addEventListener('change', assembly.clearWorklight);
   controls.addEventListener('change', assembly.clearSurfaceLabel);
   $('viewport-showcase').addEventListener('click', () => {
@@ -717,24 +754,7 @@ function init(roomPixels) {
   inited = true;
 }
 
-bindModelMenu($('viewport-model-menu'));
-
-// Only one transient menu is open; Escape returns focus before it can leave the workspace.
-for (const menu of document.querySelectorAll('#viewport-box .vp-menu')) {
-  menu.addEventListener('toggle', () => {
-    if (!menu.open) return;
-    for (const other of document.querySelectorAll('#viewport-box .vp-menu[open]')) if (other !== menu) other.open = false;
-    fitViewportMenu(menu);
-  });
-}
-document.addEventListener('pointerdown', event => {
-  if (!$('viewport-overlay').classList.contains('active')) return;
-  for (const menu of document.querySelectorAll('#viewport-box .vp-menu[open]')) if (!menu.contains(event.target)) menu.open = false;
-});
-
 function onResize() {
-  const menu = $('viewport-box').querySelector('.vp-menu[open]');
-  if (menu) fitViewportMenu(menu);
   if (!renderer) return;
   if (inspection?.capturing()) return;
   const c = $('viewport-canvas');
@@ -749,11 +769,7 @@ function onResize() {
   invalidateFrame();
 }
 
-function fitViewportMenu(menu) {
-  const bottom = Math.min(window.innerHeight, $('viewport-box').getBoundingClientRect().bottom);
-  const room = bottom - menu.querySelector('summary').getBoundingClientRect().bottom - 16;
-  menu.style.setProperty('--vp-popover-room', `${Math.max(0, Math.floor(room))}px`);
-}
+
 
 function canRender() {
   return inited && !document.hidden && !contextLost &&
@@ -826,6 +842,12 @@ function disposeTree(obj) {
 
 // The loader is optional presentation. Its errors must never block model decoding.
 let viewportLoaderMotion = null;
+
+function showModelLoader(visible) {
+  $('viewport-loading').style.display = visible ? 'flex' : 'none';
+  // Reserve the column while decoding so the renderer keeps its final size.
+  $('viewport-tools').style.visibility = visible ? 'hidden' : '';
+}
 
 function destroyViewportLoader() {
   const motion = viewportLoaderMotion;
@@ -971,6 +993,7 @@ function clearModel() {
   trimTextureCache();
   inspection?.reset();
   refreshFoot();
+  studioNavigation?.dismissMenu();
   assembly?.reset();
   const guided = guidedInspector();
   assembly?.setActive(!guided);
@@ -1643,7 +1666,7 @@ function canSelectMaterial(name) {
   return false;
 }
 
-function pickMaterial(name, openEditor = true, surface = null, textureSlot = null, restoring = false) {
+function pickMaterial(name, openEditor = true, surface = null, textureSlot = null, restoring = false, shaderScalar = null) {
   if (matData[name]?.preview_game_rel || !canSelectMaterial(name)) return false;
   const isolated = surfaceIsolation.active();
   if (!surface && !openEditor && !restoring) {
@@ -1654,6 +1677,7 @@ function pickMaterial(name, openEditor = true, surface = null, textureSlot = nul
       (surface.faceIndex ?? -1) * 3 < isolated.start || (surface.faceIndex ?? -1) * 3 >= isolated.end))) surfaceIsolation.clear();
   if (surface) assembly?.surfacePicked(surface);
   else { assembly?.clearWorklight(); assembly?.clearSurfaceLabel(); }
+  if (!openEditor && !restoring) studioNavigation?.select();
   if (!matData[name]) {
     selection.clear();
     selectedMaterial=assembly?.active() && matsByName[name] ? name : null;
@@ -1663,6 +1687,7 @@ function pickMaterial(name, openEditor = true, surface = null, textureSlot = nul
   selection.selected(surface);
   $('viewport-material-search').value = '';
   buildPanel();
+  if (surface?.uv) shaderOracle.pick(surface.uv, surface.uv1);
   if (surface && $('viewport-material-editor').dataset.colourRegionsLead === 'true') $('viewport-mat-section').scrollTop = 0;
   const row = [...document.querySelectorAll('#viewport-mat-list .vp-mat')].find(row => row.dataset.material === name);
   row?.scrollIntoView({block:'nearest', inline:'nearest'});
@@ -1682,6 +1707,7 @@ function pickMaterial(name, openEditor = true, surface = null, textureSlot = nul
   if (typeof window.openMaterialEditor !== 'function') { $('viewport-material-editor').querySelector('input')?.focus(); return; }
   const partLabel = textureSlot && textureSlot === capeLiningSlot(info) ? 'Cape lining' : materialLabel(name);
   const item = {name:info.game_rel.split('/').pop(), game_rel:info.game_rel, partLabel};
+  if (shaderScalar) item.shaderScalar = shaderScalar;
   const skin = currentSkin || meshSkin;
   item.hairSwap = donorPaths(matData, [info]).length > 0;
   if (!item.hairSwap && lobbyShape === null && verifiedBinding(info) && info.mapping_via === 'imports' &&
@@ -1731,14 +1757,14 @@ function isolateSavedSurface(target) {
   return assembly.isolateMaterialPreview(name, matData[name]);
 }
 
-function preserveOrbit() {
+function preserveOrbit(lockFraming = true) {
   // Discard residual orbit inertia at the exact pose handed to the editor.
   // Otherwise the first resumed frames continue a drag made before the handoff.
   const position = camera.position.clone(), target = controls.target.clone(), damping = controls.enableDamping;
   controls.enableDamping = false; controls.update();
   camera.position.copy(position); controls.target.copy(target); controls.update();
   controls.enableDamping = damping;
-  inspection.preserveFraming();
+  if (lockFraming) inspection.preserveFraming();
 }
 
 function pausePreview() {
@@ -2599,7 +2625,7 @@ function buildMaterialInspector(names = Object.keys(matData)) {
   const editor = $('viewport-material-editor'), info = matData[selectedMaterial];
   const guided = guidedInspector();
   const contextual = guided || assembly?.active();
-  const advancedHost = guided ? $('viewport-guided-shaders') : editor;
+  let advancedHost = guided ? $('viewport-guided-shaders') : editor;
   const advancedOpen = advancedHost.querySelector('.vp-advanced')?.open && editor.dataset.material === selectedMaterial;
   const detailsOpen = advancedHost.querySelector('.vp-target-details')?.open && editor.dataset.material === selectedMaterial;
   const hadMaterial = !!editor.dataset.material;
@@ -2621,7 +2647,7 @@ function buildMaterialInspector(names = Object.keys(matData)) {
   editor.replaceChildren(); editor.hidden = !info; $('viewport-material-empty').hidden = guided || !!info;
   if (guided) { advancedHost.replaceChildren(); advancedHost.hidden = !info; }
   editor.dataset.material = selectedMaterial || '';
-  if (!info) { window.AtelierMaterialBallUI?.unmount(oldBall); setLead(false); recolour.discard(null, !hadMaterial); nativeRegions.clear(!hadMaterial); return; }
+  if (!info) { shaderOracle.clear(); window.AtelierMaterialBallUI?.unmount(oldBall); setLead(false); recolour.discard(null, !hadMaterial); nativeRegions.clear(!hadMaterial); return; }
   const name = selectedMaterial;
   const heading = document.createElement('div'); heading.className = 'vp-editor-title';
   const title = document.createElement('h3');
@@ -2679,6 +2705,7 @@ function buildMaterialInspector(names = Object.keys(matData)) {
     $('viewport-canvas').focus();
   });
   heading.append(dismiss); editor.append(heading);
+  const oracle = shaderOracle.attach(editor, name, info);
   const stamp = generation, project = viewportProject, gameRel = info.game_rel;
   const textureDriven = Object.values(info.textures || {}).some(Boolean) || !!info.texture_sources?.length;
   const modelPreview = textureDriven && assembly?.active() && assembly.materialPreviewSection(name, info);
@@ -2687,13 +2714,13 @@ function buildMaterialInspector(names = Object.keys(matData)) {
     hint.className = 'vp-inspector-hint';
     const canIsolate = modelPreview && surfaceIsolation.canSet(modelPreview);
     const limit = canIsolate && ringPreviewNote(info, modelPreview.material, edited[name]);
-    hint.textContent = canIsolate
-      ? (limit || 'Preview this texture on its actual model surface.')
-      : 'This material uses textures. Select a verified model surface to isolate it.';
-    editor.append(hint);
+    if (limit || !canIsolate) {
+      hint.textContent = limit || 'Select a verified model surface to isolate this material.';
+      editor.append(hint);
+    }
     if (canIsolate) {
       const isolate = document.createElement('button');
-      isolate.type = 'button'; isolate.className = 'btn btn-small';
+      isolate.type = 'button'; isolate.className = 'btn btn-small vp-isolate-material';
       isolate.textContent = 'Isolate material preview';
       isolate.addEventListener('click', () => {
         if (generation !== stamp || selectedMaterial !== name || viewportProject !== project ||
@@ -2767,7 +2794,25 @@ function buildMaterialInspector(names = Object.keys(matData)) {
     if (path) heading.querySelector('.vp-selection-identity').replaceChildren(path);
   }
   setLead(!!assembly?.active() && !!(idRegions || recolourSection));
-  if (idRegions) editor.append(idRegions.node);
+  let fields = editor;
+  if (idRegions && oracle) {
+    // Keep the live controls mounted. A result opens the matching field, so
+    // the sampled colour can still update as the user adjusts a dye.
+    fields = document.createElement('details');
+    fields.className = 'vp-colour-controls';
+    const summary = document.createElement('summary');
+    summary.textContent = 'All colour controls';
+    fields.append(summary);
+    const sync = () => {
+      fields.open = !oracle.open;
+      summary.hidden = !oracle.open;
+    };
+    oracle.ontoggle = sync;
+    sync();
+    editor.append(fields);
+    if (!guided) advancedHost = fields;
+  }
+  if (idRegions) fields.append(idRegions.node);
   else if (recolourSection) editor.append(recolourSection);
   if (helpWasOpen || helpHadFocus) {
     const help = editor.querySelector('.vp-colour-help-button');
@@ -2785,7 +2830,7 @@ function buildMaterialInspector(names = Object.keys(matData)) {
   const primary = info.baseIdx >= 0 ? info.baseIdx : info.dye_off ? -1 : colors.findIndex(color=>/^Region\s+\d+\s*-\s*ColorA$/i.test(color.name));
   const common = new Set([primary,info.emiIdx].filter(index=>index >= 0 && !idRegions?.indices.has(index)));
   const extra = colors.filter((_, index) => !common.has(index) && !idRegions?.indices.has(index));
-  if (!common.size && (!contextual || extra.length)) {
+  if (!common.size && !idRegions && (!contextual || extra.length)) {
     const hint = document.createElement('p'); hint.className = 'vp-inspector-hint';
     hint.textContent = contextual ? 'This material uses shader-specific colours. Open Shader colours below to edit them.'
       : 'This material uses shader-specific colours. Open Advanced parameters to edit them.';
@@ -3067,6 +3112,7 @@ function refreshViewportEditStatus(count = pendingColourCount()) {
 }
 
 function refreshFoot() {
+  shaderOracle.refresh();
   const n = pendingColourCount();
   const save = $('viewport-mat-save');
   save.disabled = saving || n === 0 || !!inspection?.capturing();
@@ -3311,7 +3357,7 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
   showStudioIdentity(materialSet || skinId, title, intent?.sourceTile);
   note('');
   inspection.show();
-  $('viewport-loading').style.display = 'flex';
+  showModelLoader(true);
   requestAnimationFrame(onResize);
   invalidateFrame();
   clearModel();
@@ -3364,7 +3410,7 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
     frameCamera();
     if (!intent?.variantCarry) triggerModelArrivalSpring();
     assembly?.sync();
-    setViewportLoaderState('ready');destroyViewportLoader();$('viewport-loading').style.display='none';
+    setViewportLoaderState('ready');destroyViewportLoader();showModelLoader(false);
     note('Geometry ready · Loading equipped parts…','info');
     await loadAutomaticWeapons(gen);
     if(gen!==generation)return;
@@ -3376,7 +3422,7 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
     if (objects.length > 1) inspection.frameIfFit();
     setViewportLoaderState('ready');
     destroyViewportLoader();
-    $('viewport-loading').style.display = 'none';
+    showModelLoader(false);
     const matReady = loadMaterials(chromaSkin || skinId);
     // Only the newly decoded form moves once its surface is ready, not the selector or source card.
     if (intent?.variantCarry && matReady) {
@@ -3423,7 +3469,7 @@ async function openMesh(gameRel, name, skinId, angleRequest = null) {
   showStudioIdentity(_sk, name);
   note('');
   inspection.show();
-  $('viewport-loading').style.display = 'flex';
+  showModelLoader(true);
   $('viewport-loading-msg').textContent = `Decoding ${name || 'mesh'}… first time can take a moment`;
   requestAnimationFrame(onResize);
   invalidateFrame();
@@ -3456,7 +3502,7 @@ async function openMesh(gameRel, name, skinId, angleRequest = null) {
     $('viewport-status').textContent = name || '';
     setViewportLoaderState('ready');
     destroyViewportLoader();
-    $('viewport-loading').style.display = 'none';
+    showModelLoader(false);
     modelLoading=false;
     const materials = loadMaterials(_sk);
     if (angleRequest) {
@@ -3495,7 +3541,7 @@ function mount(host) {
   box.setAttribute('role',host?'region':'dialog');
   if(host)box.removeAttribute('aria-modal');else box.setAttribute('aria-modal','true');
   configureInspector(!!host);
-  compactStudio?.sync();
+  studioNavigation?.sync();
   requestAnimationFrame(()=>{if(inited)onResize();});
 }
 
@@ -3504,7 +3550,7 @@ function mount(host) {
 function configureInspector(guided) {
   $('viewport-box').classList.toggle('is-guided', guided);
   $('viewport-workspace-label').textContent = guided ? 'Model Studio' : 'Assembly View';
-  $('viewport-inspector-mode').setAttribute('aria-pressed', String(!guided));
+  $('viewport-inspector-mode').textContent = guided ? 'Use Assembly tools' : 'Use guided recolouring';
   if (guided) {
     for (const id of ['viewport-uv-toggle','viewport-skin-vfx-toggle','viewport-showcase']) {
       const control = $(id);
@@ -3538,9 +3584,9 @@ $('viewport-inspector-mode').addEventListener('click', event => {
   preserveOrbit();
   configureInspector(guided);
   assembly.setActive(!guided);
+  studioNavigation.show('material', true);
   buildPanel();
   $('viewport-mat-section').scrollTop = 0;
-  event.currentTarget.focus({preventScroll:true});
   requestAnimationFrame(onResize);
 });
 
@@ -3633,11 +3679,11 @@ window.addEventListener('keydown', e => {
       e.target.dispatchEvent(new Event('input', {bubbles:true}));
       return;
     }
-    const menu = document.querySelector('#viewport-box .vp-menu[open]');
-    if (menu) {menu.open=false;menu.querySelector('summary').focus();return;}
+    if (studioNavigation?.dismissMenu()) return;
     if (skinVfx?.dismiss()) return;
+    if (shaderOracle.dismiss()) return;
     if (assembly?.restoreIsolation(true)) return;
-    if (compactStudio?.dismissPanels()) return;
+    if (studioNavigation?.dismissPanels()) return;
     close();
   }
   else inspection?.keydown(e);
@@ -3662,6 +3708,7 @@ function focusPendingEdits() {
   if (!hasPendingEdits()) return;
   if (artwork.active()) { artwork.focus(); return; }
   $('viewport-overlay').classList.add('active');
+  if ($('viewport-box').dataset.studioPane !== 'all') studioNavigation?.show('material');
   const status = $('viewport-status');
   const busy = saving || visibilityBusy.size || recolour.saving();
   const paused = recolour.draftStatus() === 'paused';

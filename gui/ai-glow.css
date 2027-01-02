@@ -1088,13 +1088,6 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
   box-shadow: 0 0 14px color-mix(in srgb, var(--atelier-texture) 55%, transparent);
 }
 
-#process-s-maps.is-smap-confirmed {
-  border-color: var(--atelier-texture);
-  box-shadow:
-    0 0 0 1.5px color-mix(in srgb, var(--atelier-material) 60%, var(--atelier-texture)),
-    0 0 14px color-mix(in srgb, var(--atelier-texture) 36%, transparent);
-}
-
 .s-maps-modal {
   position: relative;
 }

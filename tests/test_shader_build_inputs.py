@@ -36,7 +36,8 @@ class ShaderBuildInputs(unittest.TestCase):
         self.assertEqual(B.SOURCE, ROOT / 'native/AtelierShader')
         self.assertEqual(len(lock['compiler']['rust_commit']), 40)
         self.assertIn('Cargo.lock', lock['sources'])
-        self.assertEqual(set(B.COMMANDS), {'dump-shaders', 'extract-shader', 'patch-shader', 'unpack', 'pack', 'info'})
+        self.assertEqual(set(B.COMMANDS), {'dump-shaders', 'shader-map', 'package-shader-maps',
+                                           'extract-shader', 'patch-shader', 'unpack', 'pack', 'info'})
         for pin in lock['upstream'].values():
             self.assertEqual(len(pin['revision']), 40)
             self.assertTrue(pin['url'].endswith(pin['revision']))

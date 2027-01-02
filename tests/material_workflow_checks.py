@@ -1,6 +1,8 @@
 # Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
 """Material grouping, comparison and draft safety; all writes are intercepted."""
 from pathlib import Path
+
+from viewer_navigation import open_editor_tool
 from time import monotonic
 from urllib.parse import parse_qs, urlparse
 
@@ -82,6 +84,7 @@ def run_material_workflow_checks(page, context, url, report, checks):
         tab.goto(url)
         tab.wait_for_function('window.atelierProject?.() && window.__materialWorkflowViewport')
         open_editor()
+        open_editor_tool(tab, 'colours')
         assert tab.get_by_label('Material tint', exact=True).is_visible()
         assert tab.get_by_label('Specular tint', exact=True).is_visible()
         assert tab.locator('#matalpha0').is_hidden()
@@ -90,12 +93,14 @@ def run_material_workflow_checks(page, context, url, report, checks):
         assert tab.evaluate('materialDirtyCount()') == 1
         tab.locator('#matrow0 .mat-restore').click()
         assert tab.locator('#matalpha0').input_value() == '1'
+        open_editor_tool(tab, 'regions')
         assert tab.locator('#mathx1').is_visible(), 'Dye region parameters remain available'
+        open_editor_tool(tab, 'colours')
         assert tab.locator('#mathx4').is_hidden()
         tab.locator('summary').filter(has_text='Shading and lighting').click()
         assert tab.locator('#mathx4').is_visible()
         assert tab.locator('#msn0').is_hidden()
-        tab.locator('summary').filter(has_text='Scalar parameters').click()
+        open_editor_tool(tab, 'values')
         assert tab.evaluate('materialDirtyCount()') == 0
         assert 'Saved:' in tab.locator('#matrow0 .mat-reference').inner_text()
         tab.locator('#msn0').fill('.6')
@@ -108,6 +113,7 @@ def run_material_workflow_checks(page, context, url, report, checks):
         assert tab.evaluate('matEditor.scalars[0].value') == .35
         tab.evaluate("matColor(0, '#ff0000')")
         before = tab.evaluate('JSON.stringify(materialSaveSnapshot(matEditor))')
+        open_editor_tool(tab, 'find')
         tab.get_by_role('button', name='Game original', exact=True).click()
         tab.wait_for_function("matEditor.compareMode==='original'")
         assert before == tab.evaluate('JSON.stringify(materialSaveSnapshot(matEditor))')
@@ -141,6 +147,7 @@ def run_material_workflow_checks(page, context, url, report, checks):
         assert tab.evaluate('matEditor') is None
         open_editor('MI_Unavailable')
         behavior['original'] = 'fail'
+        open_editor_tool(tab, 'find')
         tab.get_by_role('button', name='Game original', exact=True).click()
         tab.wait_for_function("document.getElementById('mat-status').textContent.includes('unavailable')")
         assert tab.evaluate('matEditor.compareMode') == 'saved'
@@ -323,6 +330,7 @@ def _check_pair_actions(context, url, report, checks):
                 tab.keyboard.press('Shift+Tab')
                 check_focus_ring(tab.locator('#mat-pair-' + action))
             if not forced:
+                open_editor_tool(tab, 'find')
                 search = tab.locator('#mat-param-search:placeholder-shown')
                 expect(search).to_be_visible()
                 assert search.get_attribute('placeholder').strip()
@@ -387,6 +395,9 @@ def _check_pair_actions(context, url, report, checks):
         expect(tab.locator('#mat-pair-retry')).to_be_visible()
         expect(single).to_have_text('Edit this file')
         expect(panel).to_contain_text('Other forms or costumes may use this file.')
+        if tab.locator('#material-overlay .viewer-rail [aria-expanded=true]').count():
+            tab.keyboard.press('Escape')
+            expect(tab.locator('#material-overlay .editor-controls')).to_be_hidden()
         tab.keyboard.press('Escape')
         expect(tab.locator('#material-overlay')).to_be_hidden()
         behavior['answer'] = 'unsupported'
@@ -550,6 +561,7 @@ def _check_colour_id_links(context, url, report, checks):
         expect(tab.locator('#mat-sub')).to_have_text(lobby)
         sync = tab.get_by_role('checkbox', name='Also save to Lobby')
         expect(tab.locator('#mat-sync-lobby')).to_be_hidden()
+        tab.locator('.mat-dye-map summary').click()
         expect(tab.locator('.dye-legend')).to_be_visible()
         tab.emulate_media(reduced_motion='reduce')
         legend = tab.get_by_role('button',name='Region 2',exact=True)
@@ -578,22 +590,27 @@ def _check_colour_id_links(context, url, report, checks):
         tab.evaluate("renderGrid()")
         card.click()
         expect(tab.locator('#mat-sub')).to_have_text(game)
+        tab.locator('.mat-dye-map summary').click()
         expect(tab.locator('.dye-legend')).to_be_visible()
         tab.get_by_role('button', name='Region map').click()
         tab.evaluate("matColor(0, '#aaccee')")
         before = tab.evaluate('materialSaveSnapshot(matEditor)')
+        open_editor_tool(tab, 'textures')
         toggle = tab.locator('#mat-dye-off')
         slots = tab.locator('.mat-textures')
         toggle.press('Space')
         expect(tab.locator('#mat-status')).to_contain_text('Fixture failed')
         expect(toggle).not_to_be_checked()
+        expect(toggle).to_be_focused()
+        open_editor_tool(tab, 'regions')
         expect(tab.locator('#mathx0')).to_be_visible()
-        assert not slots.evaluate('el=>el.open')
+        open_editor_tool(tab, 'find')
         tab.locator('#mat-param-search').fill('Region 2')
+        open_editor_tool(tab, 'textures')
         toggle.press('Space')
         expect(tab.locator('#mat-status')).to_contain_text('Dyeing off')
         expect(toggle).to_be_focused()
-        expect(tab.locator('.opt-row + .mat-textures[open] #mattex0 button')).to_be_in_viewport()
+        expect(tab.locator('.mat-textures[open] #mattex0 button')).to_be_in_viewport()
         expect(tab.locator('.dye-legend, [data-mat-group^="Dye region"], #matrow0, #matscalar0')).to_have_count(0)
         expect(tab.locator('#mat-project-palette')).to_contain_text('BaseTint')
         assert tab.locator('#matrow1, #matscalar1').count() == 2
@@ -625,7 +642,7 @@ def _check_colour_id_links(context, url, report, checks):
         toggle.press('Space')
         expect(tab.locator('#mat-status')).to_contain_text('Dyeing on')
         expect(tab.locator('#mathx0')).to_be_visible()
-        assert not slots.evaluate('el=>el.open')
+        expect(slots).to_be_hidden()
         tab.locator('#mat-close').click()
         paths.clear()
         card.click()
@@ -634,6 +651,7 @@ def _check_colour_id_links(context, url, report, checks):
         paired = True
         tab.locator('#grid-area .card[data-library-kind=material]').click()
         expect(tab.locator('#mat-sub')).to_have_text(game)
+        tab.locator('.mat-dye-map summary').click()
         expect(tab.locator('.dye-legend')).to_be_visible()
         assert len(writes) == 3 and tab.locator('#mat-save').is_disabled()
         expect(sync).to_be_checked()
