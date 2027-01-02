@@ -168,6 +168,18 @@ function leaveToast(el, remove) {
   remove();
 }
 
+// The link that reports an error goes after the message, which keeps its own element so the text
+// is found and read on its own.
+function addReportLink(holder, message) {
+  try {
+    const link = window.AtelierReports?.reportThisLink(message);
+    if (!link) return;
+    const text = document.createElement('span');
+    text.textContent = message;
+    holder.replaceChildren(text, ' ', link);
+  } catch (_) { /* The message alone is still shown. */ }
+}
+
 function toastSpinner(msg, options) {
   try { if (window.AtelierExportFeedback) return window.AtelierExportFeedback.toast(msg, 'info', 0, 'busy', options); }
   catch (_) { /* Static operation feedback remains available. */ }
@@ -178,7 +190,7 @@ function toastSpinner(msg, options) {
   el.resolve = (message, state = 'success', duration = 4000) => {
     el.className = `toast ${state === 'error' ? 'warning' : state}`;
     el.firstElementChild.remove(); el.lastElementChild.textContent = message;
-    if (state === 'error') { try { const link = window.AtelierReports?.reportThisLink(message); if (link) el.lastElementChild.append(link); } catch (_) {} }
+    if (state === 'error') addReportLink(el.lastElementChild, message);
     const icon = document.createElement('i'); icon.dataset.lucide = state === 'success' ? 'check-circle' : 'alert-triangle';
     el.prepend(icon); lucide.createIcons({nodes:[el]});
     try { window.AtelierToastGlyph?.icon(el, state === 'error' ? 'error' : state); } catch (_) {}
@@ -212,9 +224,7 @@ function toast(msg, type = "info", duration = 3200, instance = '') {
   el.innerHTML = `<i data-lucide="${icon}" size="14"></i><span></span>`;
   el.querySelector('span').textContent = msg;
   // Every error message gets a Report this link that opens the form with the error filled in.
-  if (type === "warning" || type === "error") {
-    try { const link = window.AtelierReports?.reportThisLink(msg); if (link) el.querySelector('span').append(link); } catch (_) {}
-  }
+  if (type === "warning" || type === "error") addReportLink(el.querySelector('span'), msg);
   document.getElementById("toast-area").appendChild(el);
   lucide.createIcons({ nodes: [el] });
   el.setAttribute('role','status'); el.setAttribute('aria-atomic','true');

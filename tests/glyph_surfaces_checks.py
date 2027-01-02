@@ -321,7 +321,7 @@ def run_glyph_surfaces_checks(page, context, url, report, checks):
         assert tab.locator('#toast-area .toast',has_text='Finished glyph').locator('[data-atelier-motion=glyph][data-glyph-state=warning]').count() == 1
         tab.wait_for_function("!document.querySelector('#toast-area').getAnimations({subtree:true}).some(a=>a.effect?.target?.closest?.('[data-atelier-motion]'))", timeout=8000)
         assert tab.evaluate("[...document.querySelectorAll('#toast-area .toast')].map(t=>t.innerText.trim())") == [
-            'Plain warning', 'Finished success', 'Finished warning', 'Finished error', 'Finished glyph']
+            'Plain warning Report this', 'Finished success', 'Finished warning', 'Finished error', 'Finished glyph']
         tab.evaluate("document.querySelectorAll('#toast-area .toast').forEach(el=>el.remove())")
         assert tab.locator('#toast-area [data-atelier-motion]').count() == 0
         tab.evaluate("""() => {
