@@ -5,12 +5,25 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
-- In **VFX Motionboard**, editing one colour channel on a supported Niagara track now preserves the original samples in the other channels, including on tracks with several identical copies.
+### Editing and previews
 
-- With **Motion sounds** on, you’ll hear soft porcelain taps and magnetic clicks as you work. A short tone marks 100% progress and a rising chime confirms success. Select **Full** motion under **Settings → Behaviour & motion** to use these sounds.
-- Choose **Make private** when replacing a shared texture. Gameplay and Lobby can now use one private image on matching surfaces of the same costume.
+- **Make private** is now available in the shared texture warning. Use one private image for matching Gameplay and Lobby surfaces on the same costume, or change just one form.
+- **VFX Motionboard** saves Niagara edits faster. Changing one colour channel keeps the original samples in the others, even when a track has several identical copies. If the original effect or its mapping changes during a save, Atelier asks you to reopen the effect.
+- Model Studio previews now show Black Queen’s red cape lining, Matsuri Mech’s hover pose and flame strips, and Afterglow’s waist layers. Invisible Woman’s dyed coats also retain their darker colours.
+
+### Building and exporting mods
+
+- With **Full** motion, watch the texture, mesh and material pieces come together as Atelier builds your mod. If the build ends with a warning or error, the pieces move straight into the matching symbol.
+- Turn on **Motion sounds** in **Settings → Behaviour & motion** with **Full** selected to hear soft taps and clicks. A short tone marks 100% progress. A clean export plays one rising chime as the pieces meet. Reopening the receipt stays quiet.
+- Atelier checks textures in batches and reuses material data during a build, reducing repeated work on larger mods.
 - Export hero icons on their own to copy the mod path for Project Galacta 1.8’s Hero UI converter. Skin VFX also points you to the matching VFX Lab add-on.
-- Updated CUE4Parse so that IoStore assets take priority over equally ranked pak files. Atelier keeps Galacta’s VFX Lab files out of the game asset library.
+
+### Updates and game files
+
+- **Game Patch Radar** now recognises a file even when a game update changes only the capitalisation of its path.
+- **What’s new** opens once after an upgrade. If you’ve already started working, a dot on **Menu** lets you know about unread notes or an available update without interrupting you.
+- The updated CUE4Parse reader gives IoStore assets priority over equally ranked pak files. Atelier keeps Galacta’s VFX Lab files out of the game asset library.
+- Updated ImageSharp to 3.2.1 in both image tools. If an asset conversion returns incomplete package data, the export error identifies the affected asset.
 
 ## 1.3.0 - 2026-12-27
 
