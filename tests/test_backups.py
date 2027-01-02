@@ -48,6 +48,13 @@ class BackupStore(unittest.TestCase):
         root.mkdir(parents=True, exist_ok=True)
         return root
 
+    def rewrite_file(self, path, content):
+        # The backup change detector uses size and mtime, not the simulated
+        # scheduler clock. Explicitly advance mtime even on a coarse clock.
+        before = path.stat()
+        path.write_bytes(content)
+        os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns + 2_000_000_000))
+
     def objects(self):
         return sorted(p for p in (self.folder / "objects").rglob("*") if p.is_file())
 
@@ -76,7 +83,7 @@ class BackupStore(unittest.TestCase):
         self.clock.now += 60
         self.assertEqual(self.store.back_up("Alpha", "settled")["state"], "unchanged")
         self.assertEqual(len(self.manifests("Alpha")), 1)
-        (root / "a.txt").write_text("two", encoding="utf-8")
+        self.rewrite_file(root / "a.txt", b"two")
         self.assertEqual(self.store.back_up("Alpha", "settled")["state"], "created")
         self.assertEqual(len(self.manifests("Alpha")), 2)
         self.assertEqual([row["reason"] for row in self.store.list("Alpha")], ["settled", "manual"])
@@ -136,8 +143,8 @@ class BackupStore(unittest.TestCase):
         self.store.back_up("Beta")  # Oldest of all, but Beta's only backup.
         for _ in range(3):
             self.clock.now += 10
-            (alpha / "big.bin").write_bytes(os.urandom(4000))
-            self.store.back_up("Alpha")
+            self.rewrite_file(alpha / "big.bin", os.urandom(4000))
+            self.assertEqual(self.store.back_up("Alpha")["state"], "created")
         self.assertEqual(len(self.manifests("Alpha")), 3)
         latest_alpha = self.manifests("Alpha")[-1].name
         # Room for about two backups' objects.
