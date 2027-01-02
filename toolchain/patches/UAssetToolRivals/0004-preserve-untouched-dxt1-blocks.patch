@@ -1,0 +1,267 @@
+Subject: Preserve untouched BC1 blocks for local character diffuse edits
+
+Atelier opts in only for original, current game packages. Keep the normal
+object-model writer and box-filtered mip images. Only the block compressor
+changes. Unsupported inputs continue through the full encoder.
+
+diff --git a/src/UAssetTool/Program.cs b/src/UAssetTool/Program.cs
+index 3a0cd27..63089de 100644
+--- a/src/UAssetTool/Program.cs
++++ b/src/UAssetTool/Program.cs
+@@ -8394,6 +8394,7 @@ public partial class Program
+ 
+         // Parse options
+         bool generateMips = true;
++        bool preserveDxt1 = false;
+         string? usmapPath = null;
+ 
+         for (int i = 4; i < args.Length; i++)
+@@ -8402,6 +8403,10 @@ public partial class Program
+             {
+                 generateMips = false;
+             }
++            else if (args[i] == "--preserve-dxt1")
++            {
++                preserveDxt1 = true;
++            }
+             else if (args[i] == "--usmap" && i + 1 < args.Length)
+             {
+                 usmapPath = args[++i];
+@@ -8415,7 +8420,7 @@ public partial class Program
+         Console.WriteLine($"  Mode: {(generateMips ? "B (mip chain, streaming)" : "A (single-mip, inline)")}");
+         if (usmapPath != null) Console.WriteLine($"  Usmap: {usmapPath}");
+ 
+-        var result = Texture.TextureInjector.InjectObjectModel(baseUasset, imageFile, outputPath, generateMips, usmapPath);
++        var result = Texture.TextureInjector.InjectObjectModel(baseUasset, imageFile, outputPath, generateMips, usmapPath, preserveDxt1);
+         
+         if (result.Success)
+         {
+diff --git a/src/UAssetTool/Texture/Dxt1Preservation.cs b/src/UAssetTool/Texture/Dxt1Preservation.cs
+new file mode 100644
+index 0000000..beedbe6
+--- /dev/null
++++ b/src/UAssetTool/Texture/Dxt1Preservation.cs
+@@ -0,0 +1,189 @@
++// Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md.
++using System.Buffers.Binary;
++using SixLabors.ImageSharp;
++using SixLabors.ImageSharp.PixelFormats;
++using UAssetAPI;
++using UAssetAPI.ExportTypes.Texture;
++using UAssetAPI.UnrealTypes;
++
++namespace UAssetTool.Texture;
++
++public partial class TextureInjector
++{
++    // Only work on detached payloads. No output or UAsset mutation until the
++    // entire candidate is ready, so the ordinary writer always sees one chain.
++    private static List<CompressedMip>? TryPreserveDxt1(
++        UAsset asset, FTexturePlatformData pd, string path, List<Image<Rgba32>> mips)
++    {
++        int width = mips[0].Width;
++        if (pd.PixelFormat != "PF_DXT1" || pd.PackedData != 1 || pd.bIsVirtual
++            || pd.FirstMipToSerialize != 0 || pd.SizeX != width || pd.SizeY != width
++            || mips[0].Height != width || width is < 128 or > 4096 || (width & (width - 1)) != 0
++            || pd.Mips.Count != mips.Count || asset.DataResources?.Count != mips.Count)
++            return null;
++
++        try
++        {
++            var original = ReadDxt1Chain(asset, pd, path);
++            if (original == null) return null;
++            var dirty = ChangedBlocks(mips[0], original[0].Data);
++            if (dirty == null) return null;
++
++            var changes = new List<List<int>>(mips.Count);
++            int total = original.Sum(mip => mip.Data.Length / 8), encoded = 0;
++            for (int level = 0; level < mips.Count; level++)
++            {
++                var mip = mips[level];
++                int across = Math.Max(1, mip.Width / 4);
++                var indices = new List<int>();
++                for (int i = 0; i < dirty.Length; i++)
++                    if (dirty[i]) indices.Add(i);
++
++                // Scattered changes can cover most of the lower mips. Check
++                // the complete footprint before starting any compression.
++                changes.Add(indices);
++                encoded += indices.Count;
++                if (encoded > total / 3) return null;
++
++                // Each 2x2 box-filter step reduces a 2x2 group of BC1 blocks to
++                // one block. The 4x4, 2x2 and 1x1 tail each have one block.
++                if (across > 1)
++                {
++                    var parents = new bool[dirty.Length / 4];
++                    foreach (int i in indices)
++                        parents[(i / across / 2) * (across / 2) + (i % across / 2)] = true;
++                    dirty = parents;
++                }
++            }
++            for (int level = 0; level < mips.Count; level++)
++            {
++                var indices = changes[level];
++                if (indices.Count == 0) continue;
++                if (indices.Count == original[level].Data.Length / 8)
++                    original[level] = CompressMipmaps([mips[level]], TextureCompressionFormat.BC1)[0];
++                else
++                    ReplaceBlocks(mips[level], indices, original[level].Data);
++            }
++            Console.WriteLine($"  DXT1 blocks encoded: {encoded}/{total}");
++            return original;
++        }
++        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
++                                    or ArgumentException or InvalidOperationException)
++        {
++            Console.WriteLine($"  Using ordinary DXT1 compression: {ex.Message}");
++            return null;
++        }
++    }
++
++    // Accept only the stock layout with consecutive external ranges, followed
++    // by inline mips whose offsets agree with the parsed bytes. Never guess a
++    // different companion or substitute a smaller mip for missing data.
++    private static List<CompressedMip>? ReadDxt1Chain(UAsset asset, FTexturePlatformData pd, string path)
++    {
++        var result = new List<CompressedMip>();
++        using var optional = pd.SizeX > 1024 ? File.OpenRead(Path.ChangeExtension(path, ".uptnl")) : null;
++        using var bulk = File.OpenRead(Path.ChangeExtension(path, ".ubulk"));
++        using var inline = File.OpenRead(Path.ChangeExtension(path, ".uexp"));
++        for (int i = 0; i < pd.Mips.Count; i++)
++        {
++            var mip = pd.Mips[i];
++            var dr = asset.DataResources[i];
++            int size = pd.SizeX >> i, across = Math.Max(1, size / 4);
++            int bytes = across * across * 8;
++            uint flags = size > 1024 ? 0x10D01u : size > 64 ? 0x10501u : 72u;
++            if (mip.SizeX != size || mip.SizeY != size || mip.SizeZ != 1
++                || mip.BulkData?.Header?.DataResourceIndex != i || dr.LegacyBulkDataFlags != flags
++                || dr.Flags != EObjectDataResourceFlags.None || dr.CookedIndex != 0
++                || dr.RawSize != bytes || dr.SerialSize != bytes || dr.SerialOffset < 0)
++                return null;
++
++            var file = size > 1024 ? optional! : size > 64 ? bulk : inline;
++            if (dr.SerialOffset > file.Length - bytes) return null;
++            if (file == inline) file.Position = dr.SerialOffset;
++            else if (file.Position != dr.SerialOffset) return null;
++            var data = new byte[bytes];
++            file.ReadExactly(data);
++            if (file == inline && !data.AsSpan().SequenceEqual(mip.GetData())) return null;
++            result.Add(new CompressedMip(size, size, data));
++        }
++        return bulk.Position == bulk.Length && optional?.Position == optional?.Length ? result : null;
++    }
++
++    private static bool[]? ChangedBlocks(Image<Rgba32> image, byte[] blocks)
++    {
++        int across = image.Width / 4;
++        var dirty = new bool[across * across];
++        bool eligible = true;
++        image.ProcessPixelRows(rows =>
++        {
++            Span<Rgba32> palette = stackalloc Rgba32[4];
++            int changed = 0;
++            for (int i = 0; i < dirty.Length; i++)
++            {
++                var block = blocks.AsSpan(i * 8, 8);
++                int a = BinaryPrimitives.ReadUInt16LittleEndian(block);
++                int b = BinaryPrimitives.ReadUInt16LittleEndian(block[2..]);
++                uint selectors = BinaryPrimitives.ReadUInt32LittleEndian(block[4..]);
++                palette[0] = Expand565(a);
++                palette[1] = Expand565(b);
++                palette[2] = Mix(palette[0], palette[1], a > b ? 2 : 1);
++                palette[3] = a > b ? Mix(palette[1], palette[0], 2) : default;
++                for (int y = 0; y < 4; y++)
++                {
++                    var row = rows.GetRowSpan((i / across) * 4 + y).Slice((i % across) * 4, 4);
++                    for (int x = 0; x < 4; x++, selectors >>= 2)
++                    {
++                        var stock = palette[(int)(selectors & 3)];
++                        if (stock.A != 255 || row[x].A != 255) { eligible = false; return; }
++                        dirty[i] |= stock != row[x];
++                    }
++                }
++                if (dirty[i] && ++changed > dirty.Length / 3) { eligible = false; return; }
++            }
++        });
++        return eligible ? dirty : null;
++    }
++
++    // Match DDS/Pillow import exactly, including truncation of interpolation.
++    private static Rgba32 Expand565(int value)
++    {
++        int r = value >> 11, g = (value >> 5) & 63, b = value & 31;
++        return new Rgba32((byte)((r << 3) | (r >> 2)), (byte)((g << 2) | (g >> 4)),
++                          (byte)((b << 3) | (b >> 2)));
++    }
++
++    private static Rgba32 Mix(Rgba32 a, Rgba32 b, int weight) =>
++        new((byte)((weight * a.R + b.R) / (weight + 1)),
++            (byte)((weight * a.G + b.G) / (weight + 1)),
++            (byte)((weight * a.B + b.B) / (weight + 1)));
++
++    // Pack complete 4x4 tiles in strips to reuse the existing parallel encoder
++    // and quality settings without launching a separate encode for every tile.
++    private static void ReplaceBlocks(Image<Rgba32> mip, List<int> indices, byte[] target)
++    {
++        int across = mip.Width / 4;
++        const int batch = 8192;
++        for (int start = 0; start < indices.Count; start += batch)
++        {
++            int count = Math.Min(batch, indices.Count - start);
++            using var strip = new Image<Rgba32>(count * 4, 4);
++            mip.ProcessPixelRows(strip, (src, dst) =>
++            {
++                for (int y = 0; y < 4; y++)
++                {
++                    var row = dst.GetRowSpan(y);
++                    for (int j = 0; j < count; j++)
++                    {
++                        int index = indices[start + j];
++                        src.GetRowSpan(index / across * 4 + y).Slice(index % across * 4, 4)
++                           .CopyTo(row.Slice(j * 4, 4));
++                    }
++                }
++            });
++            var encoded = CompressMipmaps([strip], TextureCompressionFormat.BC1)[0].Data;
++            if (encoded.Length != count * 8) throw new InvalidOperationException("Invalid BC1 strip length.");
++            for (int j = 0; j < count; j++)
++                encoded.AsSpan(j * 8, 8).CopyTo(target.AsSpan(indices[start + j] * 8, 8));
++        }
++    }
++}
+diff --git a/src/UAssetTool/Texture/TextureInjector.cs b/src/UAssetTool/Texture/TextureInjector.cs
+index ce4524c..08640fd 100644
+--- a/src/UAssetTool/Texture/TextureInjector.cs
++++ b/src/UAssetTool/Texture/TextureInjector.cs
+@@ -55,7 +55,7 @@ public class TextureInjectionResult
+ /// Handles texture injection into UAsset files using UAssetAPI's object model.
+ /// Supports PNG, TGA, DDS input formats and BC1/BC3/BC5/BC7 compression.
+ /// </summary>
+-public class TextureInjector
++public partial class TextureInjector
+ {
+     /// <summary>
+     /// Inject an image into a Texture2D using the UAssetAPI object model (no binary patching).
+@@ -67,7 +67,7 @@ public class TextureInjector
+     /// </summary>
+     public static TextureInjectionResult InjectObjectModel(
+         string baseUassetPath, string imagePath, string outputPath,
+-        bool generateMips = true, string? usmapPath = null)
++        bool generateMips = true, string? usmapPath = null, bool preserveDxt1 = false)
+     {
+         var result = new TextureInjectionResult();
+         try
+@@ -93,7 +93,10 @@ public class TextureInjector
+             // dimensions and reads the whole chain — a truncated chain causes access violations).
+             bool srgb = IsSrgb(tex);
+             var mipImages = generateMips ? GenerateFullMipChain(image, srgb) : new List<Image<Rgba32>> { image.Clone() };
+-            var compressed = CompressMipmaps(mipImages, fmt);
++            var compressed = preserveDxt1 && generateMips && fmt == TextureCompressionFormat.BC1
++                && Path.GetExtension(imagePath).Equals(".png", StringComparison.OrdinalIgnoreCase)
++                ? TryPreserveDxt1(asset, pd, baseUassetPath, mipImages) : null;
++            compressed ??= CompressMipmaps(mipImages, fmt);
+             foreach (var mi in mipImages) mi.Dispose();
+             Console.WriteLine($"  Generated {compressed.Count} mip(s): {string.Join(", ", compressed.Select(c => $"{c.Width}x{c.Height}"))}");
+ 

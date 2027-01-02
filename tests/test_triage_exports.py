@@ -228,6 +228,52 @@ class ExportRegression(unittest.TestCase):
     def test_texture_recovers_deleted_base_and_preserves_dds(self):
         self.texture_recovery(dds=True)
 
+    def test_only_ordinary_game_diffuse_pngs_request_block_preservation(self):
+        def stage(path, options=None, *, added=False, dds=False, stale=False, missing=False):
+            base = Path(C.project_base(path))
+            base.parent.mkdir(parents=True, exist_ok=True)
+            base.with_suffix('.png').write_bytes(b'edited')
+            if dds:
+                base.with_suffix('.dds').write_bytes(b'author DDS')
+
+            def inject(args):
+                Path(args[3]).write_bytes(b'package')
+                return SimpleNamespace(returncode=0)
+
+            stamp = [[1, 2], [3, 4]]
+            prefix = 'Marvel/Content/Marvel/'
+            record = dict(cache_path=str(self.work), pak='stock.utoc', pfx=prefix, source_stamp=stamp)
+            entry = (path + '.uasset', record['pak'], prefix)
+            with (patch.object(T, 'uat', side_effect=inject) as native,
+                  patch.object(AC, 'get', return_value=None if missing else record),
+                  patch.object(AC, 'source_stamp', return_value=None if stale else stamp),
+                  patch('atelier.index.index_lookup', return_value={entry[0].lower(): entry}),
+                  patch.object(T, 'pak_game_path', return_value='Marvel/Content/Marvel/' + path),
+                  patch('atelier.handlers.hdr_texture.candidate', return_value=False),
+                  patch('atelier.added_assets.record', return_value={'file_type': 'texture'} if added else None),
+                  patch('atelier.handlers.custom_texture.repair_export_tail'),
+                  patch.object(T, 'blank_png', return_value='blank.png'),
+                  patch.object(T, 'texture_size', return_value=(256, 256)),
+                  patch.object(T, 'texture_format', return_value='DXT1'),
+                  patch.object(T, 'set_texture_group', return_value=True),
+                  patch.object(T, 'stage_lq_twin', return_value=0)):
+                T.stage_inject(str(self.stage), path, options)
+                return native.call_args.args[0]
+
+        gr = 'Characters/1000/1000100/Textures/T_Body_D'
+        flag = '--preserve-dxt1'
+        self.assertIn(flag, stage(gr))
+        for options in ({'no_mips': True}, {'lod_group': 'TEXTUREGROUP_UI'}, {'lq_twin': True}, {'blank': True}):
+            self.assertNotIn(flag, stage(gr, options))
+        self.assertNotIn(flag, stage(gr, added=True))
+        self.assertNotIn(flag, stage(gr, stale=True))
+        self.assertNotIn(flag, stage(gr, missing=True))
+        self.assertNotIn(flag, stage(gr + '_N'))
+        self.assertNotIn(flag, stage('VFX/Textures/T_Body_D'))
+        dds_args = stage(gr, dds=True)
+        self.assertNotIn(flag, dds_args)
+        self.assertTrue(dds_args[2].endswith('.dds'))
+
     def test_texture_recovery_failure_is_actionable_and_preserves_artwork(self):
         self.texture_recovery(fail=True)
 
