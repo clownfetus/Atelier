@@ -144,6 +144,16 @@ before either IoStore writer reads the export map. It also marks the texture
 buffer as nullable during mip fallback and keeps the optional container reads
 without binding unused exceptions.
 
+`0004` — select the texture named by the package when several cooked Texture2D
+objects share a resource table. Rebuild the shared streams, retain sibling pixels
+and verify every mip index and export-relative inline offset before writing.
+An ambiguous target or missing sibling payload stops the operation.
+
+For a Windows integration check, run `python tests/native_multi_texture.py
+Tools/UAssetTool.exe <stock-uasset> <usmap>` with a current extraction of
+`Characters/1040/1040500/Texture/10401/T_1040500_10401_Equip_05_D` and its sidecars.
+The test verifies streaming, inline storage, read-back and refusal of incomplete inputs.
+
 Patches are plain `git format-patch` files applied in order to the pinned commit. To change one,
 check the commit out, edit, commit, and re-export with `git format-patch -1 --zero-commit`.
 
