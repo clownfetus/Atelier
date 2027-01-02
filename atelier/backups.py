@@ -5,7 +5,7 @@ Standard library only (the project file lister and the project lock are passed i
 store can be tested on its own. Layout of the backups folder:
 
     objects/ab/cdef...        each file's bytes, stored once, named by SHA-256
-    snapshots/<slug>/<UTC time>-<reason>.json
+    snapshots/<slug>/<UTC time>-0<sequence>-<reason>.json
                               one backup: project name, reason, time and, for each file, its
                               relative path, size, mtime and hash
     tmp/                      files being written; anything left here after a crash is junk
@@ -44,6 +44,9 @@ GC_GRACE_SECONDS = 3600
 SCAN_INTERVAL = 20
 FORMAT = 1
 _SNAPSHOT_RE = re.compile(r"(?P<slug>[A-Za-z0-9._-]{1,80})/(?P<stem>\d{8}T\d{6}Z(?:-\d+)?-(?P<reason>[a-z-]{1,32}))")
+# A leading zero distinguishes the new cross-project, same-second sequence
+# from legacy names (which used an unpadded number only for a repeated reason).
+_ORDERED_NAME_RE = re.compile(r"(?P<stamp>\d{8}T\d{6}Z)-0(?P<sequence>[1-9]\d*)-[a-z-]{1,32}\.json")
 _HASH_RE = re.compile(r"[0-9a-f]{64}")
 GB = 1024 ** 3
 
@@ -124,14 +127,43 @@ def _iso(timestamp):
 
 
 def _age_key(path):
-    """Sorts manifests oldest first. Names only hold whole seconds, so backups made in the same
-    second are ordered by when they were written."""
+    """Sort oldest first. New names carry an integer sequence within each UTC second.
+
+    Old names retain their mtime ordering; if it ties, the filename is only a
+    stable display tiebreaker, not evidence of which backup was newer.
+    """
     name = os.path.basename(path)
+    ordered = _ORDERED_NAME_RE.fullmatch(name)
+    if ordered:
+        return ordered["stamp"], 1, int(ordered["sequence"]), name
     try:
         written = os.stat(path).st_mtime_ns
     except OSError:
         written = 0
-    return name[:16], written, name
+    return name[:16], 0, written, name
+
+
+def _next_snapshot_stem(folder, stamp, reason):
+    """Allocate a sequence from on-disk names, across reasons and projects.
+
+    The backup lock serialises writes in this process. The names survive restarts
+    and remain valid snapshot IDs in older Atelier builds.
+    """
+    number = 0
+    base = os.path.join(folder, "snapshots")
+    try:
+        with os.scandir(base) as scan:
+            directories = [entry.path for entry in scan if entry.is_dir(follow_symlinks=False)]
+    except FileNotFoundError:
+        directories = []
+    for directory in directories:
+        for name in os.listdir(directory):
+            if not name.startswith(stamp + "-0"):
+                continue
+            ordered = _ORDERED_NAME_RE.fullmatch(name)
+            if ordered:
+                number = max(number, int(ordered["sequence"]))
+    return f"{stamp}-0{number + 1}-{reason}"
 
 
 def _format_bytes(count):
@@ -438,13 +470,10 @@ class Backups:
         now = self.clock()
         stamp = datetime.datetime.fromtimestamp(now, datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         directory = self._snapshot_dir(folder, name)
-        stem, number = f"{stamp}-{reason}", 1
-        while os.path.exists(os.path.join(directory, stem + ".json")):
-            number += 1
-            stem = f"{stamp}-{number}-{reason}"
         manifest = {"format": FORMAT, "project": name, "reason": reason, "created": _iso(now),
                     "bytes": total, "files": rows, "folders": folders}
         try:
+            stem = _next_snapshot_stem(folder, stamp, reason)
             _atomic_json(os.path.join(directory, stem + ".json"), manifest)
         except OSError as error:
             return {"project": name, "state": "failed",
@@ -516,8 +545,15 @@ class Backups:
         total = sum(size for size, _ in objects.values()) + sum(sizes.values())
         latest = {}
         for snapshot, path, _data in manifests:
-            latest[snapshot.split("/", 1)[0]] = path
-        keep = set(latest.values())
+            project = snapshot.split("/", 1)[0]
+            age = _age_key(path)[:-1]  # Exclude the arbitrary filename tiebreaker.
+            if project not in latest or age > latest[project][0]:
+                latest[project] = (age, {path})
+            elif age == latest[project][0]:
+                # Never discard a potentially newest legacy backup just because
+                # its reason sorts earlier when the filesystem timestamps tie.
+                latest[project][1].add(path)
+        keep = {path for _age, paths in latest.values() for path in paths}
         removed = []
         doomed = set()
         for snapshot, path, data in manifests:  # oldest first

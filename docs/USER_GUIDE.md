@@ -142,7 +142,9 @@ Open **Settings → Export & tools → Project backups** to:
   Windows and `~/Atelier Backups` on Linux. Atelier refuses a folder inside its
   data folder, because **Reset data** deletes that folder;
 - set the maximum size in GB (20 by default). At the limit, the oldest backups
-  are removed first, but the latest backup of each project is always kept;
+  are removed first, but the latest backup of each project is always kept.
+  If older backups have indistinguishable timestamps, Atelier keeps all that
+  could be the latest until a newer backup is made;
 - choose **Restore a copy…** under a project, pick a backup and confirm.
   Atelier creates a new project named “*name* (restored *date*)”. The project
   the backup came from is never changed.
