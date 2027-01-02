@@ -50,6 +50,8 @@ A known mismatch blocks release readiness. Update the owning skill or reference 
 
 ## Spot-check changed workflows
 
+For inspector or Review mod UI changes, run the [scoped browser accessibility audit](../../../../tests/a11y/README.md) as separate evidence. Check dark and light states after theme transitions settle. Resolve or record remaining manual contrast findings on gradients and mixed backgrounds.
+
 For viewer changes run Studio recovery, compact and continuity checks plus
 the viewport, workspace, Assembly and Library browser scenarios. Check the
 right rail and the open tool at narrow and wide sizes. Verify camera and
@@ -59,8 +61,6 @@ then the matching material, Motionboard, viewer follow-up and audio browser
 checks. Include a failed refit, a draft through a panel switch and the
 Library context menu keyboard path. Separate real model and playback
 evidence from simulated particles and file fixtures.
-
-For inspector or Review mod UI changes, run the [scoped browser accessibility audit](../../../../tests/a11y/README.md) as separate evidence. Check dark and light states after theme transitions settle. Resolve or record remaining manual contrast findings on gradients and mixed backgrounds.
 
 Choose the checks that cover the change. Use configured, isolated app data and a fresh report directory for native tests. [Development guide](../../../../docs/DEVELOPMENT.md)
 
@@ -82,6 +82,7 @@ Choose the checks that cover the change. Use configured, isolated app data and a
 - **Model Studio.** Load the same representative real skin with **Surface detail (PBR)** off and on. Keep the camera and lighting fixed when comparing material or texture changes. For changes shared by both workspaces, check Assembly View too. Use the native viewer smoke test with `--source --design-checks` for source or `--exe <Atelier.exe>` for a packaged candidate. Capture the changed state and note any missing fixture. [Native viewer smoke test](../../../../tests/native_viewer_smoke.py)
 - **Preview-only mesh compression.** Compare compressed and original previews on the same local assets and browser. Report file size and time to the first rendered model frame separately for cold and warm caches; a byte-size win alone is not evidence of faster loading. At matched poses check mesh sections, UV picking, joint transforms and held attachments. Verify the uncompressed fallback and that replacement, Blender and cooked export do not consume the preview cache.
 - **HDR inputs.** After an EXR decoder or packaging change, load the same linear RGB panorama in each packaged platform. Verify the DDS face order, mips and values above one separately from the tone-mapped PNG, and run native readback for changed cooked template paths. A source fixture or import success does not establish in-game reflections.
+- **Mod tray.** Check the populated tray at 1024 × 600 and in a short window. Filter by type and hero, close with Escape and verify the filename, hidden inclusions and Review selection. Exercise the **…** menu with and without eligible D maps. Use `test_tray_recovery.py` and the focused browser checks for tray motion, custom assets and S maps.
 - **Library previews.** For a cache-format or scheduling change, re-open a rectangular texture from a stale-cache profile and confirm the new preview uses the package's mip dimensions. Confirm late results do not jump ahead of the visible range. Test a saved texture in the Mod tray through deselect, reselect, refresh and a project switch; verify the saved PNG is unchanged. Browser fixture success is not an installed-app check.
 - **BC7 DDS recovery.** On Windows, use the [independent texdiag check](../../../../docs/DEVELOPMENT.md#independent-windows-dds-readback) for changes to DDS recovery. Record the tool hash, retained dimensions and RGBA from the generated top-mip and stripped-mip cases, plus the wrong-level and channel controls. This tests emitted DDS bytes with synthetic blocks, not cooked mod packages or in-game appearance.
 - **Mod export.** Build a small fixture into a disposable destination and read the cooked assets back with Atelier’s native tools. Check that the expected paths and edits survived readback. Use the texture smoke test for texture changes and the native model workflow for mesh changes. Record the asset and container files, readback result, and any observed in-game result. [Texture export smoke test](../../../../tests/native_smoke.py) · [Native mesh workflows](../../../../tests/native_model_workflows.py)

@@ -64,9 +64,15 @@ not replace a palette you already saved. Choose **Flat** to turn the finish off;
 High contrast always uses Flat. In the desktop app, **Interface scale** adjusts
 the whole workspace from 75% to 125% and remembers your choice. Press **Ctrl+Plus**
 or **Ctrl+Minus** to adjust it from anywhere, or **Ctrl+0** to return to 100%.
-Use the arrow in the **Mod tray** header to show or hide its tools, filters and
-filename field. Short windows start with these controls collapsed, with
-**Review mod** visible at the bottom of the tray.
+In the **Mod tray**, use **Search edits** to find a file. Choose **Filter** to
+narrow the list by file type and hero. Changes appear immediately. **Done**
+or **Escape** closes the filters and keeps your choices. **Clear tray filters**
+resets the tray search and both filters.
+
+The checkboxes decide what goes into the mod. **Include all** and **Exclude all**
+apply to the entire tray. For just the filtered results, use **… → Include shown**
+or **… → Exclude shown**. **… → Bulk edit** opens the tools available for the
+included materials, effects, curves or widgets. Check the batch before saving.
 
 Searching **This folder** also filters the Mod tray. It doesn’t change which edits
 are included. If nothing matches, **Show included edits** lets you check the
@@ -457,8 +463,7 @@ illustrated walkthrough from choosing a costume to exporting a mod.
    **Edit this asset**, then right-click the imported texture and select
    **Replace with Image** or open it in your image editor.
 4. Select the edits you want under **Mod tray** and enter a mod filename.
-   If **Mod filename** is hidden, select **Expand tray controls**. In a
-   900 × 500 window the tray starts collapsed so there’s room to work.
+   The included count and **Mod filename** sit beside **Review mod**.
    If the tray is empty, **Find an asset** takes you to the Library search.
 5. Click **Review mod**. Check the project, filename and included assets in
    the side pane. Under **Destination**, choose **Export only** or
@@ -961,7 +966,7 @@ readback has been verified. Check the appearance in game after export.
 
 ### Add an asset at a custom path
 
-Click **Add custom asset…** in the Mod tray. Choose Texture,
+In the Mod tray, choose **… → Add custom asset…**. Choose Texture,
 Mesh or Material, give it a name and select or type the destination folder.
 The dialog shows the final `/Game/Marvel/…` path before saving.
 
@@ -1005,7 +1010,7 @@ still needs confirmation.
 
 ### Process S maps
 
-Click **Process S maps** under **Mod tray** to process every imported texture
+In the Mod tray, choose **… → Process S maps** to process every imported texture
 whose name ends in `_D`. Export checkboxes and library filters do not restrict
 this action. Atelier looks for a matching `_S` name in the same game folder.
 Numbered D maps can share an unnumbered S map. If several D maps could drive the

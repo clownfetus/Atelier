@@ -162,7 +162,6 @@ class ProjectWorkflowsBrowserTest(unittest.TestCase):
             <div id="tray-filter-bar" hidden>
               <input id="tray-search">
               <div class="tray-type-pills"></div>
-              <div class="tray-filter-summary"></div>
             </div>
         ''')
         self.page.evaluate('''() => {

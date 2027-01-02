@@ -291,7 +291,7 @@ def journey(page, url, report, mode, theme, art, names):
     expect(summary).to_be_visible()
     tray = page.locator('#sidebar')
     expect(tray.get_by_role('status')).to_have_count(1)
-    expect(tray.locator('#tray-composition:visible, #sel-count:visible, .tray-filter-summary:visible, '
+    expect(tray.locator('#tray-composition:visible, #sel-count:visible, #tray-controls:visible, '
                         '.tray-empty-filtered:visible')).to_have_count(0)
     expect(summary).to_have_text('1 included · 0 visible with this search')
     expect(show).to_have_accessible_name('Show included edits')

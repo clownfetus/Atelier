@@ -3576,8 +3576,8 @@ function _bulkEditsReady() {
   }
   return true;
 }
-function _bulkTypeSelection(type) {
-  const eligible = item => item.file_type === type && item.game_rel;
+function _bulkTypeSelection(...types) {
+  const eligible = item => types.includes(item.file_type) && item.game_rel;
   return {edited: Object.values(sidebarData).filter(item => item.selected && eligible(item)),
     folder: AtelierLibraryTools.filter(allItems.map(_makeCard), _libraryQuery().toLowerCase()).filter(eligible)};
 }
@@ -3605,13 +3605,11 @@ document.getElementById('bulk-edit-open').addEventListener('click', () => {
       selection.edited.unshift({name:matEditor.name, game_rel:matEditor.game_rel, file_type:'material'});
     window.AtelierBulkEdit.open(selection, _activeProjectName, {kind:'material', includesOpen:true}); return;
   }
-  const eligible = item => ['curve','vfx'].includes(item.file_type) && item.game_rel;
-  const query = _libraryQuery().toLowerCase();
-  const folder = AtelierLibraryTools.filter(allItems.map(_makeCard), query).filter(eligible);
+  const selection = _bulkTypeSelection('curve', 'vfx');
   const current = _bulkEditorKind === 'curve' ? curveEditor : vfxEditor;
-  const edited = Object.values(sidebarData).filter(i => i.selected && eligible(i) && i.game_rel !== current.game_rel);
+  const edited = selection.edited.filter(i => i.game_rel !== current.game_rel);
   edited.unshift({name:current.name,game_rel:current.game_rel,file_type:_bulkEditorKind});
-  window.AtelierBulkEdit.open({edited, folder}, _activeProjectName, {includesOpen:true});
+  window.AtelierBulkEdit.open({edited, folder:selection.folder}, _activeProjectName, {includesOpen:true});
 });
 window.addEventListener('atelier-bulk-saved', event => {
   if (event.detail.project === _activeProjectName) {
@@ -3621,12 +3619,12 @@ window.addEventListener('atelier-bulk-saved', event => {
     else if (_bulkEditorKind === 'vfx' && vfxEditor && !_vfxDirty()) openVfxEditor(vfxEditor);
   }
 });
-document.getElementById('add-asset-open').addEventListener('click', () => {
+function openCustomAsset() {
   if (matEditor || curveEditor || vfxEditor || window.AtelierViewport?.hasPendingEdits?.()) {
     toast('Close the asset editor and resolve its drafts before adding an asset.', 'warning'); return;
   }
   window.AtelierAddAsset.open(nav.path || '');
-});
+}
 window.addEventListener('atelier-asset-added', async event => {
   const result = event.detail;
   if (result.project !== _activeProjectName) return;
@@ -3644,7 +3642,6 @@ function processSMaps(source = null) {
   }
   return window.AtelierSMapsUI.process(source);
 }
-document.getElementById('process-s-maps').addEventListener('click', () => processSMaps());
 window.addEventListener('atelier-s-maps-error', event => {
   if (event.detail.project === _activeProjectName) toast(event.detail.error, 'warning', 8000);
 });
@@ -3875,7 +3872,7 @@ function materialFormLabel(item) {
   return /\/Lobby\//i.test(item.game_rel) ? "Lobby" : "Gameplay";
 }
 
-function sbSubLabel(item) {
+function sbSubLabel(item, compact = false) {
   const form = materialFormLabel(item);
   const prefix = form ? form + ' · ' : '';
   if (item.file_type === "audio") {
@@ -3888,6 +3885,10 @@ function sbSubLabel(item) {
     if (bits.length) return bits.join(" · ");
   }
   if (item.char_name || item.skin_id) {
+    if (compact) {
+      const skin = item.skin_name;
+      return prefix + (skin && !/^(default|original)$/i.test(skin) ? skin : item.char_name || item.skin_id);
+    }
     return prefix + `${item.char_name || item.skin_id} / ${item.skin_name || ""}`;
   }
   const parts = (item.game_rel || "").split("/").filter(Boolean);
@@ -4386,7 +4387,7 @@ function renderSidebar({filterOnly = false, quietTrayPath, savedPath} = {}) {
     el.dataset.fileType = item.file_type || "";
     const h = handlerFor(item.file_type);
     el.innerHTML = `
-      <button class="sb-clear" title="Delete"><i data-lucide="x" size="12"></i></button>
+      <button class="sb-clear" title="Delete" aria-label="Delete ${_esc(item.name || item.game_rel)}"><i data-lucide="x" size="12"></i></button>
       <div class="sb-thumb">
         ${h.preview
           ? `<img src="${_esc(trayPreviewUrl(item))}"
@@ -4395,7 +4396,7 @@ function renderSidebar({filterOnly = false, quietTrayPath, savedPath} = {}) {
       </div>
       <div class="sb-info">
         <div class="sb-name"><span class="sb-filename"></span>${_sbOptBadge(item)}</div>
-        <div class="sb-sub">${_esc(sbSubLabel(item))}</div>
+        <div class="sb-sub" title="${_esc(sbSubLabel(item))}">${_esc(sbSubLabel(item, true))}</div>
       </div>
       <button type="button" class="sb-check" role="checkbox" aria-checked="${!!item.selected}"
               aria-label="Include ${_esc(item.name || item.game_rel)} in export"><i data-lucide="check" size="12" aria-hidden="true"></i></button>
@@ -5191,12 +5192,34 @@ window.applySelectionProfile = function applySelectionProfile(name, entry, asset
 };
 
 document.getElementById("tray-menu-btn").addEventListener("click", e => {
-  const items = [
+  const project = _activeProjectName;
+  const items = [{icon:'plus', label:'Add custom asset…', action:openCustomAsset}];
+  if (window.AtelierSMapsUI?.canProcess()) {
+    items.push({icon:'sparkles', label:'Process S maps', title:AtelierSMapsUI.hint,
+      action:() => { if (project === _activeProjectName) processSMaps(); }});
+  }
+  const bulk = [];
+  const included = new Set(Object.values(sidebarData).filter(item => item.selected).map(item => item.file_type));
+  function batch(label, icon, ...types) {
+    if (!types.some(type => included.has(type))) return;
+    bulk.push({label, icon, action:() => {
+      if (project !== _activeProjectName || !_bulkEditsReady()) return;
+      const selection = _bulkTypeSelection(...types);
+      if (selection.edited.length) AtelierBulkEdit.open(selection, project, {kind:types[0], source:'edited'});
+    }});
+  }
+  batch('Materials…', 'palette', 'material');
+  batch('VFX and curves…', 'sparkles', 'vfx', 'curve');
+  batch('Widgets…', 'layers', 'widget');
+  if (bulk.length) items.push({icon:'layers', label:'Bulk edit', children:bulk});
+  const shown = window.AtelierTrayFilters?.selectionActions() || [];
+  if (shown.length) items.push('sep', ...shown);
+  items.push('sep',
     { icon: "palette", label: "Looks & themes…", action: () => window.AtelierHeroThemes?.open() },
     { icon: "link-2", label: "Linked colours…", action: () => window.AtelierLinkedColours.open() },
     { icon: "layers", label: "Selection profiles…", action: () => window.AtelierTrayFilters?.openProfiles() },
     { icon: "rotate-ccw", label: "Recently deleted…", action: () => window.AtelierTrash?.open() },
-  ];
+  );
   if (Object.keys(sidebarData).length) {
     items.push("sep");
     items.push({ icon: "trash-2", label: "Remove all edits…", danger: true, action: removeAllEdits });

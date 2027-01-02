@@ -41,8 +41,11 @@ def run_s_maps_checks(page, context, url, report, checks):
                 tab.goto(url); tab.wait_for_function("window.atelierProject && !document.querySelector('.overlay.active')")
                 tab.evaluate("async name => { await _selectProject(name); document.documentElement.dataset.theme = 'dark'; }", name)
                 tab.locator('#page-library').click()
-                button = tab.locator('#process-s-maps')
+                menu = tab.locator('#tray-menu-btn')
+                button = tab.locator('#ctx-menu').get_by_role('button', name='Process S maps', exact=True)
+                menu.click()
                 assert button.is_enabled()
+                tab.keyboard.press('Escape')
                 tab.evaluate('folder => pushNav({path: folder})', folder.rstrip('/'))
 
                 def process_one(path):
@@ -57,9 +60,10 @@ def run_s_maps_checks(page, context, url, report, checks):
                 assert not Path(C.project_base(s, str(root)) + '.png').exists()
                 # Export selection has no effect on the all-edited-D processing scope.
                 tab.evaluate('() => { Object.values(sidebarData).forEach(i => i.selected = false); renderSidebar(); }')
+                menu.click()
                 button.click()
                 tab.wait_for_function("s => Object.values(sidebarData).some(i => i.game_rel === s)", arg=s)
-                tab.wait_for_function("document.getElementById('process-s-maps').textContent === 'Process S maps'")
+                tab.wait_for_function("AtelierSMapsUI.canProcess()")
                 assert not tab.locator('#s-maps-overlay').count()
                 with Image.open(C.project_base(s, str(root)) + '.png') as output:
                     assert output.size == (5, 7) and output.getpixel((0, 0))[3] == 47
@@ -84,7 +88,7 @@ def run_s_maps_checks(page, context, url, report, checks):
                 assert s_path.read_bytes() == before_pilot
                 process_one(d)
                 tab.locator('#atelier-confirm-ok').click()
-                tab.wait_for_function("document.getElementById('process-s-maps').textContent === 'Process S maps'")
+                tab.wait_for_function("AtelierSMapsUI.canProcess()")
                 assert s_path.read_bytes() != before_pilot
                 assert tab.evaluate('Object.fromEntries(Object.values(sidebarData).map(i => [i.game_rel, i.selected]))') == selection
                 (report / 'scoped-s-map.json').write_text(json.dumps({'source': d, 'target': s, 'included': selection[s]}, indent=2))
@@ -98,6 +102,7 @@ def run_s_maps_checks(page, context, url, report, checks):
                 process_one(first)
                 tab.wait_for_function("document.getElementById('toast-area').textContent.includes('This S map is shared')")
                 assert shared_path.read_bytes() == before
+                menu.click()
                 button.click(); tab.locator('#s-maps-overlay.active').wait_for()
                 apply = tab.locator('#s-maps-overlay .btn.primary')
                 assert apply.is_disabled() and shared_path.read_bytes() == before
@@ -105,7 +110,7 @@ def run_s_maps_checks(page, context, url, report, checks):
                 assert apply.is_enabled()
                 apply.click()
                 tab.wait_for_function("!document.querySelector('#s-maps-overlay').classList.contains('active')")
-                tab.wait_for_function("document.getElementById('process-s-maps').textContent === 'Process S maps'")
+                tab.wait_for_function("AtelierSMapsUI.canProcess()")
                 records = [json.loads(path.read_text()) for path in (root / '.atelier/s-map-backups').rglob('batch.json')]
                 assert any(any(row['s'] == shared and row['d'] == second for row in item['processed']) for item in records)
                 assert shared_path.read_bytes() != before
@@ -113,6 +118,7 @@ def run_s_maps_checks(page, context, url, report, checks):
                 tab.screenshot(path=str(report / 'process-s-maps-dark.png'))
                 checks.append('Shared S maps require an explicit D choice; the chosen pairing is saved in the batch record and its S output appears in Mod tray')
 
+                menu.click()
                 button.click(); tab.locator('#s-maps-overlay.active').wait_for()
                 tab.locator('#s-maps-overlay select').select_option(first)
                 before = shared_path.read_bytes()
@@ -122,8 +128,9 @@ def run_s_maps_checks(page, context, url, report, checks):
                 assert shared_path.read_bytes() == before
                 tab.keyboard.press('Escape')
                 tab.evaluate('() => { sidebarData = {}; renderSidebar(); }')
-                assert button.is_disabled()
-                checks.append('Project switches reject stale pairing dialogs and the processing button disables when no edited D maps remain')
+                menu.click()
+                assert not button.count()
+                checks.append('Project switches reject stale pairing dialogs and the processing action disappears when no edited D maps remain')
                 assert not errors, errors
     finally:
         tab.close()

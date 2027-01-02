@@ -188,6 +188,7 @@ def run_scopes(context, url, report, checks):
         expect(tray).to_have_value('Absent')
         tray.fill('MI_Body')
         expect(rows).to_have_count(1)
+        tab.locator('#tray-controls-toggle').press('Enter')
         tab.get_by_role('button', name='Clear tray filters').press('Enter')
         expect(tray).to_be_focused()
         expect(folder).to_have_value('Body')

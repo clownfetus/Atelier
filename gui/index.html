@@ -269,30 +269,40 @@
       <div id="tray-selection" hidden>
         <button class="btn" id="tray-include-all" type="button">Include all</button>
       </div>
-      <button class="btn" id="tray-controls-toggle" type="button" aria-label="Tray controls" title="Collapse tray controls" aria-expanded="true" aria-controls="tray-controls tray-filename" aria-describedby="tray-controls-status"><i data-lucide="chevron-down" size="14" aria-hidden="true"></i></button>
-      <span id="tray-controls-status" hidden></span>
       <button class="btn" id="tray-menu-btn" type="button" aria-label="Mod tray actions" title="Mod tray actions" hidden><span aria-hidden="true">…</span></button>
     </div>
     <div class="mod-tray-body">
-      <div id="tray-controls">
-        <div id="tray-composition" class="mod-comp-strip" hidden role="group" aria-label="Mod composition"></div>
-        <div class="mod-tray-tools">
-          <button class="btn" id="bulk-edit-open" type="button" hidden>Bulk VFX / curves</button>
-          <div class="mod-tray-actions">
-            <button class="btn" id="add-asset-open" type="button" title="Add a texture, mesh or material with your own name and game folder">Add custom asset…</button>
-            <!-- The hint sits on a wrapper: a disabled button shows no tooltip of its own. -->
-            <div id="process-s-maps-wrap" hidden><button class="btn" id="process-s-maps" type="button" disabled aria-describedby="process-s-maps-hint">Process S maps</button>
-              <span id="process-s-maps-hint" hidden></span></div>
-          </div>
-          <div id="mod-tray-heroes" role="group" aria-label="Filter Mod tray by hero" hidden></div>
-          <div id="tray-filter-bar" hidden>
-            <div class="tray-search-row">
-              <input id="tray-search" type="search" placeholder="Search Mod tray…" aria-label="Search Mod tray assets" aria-controls="sidebar-list">
-            </div>
-            <div class="tray-type-pills" role="group" aria-label="Filter Mod tray by type"></div>
-            <div class="tray-filter-summary" hidden></div>
-          </div>
+      <button class="btn" id="bulk-edit-open" type="button" hidden>Bulk VFX / curves</button>
+      <div id="tray-filter-bar" hidden>
+        <div class="tray-search-row">
+          <input id="tray-search" type="search" placeholder="Search edits" aria-label="Search Mod tray assets" aria-controls="sidebar-list">
+          <button class="btn" id="tray-controls-toggle" type="button" aria-expanded="false" aria-controls="tray-controls" aria-describedby="tray-controls-status">
+            <i data-lucide="sliders-horizontal" size="16" aria-hidden="true"></i>Filter<span id="tray-filter-count" aria-hidden="true" hidden></span>
+          </button>
+          <span id="tray-controls-status" hidden></span>
         </div>
+        <section id="tray-controls" aria-label="Filter edits" hidden>
+          <header>
+            <strong>Filter edits</strong>
+            <button type="button" class="sb-clear" id="tray-filter-close" aria-label="Close filters"><i data-lucide="x" size="16" aria-hidden="true"></i></button>
+          </header>
+          <div class="tray-filter-group">
+            <h3>File type</h3>
+            <div class="tray-type-pills" role="group" aria-label="Filter Mod tray by type"></div>
+          </div>
+          <div class="tray-filter-group">
+            <h3>Hero</h3>
+            <div id="mod-tray-heroes" role="group" aria-label="Filter Mod tray by hero" hidden></div>
+          </div>
+          <div class="tray-filter-group">
+            <h3>Included in mod</h3>
+            <div id="tray-composition" class="mod-comp-strip" hidden role="group" aria-label="Mod composition"></div>
+          </div>
+          <footer>
+            <button type="button" class="tray-filter-link" id="tray-filter-clear">Clear tray filters</button>
+            <button type="button" class="btn primary" id="tray-filter-done">Done</button>
+          </footer>
+        </section>
       </div>
       <div id="tray-progress" aria-label="Asset preparation" aria-live="polite"></div>
       <div id="sidebar-list"></div>

@@ -1,13 +1,78 @@
 /* Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md. */
 /* Mod tray local filtering, clickable hero chips, and selection profiles */
 #tray-filter-bar {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  flex: none;
+  position: relative;
+  padding: 0 12px 10px;
+  border-block-end: 1px solid var(--border);
+  background: var(--md-sys-color-surface-container);
 }
-
-#tray-filter-bar[hidden] {
-  display: none !important;
+#tray-filter-bar[hidden], #tray-controls[hidden], #tray-filter-count[hidden] { display:none; }
+#sidebar-header:has(+ .mod-tray-body #tray-filter-bar:not([hidden])) { border-block-end:0; }
+#tray-filter-bar #tray-controls-toggle {
+  color: var(--acc);
+  gap: 5px;
+  min-height: 32px;
+  padding-inline: 3px;
+  border: none;
+}
+#tray-controls-toggle[aria-expanded=true], #tray-controls-toggle:hover { background:var(--bg3); }
+#tray-filter-count {
+  display:grid;
+  place-items:center;
+  min-width:17px;
+  height:17px;
+  border-radius:50%;
+  font-weight:600;
+  background:var(--acc);
+  color:var(--md-sys-color-on-primary);
+}
+#tray-controls {
+  position:absolute;
+  inset:100% 4px auto;
+  margin:0;
+  padding:12px 14px;
+  z-index:10;
+  overflow:auto;
+  max-height:calc(100dvh - 160px);
+  color:var(--text);
+  background:var(--bg2);
+  border:1px solid var(--border2);
+  border-radius:var(--studio-shape-medium);
+  box-shadow:0 8px 24px color-mix(in srgb, var(--bg) 38%, transparent);
+}
+#tray-controls[popover] {
+  position:fixed;
+  inset:auto;
+  width:min(288px, 100vw - 12px);
+  max-height:calc(100dvh - 12px);
+}
+#tray-controls header, #tray-controls footer {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:6px;
+}
+#tray-controls header { font:var(--studio-type-body); }
+#tray-controls h3 {
+  margin:0 0 6px;
+  font:var(--studio-type-detail);
+  font-weight:600;
+  color:var(--muted);
+}
+#tray-controls .tray-filter-group { margin:12px 0; }
+#sidebar #tray-controls #tray-composition { padding-inline:0; }
+#tray-controls .tray-filter-group:has(> [hidden]) { display:none; }
+#tray-controls footer { margin-top:12px; padding-top:10px; border-top:1px solid var(--border); }
+#tray-controls #tray-filter-clear { min-height:32px; font:var(--studio-type-detail); }
+#tray-controls #tray-filter-clear:disabled { color:var(--muted); text-decoration:none; cursor:default; }
+#tray-controls #tray-filter-done { min-height:32px; }
+#tray-controls button[aria-pressed=true] { border-color:var(--acc); }
+#tray-controls .tray-type-pill { min-height:30px; font:var(--studio-type-detail); }
+#tray-controls .tray-type-pill[aria-pressed=true] { font-weight:600; }
+@media (max-height: 500px) {
+  #tray-filter-bar { padding:0 8px 4px; }
+  #tray-filter-bar #tray-search { height:30px; }
 }
 
 .tray-search-row {
@@ -19,7 +84,7 @@
 #tray-search {
   flex: 1 1 auto;
   min-width: 0;
-  height: 30px;
+  height: 34px;
   padding: 4px 8px;
   border: 1px solid var(--border);
   border-radius: var(--studio-shape-small);
@@ -100,19 +165,6 @@
   border-color: var(--acc);
   color: var(--text);
   font-weight: 600;
-}
-
-.tray-filter-summary {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  font-size: var(--studio-text-micro);
-  color: var(--muted);
-}
-
-.tray-filter-summary[hidden] {
-  display: none !important;
 }
 
 .tray-filter-link {
@@ -236,9 +288,8 @@ button.tray-hero-chip[aria-pressed="true"] {
   flex-shrink: 0;
 }
 
-/* One live summary beside Review, including when the controls collapse.
-   The composition strip and normal footer count return with the unfiltered list. */
-#sidebar:has(> #tray-visibility:not([hidden])) :is(#tray-composition, #sel-count) { display: none; }
+/* Use a single included count beside Review when filters are active. */
+#sidebar:has(> #tray-visibility:not([hidden])) #sel-count { display: none; }
 #tray-visibility {
   display: flex;
   flex: none;
@@ -257,11 +308,11 @@ button.tray-hero-chip[aria-pressed="true"] {
 #tray-show-all { min-height: 28px; padding-inline: 0; }
 @media (min-height: 501px) {
   /* With no rows, put the reason and next action right below the search. */
-  #sidebar:has(> #tray-visibility:not([hidden])) #tray-controls:not([hidden]) ~ #sidebar-list:empty {
+  #sidebar:has(> #tray-visibility:not([hidden])) #tray-filter-bar:not([hidden]) ~ #sidebar-list:empty {
     flex: none;
     padding-block: 0;
   }
-  .mod-tray-body:has(#tray-controls:not([hidden]) ~ #sidebar-list:empty) + #tray-visibility {
+  .mod-tray-body:has(#tray-filter-bar:not([hidden]) ~ #sidebar-list:empty) + #tray-visibility {
     margin-block-end: auto;
     border: 0;
   }

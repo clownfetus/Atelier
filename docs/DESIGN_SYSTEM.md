@@ -257,7 +257,11 @@ improve scanning without obscuring the action.
 
 In addition to those corner roles:
 
-- **Mod tray rows & composition strip:** `#sidebar-list .sb-item` uses `10 px` rounded corners.
+- **Mod tray rows and filters** use a flat list with a 54 px minimum row height, 36 px
+  thumbnails and a 1 px divider. A checked box marks inclusion. Keep search, the
+  filename, the included count and **Review mod** visible in a populated tray.
+  **Filter** opens file type and hero choices beside the list. The composition
+  strip lives inside this panel. The header **…** menu holds batch and file tools.
   `#tray-composition .mod-comp-bar` renders at `6 px` height, `2 px` gaps, full-pill corners
   (`--studio-shape-full`), and full opacity (`opacity: 1`), including the `audio`
   (`#AA98E8` dark / `#755CB4` light) segment alongside `texture`, `mesh`, `material`, `vfx` and `other`.
@@ -433,8 +437,8 @@ A filter changes what is visible, not what is included. When Library hides
 every row, show one summary such as **394 included · 0 visible with this
 search**, not competing totals and an empty state. **Show included edits**
 reveals those edits without clearing either search. **Return to filtered
-tray** restores the previous view. Keep the summary visible when the tray
-controls collapse and available to Review as a description.
+tray** restores the previous view. Keep the summary visible when Filter closes
+and available to Review as a description.
 
 In the Mod tray, keep the included totals immediate. In Full, transform the existing
 composition segments only on a changed mix. A single new visible path gets a
@@ -710,18 +714,6 @@ materials share it, ask on each visit and show the full paths. Return focus to
 the originating card on dismissal. Use the same image on the material card and
 its Mod tray entry. Opening either card leaves the project unchanged.
 
-Material parameters are grouped into surface colours, dye regions and scalars.
-**Paint the texture directly** hides region controls and opens **Texture slots**
-below the switch. Keep the draft intact and restore the region controls and
-previous filter when dyeing resumes.
-Per-row markers, the title and a live count distinguish unsaved parameters.
-Comparison switches between the last saved project values and read-only original
-game values; unavailable original data is reported instead of borrowing the saved
-baseline. `Use value` changes only the draft. `Revert unsaved` restores the saved
-baseline; resetting to game defaults remains a separate persistence action.
-Partial saves and edits made during a save retain the remaining draft. The 3D
-editor provides saved-color comparison swatches and an explicit unsaved count.
-
 Use the right-hand rail for Model Studio, texture preview, materials, curves,
 effects, model replacement and audio. Give each tool an icon and a short label. Open a single column on its left. A second
 activation or Escape returns space to the preview and focus to the trigger.
@@ -744,6 +736,18 @@ that have a field on the selected material. Identify inherited values and the
 limits of a static or front-view result. Preserve the ordinary display during
 comparison, capture and unsupported inspections. Escape returns focus to the
 disclosure without clearing a draft.
+
+Material parameters are grouped into surface colours, dye regions and scalars.
+**Paint the texture directly** hides region controls and opens **Texture slots**
+below the switch. Keep the draft intact and restore the region controls and
+previous filter when dyeing resumes.
+Per-row markers, the title and a live count distinguish unsaved parameters.
+Comparison switches between the last saved project values and read-only original
+game values; unavailable original data is reported instead of borrowing the saved
+baseline. `Use value` changes only the draft. `Revert unsaved` restores the saved
+baseline; resetting to game defaults remains a separate persistence action.
+Partial saves and edits made during a save retain the remaining draft. The 3D
+editor provides saved-color comparison swatches and an explicit unsaved count.
 
 Export first reviews included names/types/paths, exclusions and reasons, project
 and destination. Confirmation,
