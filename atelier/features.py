@@ -48,11 +48,7 @@ def register(name, title, description, default=False):
     return FEATURES[name]
 
 
-register(
-    "report-screenshots-annotate",
-    "Draw on screenshots in problem reports",
-    "Mark up a screenshot with a pen and arrows before you attach it to a problem report.",
-)
+# No switches in this version. Register one here only once the interface checks it.
 
 
 def _choices(data_root):

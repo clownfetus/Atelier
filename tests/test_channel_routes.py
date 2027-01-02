@@ -19,6 +19,10 @@ os.environ.update(ATELIER_DATA_DIR=data.name, ATELIER_NORMAL_DATA_DIR=normal.nam
                   ATELIER_EXPERIMENT_IDEA='Bigger brushes', ATELIER_EXPERIMENT_BUILT='2020-01-01T00:00:00Z')
 from atelier import backups
 from atelier.web import routes as R
+from atelier import features
+
+if 'test-feature' not in features.FEATURES:  # Atelier itself has no switches at the moment.
+    features.register('test-feature', 'Test feature', 'A switch for these tests.')
 
 
 def cleanup():
@@ -79,7 +83,7 @@ class ChannelRoutes(unittest.TestCase):
     def test_features_default_from_the_channel(self):
         status, reply = http('/api/features')
         self.assertTrue(reply['ok'])
-        self.assertIn('report-screenshots-annotate', reply['enabled'])
+        self.assertIn('test-feature', reply['enabled'])
 
 
 if __name__ == '__main__':

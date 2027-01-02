@@ -18,6 +18,10 @@ os.environ['ATELIER_DATA_DIR'] = data.name
 os.environ['ATELIER_BACKUP_DIR'] = backup_folder.name
 from atelier import backups, kept_settings
 from atelier.web import routes as R
+from atelier import features
+
+if 'test-feature' not in features.FEATURES:  # Atelier itself has no switches at the moment.
+    features.register('test-feature', 'Test feature', 'A switch for these tests.')
 
 
 def cleanup():
@@ -114,12 +118,12 @@ class FeatureRoutes(unittest.TestCase):
     def test_switches_start_off_and_can_be_turned_on(self):
         status, reply = http('/api/features')
         self.assertEqual(status, 200)
-        self.assertIs(reply['enabled']['report-screenshots-annotate'], False)
-        status, reply = http('/api/features', {'name': 'report-screenshots-annotate', 'enabled': True})
+        self.assertIs(reply['enabled']['test-feature'], False)
+        status, reply = http('/api/features', {'name': 'test-feature', 'enabled': True})
         self.assertTrue(reply['ok'], reply)
-        self.assertIs(reply['enabled']['report-screenshots-annotate'], True)
-        status, reply = http('/api/features', {'name': 'report-screenshots-annotate', 'enabled': False})
-        self.assertIs(reply['enabled']['report-screenshots-annotate'], False)
+        self.assertIs(reply['enabled']['test-feature'], True)
+        status, reply = http('/api/features', {'name': 'test-feature', 'enabled': False})
+        self.assertIs(reply['enabled']['test-feature'], False)
 
     def test_unknown_switches_are_refused(self):
         status, reply = http('/api/features', {'name': 'no-such-feature', 'enabled': True})
