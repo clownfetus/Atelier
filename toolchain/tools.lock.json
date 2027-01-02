@@ -235,7 +235,7 @@
         ]
       },
       "reproducible": {
-        "shaders/retoc-rivals-cli.exe": "317e537162bfec727239b87708013457818c4f7cd15a7d45fb6fafc7ea74b73e"
+        "shaders/retoc-rivals-cli.exe": "d8f173202a31096005ebddd4878b2636823e38f15ad40aef91cd16343dc3b17f"
       },
       "probe": {
         "args": [
