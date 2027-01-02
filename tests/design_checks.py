@@ -191,6 +191,18 @@ def run_design_checks(page, context, url, report, checks):
     assert_outline_off_text()
     checks.append('The outline colour colours icons and separators, never text')
     page.evaluate("pushNav({path:'Foundation checks'})")
+    # Navigation scales both the grid and its first few cards. Measure the
+    # final layout after the real entrance animations, including any stagger.
+    page.wait_for_function('''() => {
+        const area = document.querySelector('#grid-area');
+        const card = area.querySelector('.card');
+        if (!card || area.getAttribute('aria-busy') !== 'false') return false;
+        for (let el = card; el; el = el.parentElement) {
+            if (el.getAnimations().some(a => a.playState === 'running' || a.pending)) return false;
+            if (el === area) break;
+        }
+        return true;
+    }''')
     assert page.evaluate('document.querySelector(".studio-brand img").naturalWidth') > 0
     for theme in ('light', 'dark'):
         choose(theme)

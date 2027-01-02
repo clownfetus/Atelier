@@ -183,8 +183,17 @@ class ReviewWorkflows(unittest.TestCase):
         expect(dialog.locator('.look-beat-preview canvas')).to_be_visible()
         for actual, expected in zip(page.evaluate('__assembly.state().camera'), preview_camera):
             self.assertAlmostEqual(actual, expected, places=10)
+        # Stop on the first rendered frame. Two separate Playwright actions can
+        # span the entire 1.05 s preview on a busy software-rendered runner.
+        stop = dialog.get_by_role('button', name='Stop preview')
+        expect(stop).to_be_disabled()
+        proof_button.evaluate('''play => play.addEventListener('click', () => {
+            requestAnimationFrame(() => document.querySelector('#saved-looks [data-beat-stop]').click());
+        }, {once:true})''')
         proof_button.click()
-        dialog.get_by_role('button',name='Stop preview').click()
+        expect(dialog.get_by_role('status')).to_have_text('Camera preview stopped.')
+        expect(proof_button).to_be_focused()
+        expect(stop).to_be_disabled()
         expect(dialog.locator('.look-beat-preview')).to_be_hidden()
         for actual, expected in zip(page.evaluate('__assembly.state().camera'), preview_camera):
             self.assertAlmostEqual(actual, expected, places=10)
@@ -475,11 +484,11 @@ class ReviewWorkflows(unittest.TestCase):
             self.addCleanup(project_meta.delete_profile, self.root, name)
         page = self.open_page()
         page.wait_for_function('AtelierTrayFilters.profileCount("Smoke A") === 2 && _captureExportReview().included.length === 3')
-        page.evaluate("""async () => {
-          const snapshot = _captureExportReview();
-          await loadSidebar();
-          if (!_exportReviewCurrent(snapshot)) throw Error('An identical tray refresh invalidated the review');
-        }""")
+        # The file watcher can supersede our read. A review stays blocked until
+        # the newest tray request settles, even when the files haven't changed.
+        snapshot = page.evaluate('_captureExportReview()')
+        page.evaluate('loadSidebar()')
+        page.wait_for_function('snapshot => _exportReviewCurrent(snapshot)', arg=snapshot)
         page.evaluate('doInstallMod()')
         page.locator('#export-review-kit').check()
         summary = page.locator('#export-review-profiles summary')
