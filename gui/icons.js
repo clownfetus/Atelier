@@ -23,6 +23,15 @@
       viewBox: '0 0 16 16',
       body: '<path d="M8 14 2.4 8.5C-1.6 4.4 3.7-.9 7.6 3L8 3.4l.4-.4c3.9-3.9 9.2 1.4 5.2 5.5Z"/>',
     },
+    // Report a problem and Share an idea in the top bar.
+    'flag': {
+      viewBox: '0 0 16 16',
+      body: '<path d="M3 1.5h1.6V2h8.9l-2.3 3.75L13.5 9.5H4.6v5H3Zm1.6 2.1v4.3h6.1L9.3 5.75l1.4-2.15Z"/>',
+    },
+    'lightbulb': {
+      viewBox: '0 0 16 16',
+      body: '<path d="M8 1a5 5 0 0 1 3 9v1.5H5V10a5 5 0 0 1 3-9Zm0 1.6A3.4 3.4 0 0 0 6 8.75l.6.45v.7h2.8v-.7l.6-.45A3.4 3.4 0 0 0 8 2.6ZM5.75 12.5h4.5V14h-4.5Z"/>',
+    },
     'mod-tray': {
       viewBox: '0 0 16 16',
       body: '<path d="M4 2.25h4a.5.5 0 0 1 .5.5V7.5h-5V2.75a.5.5 0 0 1 .5-.5ZM9.75 4.25h2.5a.5.5 0 0 1 .5.5V7.5h-3V4.25Z"/>'

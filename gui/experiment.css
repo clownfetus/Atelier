@@ -1,0 +1,18 @@
+/* Original Atelier code requires credit under GPLv3 section 7(b). See ATTRIBUTION.md. */
+/* Experimental builds (gui/experiment.js): a label, not a control, so it is not a pill. */
+.experimental-chip {
+  flex: none;
+  align-self: center;
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--yellow, #d8a31a) 60%, var(--border));
+  border-radius: var(--studio-shape-small, 6px);
+  background: var(--bg3);
+  color: var(--text);
+  font-size: var(--studio-text-micro);
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.experimental-chip[hidden] { display: none; }
+#experiment-banner { --notice-accent: var(--yellow, #d8a31a); }
+.toast .experiment-feedback { margin-inline-start: 8px; flex: none; }

@@ -7,7 +7,9 @@
 <title>Atelier</title>
 <link rel="icon" type="image/svg+xml" href="/static/brand/atelier-mark-small.svg">
 <link rel="icon" type="image/png" href="/static/brand/atelier-mark.png">
+<script src="/static/error-log.js"></script>
 <script src="/static/preferences.js"></script>
+<script src="/static/features.js"></script>
 <script src="/static/motion/inks.js"></script>
 <script src="/static/colour-fit.js"></script>
 <script src="/static/theme.js"></script>
@@ -53,6 +55,10 @@
 <link rel="stylesheet" href="/static/workspace.css">
 <link rel="stylesheet" href="/static/trash-dialog.css">
 <link rel="stylesheet" href="/static/settings-tabs.css">
+<link rel="stylesheet" href="/static/reports.css">
+<link rel="stylesheet" href="/static/backups.css">
+<link rel="stylesheet" href="/static/features.css">
+<link rel="stylesheet" href="/static/experiment.css">
 <link rel="stylesheet" href="/static/project-palette.css">
 <link rel="stylesheet" href="/static/tray-filters.css">
 <link rel="stylesheet" href="/static/command-palette.css">
@@ -82,6 +88,7 @@
 <div id="topbar">
   <div class="topbar-navigation">
     <div class="studio-brand" role="img" aria-label="Atelier"><img src="/static/brand/atelier-mark.svg" alt="" width="49" height="32"><svg class="studio-wordmark" aria-hidden="true" focusable="false"><use href="#atelier-wordmark"/></svg></div>
+    <span class="experimental-chip" id="experimental-chip" hidden>Experimental</span>
     <button class="project-chip" id="project-chip" type="button" title="Switch project" hidden><i data-lucide="folder-open" size="15"></i><span id="project-chip-name"></span><span id="project-chip-count" class="project-chip-count"></span></button>
     <nav id="app-pages" aria-label="Main navigation"><button id="page-library" type="button" aria-current="page">Library</button><button id="page-workspace" type="button" title="Guided costume and colour editing">Recolour costume</button></nav>
   </div>
@@ -96,6 +103,8 @@
       <span class="mods-clean-dot" hidden aria-hidden="true"></span>
     </button>
   </div>
+  <button class="menu-btn" id="report-problem-btn" type="button" title="Tell the Atelier team what went wrong"><i data-lucide="flag" size="15"></i> Report a problem</button>
+  <button class="menu-btn" id="share-idea-btn" type="button" aria-label="Share an idea" title="Share an idea"><i data-lucide="lightbulb" size="15"></i></button>
   <button class="menu-btn" id="menu-btn"><i data-lucide="menu" size="15"></i> Menu</button>
 </div>
 
@@ -108,6 +117,15 @@
   </div>
   <button class="btn" id="setup-issues-open" type="button">Settings</button>
   <button class="btn" id="setup-issues-dismiss" type="button">Dismiss</button>
+</div>
+<div class="notice-banner" id="experiment-banner" role="status" hidden>
+  <i data-lucide="info" size="18" aria-hidden="true"></i>
+  <div class="notice-copy">
+    <strong id="experiment-banner-title"></strong>
+    <span id="experiment-banner-detail"></span>
+  </div>
+  <button class="btn primary" id="experiment-banner-action" type="button" hidden></button>
+  <button class="btn" id="experiment-banner-dismiss" type="button">Not now</button>
 </div>
 <div class="notice-banner" id="patch-radar-banner" role="status" hidden>
   <i data-lucide="alert-triangle" size="18" aria-hidden="true"></i>
@@ -1016,6 +1034,32 @@
           <button type="button" class="btn" id="tools-repair">Repair</button>
         </div>
       </div>
+      <div class="setup-section" data-settings-group="export"><span>Project backups</span><span class="setup-section-badge">Applies immediately</span></div>
+      <div class="setup-field" data-settings-group="export">
+        <label class="toggle-row"><span class="switch"><input type="checkbox" id="backups-enabled" checked aria-describedby="backups-enabled-help"><span class="switch-track"></span></span>Back up projects automatically</label>
+        <p class="setup-note" id="backups-enabled-help">After a project changes and then stays unchanged for 2 minutes, and before every Atelier update. Identical files are stored once. Restoring always creates a copy.</p>
+      </div>
+      <div class="setup-field" data-settings-group="export">
+        <label class="setup-label" for="backups-folder">Backups folder</label>
+        <div class="setup-row">
+          <input id="backups-folder" type="text" class="setup-input" spellcheck="false" autocomplete="off" aria-describedby="backups-folder-help">
+          <button class="btn" id="backups-folder-browse" type="button"><i data-lucide="folder" size="14"></i> Choose…</button>
+        </div>
+        <p class="setup-note" id="backups-folder-help">Outside Atelier’s data folder, because Reset data deletes that folder. Backups already in the old folder stay there.</p>
+      </div>
+      <div class="setup-field" data-settings-group="export">
+        <label class="setup-label" for="backups-max">Maximum size (GB)</label>
+        <input id="backups-max" type="number" class="setup-input backups-max" min="1" max="100000" step="1" value="20" inputmode="numeric" aria-describedby="backups-max-help">
+        <p class="setup-note" id="backups-max-help">At the limit, the oldest backups are removed first. The latest backup of each project is always kept. Backups stop when the drive is nearly full.</p>
+      </div>
+      <div class="setup-field" data-settings-group="export">
+        <p class="setup-note" id="backups-status" role="status">Reading backups…</p>
+        <div class="setup-row backups-actions">
+          <button class="btn" id="backups-run" type="button">Back up now</button>
+          <button class="btn" id="backups-open" type="button">Open backups folder</button>
+        </div>
+        <ul class="backups-projects" id="backups-projects" aria-label="Backups by project"></ul>
+      </div>
       <div class="setup-section" data-settings-group="behaviour"><span>Behaviour</span><span class="setup-section-badge">Applies immediately</span></div>
       <div class="setup-field" data-settings-group="behaviour"><label class="toggle-row"><span class="switch"><input type="checkbox" id="settings-home-heroes" checked><span class="switch-track"></span></span>Open Heroes on Home by default</label><p class="setup-note">You can open or close the character roster on Home at any time.</p></div>
       <div class="setup-field" data-settings-group="behaviour"><label class="setup-label" for="settings-density">Density</label><select id="settings-density" class="setup-input"><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select></div>
@@ -1055,6 +1099,12 @@
       <div class="setup-field" data-settings-group="behaviour">
         <label class="toggle-row"><span class="switch"><input type="checkbox" id="settings-blender-project-textures" checked><span class="switch-track"></span></span>Add model textures to the project when opening in Blender</label>
         <p class="setup-note">New texture copies start unticked in the Mod tray. Turn this off to pack the textures in the Blender file and add only the model to your project.</p>
+      </div>
+      <div class="setup-section" data-settings-group="behaviour"><span>Try new features</span><span class="setup-section-badge">Applies when Atelier restarts</span></div>
+      <div class="setup-field" data-settings-group="behaviour">
+        <p class="setup-note">Features still being tried out. They stay off until you turn them on, and you can turn them off again here.</p>
+        <ul class="features-list" id="features-list" aria-label="New features to try"></ul>
+        <p class="setup-note" id="features-status" role="status" hidden></p>
       </div>
       <div class="setup-section" data-settings-group="about">About Atelier</div>
       <div class="setup-field" data-settings-group="about">
@@ -1183,6 +1233,66 @@
 </div>
 
 <!-- ── reset data confirm ── -->
+<!-- Problem reports and ideas (gui/reports.js). Nothing is attached unless the person ticks it. -->
+<div class="overlay" id="report-overlay">
+  <div class="modal report-modal" role="dialog" aria-modal="true" aria-labelledby="report-title" aria-describedby="report-origin">
+    <h2 id="report-title">Report a problem</h2>
+    <p id="report-origin" class="report-origin"></p>
+    <form id="report-form" class="report-form" novalidate>
+      <label class="report-field"><span id="report-what-label">What happened?</span>
+        <textarea id="report-what" class="setup-input" rows="4" maxlength="5000" required></textarea></label>
+      <label class="report-field" id="report-trying-row"><span>What were you trying to do? <small>Optional</small></span>
+        <input id="report-trying" class="setup-input" type="text" maxlength="5000"></label>
+      <div class="report-field">
+        <span id="report-shots-label">Screenshots <small>Optional</small></span>
+        <div class="report-drop" id="report-drop" tabindex="0" role="button" aria-describedby="report-shots-label">Paste, drop or <u>choose</u> screenshots</div>
+        <input id="report-shot-input" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
+        <ul class="report-shots" id="report-shots" aria-label="Screenshots to send"></ul>
+      </div>
+      <label class="report-field"><span>Name <small>Optional, remembered on this PC</small></span>
+        <input id="report-name" class="setup-input" type="text" maxlength="80" autocomplete="nickname"></label>
+      <fieldset class="report-attachments" id="report-attachments">
+        <legend>Attachments</legend>
+        <label class="report-check"><input type="checkbox" id="report-logs"> Add logs from the last
+          <input id="report-log-days" class="setup-input report-days" type="number" min="1" max="30" value="3" aria-label="Days of logs"> days</label>
+        <div id="report-projects" class="report-projects" role="group" aria-label="Add projects"></div>
+        <p class="opt-help">Logs and projects make a fix much more likely. We remove your Windows username from logs, and only the Atelier team can open what you attach. Project files such as .blend can still contain your username.</p>
+      </fieldset>
+      <p class="opt-help report-system" id="report-system"></p>
+      <div class="report-preview" id="report-preview" hidden>
+        <strong>What's sent</strong>
+        <ul id="report-preview-files"></ul>
+        <pre id="report-preview-text" class="report-preview-text" hidden></pre>
+      </div>
+      <p class="report-status" id="report-status" role="status" aria-live="polite"></p>
+      <div class="report-fallback" id="report-fallback" hidden>
+        <a class="btn" id="report-save-zip" download="atelier-report.zip">Save as ZIP</a>
+        <a class="btn" id="report-public-issue" target="_blank" rel="noopener">Open a public GitHub issue</a>
+      </div>
+      <div class="modal-row">
+        <button class="btn report-see" id="report-see" type="button">See exactly what's sent</button>
+        <button class="btn" id="report-cancel" type="button" data-purpose="close">Cancel</button>
+        <button class="btn primary" id="report-send" type="submit" data-purpose="commit">Send report</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="overlay" id="my-reports-overlay">
+  <div class="modal report-modal" role="dialog" aria-modal="true" aria-labelledby="my-reports-title">
+    <h2 id="my-reports-title">My reports</h2>
+    <p class="report-origin" id="my-reports-summary" role="status">Everything sent from this PC.</p>
+    <ul class="my-reports" id="my-reports-list"></ul>
+    <div class="my-report-detail" id="my-report-detail" hidden></div>
+    <div class="modal-row">
+      <button class="btn" id="my-reports-export" type="button" title="Keep a copy, so you can read replies on another PC or after reinstalling">Export…</button>
+      <button class="btn" id="my-reports-import" type="button">Import…</button>
+      <input id="my-reports-import-file" type="file" accept="application/json,.json" hidden>
+      <button class="btn" id="my-reports-close" type="button" data-purpose="close">Close</button>
+    </div>
+  </div>
+</div>
+
 <div class="overlay" id="reset-overlay">
   <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="reset-title">
     <h2 id="reset-title"><i data-lucide="alert-triangle" size="18" style="color:var(--yellow)"></i> Reset all data?</h2>
@@ -1429,6 +1539,7 @@
 <script src="/static/modal-trap.js"></script>
 <script src="/static/trash-dialog.js"></script>
 <script src="/static/settings-tabs.js"></script>
+<script src="/static/backups.js"></script>
 <script src="/static/agent-setup.js"></script>
 <script src="/static/interface-scale.js" defer></script>
 <script src="/static/project-palette.js"></script>
@@ -1455,6 +1566,7 @@
 <script src="/static/material-ball-ui.js"></script>
 <script src="/static/material-pair.js"></script>
 <script src="/static/app.js"></script>
+<script src="/static/reports.js"></script>
 <script src="/static/curve-vfx-editors.js"></script>
 <script src="/static/setup-settings.js"></script>
 <script src="/static/context-menu-texopts.js"></script>
@@ -1471,6 +1583,7 @@
 <script src="/static/workspace-dock.js"></script>
 <script src="/static/first-recolour.js"></script>
 <script src="/static/viewport-identity.js"></script>
+<script src="/static/experiment.js"></script>
 <script type="module" src="/static/viewport.js"></script>
 </body>
 </html>

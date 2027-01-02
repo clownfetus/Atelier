@@ -102,6 +102,56 @@ copy. A link can point into another project's recovery data. Project ZIPs
 exclude saved looks, the project’s trash and custom images kept only for Undo.
 They include the current custom images and editable bases for active artwork.
 
+## Reporting a problem or sharing an idea
+
+Choose **Report a problem** in the top bar, or **Report this** on an error
+message, which fills in the error for you. The lightbulb beside it is **Share
+an idea**. You don't need an account.
+
+- Say what happened. What you were trying to do, screenshots and a name are
+  optional. Paste a screenshot with Ctrl+V, drop it on the form or choose it.
+- Nothing is attached unless you tick it: logs from the last few days, and your
+  most recent projects. Atelier removes your username, home folder and computer
+  name from logs before you see them. Project files such as `.blend` files can
+  still contain your username.
+- **See exactly what's sent** opens every file before it leaves your PC. What
+  you see is what is sent.
+- If the report service can't be reached, save the report as a ZIP, or open a
+  public GitHub issue with only your own words filled in.
+
+Menu → **My reports…** lists everything sent from this PC with its status
+(Sent, Looking into it, Need more from you, Fixed in *version*, Not planned)
+and any answers. Atelier checks for answers when it starts and tells you once
+if there's news. Answer there, or add logs. **Export…** saves a file that lets
+you read your reports on another PC or after reinstalling; keep it private,
+because it lets anyone who has it read and answer your reports. **Reset data**
+doesn't remove your reports.
+
+## Project backups
+
+Atelier backs up your projects on its own. A project is backed up once it has
+changed and then stayed unchanged for 2 minutes, and every project is backed up
+before an Atelier update is applied. Files that are the same in several backups
+or projects are stored once. Backups leave out what a project ZIP leaves out:
+the project’s trash, saved looks and images kept only for Undo.
+
+Open **Settings → Export & tools → Project backups** to:
+
+- turn automatic backups on or off (**Back up now** works either way);
+- choose the backups folder. The default is `Documents\Atelier Backups` on
+  Windows and `~/Atelier Backups` on Linux. Atelier refuses a folder inside its
+  data folder, because **Reset data** deletes that folder;
+- set the maximum size in GB (20 by default). At the limit, the oldest backups
+  are removed first, but the latest backup of each project is always kept;
+- choose **Restore a copy…** under a project, pick a backup and confirm.
+  Atelier creates a new project named “*name* (restored *date*)”. The project
+  the backup came from is never changed.
+
+Backups stop, and the status line says so, when the drive with the backups
+folder has less than 2 GB or 5 % free, whichever is larger. Free up space or
+choose another folder and they carry on. **Reset data** keeps the backup
+settings and the backups themselves.
+
 ## Open a cooked mod
 
 Choose **Open a mod** and pick a loose `.pak`, `.utoc` or `.ucas`, or a ZIP, 7z or RAR archive. Keep

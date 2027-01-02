@@ -212,6 +212,28 @@ Use the [native fixture runner](ATELIER_MCP.md#proof-and-limits) for cooked pack
 readback and the [local setup](ATELIER_MCP.md#set-up-an-isolated-instance) for a
 Codex client test. Record those results with their platform, client and source SHA.
 
+### Project backups
+
+`atelier/backups.py` is standard library only, so its tests run without the pinned
+packages: `python -m unittest tests.test_backups`. `tests/test_backup_routes.py` goes
+through the Bottle app. The content store, manifests and limits are described in the
+module docstring. Settings live in `<data>/_preferences/settings.json`
+(`atelier/kept_settings.py`), which **Reset data** leaves alone; keep `_preferences` out
+of `api_reset_data`. An isolated instance (`ATELIER_DATA_DIR`, as `tests/run_checks.py`
+and review builds use) defaults its backups to a sibling `<data folder> Backups` folder,
+not the real `Documents/Atelier Backups`; `ATELIER_BACKUP_DIR` sets the folder outright.
+The export ZIP and backups share one file list, `atelier/project_files.py`.
+
+### Feature switches
+
+Small interface ideas ship switched off in normal Atelier and can be turned on under
+**Settings → Behaviour & motion → Try new features**. Add one with `features.register(...)`
+in `atelier/features.py` (its docstring has the steps) and check it with
+`window.atelierFeature('name')` in the interface. The value is loaded at startup, so a change
+applies when Atelier restarts. Choices are kept beside the backup settings in
+`<data>/_preferences/settings.json` and survive **Reset data**. Routes: `GET /api/features`,
+`POST /api/features {name, enabled}`. Tests: `python -m unittest tests.test_features`.
+
 ### Verified material links
 
 `atelier/asset_evidence.py` caches compact installed facts under the configured

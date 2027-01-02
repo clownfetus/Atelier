@@ -43,6 +43,12 @@ For this candidate bundler, put both files under `docs/releases/<version>/`:
 `release-notes.md` and `discord.md`. The [release copy index](releases/README.md)
 explains lookup, older checkout compatibility, and the distinction from normal releases.
 
+## Experimental builds
+
+Pushes to `experiment/**` branches build unsigned pre-releases with their own data folder,
+port and update feed. They never build the installer and read no secrets. See
+[Experimental builds](EXPERIMENTAL_BUILDS.md).
+
 ## Local builds
 
 ```powershell

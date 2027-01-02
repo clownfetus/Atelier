@@ -13,9 +13,12 @@ from wsgiref.simple_server import WSGIServer, WSGIRequestHandler, make_server
 from socketserver import ThreadingMixIn
 
 def _configured_port():
-    """Allow an isolated development/packaged instance without changing normal installs."""
+    """Allow an isolated development/packaged instance without changing normal installs.
+
+    An experimental build defaults to its own port (8768) so it runs beside normal Atelier."""
+    from atelier import channel
     try:
-        port = int(os.environ.get("ATELIER_PORT", "8767"))
+        port = int(os.environ.get("ATELIER_PORT", str(channel.default_port())))
     except ValueError:
         raise ValueError("ATELIER_PORT must be an integer from 1 to 65535") from None
     if not 1 <= port <= 65535:

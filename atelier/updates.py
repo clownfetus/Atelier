@@ -14,10 +14,14 @@ import urllib.request
 import uuid
 import zipfile
 
+from atelier import channel as release_channel
 from atelier import update_protocol as protocol
 
 REPOSITORY = 'clownfetus/Atelier'
+# /releases/latest never returns a pre-release, and _check refuses one anyway, so normal Atelier
+# never sees an experimental build. Experimental builds read the list below instead.
 RELEASE_API = f'https://api.github.com/repos/{REPOSITORY}/releases/latest'
+EXPERIMENT_API = f'https://api.github.com/repos/{REPOSITORY}/releases?per_page=100'
 MAX_METADATA = 4 * 1024 * 1024
 MAX_DOWNLOAD = 8 * 1024 * 1024 * 1024
 
@@ -104,13 +108,17 @@ def acknowledge_startup(version_file):
 
 
 class UpdateClient:
-    def __init__(self, installation, version_file, data_root, windows=None, image=None, keys=None):
+    def __init__(self, installation, version_file, data_root, windows=None, image=None, keys=None,
+                 before_apply=None):
         self.installation = Path(installation).absolute()
         self.version_file = Path(version_file)
         self.data_root = Path(data_root).absolute()
         self.windows = os.name == 'nt' if windows is None else windows
         self.image = Path(image or os.environ['APPIMAGE']).absolute() if image or os.environ.get('APPIMAGE') else None
         self.keys = keys
+        # Runs once the update is staged and verified, before the helper or installer starts:
+        # project backups (atelier.backups.before_update). It must not raise.
+        self.before_apply = before_apply
         self.lock = threading.Lock()
         self.state = 'idle'
         self.error = ''
@@ -128,14 +136,31 @@ class UpdateClient:
                         'patch': bool(self.offer.get('target'))}
             return self._check()
 
+    def _check_experiment(self, meta):
+        """An experimental build updates only from pre-releases of its own experiment.
+
+        Those builds are unsigned, so the offer is always manual: Atelier opens the release page
+        and the person downloads the new build. Nothing is installed automatically."""
+        release = release_channel.newest_experiment(read_json(EXPERIMENT_API), meta)
+        if not release:
+            return {'available': False}
+        tag = release['tag_name']
+        page = f'https://github.com/{REPOSITORY}/releases/tag/{urllib.parse.quote(tag, safe="")}'
+        self.offer = {'tag': tag, 'release_url': page, 'assets': {}, 'version': tag, 'experiment': True}
+        return {'available': True, 'tag': tag, 'manual': True, 'experiment': True}
+
     def _check(self):
         self.offer = self.request = None
         current = self.version_file.read_text(encoding='utf-8').strip()
         protocol.version(current)
+        meta = release_channel.metadata()
+        if meta['channel'] == release_channel.EXPERIMENTAL:
+            return self._check_experiment(meta)
         release = read_json(RELEASE_API)
         tag = release.get('tag_name', '')
         remote = tag.removeprefix('v')
-        if release.get('draft') or release.get('prerelease') or protocol.version(remote) <= protocol.version(current):
+        if (release.get('draft') or release.get('prerelease') or tag.startswith(release_channel.TAG_PREFIX)
+                or protocol.version(remote) <= protocol.version(current)):
             return {'available': False}
         assets = {asset['name']: asset for asset in release.get('assets', [])}
         page = f'https://github.com/{REPOSITORY}/releases/tag/{urllib.parse.quote(tag, safe="")}'
@@ -322,6 +347,13 @@ class UpdateClient:
                 self.state, self.error = 'error', str(error)
 
     def apply(self):
+        with self.lock:
+            if self.state != 'ready' or not self.request:
+                raise ValueError('The update has not finished downloading.')
+        if self.before_apply:
+            # Outside the lock: backing up large projects can take a while, and the status
+            # routes must keep answering meanwhile.
+            self.before_apply()
         with self.lock:
             if self.state != 'ready' or not self.request:
                 raise ValueError('The update has not finished downloading.')

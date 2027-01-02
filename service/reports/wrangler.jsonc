@@ -1,0 +1,22 @@
+// Atelier reports service. Deploy from this folder with `cf --account personal npx wrangler deploy`
+// (see README.md). The account ID is supplied by `cf`, so it stays out of this public repo.
+{
+  "name": "atelier-reports",
+  "main": "src/index.js",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": true,
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "atelier-bucket" }],
+  // Bursts per IP address, counted by Cloudflare. The address is never stored.
+  "ratelimits": [{ "name": "BURST", "namespace_id": "4821", "simple": { "limit": 20, "period": 60 } }],
+  "vars": {
+    "GITHUB_REPO": "clownfetus/atelier-reports",
+    "GITHUB_APP_ID": "6486296",
+    "PUBLIC_URL": "https://atelier-reports.clownfetus.workers.dev"
+    // Public copies of accepted issues stay off until this is set (the GitHub App must be
+    // installed on that repo too): "PUBLIC_REPO": "clownfetus/Atelier"
+  },
+  // Daily: remove uploads that were never finished, retry filing and follow-ups, delete old
+  // attachments, make public copies, and recount storage.
+  "triggers": { "crons": ["17 3 * * *"] }
+  // Secrets (wrangler secret put): GITHUB_APP_PRIVATE_KEY, FILE_LINK_KEY.
+}

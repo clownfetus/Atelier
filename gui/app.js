@@ -178,6 +178,7 @@ function toastSpinner(msg, options) {
   el.resolve = (message, state = 'success', duration = 4000) => {
     el.className = `toast ${state === 'error' ? 'warning' : state}`;
     el.firstElementChild.remove(); el.lastElementChild.textContent = message;
+    if (state === 'error') { try { const link = window.AtelierReports?.reportThisLink(message); if (link) el.lastElementChild.append(link); } catch (_) {} }
     const icon = document.createElement('i'); icon.dataset.lucide = state === 'success' ? 'check-circle' : 'alert-triangle';
     el.prepend(icon); lucide.createIcons({nodes:[el]});
     try { window.AtelierToastGlyph?.icon(el, state === 'error' ? 'error' : state); } catch (_) {}
@@ -210,6 +211,10 @@ function toast(msg, type = "info", duration = 3200, instance = '') {
              : "info";
   el.innerHTML = `<i data-lucide="${icon}" size="14"></i><span></span>`;
   el.querySelector('span').textContent = msg;
+  // Every error message gets a Report this link that opens the form with the error filled in.
+  if (type === "warning" || type === "error") {
+    try { const link = window.AtelierReports?.reportThisLink(msg); if (link) el.querySelector('span').append(link); } catch (_) {}
+  }
   document.getElementById("toast-area").appendChild(el);
   lucide.createIcons({ nodes: [el] });
   el.setAttribute('role','status'); el.setAttribute('aria-atomic','true');
@@ -6253,6 +6258,8 @@ document.getElementById("menu-btn").addEventListener("click", e => {
         action: () => window.open("https://github.com/clownfetus/Atelier/blob/main/docs/tutorials/first-recolour.md", "_blank", "noopener") },
       { icon: "sliders-horizontal", label: "Settings…", action: () => openPaths() },
       { icon: "circle-help", label: "Help and info", action: () => window.open("https://github.com/clownfetus/Atelier#usage", "_blank", "noopener") },
+      { icon: "flag", label: "My reports…", shortcut: document.getElementById("menu-btn").dataset.reports ? "New" : "",
+        action: () => window.AtelierReports?.openMyReports() },
       "sep",
       { heading: "Mod tools and repair" },
       { icon: "scan-box", label: "Open a mod…", title: "Inspect a .pak mod or import it into an Atelier project", action: () => window.AtelierModOpen?.open() },

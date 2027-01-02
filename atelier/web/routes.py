@@ -86,7 +86,7 @@ import atelier.web.browse as _browse_mod
 _GLOBAL_API_ROUTES = frozenset({
     "/api/projects", "/api/project/export", "/api/project/thumb",
     "/api/changelog", "/api/changelog/acknowledge",
-    "/api/app_info", "/api/setup_status", "/api/agent_setup_info", "/api/prereqs", "/api/startup_progress",
+    "/api/app_info", "/api/client_error", "/api/report/preview", "/api/report/send", "/api/reports", "/api/setup_status", "/api/agent_setup_info", "/api/prereqs", "/api/startup_progress",
     "/api/update_ready", "/api/update_check", "/api/update_download", "/api/update_apply",
     "/api/tools_status", "/api/tools_update", "/api/tools_rollback", "/api/tools_repair",
     "/api/usmap_check", "/api/usmap_download", "/api/blender_status", "/api/skin_swapper/status",
@@ -94,7 +94,7 @@ _GLOBAL_API_ROUTES = frozenset({
     "/api/open_discord_key", "/api/open_projects_folder", "/api/open_export_folder",
 })
 _GLOBAL_API_PREFIXES = (
-    "/api/validate_", "/api/catalogue/", "/api/mod_repair/",
+    "/api/validate_", "/api/catalogue/", "/api/mod_repair/", "/api/report/bundle/", "/api/reports/",
 )
 _READONLY_POST_ROUTES = frozenset({
     "/api/thumb_status", "/api/prefetch_thumbs", "/api/skin_materials", "/api/material_pair",
@@ -247,6 +247,14 @@ def api_app_info():
     except OSError:
         version='development'
     return {'version':version}
+
+
+@app.post('/api/client_error')
+def api_client_error():
+    """An uncaught interface error, written to this session's log for problem reports."""
+    from atelier import diagnostics
+    logged = diagnostics.record_interface_error(request.json)
+    return {'ok': True, 'logged': logged}
 
 
 @app.get('/api/changelog')
@@ -1624,7 +1632,7 @@ def _build_project_zip_reserved(names):
     whole. Nothing on disk is touched — export is a copy, not a move. Raises ValueError naming the
     offender when a name is not a project sitting in PROJECTS_ROOT."""
     import zipfile
-    from atelier import artwork, view_references
+    from atelier import project_files
     dirs = []
     for name in names:
         d = _safe_project_dir(name)
@@ -1654,37 +1662,13 @@ def _build_project_zip_reserved(names):
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
         for name, d in dirs:
             prefix = "" if len(dirs) == 1 else name + "/"
-            # Windows can return different casing for the same local folders.
-            # Compare the reserved directories, preserving the actual archive paths.
-            metadata = os.path.normcase(os.path.join(d, '.atelier'))
-            artwork_store = os.path.join(metadata, 'artwork')
-            image_store = os.path.normcase(_custom_tex.store_dir(d))
-            for root, _subdirs, files in os.walk(d):
-                directory = os.path.normcase(root)
-                excluded = project_copy_exclusions(d, root, _subdirs + files)
-                _subdirs[:] = [part for part in _subdirs if part not in excluded
-                               and os.path.normcase(part) != project_trash.DIRECTORY]
-                if directory == metadata:
-                    _subdirs[:] = [part for part in _subdirs if os.path.normcase(part) != view_references.FOLDER]
-                elif directory == artwork_store:
-                    files = []  # Only an active layer folder can own shareable artwork.
-                elif os.path.dirname(directory) == artwork_store:
-                    _subdirs.clear()
-                    files = artwork.archive_files(d, root)
-                    if not files:
-                        continue  # No active layer, including no folder identifying its target.
-                elif directory == image_store:
-                    # The private store also holds images kept solely for local Undo.
-                    _subdirs.clear()
-                    live = _custom_tex.stored_images(_project_meta.get_asset_opts(d).values())
-                    files = [name for name in files if name in live]
-                files = [part for part in files if part not in excluded]
-                rel_root = os.path.relpath(root, d)
+            # The same files a backup keeps: see atelier/project_files.py.
+            for rel_root, files in project_files.walk(d):
                 if not files and rel_root != ".":
                     z.writestr(prefix + rel_root.replace(os.sep, "/") + "/", b"")
                 for fname in files:
                     arc = os.path.join(rel_root, fname) if rel_root != "." else fname
-                    z.write(os.path.join(root, fname), prefix + arc.replace(os.sep, "/"))
+                    z.write(os.path.join(d, rel_root, fname), prefix + arc.replace(os.sep, "/"))
     return zip_path
 
 @app.post("/api/project/export")
@@ -1711,6 +1695,74 @@ def api_project_export():
         return json.dumps({"error": str(e)})
     return static_file(os.path.basename(zip_path), root=os.path.dirname(zip_path),
                        mimetype="application/zip", download=os.path.basename(zip_path))
+
+_REPORT_BUNDLES = os.path.join(_CACHE, "report_bundles")
+
+
+def _report_project_archive(name):
+    try:
+        return _build_project_zip([name])
+    except ValueError:
+        raise ValueError(f"The project {name} wasn't found.") from None
+
+
+@app.post("/api/report/preview")
+def api_report_preview():
+    """Build a problem report or idea on this PC and list exactly what would be sent."""
+    from atelier import diagnostics, reports
+    from atelier.handlers.meshedit import find_blender
+    try:
+        report = reports.clean_request(request.json)
+        system = reports.cached_system_details(VERSION_FILE, _c.DATA_ROOT, _c._game_build, find_blender)
+        redactor = reports.Redactor(data_root=_c.DATA_ROOT, secrets_=[_c.get_aes_key()])
+        manifest = reports.build_bundle(
+            _REPORT_BUNDLES, report, system=system, redactor=redactor,
+            logs_dir=os.path.join(_c.DATA_ROOT, "_logs"), project_archive=_report_project_archive,
+            facts={"username": reports.username_facts()})
+    except ValueError as e:
+        response.status = 400
+        return {"ok": False, "error": str(e)}
+    except OSError as e:
+        response.status = 500
+        return {"ok": False, "error": f"The report couldn't be prepared: {e.strerror or e}"}
+    return {"ok": True, **manifest}
+
+
+@app.get("/api/report/bundle/<bundle_id>/file")
+def api_report_bundle_file(bundle_id):
+    """One file of a prepared report, as it will be sent. Project archives are listed, not sent back."""
+    from atelier import reports
+    try:
+        path, entry = reports.bundle_path(_REPORT_BUNDLES, bundle_id, request.query.getunicode("path", ""))
+        response.set_header("Cache-Control", "no-store")
+        if entry["type"] == "zip":
+            return {"ok": True, "path": entry["path"], "entries": reports.archive_listing(path)}
+        if entry["type"] == "image":
+            kind = entry["path"].rsplit(".", 1)[-1]
+            return static_file(os.path.basename(path), root=os.path.dirname(path),
+                               mimetype={"jpg": "image/jpeg"}.get(kind, f"image/{kind}"))
+        response.content_type = "text/plain; charset=utf-8"
+        with open(path, encoding="utf-8") as source:
+            return source.read()
+    except (ValueError, OSError) as e:
+        response.status = 404
+        response.content_type = "application/json"
+        return json.dumps({"ok": False, "error": str(e)})
+
+
+@app.get("/api/report/bundle/<bundle_id>/download")
+def api_report_bundle_download(bundle_id):
+    """The prepared report as one ZIP, for sending by hand when the report service can't be reached."""
+    from atelier import reports
+    try:
+        path, _manifest = reports.bundle_path(_REPORT_BUNDLES, bundle_id)
+    except ValueError as e:
+        response.status = 404
+        response.content_type = "application/json"
+        return json.dumps({"ok": False, "error": str(e)})
+    return static_file("report.zip", root=os.path.dirname(path), mimetype="application/zip",
+                       download="atelier-report.zip")
+
 
 @app.get("/api/project/thumb")
 def api_project_thumb():
@@ -3061,6 +3113,22 @@ globals().update(_routes_themes.register(app, get_import_root, _list_project_gam
 from atelier.web import routes_audio as _routes_audio
 globals().update(_routes_audio.register(app, get_import_root))
 
+# Project backups (Settings > Backups): starts the settle scheduler, stopped in shutdown().
+from atelier.web import routes_reports as _routes_reports
+globals().update(_routes_reports.register(app, lambda: _c.DATA_ROOT, lambda: _REPORT_BUNDLES, VERSION_FILE))
+
+from atelier.web import routes_backups as _routes_backups
+globals().update(_routes_backups.register(app))
+
+# Feature switches (Settings > Try new features), kept through Reset data.
+from atelier.web import routes_features as _routes_features
+from atelier import channel as _channel
+globals().update(_routes_features.register(app, lambda: _c.DATA_ROOT, lambda: _channel.metadata().get("features", ())))
+
+# Experimental builds: channel metadata, expiry and copying projects in and back.
+from atelier.web import routes_channel as _routes_channel
+globals().update(_routes_channel.register(app, PROJECTS_ROOT))
+
 @app.get("/api/asset_info")
 def api_asset_info():
     """Return pak source + game path for a game_rel (for sidebar tooltips)."""
@@ -3169,6 +3237,8 @@ def api_asset_opts_save():
 
 def shutdown(timeout=15):
     """Stop admission, drain managed jobs, then release native worker/watchers."""
+    # A backup in progress finishes its current project; none starts after this.
+    _backup_scheduler.stop()
     with _thumb_lock:
         _thumb_cancelled.set()
         pending = list(_thumb_queue.values())

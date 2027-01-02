@@ -39,7 +39,12 @@ cat > "$APPDIR/AppRun" <<'EOF'
 #!/usr/bin/env bash
 HERE="$(dirname "$(readlink -f "$0")")"
 SRC="$HERE/usr/Atelier"
-DATA="${ATELIER_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/Atelier}"
+# An experimental build (a channel file beside version) never shares normal Atelier's folder.
+if grep -qs '"channel": *"experimental"' "$SRC/_internal/channel"; then
+    DATA="${ATELIER_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/Atelier Experimental}"
+else
+    DATA="${ATELIER_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/Atelier}"
+fi
 VER="$(cat "$SRC/_internal/version" 2>/dev/null || echo 0)"
 
 mkdir -p "$DATA"

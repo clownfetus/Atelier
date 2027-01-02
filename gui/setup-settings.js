@@ -235,6 +235,7 @@ async function openPaths({field, onSave, opener = document.activeElement} = {}) 
   }
   loadContentMounts();      // fire-and-forget: informational, never blocks the panel
   loadToolStatus(true);     // likewise: a slow or offline channel must not hold the panel up
+  window.AtelierBackups?.refresh();  // Settings > Backups reads its own status
   if (failure) {
     status.className = 'error';
     status.textContent = failure + ' Close and reopen Settings to retry.';

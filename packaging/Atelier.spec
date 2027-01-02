@@ -36,6 +36,10 @@ datas = [
     # round-trip dies with "Python file ... could not be opened" in packaged builds only.
 ]
 # Do not collect developer __pycache__ files beside the standalone scripts.
+# An experimental build carries its channel metadata beside `version` (atelier/channel.py,
+# written by .github/workflows/experiment.yml). Normal builds have no such file.
+if (ROOT / 'channel').is_file():
+    datas += [(str(ROOT / 'channel'), '.')]
 datas += [(str(script), 'atelier/blender') for script in (ROOT / 'atelier/blender').glob('*.py')]
 datas += [(str(script), 'atelier/blender/atelier_live_bridge')
           for script in (ROOT / 'atelier/blender/atelier_live_bridge').iterdir() if script.is_file()]

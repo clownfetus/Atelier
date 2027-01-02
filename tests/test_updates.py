@@ -501,6 +501,22 @@ class ClientTests(UpdateFixtures):
         self.download(client)
         self.assertEqual(client.request['kind'], 'full')
 
+    def test_apply_backs_up_projects_before_starting_the_installer(self):
+        order = []
+        client, _ = self.download_installer()
+        client.before_apply = lambda: order.append('backup')
+        with patch.object(U, 'detached', side_effect=lambda *args, **kwargs: order.append('installer')):
+            client.apply()
+        self.assertEqual(order, ['backup', 'installer'])
+        self.assertEqual(client.state, 'applying')
+
+    def test_apply_does_not_back_up_an_unfinished_download(self):
+        calls = []
+        client = self.client(before_apply=lambda: calls.append('backup'))
+        with self.assertRaisesRegex(ValueError, 'not finished'):
+            client.apply()
+        self.assertEqual(calls, [])
+
     def test_apply_requires_finished_download(self):
         with self.assertRaisesRegex(ValueError, 'not finished'):
             self.client().apply()
