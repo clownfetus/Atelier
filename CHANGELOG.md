@@ -5,6 +5,18 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+### Reports and ideas
+
+- **Report a problem** is now in the top bar, with **Share an idea** beside it. You don't need an account. Warnings also have a **Report this** link that fills in the error for you.
+- You choose what to attach. Logs and projects start unticked, and **See exactly what's sent** opens every file before you send it. Atelier removes your username and home folder from logs, but project files such as .blend can still contain your username.
+- **Menu → My reports** shows the status of everything you've sent and any replies from the team. You can answer or add more logs there.
+- If the report can't be sent, save it as a ZIP or open a GitHub issue instead.
+
+### Project backups
+
+- Atelier now backs up a project after you change it, and every project before an Atelier update. Backups go in an **Atelier Backups** folder outside Atelier's data folder, so **Reset data** doesn't delete them.
+- Backups are on by default and use up to 20 GB. Change the folder or limit, turn them off or restore a copy in **Settings → Export & tools**.
+
 ## 1.3.1 — 2027-01-02
 
 ### Editing and previews
