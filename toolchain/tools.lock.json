@@ -223,7 +223,7 @@
       "platforms": [
         "windows"
       ],
-      "version": "3.11.1-atelier.1",
+      "version": "3.11.1-atelier.2",
       "description": "Hardened retoc (full IoStore checks and path containment): native/AtelierShader on pinned upstream retoc-rivals, built with a pinned Rust/llvm-mingw toolchain",
       "files": {
         "windows": [
@@ -235,7 +235,7 @@
         ]
       },
       "reproducible": {
-        "shaders/retoc-rivals-cli.exe": "d8f173202a31096005ebddd4878b2636823e38f15ad40aef91cd16343dc3b17f"
+        "shaders/retoc-rivals-cli.exe": "400daae52f3e9b6d9d4b311fde6933e4098362b8a7bacd61bd5d8fbc1df360a5"
       },
       "probe": {
         "args": [
@@ -243,6 +243,8 @@
         ],
         "expect": [
           "dump-shaders",
+          "shader-map",
+          "package-shader-maps",
           "extract-shader",
           "patch-shader",
           "pack",

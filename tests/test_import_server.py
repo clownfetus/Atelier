@@ -27,8 +27,11 @@ for line in sys.stdin:
  r=json.loads(line);action=r['action'];count+=1
  with open(os.environ['ATELIER_PIPE_EVENTS'],'a') as events:events.write(action+'\n')
  if action=='initialize':
+  probe=r.get('shader_probe',False)
   while os.environ.get('ATELIER_HOLD_INIT') and not pathlib.Path(os.environ['ATELIER_PIPE_RELEASE']).exists():time.sleep(.01)
   data=dict(protocol=1,pid=os.getpid(),initializations=1,files=42)
+ elif action=='shader_resources':
+  data=dict(pid=os.getpid(),probe=probe,asset=r['asset'])
  elif action=='hold':
   while not pathlib.Path(os.environ['ATELIER_PIPE_RELEASE']).exists():time.sleep(.01)
   data={'released':True}
@@ -115,6 +118,16 @@ class PersistentImports(unittest.TestCase):
             if self.events.exists() and action in self.events.read_text().splitlines():return
             time.sleep(.01)
         self.fail('Fixture did not accept '+action)
+
+    def test_shader_probe_uses_a_separate_reader_and_retires_it(self):
+        normal = S.stats()['pid']
+        probe = S.shader_resources('Characters/Test/MI_Body')
+        self.assertTrue(probe['probe'])
+        self.assertEqual(probe['asset'], 'Marvel/Content/Marvel/Characters/Test/MI_Body')
+        self.assertNotEqual(probe['pid'], normal)
+        self.assertIsNotNone(self.children[1].poll())
+        self.assertNotIn('shader_probe', S._source()[2])
+        self.assertEqual(S.stats()['pid'], normal)
 
     def test_reuses_one_reader_and_keeps_its_key_off_the_command_line(self):
         first=S.stats();second=S.stats()

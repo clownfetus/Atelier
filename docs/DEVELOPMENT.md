@@ -113,6 +113,32 @@ On first run, select your Marvel Rivals installation. The wizard fetches the
 current key and mapping when available. See [first-run setup](USER_GUIDE.md#first-run-setup)
 for manual setup and Blender paths.
 
+### Inspecting a cooked material with Shader Oracle
+
+This Windows developer check reads stock shader metadata. Use an isolated,
+configured `ATELIER_DATA_DIR` with rebuilt `atelier-native` and `retoc-shaders`
+tools. The private material reader exits after the query. The normal preview
+reader keeps its existing settings.
+
+```powershell
+.\.venv\Scripts\python.exe tests\native_shader_oracle.py --inspect
+.\.venv\Scripts\python.exe tests\native_shader_oracle.py
+.\.venv\Scripts\python.exe tests\native_shader_oracle.py --asset Characters/1026/1026101/Materials/MI_1026101_Body
+```
+
+`--inspect` shows the material chain, cooked resource metadata and the candidate
+maps listed in the owning package. Select exact identifiers from those results
+with `--quality`, `--vertex-factory`, `--shader-type`, `--permutation` and, where
+present, `--pipeline`. The default fixture selects the SM6 no-lightmap BasePass
+pixel shader for the unlimited GPU skin vertex factory and permutation 0 on
+`MI_1028500_Weapon_01`. The cooked quality sentinel `Num` is preserved literally.
+
+Each lookup requires the material and package to agree on the owner and map.
+The [shader reader](../toolchain/README.md) resolves the ordered map entry
+to a pixel shader in the Marvel Chunk0 library. Missing or ambiguous matches
+fail. The result identifies a compiled variant. Runtime pass selection, GPU
+bindings, colour evaluation and per-pixel tracing still require separate proof.
+
 ## Keeping Repatch texture history current
 
 An Unreal `.usmap` describes how to decode properties. Paths can change even when

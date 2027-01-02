@@ -184,6 +184,19 @@ is bundled with Atelier releases. Linux continues to use the upstream native CLI
 never published, so the commands were reconstructed in [`native/AtelierShader`](../native/AtelierShader)
 on top of pinned upstream [retoc-rivals](https://github.com/natimerry/retoc-rivals) and repak-rivals.
 
+Two read-only commands provide shader metadata without decompressing shader groups.
+Supply the read key through Atelier's existing `config.retoc_env()` and a new output file.
+
+- `package-shader-maps <winning.utoc> --package <game-relative-path> -o package.json`
+  takes the single stock container selected by the material reader and the exact package
+  path without `.uasset`. It checks the package ID and mounted path and returns candidate
+  `map_hashes`. A package reference alone does not identify the active material variant.
+- `shader-map <shader.utoc> <global.utoc> --library <archive-name> --map-hash <40-hex> -o map.json`
+  looks up one unambiguous map in the named library. Each member's `resource_index` is
+  its zero-based position within that map. Its `index` is the library index used by
+  `extract-shader`. The raw `frequency` identifies the shader stage, while the material
+  reader supplies evidence for the pass, vertex factory and permutation.
+
 [`native/AtelierShader/build.lock.json`](../native/AtelierShader/build.lock.json) pins everything the
 build reads: upstream archives, the Rust 1.96.0 and llvm-mingw archives, the Cargo git revisions,
 Oodle, the source files and the build script itself (`scripts/build_shader_tool.py`). The build is
